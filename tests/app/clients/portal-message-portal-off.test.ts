@@ -1,12 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const m = vi.hoisted(() => ({
   access: { allowed: true, studioName: "Studio" } as { allowed: boolean; studioName: string | null },
   inserts: 0,
   emails: 0,
   askedStudios: [] as string[],
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({ practitioner: { id: "p1", active: true }, studio: { id: "s1", name: "Studio", slug: "studio" } }),
@@ -33,9 +31,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 import { createPortalMessageAction } from "@/app/(app)/clients/[id]/portal-messages-actions";
-
 function form() {
   const f = new FormData();
   f.set("client_id", "c1");
@@ -43,14 +39,12 @@ function form() {
   f.set("body", "A message");
   return f;
 }
-
 beforeEach(() => {
   m.access = { allowed: true, studioName: "Studio" };
   m.inserts = 0;
   m.emails = 0;
   m.askedStudios = [];
 });
-
 describe("createPortalMessageAction with the client portal off", () => {
   it("portal off: refused with the studio's message, no row, no email", async () => {
     m.access = { allowed: false, studioName: "Studio" };

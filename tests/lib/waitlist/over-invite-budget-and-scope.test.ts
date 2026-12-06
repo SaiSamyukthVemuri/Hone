@@ -1,15 +1,12 @@
 import type { SettleOutcome } from "@/lib/waitlist/over-invite-port";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
-
 import { runRounds } from "@/lib/waitlist/over-invite-run";
 import { ITEM_BUDGET_MS, SPACING_MS, type WorkerDeps } from "@/lib/waitlist/over-invite-worker";
 import { retryDeliveries } from "@/lib/waitlist/over-invite-retry";
 import { RETRY_CLICK_MAX, tallyItems } from "@/lib/waitlist/over-invite-progress";
 import { BATCHES_SHOWN, loadBatchItems, loadRefusedTargets, loadShownBatches } from "@/lib/waitlist/over-invite-shown";
-
 describe("a call never overruns its budget (checked before every item's worth of work)", () => {
   function model(queue: number, perItemMs: number) {
     let clock = 0;
@@ -53,7 +50,6 @@ describe("a call never overruns its budget (checked before every item's worth of
     expect(r.budgetSpent).toBe(true);
   });
 });
-
 describe("retry: one click, bounded, and a hang can never lead to a second email", () => {
   const target = (n: number) => ({ entryId: `e${n}`, itemId: `i${n}`, studioId: "s" });
   const issued = { invitationId: "inv", rawToken: "t", issuedAt: new Date(), expiresAt: new Date(), deliveryEmail: null, deliveryName: null };
@@ -77,7 +73,6 @@ describe("retry: one click, bounded, and a hang can never lead to a second email
     expect(RETRY_CLICK_MAX * (SPACING_MS + ITEM_BUDGET_MS)).toBeLessThan(60_000);
   });
 });
-
 function fakeDb(tables: Record<string, Record<string, unknown>[]>) {
   return {
     from(name: string) {
@@ -99,7 +94,6 @@ function fakeDb(tables: Record<string, Record<string, unknown>[]>) {
     },
   };
 }
-
 describe("the number shown on the retry confirm equals what the action retries", () => {
   it("12 batches: only the 10 shown count, and the panel's refused total equals the action's targets", async () => {
     const batches = Array.from({ length: 12 }, (_, n) => ({ id: `b${n}`, studio_id: "s", confirmed_at: `2026-11-${String(10 + n).padStart(2, "0")}`, quantity: 3, fit_shown: 0, live_shown: 0 }));
@@ -120,7 +114,6 @@ describe("the number shown on the retry confirm equals what the action retries",
     expect(targets.every((t) => t.itemId.endsWith("-0"))).toBe(true);
   });
 });
-
 describe("a thrown delivery is UNKNOWN, never refused (worker and retry)", () => {
   const issued = { invitationId: "inv", rawToken: "t", issuedAt: new Date(), expiresAt: new Date(), deliveryEmail: null, deliveryName: null };
   it("retry: deliver throws -> settled failed/delivery_unknown, not delivery_refused", async () => {
@@ -154,7 +147,6 @@ describe("a thrown delivery is UNKNOWN, never refused (worker and retry)", () =>
     expect(settled).toEqual(["unknown:delivery_unknown"]);
   });
 });
-
 describe("retry re-checks each item and never double sends", () => {
   const issued = { invitationId: "inv", rawToken: "t", issuedAt: new Date(), expiresAt: new Date(), deliveryEmail: null, deliveryName: null };
   it("two concurrent retries of the same item send exactly one email", async () => {
@@ -194,7 +186,6 @@ describe("retry re-checks each item and never double sends", () => {
     expect(settled).toEqual(["failed:retry_started", "failed:retry_not_possible"]);
   });
 });
-
 describe("what is retryable: only the right rows", () => {
   const mixed = (n: string, state: string, reason: string | null) => ({ id: n, entry_id: `e${n}`, studio_id: "s", batch_id: "b1", state, reason_class: reason });
   const rows = [
@@ -218,7 +209,6 @@ describe("what is retryable: only the right rows", () => {
     expect((await loadUnknownTargets(db(), "s"))!.map((t) => t.itemId).sort()).toEqual(["2", "4"]);
   });
 });
-
 describe("an invitation found over is a SAFE STOP: recorded once, counted ended, never retried or re-claimed", () => {
   for (const code of ["invitation_expired", "invitation_ended"]) {
     it(`${code}: one replace attempt, no delivery, and no later click selects the item again`, async () => {
@@ -250,7 +240,6 @@ describe("an invitation found over is a SAFE STOP: recorded once, counted ended,
     });
   }
 });
-
 describe("an issued item inside the lease shows as sending, not unknown", () => {
   it("young issued = sending; old issued = unknown", () => {
     const now = Date.parse("2026-11-20T12:00:00Z");
@@ -259,7 +248,6 @@ describe("an issued item inside the lease shows as sending, not unknown", () => 
     expect(t.unknown).toBe(1);
   });
 });
-
 describe("budget edge: an item that would not fit is never started", () => {
   it("with room for exactly one worst item the call claims one, and never more than the remaining budget allows", async () => {
     let clock = 0;
@@ -281,7 +269,6 @@ describe("budget edge: an item that would not fit is never started", () => {
     expect(cron.maxDuration).toBeGreaterThanOrEqual(60);
   });
 });
-
 describe("two server instances racing on one item: exactly one email", () => {
   it("the second instance's replace answers state_changed (the invitation is no longer the latest), so it sends nothing", async () => {
     let latest = "inv-1";
@@ -317,7 +304,6 @@ describe("two server instances racing on one item: exactly one email", () => {
     expect([ra[0].status, rb[0].status].sort()).toEqual(["sent", "skipped"]);
   });
 });
-
 describe("nothing is delivered unless replace answered replaced", () => {
   for (const result of ["state_changed", "refused", "no_live_invitation", "invitation_redeemed", "not_found"]) {
     it(`replace answers ${result}: no delivery, no sent mark`, async () => {
@@ -356,7 +342,6 @@ describe("nothing is delivered unless replace answered replaced", () => {
     expect(seen).toEqual(["settle:failed", "replace:INV-X"]);
   });
 });
-
 describe("port passes the expected values and keeps state_changed as a closed code", () => {
   it("replace sends p_expected_invitation_id; settle sends p_expected_state; state_changed survives the closed set", async () => {
     const { replaceInvitation, settleItem } = await import("@/lib/waitlist/over-invite-port");
@@ -370,7 +355,6 @@ describe("port passes the expected values and keeps state_changed as a closed co
     expect(s).toEqual({ ok: true, result: "state_changed" });
   });
 });
-
 describe("the retry mark gates everything after it", () => {
   const issued = { invitationId: "inv-2", rawToken: "t", issuedAt: new Date(), expiresAt: new Date(), deliveryEmail: null, deliveryName: null };
   const marks: [string, SettleOutcome][] = [
@@ -414,7 +398,6 @@ describe("the retry mark gates everything after it", () => {
     expect(calls).toEqual(["failed:retry_started:unknown", "sent:null:undefined"]);
   });
 });
-
 describe("the claim modes: exactly two shapes claim anything", () => {
   const limits = { perStudio: 5, total: 5, leaseSeconds: 120 };
   it("port: scoped sends the batch and the owner; background sends neither", async () => {

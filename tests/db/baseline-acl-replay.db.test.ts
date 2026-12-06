@@ -3,13 +3,11 @@ import { Pool } from "pg";
 import { closePool, resolveLocalDbUrl } from "./helpers/harness";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { ACL_SQL } from "../../scripts/db-baseline/sql.mjs";
-
 const superPool = new Pool({ connectionString: resolveLocalDbUrl().replace("//postgres:", "//supabase_admin:") });
 afterAll(async () => {
   await superPool.end();
   await closePool();
 });
-
 const SNAPSHOT = `
   select x from (
     select 'rel|' || c.relname || '|' || pg_get_userbyid(c.relowner) || '|' || coalesce(a.grantee::regrole::text, 'PUBLIC') || '|' || a.privilege_type || '|' || a.is_grantable::text as x
@@ -34,9 +32,7 @@ const SNAPSHOT = `
       from pg_attribute t join pg_class c on c.oid = t.attrelid, lateral aclexplode(t.attacl) a
      where c.relnamespace = 'public'::regnamespace and t.attacl is not null
   ) s order by x`;
-
 class Rollback extends Error {}
-
 async function inRolledBackTx(fn: (q: (t: string) => Promise<Record<string, unknown>[]>) => Promise<void>) {
   const client = await superPool.connect();
   try {
@@ -50,10 +46,8 @@ async function inRolledBackTx(fn: (q: (t: string) => Promise<Record<string, unkn
     client.release();
   }
 }
-
 const lines = (rows: Record<string, unknown>[]) => rows.map((r) => String(r.x));
 const script = (rows: Record<string, unknown>[]) => rows.map((r) => String(Object.values(r)[0])).join("\n");
-
 describe("baseline ACL replay: no role gains access", () => {
   it("replaying the chain's own script changes no table, function or schema ACL", async () => {
     await inRolledBackTx(async (q) => {
@@ -66,7 +60,6 @@ describe("baseline ACL replay: no role gains access", () => {
       expect(before.filter((x) => !after.includes(x)), "grants the replay REMOVED").toEqual([]);
     });
   });
-
   it("returns every ACL to the chain's after extra access was given, and the extra access was real", async () => {
     await inRolledBackTx(async (q) => {
       const before = lines(await q(SNAPSHOT));

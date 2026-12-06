@@ -1,21 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- this harness mutates raw, untyped GitHub JSON on purpose */
-
 export type Expect = { ok: true } | { ok: false; reason: "malformed" | "read_failed" };
-
 export interface MutationCase {
   name: string;
   raw: unknown;
   expect: Expect;
 }
-
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
-
 const MALFORMED: Expect = { ok: false, reason: "malformed" };
 const READ_FAILED: Expect = { ok: false, reason: "read_failed" };
 const OK: Expect = { ok: true };
-
 export const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
-
 export function mulberry32(seed: number) {
   let a = seed >>> 0;
   return () => {
@@ -26,9 +20,7 @@ export function mulberry32(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-
 const pr = (raw: any) => raw.data.repository.pullRequest;
-
 const WRONG_TYPES: Record<string, Json[]> = {
   posint: [0, -1, 1.5, "800", null, true, [], {}],
   state: ["open", "DRAFT", "", null, 1, [], {}],
@@ -45,7 +37,6 @@ const WRONG_TYPES: Record<string, Json[]> = {
   ],
   nonEmptyString: ["", null, 1, true, [], {}],
 };
-
 export function singlePointCases(fixtureName: string, fixture: any): MutationCase[] {
   const cases: MutationCase[] = [];
   const state: string = pr(fixture).state;
@@ -55,9 +46,7 @@ export function singlePointCases(fixtureName: string, fixture: any): MutationCas
     mutate(raw);
     cases.push({ name: `${fixtureName}: ${name}`, raw, expect });
   };
-
   add("unmutated", () => {}, OK);
-
   for (const f of [
     "number",
     "state",
@@ -71,33 +60,25 @@ export function singlePointCases(fixtureName: string, fixture: any): MutationCas
   ]) {
     add(`delete ${f}`, (r) => delete pr(r)[f], MALFORMED);
   }
-
   for (const v of WRONG_TYPES.posint) add(`number = ${JSON.stringify(v)}`, (r) => (pr(r).number = v), MALFORMED);
   add("number names another PR", (r) => (pr(r).number = pr(r).number + 1), MALFORMED);
-
   for (const v of WRONG_TYPES.state) add(`state = ${JSON.stringify(v)}`, (r) => (pr(r).state = v), MALFORMED);
-
   for (const v of WRONG_TYPES.bool) add(`isDraft = ${JSON.stringify(v)}`, (r) => (pr(r).isDraft = v), MALFORMED);
   add("isDraft flipped", (r) => (pr(r).isDraft = !pr(r).isDraft), OK);
-
   for (const v of WRONG_TYPES.sha40) add(`headRefOid = ${JSON.stringify(v)}`, (r) => (pr(r).headRefOid = v), MALFORMED);
-
   for (const v of WRONG_TYPES.nonEmptyString) {
     add(`headRefName = ${JSON.stringify(v)}`, (r) => (pr(r).headRefName = v), MALFORMED);
     add(`baseRefName = ${JSON.stringify(v)}`, (r) => (pr(r).baseRefName = v), MALFORMED);
   }
   add("headRefName renamed", (r) => (pr(r).headRefName = "renamed/branch"), OK);
-
   add("headRepository = null", (r) => (pr(r).headRepository = null), open ? MALFORMED : OK);
   for (const v of [{}, { databaseId: 0 }, { databaseId: "1" }, { databaseId: null }, [], "x"] as Json[]) {
     add(`headRepository = ${JSON.stringify(v)}`, (r) => (pr(r).headRepository = v), MALFORMED);
   }
   add("headRepository extra key", (r) => (pr(r).headRepository.extra = 1), MALFORMED);
-
   for (const v of [null, {}, { databaseId: -5 }, { databaseId: 1.5 }, []] as Json[]) {
     add(`baseRepository = ${JSON.stringify(v)}`, (r) => (pr(r).baseRepository = v), MALFORMED);
   }
-
   for (const v of [
     null,
     {},
@@ -109,12 +90,10 @@ export function singlePointCases(fixtureName: string, fixture: any): MutationCas
   ] as Json[]) {
     add(`baseRef = ${JSON.stringify(v)}`, (r) => (pr(r).baseRef = v), open ? MALFORMED : OK);
   }
-
   add("extra pullRequest field", (r) => (pr(r).title = "x"), MALFORMED);
   add("extra repository field", (r) => (r.data.repository.name = "Hone"), MALFORMED);
   add("extra data field", (r) => (r.data.viewer = {}), MALFORMED);
   add("extra top-level field", (r) => (r.extensions = {}), MALFORMED);
-
   add("errors present", (r) => (r.errors = [{ message: "Something went wrong" }]), READ_FAILED);
   add("empty errors array", (r) => (r.errors = []), MALFORMED);
   add("pullRequest = null (not found)", (r) => (r.data.repository.pullRequest = null), READ_FAILED);
@@ -122,10 +101,8 @@ export function singlePointCases(fixtureName: string, fixture: any): MutationCas
   add("delete data", (r) => delete r.data, MALFORMED);
   add("data = null without errors", (r) => (r.data = null), MALFORMED);
   add("delete pullRequest", (r) => delete r.data.repository.pullRequest, MALFORMED);
-
   return cases;
 }
-
 export const ENVELOPE_CASES: MutationCase[] = [
   { name: "raw = null", raw: null, expect: MALFORMED },
   { name: "raw = array", raw: [], expect: MALFORMED },
@@ -133,7 +110,6 @@ export const ENVELOPE_CASES: MutationCase[] = [
   { name: "raw = number", raw: 1, expect: MALFORMED },
   { name: "errors only", raw: { errors: [{ message: "NOT_FOUND" }] }, expect: READ_FAILED },
 ];
-
 const RANDOM_VALUES: Json[] = [
   null,
   true,
@@ -153,14 +129,12 @@ const RANDOM_VALUES: Json[] = [
   { databaseId: 1 },
   { target: { oid: "6cdd830b0bcc5e3532016bc612bd0298db3533fb" } },
 ];
-
 function paths(x: any, prefix: (string | number)[] = []): (string | number)[][] {
   if (x === null || typeof x !== "object") return [prefix];
   const out: (string | number)[][] = [prefix];
   for (const k of Object.keys(x)) out.push(...paths(x[k], [...prefix, Array.isArray(x) ? Number(k) : k]));
   return out;
 }
-
 function setAt(root: any, path: (string | number)[], value: Json, del = false) {
   if (path.length === 0) return value;
   let o = root;
@@ -172,7 +146,6 @@ function setAt(root: any, path: (string | number)[], value: Json, del = false) {
   } else o[last as string] = value;
   return root;
 }
-
 export function randomMutation(fixture: any, rand: () => number): unknown {
   let raw: any = clone(fixture);
   const ops = 1 + Math.floor(rand() * 4);
@@ -192,10 +165,8 @@ export function randomMutation(fixture: any, rand: () => number): unknown {
   }
   return raw;
 }
-
 const SHA40 = /^[0-9a-f]{40}$/;
 const isPosInt = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
-
 export function keyViolation(raw: any, key: any, expectedNumber: number): string | null {
   const keys = ["prNumber", "state", "isDraft", "headSha", "headRef", "headRepoId", "baseRef", "baseRepoId", "baseSha"];
   if (!key || typeof key !== "object") return "key is not an object";

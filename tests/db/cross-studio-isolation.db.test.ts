@@ -9,12 +9,10 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let a: SeededStudio;
 let b: SeededStudio;
 let bSessionId: string;
 let bIncidentId: string;
-
 beforeAll(async () => {
   a = await seedStudio("iso-a");
   b = await seedStudio("iso-b");
@@ -36,11 +34,9 @@ beforeAll(async () => {
     );
   }
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("practitioner A sees their own studio (positive controls)", () => {
   it("reads own clients, sessions, session_blocks, incidents, audit events", async () => {
     await asUser(a.userId, async (q) => {
@@ -72,7 +68,6 @@ describe("practitioner A sees their own studio (positive controls)", () => {
     });
   });
 });
-
 describe("practitioner A cannot read studio B rows", () => {
   it("clients: zero rows even when filtering for B's studio directly", async () => {
     await asUser(a.userId, async (q) => {
@@ -87,7 +82,6 @@ describe("practitioner A cannot read studio B rows", () => {
       expect(byId.rowCount).toBe(0);
     });
   });
-
   it("sessions: zero rows", async () => {
     await asUser(a.userId, async (q) => {
       const rows = await q(
@@ -97,7 +91,6 @@ describe("practitioner A cannot read studio B rows", () => {
       expect(rows.rowCount).toBe(0);
     });
   });
-
   it("session_blocks: zero rows", async () => {
     await asUser(a.userId, async (q) => {
       const rows = await q(
@@ -107,7 +100,6 @@ describe("practitioner A cannot read studio B rows", () => {
       expect(rows.rowCount).toBe(0);
     });
   });
-
   it("record_keeping_exposure_incidents: zero rows", async () => {
     await asUser(a.userId, async (q) => {
       const rows = await q(
@@ -118,7 +110,6 @@ describe("practitioner A cannot read studio B rows", () => {
       expect(rows.rowCount).toBe(0);
     });
   });
-
   it("record_keeping_audit_events: zero rows", async () => {
     const groundTruth = await adminQuery(
       `select id from public.record_keeping_audit_events where studio_id = $1`,
@@ -134,20 +125,16 @@ describe("practitioner A cannot read studio B rows", () => {
     });
   });
 });
-
 describe("T4 appointments and appointment_audit cross-studio isolation", () => {
   const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
   let dayCursor = 0;
   const nextDayOffset = () => (dayCursor += 1);
-
   let serviceA: string;
   let serviceB: string;
   let apptA: string;
   let apptB: string;
   let auditA: string;
   let auditB: string;
-
   function insertApptSql(): string {
     return `insert into public.appointments
               (id, studio_id, practitioner_id, client_id, service_id, starts_at, ends_at,
@@ -158,7 +145,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
                     60, 'confirmed', $6)
             returning id`;
   }
-
   beforeAll(async () => {
     for (const s of [a, b]) {
       await adminQuery(`update public.studios set buffer_minutes = 0 where id = $1`, [
@@ -176,7 +162,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
     };
     serviceA = await mkService(a, "Iso Service A");
     serviceB = await mkService(b, "Iso Service B");
-
     const mkAppt = async (s: SeededStudio, serviceId: string) => {
       const r = await adminQuery(insertApptSql(), [
         s.studioId,
@@ -190,7 +175,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
     };
     apptA = await mkAppt(a, serviceA);
     apptB = await mkAppt(b, serviceB);
-
     const mkAudit = async (apptId: string) => {
       const r = await adminQuery(
         `insert into public.appointment_audit
@@ -204,7 +188,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
     auditA = await mkAudit(apptA);
     auditB = await mkAudit(apptB);
   });
-
   describe("T4.1 client_id must belong to the appointment's studio", () => {
     it("positive control: a fully same-studio appointment INSERTs successfully as service_role", async () => {
       const offset = nextDayOffset();
@@ -228,7 +211,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
       expect(seen.service_id).toBe(serviceA);
       expect(seen.practitioner_id).toBe(a.practitionerId);
     });
-
     it("negative control: studio A's studio_id with studio B's client_id is rejected 23503", async () => {
       const offset = nextDayOffset();
       await expect(
@@ -246,7 +228,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
       });
     });
   });
-
   describe("T4.2 service_id and practitioner_id must belong to the appointment's studio", () => {
     it("studio B's service_id on a studio A appointment is rejected 23503", async () => {
       const offset = nextDayOffset();
@@ -264,7 +245,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
         constraint: "appointments_service_same_studio_fk",
       });
     });
-
     it("studio B's practitioner_id on a studio A appointment is rejected 23503", async () => {
       const offset = nextDayOffset();
       await expect(
@@ -281,7 +261,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
         constraint: "appointments_practitioner_same_studio_fk",
       });
     });
-
     it("the three violations really do trip three DIFFERENT constraints", async () => {
       const observed: string[] = [];
       const forge = async (
@@ -306,11 +285,9 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
           observed.push(err.constraint ?? "(none reported)");
         }
       };
-
       await forge(a.practitionerId, b.clientId, serviceA);
       await forge(a.practitionerId, a.clientId, serviceB);
       await forge(b.practitionerId, a.clientId, serviceA);
-
       expect(observed).toHaveLength(3);
       expect(new Set(observed).size, `observed constraints: ${observed.join(", ")}`).toBe(3);
       expect([...observed].sort()).toEqual([
@@ -320,7 +297,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
       ]);
     });
   });
-
   describe("T4.3 appointments SELECT isolation", () => {
     it("positive control: a member of A can see A's appointment", async () => {
       await asUser(a.userId, async (q) => {
@@ -330,7 +306,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
         expect(own.rowCount).toBe(1);
       });
     });
-
     it("negative control: the same member sees zero of B's appointments", async () => {
       await asUser(a.userId, async (q) => {
         const byId = await q(`select id from public.appointments where id = $1`, [
@@ -344,7 +319,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
         expect(byStudio.rowCount).toBe(0);
       });
     });
-
     it("ground truth: B's appointment really does exist (the absence above is RLS, not a missing row)", async () => {
       const gt = await adminQuery(
         `select id from public.appointments where id = $1`,
@@ -353,7 +327,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
       expect(gt.rowCount).toBe(1);
     });
   });
-
   describe("T4.4 appointment_audit SELECT isolation", () => {
     it("positive control: a member of A can see the audit row of A's appointment", async () => {
       await asUser(a.userId, async (q) => {
@@ -364,7 +337,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
         expect(own.rowCount).toBe(1);
       });
     });
-
     it("negative control: the same member sees zero audit rows belonging to B's appointments", async () => {
       await asUser(a.userId, async (q) => {
         const byId = await q(
@@ -379,7 +351,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
         expect(byAppt.rowCount).toBe(0);
       });
     });
-
     it("ground truth: B's audit row really does exist", async () => {
       const gt = await adminQuery(
         `select id from public.appointment_audit where id = $1`,

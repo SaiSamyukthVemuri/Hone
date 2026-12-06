@@ -4,17 +4,14 @@ import { adminQuery, closePool, resolveLocalDbUrl, seedMember, seedStudio } from
 import { readStoredInstant, waitUntilBlocked } from "./helpers/waitlist-concurrency";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 afterAll(async () => {
   await closePool();
 });
-
 const TABLES = [
   "public.new_client_waitlist_entry_preferences",
   "public.new_client_waitlist_preference_grants",
   "public.studio_waitlist_admission_policy",
 ] as const;
-
 const COMMANDS = [
   "public.admit_new_client_waitlist_entry(uuid,uuid,uuid,uuid,date,date,smallint[],integer,integer,uuid)",
   "public.create_practitioner_waitlist_entry(uuid,uuid,text,text,text,text)",
@@ -27,12 +24,9 @@ const COMMANDS = [
   "public.claim_new_client_waitlist_entries_ordered(uuid,uuid,uuid[])",
   "public.service_is_bookable_by_new_client(boolean,text,text)",
 ] as const;
-
 let n = 0;
 const uniqueEmail = (label: string) => `${label}-${Date.now()}-${n++}@harness.local`;
-
 type Seeded = { studioId: string; userId: string };
-
 async function openRound(studio: Seeded, allowance: number): Promise<string> {
   const res = await adminQuery(
     `select * from public.open_new_client_waitlist_admission_round($1,$2,$3)`,
@@ -42,12 +36,10 @@ async function openRound(studio: Seeded, allowance: number): Promise<string> {
   expect(res.rows[0].round_id).not.toBeNull();
   return res.rows[0].round_id as string;
 }
-
 const MIGRATION_SQL = readFileSync(
   path.join(process.cwd(), "supabase", "migrations", "0193_waitlist_admission_authority.sql"),
   "utf8",
 );
-
 const CREATED_FUNCTIONS: readonly string[] = (() => {
   const re = /^create (?:or replace )?function public\.([a-z_]+)\s*\(/gm;
   const found = new Set<string>();
@@ -55,7 +47,6 @@ const CREATED_FUNCTIONS: readonly string[] = (() => {
   while ((m = re.exec(MIGRATION_SQL)) !== null) found.add(m[1]!);
   return [...found].sort();
 })();
-
 const GRANTED_IN_MIGRATION = (() => {
   const re = /grant execute on function (public\.[a-z_]+)\(([^)]*)\) to service_role;/g;
   const found: string[] = [];
@@ -69,7 +60,6 @@ const GRANTED_IN_MIGRATION = (() => {
       : sig,
   );
 })();
-
 type LiveFunction = {
   oid: number;
   signature: string;
@@ -79,7 +69,6 @@ type LiveFunction = {
   svc: boolean;
   acl: string;
 };
-
 async function liveFunctionsFor(name: string): Promise<LiveFunction[]> {
   const res = await adminQuery(
     `select p.oid                                            as oid,
@@ -104,7 +93,6 @@ async function liveFunctionsFor(name: string): Promise<LiveFunction[]> {
     acl: String(r.acl),
   }));
 }
-
 describe("the live privilege frontier is derived from 0193's functions", () => {
   it("finds the migration's function definitions at all", () => {
     expect(CREATED_FUNCTIONS.length).toBeGreaterThanOrEqual(10);
@@ -112,7 +100,6 @@ describe("the live privilege frontier is derived from 0193's functions", () => {
     expect(CREATED_FUNCTIONS).toContain("new_client_waitlist_entries_server_timestamps");
     expect(CREATED_FUNCTIONS.length).toBeGreaterThan(GRANTED_IN_MIGRATION.length);
   });
-
   it("every function 0193 creates exists in PostgreSQL and is disposed by class", async () => {
     const seen: string[] = [];
     for (const name of CREATED_FUNCTIONS) {
@@ -120,13 +107,10 @@ describe("the live privilege frontier is derived from 0193's functions", () => {
       expect(live.length, `0193 creates ${name} but PostgreSQL has no such function`).toBeGreaterThan(0);
       for (const fn of live) {
         seen.push(fn.signature);
-
         expect(fn.acl, `${fn.signature} must carry an explicit ACL`).not.toBe("(default)");
         expect(fn.acl, `${fn.signature} must not grant PUBLIC`).not.toMatch(/(^|,)=X/);
-
         expect(fn.anon, `anon must not execute ${fn.signature}`).toBe(false);
         expect(fn.auth, `authenticated must not execute ${fn.signature}`).toBe(false);
-
         if (fn.isTrigger) {
           expect(fn.svc, `service_role must not execute trigger function ${fn.signature}`).toBe(false);
         } else {
@@ -136,7 +120,6 @@ describe("the live privilege frontier is derived from 0193's functions", () => {
     }
     expect(seen.length).toBeGreaterThanOrEqual(CREATED_FUNCTIONS.length);
   });
-
   it("the commands PostgreSQL lets service_role run are exactly the ones 0193 grants", async () => {
     const liveCommands = new Map<number, string>();
     for (const name of CREATED_FUNCTIONS) {
@@ -144,7 +127,6 @@ describe("the live privilege frontier is derived from 0193's functions", () => {
         if (!fn.isTrigger) liveCommands.set(fn.oid, fn.signature);
       }
     }
-
     const grantedOids = new Map<number, string>();
     for (const sig of GRANTED_IN_MIGRATION) {
       const res = await adminQuery(
@@ -153,13 +135,11 @@ describe("the live privilege frontier is derived from 0193's functions", () => {
       );
       grantedOids.set(Number(res.rows[0].oid), res.rows[0].signature as string);
     }
-
     expect(
       [...liveCommands.values()].sort(),
       "the live command set and the granted set must agree",
     ).toEqual([...grantedOids.values()].sort());
   });
-
   it("every command the migration grants is in this file's live-ACL matrix", () => {
     const asserted = [...COMMANDS].map((c) => c.replace(/\s+/g, "")).sort();
     expect(asserted, "a granted command missing here is a command nothing proves").toEqual(
@@ -167,7 +147,6 @@ describe("the live privilege frontier is derived from 0193's functions", () => {
     );
   });
 });
-
 describe("privileges are what the migration wrote, not what Supabase defaults gave", () => {
   it.each(TABLES)("anon holds nothing at all on %s", async (table) => {
     const res = await adminQuery(
@@ -179,7 +158,6 @@ describe("privileges are what the migration wrote, not what Supabase defaults ga
     );
     expect(res.rows[0]).toEqual({ sel: false, ins: false, upd: false, del: false });
   });
-
   it.each(TABLES)("authenticated may read %s by column, never whole-table, never write", async (table) => {
     const res = await adminQuery(
       `select has_table_privilege('authenticated',$1,'select') as whole,
@@ -197,7 +175,6 @@ describe("privileges are what the migration wrote, not what Supabase defaults ga
       del: false,
     });
   });
-
   it.each(TABLES)("service_role holds NO privilege on %s — only on the commands", async (table) => {
     for (const priv of ["select", "insert", "update", "delete"]) {
       const res = await adminQuery(`select has_table_privilege('service_role',$1,$2) as ok`, [
@@ -207,7 +184,6 @@ describe("privileges are what the migration wrote, not what Supabase defaults ga
       expect(res.rows[0].ok, `service_role must not hold ${priv} on ${table}`).toBe(false);
     }
   });
-
   it("hides token_hash from authenticated while leaving the rest readable", async () => {
     const res = await adminQuery(
       `select has_column_privilege('authenticated','public.new_client_waitlist_preference_grants','token_hash','select') as hash,
@@ -215,7 +191,6 @@ describe("privileges are what the migration wrote, not what Supabase defaults ga
     );
     expect(res.rows[0]).toEqual({ hash: false, expires: true });
   });
-
   it.each(COMMANDS)("no browser role may execute %s", async (fn) => {
     const res = await adminQuery(
       `select has_function_privilege('anon',$1,'execute') as anon,
@@ -226,25 +201,21 @@ describe("privileges are what the migration wrote, not what Supabase defaults ga
     expect(res.rows[0]).toEqual({ anon: false, auth: false, svc: true });
   });
 });
-
 describe("admission policy is owner-only", () => {
   it("refuses an ordinary member and writes nothing", async () => {
     const studio = await seedStudio("admit-member");
     const member = await seedMember(studio, "admit-plain");
-
     const res = await adminQuery(
       `select public.set_studio_waitlist_admission_policy($1,$2,$3::jsonb,$4,$5) as r`,
       [studio.studioId, member.userId, JSON.stringify({ weights: {} }), 3, 10],
     );
     expect(res.rows[0].r).toBe("not_owner");
-
     const rows = await adminQuery(
       `select count(*)::int as n from public.studio_waitlist_admission_policy where studio_id = $1`,
       [studio.studioId],
     );
     expect(rows.rows[0].n).toBe(0);
   });
-
   it("refuses an owner of a DIFFERENT studio", async () => {
     const a = await seedStudio("admit-a");
     const b = await seedStudio("admit-b");
@@ -254,7 +225,6 @@ describe("admission policy is owner-only", () => {
     );
     expect(res.rows[0].r).toBe("not_a_member");
   });
-
   it("accepts the studio's own owner", async () => {
     const studio = await seedStudio("admit-owner");
     const res = await adminQuery(
@@ -264,7 +234,6 @@ describe("admission policy is owner-only", () => {
     expect(res.rows[0].r).toBe("set");
   });
 });
-
 describe("entry origin and provenance", () => {
   it("records a practitioner-created entry with its creator", async () => {
     const studio = await seedStudio("admit-manual");
@@ -273,7 +242,6 @@ describe("entry origin and provenance", () => {
       [studio.studioId, studio.userId, "Walk In", uniqueEmail("walkin"), "555", "weekdays"],
     );
     expect(res.rows[0].result).toBe("created");
-
     const row = await adminQuery(
       `select e.source, e.joined_at_provenance,
               e.created_by_practitioner_id is not null as has_creator,
@@ -291,7 +259,6 @@ describe("entry origin and provenance", () => {
       pref_source: "practitioner",
     });
   });
-
   it("preserves an imported join date instead of stamping today", async () => {
     const studio = await seedStudio("admit-legacy");
     const past = new Date(Date.now() - 240 * 86_400_000);
@@ -300,7 +267,6 @@ describe("entry origin and provenance", () => {
       [studio.studioId, studio.userId, "Legacy Person", uniqueEmail("legacy"), past, "operator_supplied"],
     );
     expect(res.rows[0].result).toBe("imported");
-
     const row = await adminQuery(
       `select joined_at, joined_at_provenance from public.new_client_waitlist_entries where id = $1`,
       [res.rows[0].entry_id],
@@ -308,7 +274,6 @@ describe("entry origin and provenance", () => {
     expect(new Date(row.rows[0].joined_at).toISOString()).toBe(past.toISOString());
     expect(row.rows[0].joined_at_provenance).toBe("operator_supplied");
   });
-
   it("still forces joined_at for the public path", async () => {
     const studio = await seedStudio("admit-public");
     const email = uniqueEmail("public");
@@ -324,7 +289,6 @@ describe("entry origin and provenance", () => {
     );
     expect(row.rows[0].fresh).toBe(true);
   });
-
   it.each([
     ["form", "invalid_provenance"],
     [null, "invalid_provenance"],
@@ -336,7 +300,6 @@ describe("entry origin and provenance", () => {
     );
     expect(res.rows[0].result).toBe(expected);
   });
-
   it("has no defaulting path for a missing or future join date", async () => {
     const studio = await seedStudio("admit-date");
     const missing = await adminQuery(
@@ -344,14 +307,12 @@ describe("entry origin and provenance", () => {
       [studio.studioId, studio.userId, "X", uniqueEmail("nodate")],
     );
     expect(missing.rows[0].result).toBe("joined_at_required");
-
     const future = await adminQuery(
       `select ri.result from public.import_legacy_waitlist_entry($1,$2,$3,$4,now() + interval '2 days','operator_supplied',null) ri`,
       [studio.studioId, studio.userId, "X", uniqueEmail("future")],
     );
     expect(future.rows[0].result).toBe("joined_at_in_future");
   });
-
   it("stamps an UNKNOWN-provenance import with the server clock, not the caller's date", async () => {
     const studio = await seedStudio("unknown-clock");
     const ancient = new Date(Date.now() - 5 * 365 * 86_400_000);
@@ -360,7 +321,6 @@ describe("entry origin and provenance", () => {
       [studio.studioId, studio.userId, uniqueEmail("forged"), ancient],
     );
     expect(res.rows[0].result).toBe("imported");
-
     const row = await adminQuery(
       `select joined_at, joined_at_provenance,
               joined_at > now() - interval '5 minutes' as stamped_now
@@ -371,7 +331,6 @@ describe("entry origin and provenance", () => {
     expect(row.rows[0].stamped_now, "unknown imports anchor at import time").toBe(true);
     expect(row.rows[0].joined_at_provenance).toBe("unknown");
   });
-
   it("an unknown import cannot jump a genuinely older waiting entry", async () => {
     const studio = await seedStudio("unknown-noqueue");
     const real = await adminQuery(
@@ -379,12 +338,10 @@ describe("entry origin and provenance", () => {
       [studio.studioId, studio.userId, uniqueEmail("real"), new Date(Date.now() - 86_400_000)],
     );
     expect(real.rows[0].result).toBe("imported");
-
     await adminQuery(
       `select * from public.import_legacy_waitlist_entry($1,$2,'Forged',$3,$4,'unknown',null)`,
       [studio.studioId, studio.userId, uniqueEmail("forged2"), new Date(Date.now() - 5 * 365 * 86_400_000)],
     );
-
     const order = await adminQuery(
       `select name from public.new_client_waitlist_entries
         where studio_id = $1 and status = 'waiting' order by joined_at, id`,
@@ -392,7 +349,6 @@ describe("entry origin and provenance", () => {
     );
     expect(order.rows.map((r: { name: string }) => r.name)).toEqual(["Real", "Forged"]);
   });
-
   it("keeps operator_supplied dates authoritative and still validated", async () => {
     const studio = await seedStudio("operator-unchanged");
     const asserted = new Date(Date.now() - 200 * 86_400_000);
@@ -405,20 +361,17 @@ describe("entry origin and provenance", () => {
       [ok.rows[0].entry_id],
     );
     expect(new Date(kept.rows[0].joined_at).toISOString()).toBe(asserted.toISOString());
-
     const missing = await adminQuery(
       `select ri.result from public.import_legacy_waitlist_entry($1,$2,'X',$3,null,'operator_supplied',null) ri`,
       [studio.studioId, studio.userId, uniqueEmail("missing")],
     );
     expect(missing.rows[0].result).toBe("joined_at_required");
-
     const future = await adminQuery(
       `select ri.result from public.import_legacy_waitlist_entry($1,$2,'X',$3,now() + interval '2 days','operator_supplied',null) ri`,
       [studio.studioId, studio.userId, uniqueEmail("future")],
     );
     expect(future.rows[0].result).toBe("joined_at_in_future");
   });
-
   it("still refuses a nameless legacy row — name stays required", async () => {
     const studio = await seedStudio("admit-noname");
     const res = await adminQuery(
@@ -428,7 +381,6 @@ describe("entry origin and provenance", () => {
     expect(res.rows[0].result).toBe("invalid_input");
   });
 });
-
 describe("the database refuses an incoherent row regardless of which command wrote it", () => {
   async function codeOf(sql: string, params: unknown[]): Promise<string> {
     try {
@@ -438,7 +390,6 @@ describe("the database refuses an incoherent row regardless of which command wro
       return (e as { code?: string }).code ?? "UNKNOWN";
     }
   }
-
   it("rejects an operator-originated entry with no creator", async () => {
     const studio = await seedStudio("admit-chk1");
     expect(
@@ -449,7 +400,6 @@ describe("the database refuses an incoherent row regardless of which command wro
       ),
     ).toBe("23514");
   });
-
   it("rejects a confirmation that predates the value it confirms", async () => {
     const studio = await seedStudio("admit-chk2");
     const entry = await adminQuery(
@@ -465,7 +415,6 @@ describe("the database refuses an incoherent row regardless of which command wro
       ),
     ).toBe("23514");
   });
-
   it("rejects a token-authenticated answer attributed to a practitioner", async () => {
     const studio = await seedStudio("admit-chk3");
     const entry = await adminQuery(
@@ -482,7 +431,6 @@ describe("the database refuses an incoherent row regardless of which command wro
     ).toBe("23514");
   });
 });
-
 describe("the prospect's token moves their preference and nothing else", () => {
   async function seedEntry(label: string) {
     const studio = await seedStudio(label);
@@ -492,7 +440,6 @@ describe("the prospect's token moves their preference and nothing else", () => {
     );
     return { studio, entryId: entry.rows[0].entry_id as string };
   }
-
   it("permits only one live grant per entry", async () => {
     const { studio, entryId } = await seedEntry("admit-tok1");
     const first = await adminQuery(
@@ -501,14 +448,12 @@ describe("the prospect's token moves their preference and nothing else", () => {
     );
     expect(first.rows[0].result).toBe("issued");
     expect(first.rows[0].raw_token).toMatch(/^[a-f0-9]{64}$/);
-
     const second = await adminQuery(
       `select gi.result from public.issue_waitlist_preference_grant($1,$2,$3,24) gi`,
       [studio.studioId, entryId, studio.userId],
     );
     expect(second.rows[0].result).toBe("grant_already_live");
   });
-
   it("records the answer without touching lifecycle state", async () => {
     const { studio, entryId } = await seedEntry("admit-tok2");
     const grant = await adminQuery(
@@ -520,13 +465,11 @@ describe("the prospect's token moves their preference and nothing else", () => {
          from public.new_client_waitlist_entries where id = $1`,
       [entryId],
     );
-
     const redeemed = await adminQuery(`select public.redeem_waitlist_preference_grant($1,$2) as r`, [
       grant.rows[0].raw_token,
       "weekends",
     ]);
     expect(redeemed.rows[0].r).toBe("accepted");
-
     const pref = await adminQuery(
       `select preference, source, recorded_by_practitioner_id
          from public.new_client_waitlist_entry_preferences where entry_id = $1`,
@@ -537,7 +480,6 @@ describe("the prospect's token moves their preference and nothing else", () => {
       source: "prospect_link",
       recorded_by_practitioner_id: null,
     });
-
     const after = await adminQuery(
       `select status, claimed_at, claimed_by_practitioner_id, invited_at, joined_at
          from public.new_client_waitlist_entries where id = $1`,
@@ -545,7 +487,6 @@ describe("the prospect's token moves their preference and nothing else", () => {
     );
     expect(after.rows[0]).toEqual(before.rows[0]);
   });
-
   it("answers every failure mode with the identical refusal", async () => {
     const { studio, entryId } = await seedEntry("admit-tok3");
     const grant = await adminQuery(
@@ -554,7 +495,6 @@ describe("the prospect's token moves their preference and nothing else", () => {
     );
     const token = grant.rows[0].raw_token as string;
     await adminQuery(`select public.redeem_waitlist_preference_grant($1,'both') as r`, [token]);
-
     for (const candidate of [token, "a".repeat(64), "not-a-token"]) {
       const res = await adminQuery(`select public.redeem_waitlist_preference_grant($1,'both') as r`, [
         candidate,
@@ -562,7 +502,6 @@ describe("the prospect's token moves their preference and nothing else", () => {
       expect(res.rows[0].r).toBe("refused");
     }
   });
-
   it("stops honouring a revoked link", async () => {
     const { studio, entryId } = await seedEntry("admit-tok4");
     const grant = await adminQuery(
@@ -574,14 +513,12 @@ describe("the prospect's token moves their preference and nothing else", () => {
       [studio.studioId, entryId, studio.userId],
     );
     expect(revoked.rows[0].r).toBe("revoked");
-
     const res = await adminQuery(`select public.redeem_waitlist_preference_grant($1,'both') as r`, [
       grant.rows[0].raw_token,
     ]);
     expect(res.rows[0].r).toBe("refused");
   });
 });
-
 describe("the confirmation rule keeps two timestamps meaningful", () => {
   it("moves only confirmed_at when the answer is unchanged, and both when it changes", async () => {
     const studio = await seedStudio("admit-conf");
@@ -594,7 +531,6 @@ describe("the confirmation rule keeps two timestamps meaningful", () => {
       `select stated_at from public.new_client_waitlist_entry_preferences where entry_id = $1`,
       [entryId],
     );
-
     const same = await adminQuery(
       `select public.set_waitlist_entry_availability($1,$2,$3,'weekdays') as r`,
       [studio.studioId, entryId, studio.userId],
@@ -609,7 +545,6 @@ describe("the confirmation rule keeps two timestamps meaningful", () => {
       new Date(seeded.rows[0].stated_at).toISOString(),
     );
     expect(held.rows[0].refreshed).toBe(true);
-
     const changed = await adminQuery(
       `select public.set_waitlist_entry_availability($1,$2,$3,'both') as r`,
       [studio.studioId, entryId, studio.userId],
@@ -622,7 +557,6 @@ describe("the confirmation rule keeps two timestamps meaningful", () => {
     );
     expect(reseeded.rows[0].reseeded).toBe(true);
   });
-
   it("refuses a member recording availability", async () => {
     const studio = await seedStudio("admit-conf-mem");
     const member = await seedMember(studio, "conf-plain");
@@ -637,7 +571,6 @@ describe("the confirmation rule keeps two timestamps meaningful", () => {
     expect(res.rows[0].r).toBe("not_owner");
   });
 });
-
 describe("the ordered claim", () => {
   it("claims in the order the caller supplied", async () => {
     const studio = await seedStudio("admit-claim");
@@ -655,14 +588,12 @@ describe("the ordered claim", () => {
       [studio.studioId, studio.userId, order],
     );
     expect(res.rows.map((r: { entry_id: string }) => r.entry_id)).toEqual(order);
-
     const untouched = await adminQuery(
       `select status from public.new_client_waitlist_entries where id = $1`,
       [ids[1]],
     );
     expect(untouched.rows[0].status).toBe("waiting");
   });
-
   it("shares ONE decision instant across every row it wins", async () => {
     const studio = await seedStudio("admit-instant");
     const ids: string[] = [];
@@ -683,7 +614,6 @@ describe("the ordered claim", () => {
     );
     expect(stamps.rows[0].n).toBe(1);
   });
-
   it("lets a configured ceiling only tighten the bound", async () => {
     const studio = await seedStudio("admit-cap");
     await adminQuery(
@@ -696,7 +626,6 @@ describe("the ordered claim", () => {
     );
     expect(res.rows[0].result).toBe("exceeds_batch_max");
   });
-
   it("refuses a member", async () => {
     const studio = await seedStudio("admit-claim-mem");
     const member = await seedMember(studio, "claim-plain");
@@ -707,7 +636,6 @@ describe("the ordered claim", () => {
     expect(res.rows[0].result).toBe("not_owner");
   });
 });
-
 describe("the ranked claim bounds EVERY element, not the first dimension", () => {
   async function seedCohort(label: string, n: number) {
     const studio = await seedStudio(label);
@@ -722,7 +650,6 @@ describe("the ranked claim bounds EVERY element, not the first dimension", () =>
     return { studio, ids };
   }
   const pad = (n: number) => Array.from({ length: n }, () => crypto.randomUUID());
-
   it("THE PREMISE: array_length sees the first dimension, unnest sees them all", async () => {
     const r = await adminQuery(
       `select array_length(a,1) as dim1, cardinality(a) as total,
@@ -734,7 +661,6 @@ describe("the ranked claim bounds EVERY element, not the first dimension", () =>
     expect(Number(r.rows[0].total)).toBe(4);
     expect(Number(r.rows[0].unnested)).toBe(4);
   });
-
   it("accepts a flat batch of 1", async () => {
     const { studio, ids } = await seedCohort("rc-flat1", 1);
     const res = await adminQuery(
@@ -743,7 +669,6 @@ describe("the ranked claim bounds EVERY element, not the first dimension", () =>
     );
     expect(res.rows.map((r: { result: string }) => r.result)).toEqual(["claimed"]);
   });
-
   it("accepts a flat batch of exactly 100, and refuses 101", async () => {
     const { studio, ids } = await seedCohort("rc-flat100", 1);
     const hundred = [...ids, ...pad(99)];
@@ -753,7 +678,6 @@ describe("the ranked claim bounds EVERY element, not the first dimension", () =>
     );
     expect(ok.rows.map((r: { result: string }) => r.result)).toEqual(["claimed"]);
     expect(ok.rows[0].entry_id).toBe(ids[0]);
-
     const { studio: s2, ids: ids2 } = await seedCohort("rc-flat101", 1);
     const overflow = [...ids2, ...pad(100)];
     const bad = await adminQuery(
@@ -767,7 +691,6 @@ describe("the ranked claim bounds EVERY element, not the first dimension", () =>
     );
     expect(still.rows[0].status, "a refused batch claims nobody").toBe("waiting");
   });
-
   it("refuses a 2 x 100 matrix and claims NOBODY", async () => {
     const { studio, ids } = await seedCohort("rc-matrix", 4);
     const rowA = [...ids.slice(0, 2), ...pad(98)];
@@ -777,7 +700,6 @@ describe("the ranked claim bounds EVERY element, not the first dimension", () =>
       [studio.studioId, studio.userId, rowA, rowB],
     );
     expect(res.rows[0].result).toBe("invalid_input");
-
     const rows = await adminQuery(
       `select count(*)::int as n from public.new_client_waitlist_entries
         where id = any($1::uuid[]) and status <> 'waiting'`,
@@ -785,7 +707,6 @@ describe("the ranked claim bounds EVERY element, not the first dimension", () =>
     );
     expect(rows.rows[0].n, "not one entry may be claimed out of a matrix").toBe(0);
   });
-
   it("refuses a SMALL matrix too — the shape is the defect, not the size", async () => {
     const { studio, ids } = await seedCohort("rc-matrix-small", 4);
     const res = await adminQuery(
@@ -801,7 +722,6 @@ describe("the ranked claim bounds EVERY element, not the first dimension", () =>
     );
     expect(rows.rows[0].n).toBe(0);
   });
-
   it("keeps NULL and empty answering invalid_count, not the shape refusal", async () => {
     const studio = await seedStudio("rc-empty");
     for (const expr of ["null::uuid[]", "'{}'::uuid[]"]) {
@@ -812,7 +732,6 @@ describe("the ranked claim bounds EVERY element, not the first dimension", () =>
       expect(res.rows[0].result, `${expr} must still be invalid_count`).toBe("invalid_count");
     }
   });
-
   it("measures invite_batch_max against the element count", async () => {
     const { studio, ids } = await seedCohort("rc-cap", 3);
     await adminQuery(
@@ -837,7 +756,6 @@ describe("the ranked claim bounds EVERY element, not the first dimension", () =>
     );
     expect(rows.rows[0].n).toBe(0);
   });
-
   it("still returns a valid flat batch in the caller's ranking order", async () => {
     const { studio, ids } = await seedCohort("rc-order", 3);
     const order = [ids[2], ids[0], ids[1]];
@@ -847,7 +765,6 @@ describe("the ranked claim bounds EVERY element, not the first dimension", () =>
     );
     expect(res.rows.map((r: { entry_id: string }) => r.entry_id)).toEqual(order);
   });
-
   it("still collapses a duplicated id to ONE claim", async () => {
     const { studio, ids } = await seedCohort("rc-dup", 1);
     const res = await adminQuery(
@@ -857,7 +774,6 @@ describe("the ranked claim bounds EVERY element, not the first dimension", () =>
     expect(res.rows.map((r: { entry_id: string }) => r.entry_id)).toEqual([ids[0]]);
   });
 });
-
 describe("the operator path obeys the terminal rule too", () => {
   async function seedEntry(label: string) {
     const studio = await seedStudio(label);
@@ -867,7 +783,6 @@ describe("the operator path obeys the terminal rule too", () => {
     );
     return { studio, entryId: entry.rows[0].entry_id as string };
   }
-
   async function advance(
     studio: { studioId: string; userId: string },
     entryId: string,
@@ -915,9 +830,7 @@ describe("the operator path obeys the terminal rule too", () => {
       [entryId, client.rows[0].id],
     );
   }
-
   const SET = `select public.set_waitlist_entry_availability($1,$2,$3,$4) as r`;
-
   it("a WAITING entry still states, confirms and changes", async () => {
     const { studio, entryId } = await seedEntry("avail-waiting");
     const stated = await adminQuery(SET, [studio.studioId, entryId, studio.userId, "weekdays"]);
@@ -927,7 +840,6 @@ describe("the operator path obeys the terminal rule too", () => {
     const changed = await adminQuery(SET, [studio.studioId, entryId, studio.userId, "weekends"]);
     expect(changed.rows[0].r).toBe("changed");
   });
-
   it("CLAIMED, INVITED, EXPIRED and RELEASED are all still allowed", async () => {
     for (const status of ["claimed", "invited", "expired", "released"] as const) {
       const { studio, entryId } = await seedEntry(`avail-${status}`);
@@ -937,12 +849,10 @@ describe("the operator path obeys the terminal rule too", () => {
         [entryId],
       );
       expect(reached.rows[0].status, `the fixture must genuinely be ${status}`).toBe(status);
-
       const res = await adminQuery(SET, [studio.studioId, entryId, studio.userId, "both"]);
       expect(res.rows[0].r, `${status} is still on the list`).toBe("stated");
     }
   });
-
   it("REMOVED and CONVERTED are refused, and the stored answer is byte-identical", async () => {
     for (const status of ["removed", "converted"] as const) {
       const { studio, entryId } = await seedEntry(`avail-terminal-${status}`);
@@ -952,7 +862,6 @@ describe("the operator path obeys the terminal rule too", () => {
            from public.new_client_waitlist_entry_preferences where entry_id = $1`,
         [entryId],
       );
-
       if (status === "removed") {
         const r = await adminQuery(
           `select public.remove_new_client_waitlist_entry($1,$2,$3) as r`,
@@ -962,10 +871,8 @@ describe("the operator path obeys the terminal rule too", () => {
       } else {
         await advance(studio, entryId, "converted");
       }
-
       const res = await adminQuery(SET, [studio.studioId, entryId, studio.userId, "weekends"]);
       expect(res.rows[0].r, `${status} must not accept an availability write`).toBe("entry_closed");
-
       const after = await adminQuery(
         `select preference, stated_at, confirmed_at, source, recorded_by_practitioner_id
            from public.new_client_waitlist_entry_preferences where entry_id = $1`,
@@ -974,7 +881,6 @@ describe("the operator path obeys the terminal rule too", () => {
       expect(after.rows[0], "not one column may move").toEqual(before.rows[0]);
     }
   });
-
   it("creates NO preference row when the entry is already closed", async () => {
     const { studio, entryId } = await seedEntry("avail-terminal-insert");
     await adminQuery(`select public.remove_new_client_waitlist_entry($1,$2,$3) as r`, [
@@ -990,7 +896,6 @@ describe("the operator path obeys the terminal rule too", () => {
     );
     expect(rows.rows[0].n).toBe(0);
   });
-
   it("a stale setter that waited behind the removal is refused once it gets the lock", async () => {
     const { studio, entryId } = await seedEntry("avail-race");
     await adminQuery(SET, [studio.studioId, entryId, studio.userId, "weekdays"]);
@@ -999,36 +904,29 @@ describe("the operator path obeys the terminal rule too", () => {
         where entry_id = $1`,
       [entryId],
     );
-
     const remover = new Client({ connectionString: resolveLocalDbUrl() });
     const setter = new Client({ connectionString: resolveLocalDbUrl() });
     await remover.connect();
     await setter.connect();
     try {
       const setterPid = (await setter.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
-
       await remover.query("begin");
       const removed = await remover.query(
         `select public.remove_new_client_waitlist_entry($1,$2,$3) as r`,
         [studio.studioId, entryId, studio.userId],
       );
       expect(removed.rows[0].r).toBe("removed");
-
       const pending = setter
         .query(SET, [studio.studioId, entryId, studio.userId, "weekends"])
         .then((r) => ({ ok: true as const, v: r.rows[0].r as string }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-
       const waiting = await waitUntilBlocked(setterPid);
       expect(waiting, "the setter must be blocked on the entry lock").not.toBeNull();
-
       await remover.query("commit");
-
       const result = await pending;
       expect(result.ok).toBe(true);
       expect(result.ok && result.v, "the post-lock read must see the committed removal")
         .toBe("entry_closed");
-
       const after = await adminQuery(
         `select preference, stated_at, confirmed_at from public.new_client_waitlist_entry_preferences
           where entry_id = $1`,
@@ -1040,7 +938,6 @@ describe("the operator path obeys the terminal rule too", () => {
       await setter.end();
     }
   });
-
   it("a cross-studio entry still fails closed as entry_not_found", async () => {
     const mine = await seedEntry("avail-cross-mine");
     const theirs = await seedEntry("avail-cross-theirs");
@@ -1051,7 +948,6 @@ describe("the operator path obeys the terminal rule too", () => {
       "both",
     ]);
     expect(res.rows[0].r).toBe("entry_not_found");
-
     await adminQuery(`select public.remove_new_client_waitlist_entry($1,$2,$3) as r`, [
       theirs.studio.studioId,
       theirs.entryId,
@@ -1068,7 +964,6 @@ describe("the operator path obeys the terminal rule too", () => {
     );
   });
 });
-
 describe("an expired preference link does not strand the entry", () => {
   async function seedWithGrant(label: string) {
     const studio = await seedStudio(label);
@@ -1084,7 +979,6 @@ describe("an expired preference link does not strand the entry", () => {
     expect(grant.rows[0].result).toBe("issued");
     return { studio, entryId, token: grant.rows[0].raw_token as string };
   }
-
   async function expire(entryId: string): Promise<void> {
     await adminQuery(
       `update public.new_client_waitlist_preference_grants
@@ -1094,18 +988,15 @@ describe("an expired preference link does not strand the entry", () => {
       [entryId],
     );
   }
-
   it("refuses to redeem an expired link", async () => {
     const { entryId, token } = await seedWithGrant("expired-redeem");
     await expire(entryId);
     const res = await adminQuery(`select public.redeem_waitlist_preference_grant($1,'both') as r`, [token]);
     expect(res.rows[0].r).toBe("refused");
   });
-
   it("issues a replacement after expiry, with no separate revoke step", async () => {
     const { studio, entryId } = await seedWithGrant("expired-reissue");
     await expire(entryId);
-
     const again = await adminQuery(
       `select * from public.issue_waitlist_preference_grant($1,$2,$3,24)`,
       [studio.studioId, entryId, studio.userId],
@@ -1113,7 +1004,6 @@ describe("an expired preference link does not strand the entry", () => {
     expect(again.rows[0].result).toBe("issued");
     expect(again.rows[0].raw_token).toMatch(/^[a-f0-9]{64}$/);
   });
-
   it("retires the expired grant rather than leaving two unresolved rows", async () => {
     const { studio, entryId } = await seedWithGrant("expired-retire");
     await expire(entryId);
@@ -1128,7 +1018,6 @@ describe("an expired preference link does not strand the entry", () => {
     );
     expect(rows.rows[0]).toEqual({ retired: 1, live: 1 });
   });
-
   it("allows a replacement once the grant has been REDEEMED", async () => {
     const { studio, entryId, token } = await seedWithGrant("expired-after-redeem");
     const used = await adminQuery(`select public.redeem_waitlist_preference_grant($1,'both') as r`, [token]);
@@ -1139,7 +1028,6 @@ describe("an expired preference link does not strand the entry", () => {
     );
     expect(again.rows[0].result).toBe("issued");
   });
-
   it("allows a replacement once the grant has been REVOKED", async () => {
     const { studio, entryId } = await seedWithGrant("expired-after-revoke");
     await adminQuery(`select public.revoke_waitlist_preference_grant($1,$2,$3) as r`, [
@@ -1151,18 +1039,15 @@ describe("an expired preference link does not strand the entry", () => {
     );
     expect(again.rows[0].result).toBe("issued");
   });
-
   it("two concurrent replacement issuers yield at most ONE new live grant", async () => {
     const { studio, entryId } = await seedWithGrant("expired-concurrent");
     await expire(entryId);
-
     const both = await Promise.allSettled([
       adminQuery(`select gi.result from public.issue_waitlist_preference_grant($1,$2,$3,24) gi`,
         [studio.studioId, entryId, studio.userId]),
       adminQuery(`select gi.result from public.issue_waitlist_preference_grant($1,$2,$3,24) gi`,
         [studio.studioId, entryId, studio.userId]),
     ]);
-
     for (const r of both) {
       expect(r.status, "a concurrent issuer raised instead of returning a code").toBe("fulfilled");
     }
@@ -1171,7 +1056,6 @@ describe("an expired preference link does not strand the entry", () => {
       .sort();
     expect(results.filter((r) => r === "issued")).toHaveLength(1);
     expect(results.filter((r) => r === "grant_already_live")).toHaveLength(1);
-
     const live = await adminQuery(
       `select count(*)::int as n from public.new_client_waitlist_preference_grants
         where entry_id = $1 and redeemed_at is null and revoked_at is null`,
@@ -1179,7 +1063,6 @@ describe("an expired preference link does not strand the entry", () => {
     );
     expect(live.rows[0].n).toBe(1);
   });
-
   it("still refuses a SECOND live link while one is genuinely live", async () => {
     const { studio, entryId } = await seedWithGrant("expired-still-guarded");
     const second = await adminQuery(
@@ -1189,7 +1072,6 @@ describe("an expired preference link does not strand the entry", () => {
     expect(second.rows[0].result).toBe("grant_already_live");
   });
 });
-
 describe("creating the FIRST preference row is serialised", () => {
   async function seedEntry(label: string) {
     const studio = await seedStudio(label);
@@ -1199,14 +1081,12 @@ describe("creating the FIRST preference row is serialised", () => {
     );
     return { studio, entryId: entry.rows[0].entry_id as string };
   }
-
   async function connect(): Promise<{ client: Client; pid: number }> {
     const client = new Client({ connectionString: resolveLocalDbUrl() });
     await client.connect();
     const pid = (await client.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
     return { client, pid };
   }
-
   it("two operators cannot both create it: the second BLOCKS, then returns a code", async () => {
     const { studio, entryId } = await seedEntry("race-op-op");
     const a = await connect();
@@ -1214,27 +1094,22 @@ describe("creating the FIRST preference row is serialised", () => {
     try {
       await a.client.query("begin");
       await b.client.query("begin");
-
       const first = await a.client.query(
         `select public.set_waitlist_entry_availability($1,$2,$3,'weekdays') as r`,
         [studio.studioId, entryId, studio.userId],
       );
       expect(first.rows[0].r).toBe("stated");
-
       const second = b.client
         .query(`select public.set_waitlist_entry_availability($1,$2,$3,'weekends') as r`, [
           studio.studioId, entryId, studio.userId,
         ])
         .then((r) => ({ ok: true as const, v: r.rows[0].r as string }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-
       const waiting = await waitUntilBlocked(b.pid);
       expect(waiting, "the second operator must block on the entry lock").not.toBeNull();
-
       await a.client.query("commit");
       const result = await second;
       await b.client.query("commit");
-
       expect(
         result.ok,
         `the loser raised ${"code" in result ? result.code : ""} instead of returning a code`,
@@ -1245,7 +1120,6 @@ describe("creating the FIRST preference row is serialised", () => {
       await b.client.end();
     }
   });
-
   it("two prospects redeeming the same link cannot both create it", async () => {
     const { studio, entryId } = await seedEntry("race-prospect-prospect");
     const grant = await adminQuery(
@@ -1253,7 +1127,6 @@ describe("creating the FIRST preference row is serialised", () => {
       [studio.studioId, entryId, studio.userId],
     );
     const token = grant.rows[0].raw_token as string;
-
     const both = await Promise.allSettled([
       adminQuery(`select public.redeem_waitlist_preference_grant($1,'weekdays') as r`, [token]),
       adminQuery(`select public.redeem_waitlist_preference_grant($1,'weekends') as r`, [token]),
@@ -1265,14 +1138,12 @@ describe("creating the FIRST preference row is serialised", () => {
       .map((r) => (r.status === "fulfilled" ? (r.value.rows[0].r as string) : "RAISED"))
       .sort();
     expect(results).toEqual(["accepted", "refused"]);
-
     const rows = await adminQuery(
       `select count(*)::int as n from public.new_client_waitlist_entry_preferences where entry_id = $1`,
       [entryId],
     );
     expect(rows.rows[0].n).toBe(1);
   });
-
   it("an operator and a redeeming prospect cannot both create it", async () => {
     const { studio, entryId } = await seedEntry("race-op-prospect");
     const grant = await adminQuery(
@@ -1288,24 +1159,19 @@ describe("creating the FIRST preference row is serialised", () => {
         `select public.set_waitlist_entry_availability($1,$2,$3,'weekdays') as r`,
         [studio.studioId, entryId, studio.userId],
       );
-
       const prospect = b.client
         .query(`select public.redeem_waitlist_preference_grant($1,'weekends') as r`, [
           grant.rows[0].raw_token,
         ])
         .then((r) => ({ ok: true as const, v: r.rows[0].r as string }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-
       const waiting = await waitUntilBlocked(b.pid);
       expect(waiting, "the prospect must block on the same entry lock").not.toBeNull();
-
       await a.client.query("commit");
       const result = await prospect;
       await b.client.query("commit");
-
       expect(result.ok, `the prospect raised ${"code" in result ? result.code : ""}`).toBe(true);
       expect(result.ok && result.v).toBe("accepted");
-
       const final = await adminQuery(
         `select preference, source from public.new_client_waitlist_entry_preferences where entry_id = $1`,
         [entryId],
@@ -1318,7 +1184,6 @@ describe("creating the FIRST preference row is serialised", () => {
     }
   });
 });
-
 describe("the redemption clock is read AFTER the locks", () => {
   async function seedGranted(label: string) {
     const studio = await seedStudio(label);
@@ -1333,14 +1198,12 @@ describe("the redemption clock is read AFTER the locks", () => {
     );
     return { studio, entryId, token: grant.rows[0].raw_token as string };
   }
-
   async function connect(): Promise<{ client: Client; pid: number }> {
     const client = new Client({ connectionString: resolveLocalDbUrl() });
     await client.connect();
     const pid = (await client.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
     return { client, pid };
   }
-
   it("refuses a grant that expires WHILE the redemption waits for the lock", async () => {
     const { studio, entryId, token } = await seedGranted("clock-expire-wait");
     const holder = await connect();
@@ -1351,17 +1214,13 @@ describe("the redemption clock is read AFTER the locks", () => {
         `select 1 from public.new_client_waitlist_entries where id = $1 for update`,
         [entryId],
       );
-
       const pending = redeemer.client
         .query(`select public.redeem_waitlist_preference_grant($1,'weekends') as r`, [token])
         .then((r) => ({ ok: true as const, v: r.rows[0].r as string }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-
       const waiting = await waitUntilBlocked(redeemer.pid);
       expect(waiting, "the redemption must be blocked on the entry lock").not.toBeNull();
-
       await new Promise((r) => setTimeout(r, 2_500));
-
       await adminQuery(
         `update public.new_client_waitlist_preference_grants
             set issued_at  = now() - interval '25 hours',
@@ -1370,17 +1229,14 @@ describe("the redemption clock is read AFTER the locks", () => {
         [entryId],
       );
       await holder.client.query("commit");
-
       const result = await pending;
       expect(result.ok).toBe(true);
       expect(result.ok && result.v).toBe("refused");
-
       const rows = await adminQuery(
         `select count(*)::int as n from public.new_client_waitlist_entry_preferences where entry_id = $1`,
         [entryId],
       );
       expect(rows.rows[0].n, "an expired redemption must write no preference").toBe(0);
-
       const stamped = await adminQuery(
         `select count(*)::int as n from public.new_client_waitlist_preference_grants
           where entry_id = $1 and redeemed_at is not null`,
@@ -1393,7 +1249,6 @@ describe("the redemption clock is read AFTER the locks", () => {
       await redeemer.client.end();
     }
   });
-
   it("still redeems a grant that is STILL live once the lock is acquired", async () => {
     const { entryId, token } = await seedGranted("clock-still-live");
     const holder = await connect();
@@ -1416,7 +1271,6 @@ describe("the redemption clock is read AFTER the locks", () => {
     }
   });
 });
-
 describe("a terminal entry kills its outstanding preference link", () => {
   async function seedGranted(label: string) {
     const studio = await seedStudio(label);
@@ -1432,16 +1286,13 @@ describe("a terminal entry kills its outstanding preference link", () => {
     expect(grant.rows[0].result).toBe("issued");
     return { studio, entryId, token: grant.rows[0].raw_token as string };
   }
-
   it("refuses a link issued BEFORE the entry was removed", async () => {
     const { studio, entryId, token } = await seedGranted("admit-removed-1");
-
     const removed = await adminQuery(
       `select public.remove_new_client_waitlist_entry($1,$2,$3) as r`,
       [studio.studioId, entryId, studio.userId],
     );
     expect(removed.rows[0].r).toBe("removed");
-
     const live = await adminQuery(
       `select count(*)::int as n from public.new_client_waitlist_preference_grants
         where entry_id = $1 and redeemed_at is null and revoked_at is null
@@ -1449,18 +1300,15 @@ describe("a terminal entry kills its outstanding preference link", () => {
       [entryId],
     );
     expect(live.rows[0].n, "the grant is still live by its own columns").toBe(1);
-
     const res = await adminQuery(`select public.redeem_waitlist_preference_grant($1,'weekends') as r`, [
       token,
     ]);
     expect(res.rows[0].r).toBe("refused");
-
     const pref = await adminQuery(
       `select count(*)::int as n from public.new_client_waitlist_entry_preferences where entry_id = $1`,
       [entryId],
     );
     expect(pref.rows[0].n, "a removed prospect must gain no preference").toBe(0);
-
     const stamped = await adminQuery(
       `select count(*)::int as n from public.new_client_waitlist_preference_grants
         where entry_id = $1 and redeemed_at is not null`,
@@ -1468,7 +1316,6 @@ describe("a terminal entry kills its outstanding preference link", () => {
     );
     expect(stamped.rows[0].n, "a refused redemption must not stamp the grant").toBe(0);
   });
-
   it("cannot OVERWRITE an existing preference after removal either", async () => {
     const { studio, entryId, token } = await seedGranted("admit-removed-2");
     await adminQuery(
@@ -1481,18 +1328,15 @@ describe("a terminal entry kills its outstanding preference link", () => {
       [entryId],
     );
     expect(before.rows[0].preference).toBe("weekdays");
-
     await adminQuery(`select public.remove_new_client_waitlist_entry($1,$2,$3) as r`, [
       studio.studioId,
       entryId,
       studio.userId,
     ]);
-
     const res = await adminQuery(`select public.redeem_waitlist_preference_grant($1,'weekends') as r`, [
       token,
     ]);
     expect(res.rows[0].r).toBe("refused");
-
     const after = await adminQuery(
       `select preference, stated_at, confirmed_at, source
          from public.new_client_waitlist_entry_preferences where entry_id = $1`,
@@ -1500,7 +1344,6 @@ describe("a terminal entry kills its outstanding preference link", () => {
     );
     expect(after.rows[0], "the stored answer must be byte-identical").toEqual(before.rows[0]);
   });
-
   it("refuses a CONVERTED entry too — the other state with no way out", async () => {
     const { studio, entryId, token } = await seedGranted("admit-converted");
     const client = await adminQuery(
@@ -1531,19 +1374,16 @@ describe("a terminal entry kills its outstanding preference link", () => {
       [entryId],
     );
     expect(reached.rows[0].status, "the fixture must genuinely be converted").toBe("converted");
-
     const res = await adminQuery(`select public.redeem_waitlist_preference_grant($1,'weekends') as r`, [
       token,
     ]);
     expect(res.rows[0].r).toBe("refused");
-
     const pref = await adminQuery(
       `select count(*)::int as n from public.new_client_waitlist_entry_preferences where entry_id = $1`,
       [entryId],
     );
     expect(pref.rows[0].n).toBe(0);
   });
-
   it("still accepts a link on an entry that is merely CLAIMED or INVITED", async () => {
     for (const [label, status] of [
       ["admit-claimed", "claimed"],
@@ -1570,7 +1410,6 @@ describe("a terminal entry kills its outstanding preference link", () => {
         [entryId],
       );
       expect(reached.rows[0].status, `the fixture must genuinely be ${status}`).toBe(status);
-
       const res = await adminQuery(
         `select public.redeem_waitlist_preference_grant($1,'weekends') as r`,
         [token],
@@ -1578,7 +1417,6 @@ describe("a terminal entry kills its outstanding preference link", () => {
       expect(res.rows[0].r, `a ${status} entry is still on the list`).toBe("accepted");
     }
   });
-
   it("still accepts the ordinary WAITING redemption", async () => {
     const { entryId, token } = await seedGranted("admit-eligible");
     const res = await adminQuery(`select public.redeem_waitlist_preference_grant($1,'both') as r`, [
@@ -1592,7 +1430,6 @@ describe("a terminal entry kills its outstanding preference link", () => {
     expect(pref.rows[0]).toEqual({ preference: "both", source: "prospect_link" });
   });
 });
-
 describe("a terminal entry is never issued a preference link either", () => {
   async function seedEntry(label: string) {
     const studio = await seedStudio(label);
@@ -1602,7 +1439,6 @@ describe("a terminal entry is never issued a preference link either", () => {
     );
     return { studio, entryId: entry.rows[0].entry_id as string };
   }
-
   async function advance(
     studio: { studioId: string; userId: string },
     entryId: string,
@@ -1650,7 +1486,6 @@ describe("a terminal entry is never issued a preference link either", () => {
       [entryId, client.rows[0].id],
     );
   }
-
   it("still issues for a WAITING entry", async () => {
     const { studio, entryId } = await seedEntry("issue-waiting");
     const res = await adminQuery(
@@ -1660,7 +1495,6 @@ describe("a terminal entry is never issued a preference link either", () => {
     expect(res.rows[0].result).toBe("issued");
     expect(res.rows[0].raw_token).toMatch(/^[a-f0-9]{64}$/);
   });
-
   it("still issues for CLAIMED, INVITED, EXPIRED and RELEASED", async () => {
     for (const status of ["claimed", "invited", "expired", "released"] as const) {
       const { studio, entryId } = await seedEntry(`issue-${status}`);
@@ -1670,7 +1504,6 @@ describe("a terminal entry is never issued a preference link either", () => {
         [entryId],
       );
       expect(reached.rows[0].status, `the fixture must genuinely be ${status}`).toBe(status);
-
       const res = await adminQuery(
         `select * from public.issue_waitlist_preference_grant($1,$2,$3,24)`,
         [studio.studioId, entryId, studio.userId],
@@ -1679,7 +1512,6 @@ describe("a terminal entry is never issued a preference link either", () => {
       expect(res.rows[0].raw_token).toMatch(/^[a-f0-9]{64}$/);
     }
   });
-
   it("refuses REMOVED and CONVERTED with no row and no token", async () => {
     for (const status of ["removed", "converted"] as const) {
       const { studio, entryId } = await seedEntry(`issue-terminal-${status}`);
@@ -1692,7 +1524,6 @@ describe("a terminal entry is never issued a preference link either", () => {
       } else {
         await advance(studio, entryId, "converted");
       }
-
       const res = await adminQuery(
         `select * from public.issue_waitlist_preference_grant($1,$2,$3,24)`,
         [studio.studioId, entryId, studio.userId],
@@ -1700,7 +1531,6 @@ describe("a terminal entry is never issued a preference link either", () => {
       expect(res.rows[0].result, `${status} must not be issued a link`).toBe("entry_closed");
       expect(res.rows[0].raw_token, "no raw token may be returned").toBeNull();
       expect(res.rows[0].expires_at, "no window may be returned").toBeNull();
-
       const rows = await adminQuery(
         `select count(*)::int as n from public.new_client_waitlist_preference_grants
           where entry_id = $1`,
@@ -1709,7 +1539,6 @@ describe("a terminal entry is never issued a preference link either", () => {
       expect(rows.rows[0].n, "a refusal must write no grant row at all").toBe(0);
     }
   });
-
   it("a refusal consumes no part of the one-live-grant slot", async () => {
     const { studio, entryId } = await seedEntry("issue-slot-intact");
     await adminQuery(`select public.remove_new_client_waitlist_entry($1,$2,$3) as r`, [
@@ -1731,7 +1560,6 @@ describe("a terminal entry is never issued a preference link either", () => {
     );
     expect(rows.rows[0].n).toBe(0);
   });
-
   it("the lifecycle is decided BEFORE grant liveness, so a dead seat is not the reason", async () => {
     const { studio, entryId } = await seedEntry("issue-closed-before-slot");
     const first = await adminQuery(
@@ -1744,20 +1572,17 @@ describe("a terminal entry is never issued a preference link either", () => {
       entryId,
       studio.userId,
     ]);
-
     const res = await adminQuery(
       `select * from public.issue_waitlist_preference_grant($1,$2,$3,24)`,
       [studio.studioId, entryId, studio.userId],
     );
     expect(res.rows[0].result).toBe("entry_closed");
-
     const redeemed = await adminQuery(
       `select public.redeem_waitlist_preference_grant($1,'both') as r`,
       [first.rows[0].raw_token],
     );
     expect(redeemed.rows[0].r).toBe("refused");
   });
-
   it("removal racing issuance yields ONE legal outcome, never a usable link", async () => {
     const { studio, entryId } = await seedEntry("issue-race-remove");
     const remover = new Client({ connectionString: resolveLocalDbUrl() });
@@ -1766,14 +1591,12 @@ describe("a terminal entry is never issued a preference link either", () => {
     await issuer.connect();
     try {
       const issuerPid = (await issuer.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
-
       await remover.query("begin");
       const removed = await remover.query(
         `select public.remove_new_client_waitlist_entry($1,$2,$3) as r`,
         [studio.studioId, entryId, studio.userId],
       );
       expect(removed.rows[0].r).toBe("removed");
-
       const pending = issuer
         .query(`select * from public.issue_waitlist_preference_grant($1,$2,$3,24)`, [
           studio.studioId,
@@ -1782,18 +1605,14 @@ describe("a terminal entry is never issued a preference link either", () => {
         ])
         .then((r) => ({ ok: true as const, row: r.rows[0] }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-
       const waiting = await waitUntilBlocked(issuerPid);
       expect(waiting, "the issuer must be blocked on the entry lock").not.toBeNull();
-
       await remover.query("commit");
-
       const result = await pending;
       expect(result.ok).toBe(true);
       expect(result.ok && result.row.result, "the post-lock read must see the committed removal")
         .toBe("entry_closed");
       expect(result.ok && result.row.raw_token).toBeNull();
-
       const rows = await adminQuery(
         `select count(*)::int as n from public.new_client_waitlist_preference_grants
           where entry_id = $1`,
@@ -1805,7 +1624,6 @@ describe("a terminal entry is never issued a preference link either", () => {
       await issuer.end();
     }
   });
-
   it("the OTHER order also ends with no usable link", async () => {
     const { studio, entryId } = await seedEntry("issue-race-other-order");
     const issued = await adminQuery(
@@ -1824,7 +1642,6 @@ describe("a terminal entry is never issued a preference link either", () => {
     expect(res.rows[0].r).toBe("refused");
   });
 });
-
 describe("the grant's issuance instant is the post-lock mint, not transaction start", () => {
   it("does not leak the transaction-start clock into issuance", async () => {
     const studio = await seedStudio("grant-issued-at");
@@ -1833,7 +1650,6 @@ describe("the grant's issuance instant is the post-lock mint, not transaction st
       [studio.studioId, studio.userId, uniqueEmail("grant-issued-at")],
     );
     const entryId = entry.rows[0].entry_id as string;
-
     const client = new Client({ connectionString: resolveLocalDbUrl() });
     await client.connect();
     try {
@@ -1841,13 +1657,11 @@ describe("the grant's issuance instant is the post-lock mint, not transaction st
       const started = await client.query(`select now() as tx_start`);
       const txStart = started.rows[0].tx_start as Date;
       await new Promise((r) => setTimeout(r, 2_000));
-
       const issued = await client.query(
         `select * from public.issue_waitlist_preference_grant($1,$2,$3,24)`,
         [studio.studioId, entryId, studio.userId],
       );
       expect(issued.rows[0].result).toBe("issued");
-
       const row = await client.query(
         `select issued_at,
                 extract(epoch from (expires_at - issued_at))    as ttl_seconds,
@@ -1857,10 +1671,8 @@ describe("the grant's issuance instant is the post-lock mint, not transaction st
         [entryId, txStart],
       );
       await client.query("commit");
-
       expect(Number(row.rows[0].ttl_seconds), "expires_at - issued_at must be the requested TTL")
         .toBe(24 * 3_600);
-
       expect(
         Number(row.rows[0].after_tx_start),
         "issued_at must be the post-lock mint, not transaction start",
@@ -1870,7 +1682,6 @@ describe("the grant's issuance instant is the post-lock mint, not transaction st
       await client.end();
     }
   });
-
   it("leaves the TTL bounds themselves unchanged", async () => {
     const studio = await seedStudio("grant-ttl-bounds");
     const mk = async (label: string) => {
@@ -1896,12 +1707,10 @@ describe("the grant's issuance instant is the post-lock mint, not transaction st
     }
   });
 });
-
 describe("a practitioner-created entry joins at the DECISION clock, not transaction start", () => {
   it("is stamped after a prospect who joined while it waited on the lock", async () => {
     const studio = await seedStudio("joined-at-decision");
     const other = await seedStudio("joined-at-comparison");
-
     const holder = new Client({ connectionString: resolveLocalDbUrl() });
     const creator = new Client({ connectionString: resolveLocalDbUrl() });
     await holder.connect();
@@ -1911,7 +1720,6 @@ describe("a practitioner-created entry joins at the DECISION clock, not transact
       await holder.query(`select 1 from public.studios where id = $1 for update`, [
         studio.studioId,
       ]);
-
       await creator.query("begin");
       const txStart = (
         await creator.query(
@@ -1920,7 +1728,6 @@ describe("a practitioner-created entry joins at the DECISION clock, not transact
       ).rows[0].t as string;
       const creatorPid = (await creator.query(`select pg_backend_pid() as pid`)).rows[0]
         .pid as number;
-
       const creating = creator
         .query(`select * from public.create_practitioner_waitlist_entry($1,$2,'P',$3,null,null)`, [
           studio.studioId,
@@ -1928,23 +1735,19 @@ describe("a practitioner-created entry joins at the DECISION clock, not transact
           uniqueEmail("joined-at-decision"),
         ])
         .then((r) => r.rows[0].entry_id as string);
-
       expect(
         await waitUntilBlocked(creatorPid),
         "the creating command must actually park on the studio lock",
       ).not.toBeNull();
-
       const comparison = await adminQuery(
         `select * from public.create_practitioner_waitlist_entry($1,$2,'Q',$3,null,null)`,
         [other.studioId, other.userId, uniqueEmail("joined-at-comparison")],
       );
       expect(comparison.rows[0].result).toBe("created");
       const comparisonId = comparison.rows[0].entry_id as string;
-
       await holder.query("rollback");
       const entryId = await creating;
       await creator.query("commit");
-
       const verdict = await adminQuery(
         `select e.joined_at > c.joined_at        as after_comparison,
                 e.joined_at > $3::timestamptz    as after_tx_start,
@@ -1955,12 +1758,10 @@ describe("a practitioner-created entry joins at the DECISION clock, not transact
           where e.id = $1`,
         [entryId, comparisonId, txStart],
       );
-
       expect(
         verdict.rows[0].after_comparison,
         `a practitioner entry created AFTER a prospect joined must not sort before them (delta ${verdict.rows[0].vs_comparison}s)`,
       ).toBe(true);
-
       expect(
         verdict.rows[0].after_tx_start,
         `joined_at must be the post-lock decision clock, not transaction start (delta ${verdict.rows[0].vs_tx_start}s)`,
@@ -1972,7 +1773,6 @@ describe("a practitioner-created entry joins at the DECISION clock, not transact
       await creator.end();
     }
   });
-
   it("a JS millisecond cannot tell two PostgreSQL instants apart", async () => {
     const probe = await adminQuery(
       `select a, b,
@@ -1983,16 +1783,13 @@ describe("a practitioner-created entry joins at the DECISION clock, not transact
                       timestamptz '2026-01-01 12:00:00.123900+00' as b) s`,
     );
     const row = probe.rows[0];
-
     expect(row.pg_equal, "PostgreSQL must distinguish 123100us from 123900us").toBe(false);
     expect(row.a_us).not.toBe(row.b_us);
-
     expect(
       (row.a as Date).getTime(),
       "the JS millisecond collapse this test exists to document",
     ).toBe((row.b as Date).getTime());
   });
-
   it("gives the entry and its preference row the SAME instant, at database precision", async () => {
     const studio = await seedStudio("joined-at-single-clock");
     const created = await adminQuery(
@@ -2001,7 +1798,6 @@ describe("a practitioner-created entry joins at the DECISION clock, not transact
     );
     expect(created.rows[0].result).toBe("created");
     const entryId = created.rows[0].entry_id as string;
-
     const verdict = await adminQuery(
       `select e.joined_at = p.stated_at     as joined_equals_stated,
               e.joined_at = p.confirmed_at  as joined_equals_confirmed,
@@ -2013,7 +1809,6 @@ describe("a practitioner-created entry joins at the DECISION clock, not transact
       [entryId],
     );
     expect(verdict.rows, "the entry and its preference row must both exist").toHaveLength(1);
-
     expect(
       verdict.rows[0].joined_equals_stated,
       `joined_at and stated_at differ by ${verdict.rows[0].stated_delta}s`,
@@ -2022,7 +1817,6 @@ describe("a practitioner-created entry joins at the DECISION clock, not transact
       verdict.rows[0].joined_equals_confirmed,
       `joined_at and confirmed_at differ by ${verdict.rows[0].confirmed_delta}s`,
     ).toBe(true);
-
     const joined = await readStoredInstant(
       `select joined_at from public.new_client_waitlist_entries where id = $1`,
       [entryId],
@@ -2039,10 +1833,8 @@ describe("a practitioner-created entry joins at the DECISION clock, not transact
     expect(stated).toBe(joined);
     expect(confirmed).toBe(joined);
   });
-
   it("leaves the public form and legacy import exactly as they were", async () => {
     const studio = await seedStudio("joined-at-untouched");
-
     const ancient = new Date("2020-01-01T00:00:00.000Z");
     const pub = await adminQuery(
       `insert into public.new_client_waitlist_entries (studio_id, name, email, source, joined_at)
@@ -2053,7 +1845,6 @@ describe("a practitioner-created entry joins at the DECISION clock, not transact
     );
     expect(pub.rows[0].overridden, "the trigger must override a supplied public joined_at").toBe(true);
     expect(pub.rows[0].is_fresh).toBe(true);
-
     const asserted = new Date("2024-03-04T05:06:07.000Z");
     const imported = await adminQuery(
       `select * from public.import_legacy_waitlist_entry($1,$2,'Old',$3,$4,'operator_supplied',null)`,
@@ -2067,7 +1858,6 @@ describe("a practitioner-created entry joins at the DECISION clock, not transact
     expect(new Date(kept.rows[0].joined_at).toISOString()).toBe(asserted.toISOString());
     expect(kept.rows[0].joined_at_provenance).toBe("operator_supplied");
   });
-
   it("keeps the practitioner path's provenance unchanged", async () => {
     const studio = await seedStudio("joined-at-provenance");
     const created = await adminQuery(
@@ -2084,7 +1874,6 @@ describe("a practitioner-created entry joins at the DECISION clock, not transact
     expect(row.rows[0].created_by_practitioner_id).toBe(studio.practitionerId);
   });
 });
-
 describe("issuing a grant cannot deadlock against admission", () => {
   async function connect(): Promise<{ client: Client; pid: number }> {
     const client = new Client({ connectionString: resolveLocalDbUrl() });
@@ -2092,7 +1881,6 @@ describe("issuing a grant cannot deadlock against admission", () => {
     const pid = (await client.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
     return { client, pid };
   }
-
   it("does not deadlock when admission's lock order meets a concurrent issue", async () => {
     const studio = await seedStudio("deadlock-staged");
     const entry = await adminQuery(
@@ -2100,7 +1888,6 @@ describe("issuing a grant cannot deadlock against admission", () => {
       [studio.studioId, studio.userId, uniqueEmail("deadlock")],
     );
     const entryId = entry.rows[0].entry_id as string;
-
     const a = await connect();
     const b = await connect();
     try {
@@ -2108,27 +1895,22 @@ describe("issuing a grant cannot deadlock against admission", () => {
       await a.client.query(`select 1 from public.studios where id = $1 for update`, [
         studio.studioId,
       ]);
-
       const issuing = b.client
         .query(`select gi.result from public.issue_waitlist_preference_grant($1,$2,$3,24) gi`, [
           studio.studioId, entryId, studio.userId,
         ])
         .then((r) => ({ ok: true as const, v: r.rows[0].result as string }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-
       expect(await waitUntilBlocked(b.pid), "the issuer must block").not.toBeNull();
-
       const advancing = a.client
         .query(`select 1 from public.new_client_waitlist_entries where id = $1 for update`, [entryId])
         .then(() => ({ ok: true as const }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-
       const advanced = await advancing;
       expect(
         advanced.ok,
         `admission's entry lock failed with ${"code" in advanced ? advanced.code : ""} (40P01 = deadlock)`,
       ).toBe(true);
-
       await a.client.query("commit");
       const result = await issuing;
       expect(
@@ -2142,7 +1924,6 @@ describe("issuing a grant cannot deadlock against admission", () => {
       await b.client.end();
     }
   });
-
   it("the reverse arrival order is equally safe", async () => {
     const studio = await seedStudio("deadlock-issue-admit");
     await openRound(studio, 5);
@@ -2156,7 +1937,6 @@ describe("issuing a grant cannot deadlock against admission", () => {
       [studio.studioId, studio.userId, uniqueEmail("deadlock2")],
     );
     const entryId = entry.rows[0].entry_id as string;
-
     const a = await connect();
     const b = await connect();
     try {
@@ -2166,18 +1946,15 @@ describe("issuing a grant cannot deadlock against admission", () => {
         [studio.studioId, entryId, studio.userId],
       );
       expect(issued.rows[0].result).toBe("issued");
-
       const admitting = b.client
         .query(`select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,$5,$6,null,72,1000)`, [
           studio.studioId, studio.userId, entryId, service.rows[0].id, "2026-10-01", "2026-10-31",
         ])
         .then((r) => ({ ok: true as const, v: r.rows[0].result as string }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-
       expect(await waitUntilBlocked(b.pid), "admission must queue behind the issuer").not.toBeNull();
       await a.client.query("commit");
       const result = await admitting;
-
       expect(result.ok, `admission failed with ${"code" in result ? result.code : ""}`).toBe(true);
       expect(result.ok && result.v).toBe("admitted");
     } finally {
@@ -2186,7 +1963,6 @@ describe("issuing a grant cannot deadlock against admission", () => {
     }
   });
 });
-
 describe("the studio lock mode is compatible with FK key-share", () => {
   async function connect(): Promise<{ client: Client; pid: number }> {
     const client = new Client({ connectionString: resolveLocalDbUrl() });
@@ -2194,7 +1970,6 @@ describe("the studio lock mode is compatible with FK key-share", () => {
     const pid = (await client.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
     return { client, pid };
   }
-
   it("NO KEY UPDATE admits a KEY SHARE request; FOR UPDATE does not", async () => {
     const studio = await seedStudio("lockmode-matrix");
     async function conflicts(held: string, requested: string): Promise<boolean> {
@@ -2221,7 +1996,6 @@ describe("the studio lock mode is compatible with FK key-share", () => {
     expect(await conflicts("for no key update", "for key share")).toBe(false);
     expect(await conflicts("for no key update", "for no key update")).toBe(true);
   });
-
   const LOCK_BEARING_COMMANDS: ReadonlyArray<readonly [string, string]> = [
     ["create_practitioner_waitlist_entry",
      "p_studio_id uuid, p_actor_user_id uuid, p_name text, p_email text, p_phone text, p_preference text"],
@@ -2241,7 +2015,6 @@ describe("the studio lock mode is compatible with FK key-share", () => {
     ["admit_new_client_waitlist_entry",
      "p_studio_id uuid, p_actor_user_id uuid, p_entry_id uuid, p_service_id uuid, p_start_date date, p_end_date date, p_allowed_weekdays smallint[], p_ttl_hours integer, p_fit integer, p_batch_item_id uuid"],
   ];
-
   function executableSql(src: string): string {
     const out = src.split("");
     const blank = (from: number, to: number) => {
@@ -2292,7 +2065,6 @@ describe("the studio lock mode is compatible with FK key-share", () => {
     }
     return out.join("");
   }
-
   async function definitionOf(name: string, args: string): Promise<string | null> {
     const res = await adminQuery(
       `select prosrc
@@ -2304,7 +2076,6 @@ describe("the studio lock mode is compatible with FK key-share", () => {
     );
     return res.rows.length === 1 ? (res.rows[0].prosrc as string) : null;
   }
-
   it.each(LOCK_BEARING_COMMANDS)(
     "%s takes the studio lock in the applied definition",
     async (name, args) => {
@@ -2321,7 +2092,6 @@ describe("the studio lock mode is compatible with FK key-share", () => {
       ).toBe(false);
     },
   );
-
   it("covers every command 0193 defines, at every signature", async () => {
     const { readFileSync } = await import("node:fs");
     const sql = readFileSync("supabase/migrations/0193_waitlist_admission_authority.sql", "utf8");
@@ -2335,7 +2105,6 @@ describe("the studio lock mode is compatible with FK key-share", () => {
       definedNames.add(m[1]);
     }
     expect(definedNames.size, "no commands parsed out of 0193").toBeGreaterThanOrEqual(9);
-
     const live = await adminQuery(
       `select p.proname as name, pg_get_function_identity_arguments(p.oid) as args
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -2362,7 +2131,6 @@ describe("the studio lock mode is compatible with FK key-share", () => {
     ).toEqual([]);
   });
 });
-
 describe("0193 writers do not deadlock the historical lifecycle writers", () => {
   async function connect(): Promise<{ client: Client; pid: number }> {
     const client = new Client({ connectionString: resolveLocalDbUrl() });
@@ -2370,7 +2138,6 @@ describe("0193 writers do not deadlock the historical lifecycle writers", () => 
     const pid = (await client.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
     return { client, pid };
   }
-
   async function scenario(label: string) {
     const studio = await seedStudio(label);
     await openRound(studio, 5);
@@ -2388,7 +2155,6 @@ describe("0193 writers do not deadlock the historical lifecycle writers", () => 
     };
     return { studio, serviceId: service.rows[0].id as string, mk };
   }
-
   async function race(
     entryId: string,
     lifecycleSql: string,
@@ -2404,22 +2170,18 @@ describe("0193 writers do not deadlock the historical lifecycle writers", () => 
         `select 1 from public.new_client_waitlist_entries where id = $1 for update`,
         [entryId],
       );
-
       const second = b.client
         .query(otherSql, otherArgs)
         .then((r) => ({ ok: true as const, row: r.rows[0] }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code ?? "?" }));
       await waitUntilBlocked(b.pid);
-
       const first = await a.client
         .query(lifecycleSql, lifecycleArgs)
         .then((r) => ({ ok: true as const, row: r.rows[0] }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code ?? "?" }));
-
       await a.client.query("commit").catch(() => undefined);
       const other = await second;
       await b.client.query("commit").catch(() => undefined);
-
       return {
         lifecycle: first.ok ? String(Object.values(first.row)[0]) : `SQLSTATE ${first.code}`,
         other: other.ok ? String(Object.values(other.row)[0]) : `SQLSTATE ${other.code}`,
@@ -2429,10 +2191,8 @@ describe("0193 writers do not deadlock the historical lifecycle writers", () => 
       await b.client.end();
     }
   }
-
   const ISSUE = `select gi.result from public.issue_waitlist_preference_grant($1,$2,$3,24) gi`;
   const ADMIT = `select ar.result from public.admit_new_client_waitlist_entry($1,$2,$3,$4,$5,$6,null,72,1000) ar`;
-
   it("claim vs grant issue settles with no 40P01", async () => {
     const { studio, mk } = await scenario("lc-claim-issue");
     const entryId = await mk("shared");
@@ -2446,7 +2206,6 @@ describe("0193 writers do not deadlock the historical lifecycle writers", () => 
     expect(r.lifecycle).toBe("claimed");
     expect(r.other).toBe("issued");
   });
-
   it("release vs grant issue settles with no 40P01", async () => {
     const { studio, mk } = await scenario("lc-release-issue");
     const entryId = await mk("shared");
@@ -2463,7 +2222,6 @@ describe("0193 writers do not deadlock the historical lifecycle writers", () => 
     expect(r.other).toBe("issued");
     expect(r.lifecycle).not.toMatch(/^SQLSTATE/);
   });
-
   it("requeue vs grant issue settles with no 40P01", async () => {
     const { studio, mk } = await scenario("lc-requeue-issue");
     const entryId = await mk("shared");
@@ -2483,7 +2241,6 @@ describe("0193 writers do not deadlock the historical lifecycle writers", () => 
     expect(r.other).toBe("issued");
     expect(r.lifecycle).not.toMatch(/^SQLSTATE/);
   });
-
   it("remove vs grant issue settles with no 40P01", async () => {
     const { studio, mk } = await scenario("lc-remove-issue");
     const entryId = await mk("shared");
@@ -2498,7 +2255,6 @@ describe("0193 writers do not deadlock the historical lifecycle writers", () => 
     expect(r.other).not.toMatch(/^SQLSTATE/);
     expect(r.lifecycle).not.toMatch(/^SQLSTATE/);
   });
-
   it.each([
     ["claim", `select public.claim_new_client_waitlist_entry($1,$2,$3) as r`, false, "admitted"],
     ["release", `select public.release_new_client_waitlist_entry($1,$2,$3) as r`, true, "not_admissible"],
@@ -2522,7 +2278,6 @@ describe("0193 writers do not deadlock the historical lifecycle writers", () => 
     expect(r.other, "admission deadlocked").not.toMatch(/^SQLSTATE/);
     expect(r.other).toBe(expected);
   });
-
   it("two concurrent 0193 writers still serialise on the studio", async () => {
     const { studio, mk } = await scenario("lc-serialise");
     const one = await mk("one");
@@ -2547,7 +2302,6 @@ describe("0193 writers do not deadlock the historical lifecycle writers", () => 
     }
   });
 });
-
 describe("the ranked claim does not deadlock against 0192's issuer", () => {
   async function connect(): Promise<{ client: Client; pid: number }> {
     const client = new Client({ connectionString: resolveLocalDbUrl() });
@@ -2555,7 +2309,6 @@ describe("the ranked claim does not deadlock against 0192's issuer", () => {
     const pid = (await client.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
     return { client, pid };
   }
-
   it("does not deadlock when a ranked claim meets the issuer's lock order", async () => {
     const studio = await seedStudio("ordered-vs-0192");
     const entry = await adminQuery(
@@ -2563,7 +2316,6 @@ describe("the ranked claim does not deadlock against 0192's issuer", () => {
       [studio.studioId, studio.userId, uniqueEmail("ordered")],
     );
     const entryId = entry.rows[0].entry_id as string;
-
     const a = await connect();
     const b = await connect();
     try {
@@ -2571,7 +2323,6 @@ describe("the ranked claim does not deadlock against 0192's issuer", () => {
       await a.client.query(`select 1 from public.studios where id = $1 for update`, [
         studio.studioId,
       ]);
-
       const claiming = b.client
         .query(
           `select oc.result from public.claim_new_client_waitlist_entries_ordered($1,$2,$3::uuid[]) oc`,
@@ -2579,21 +2330,17 @@ describe("the ranked claim does not deadlock against 0192's issuer", () => {
         )
         .then((r) => ({ ok: true as const, v: r.rows[0].result as string }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-
       expect(await waitUntilBlocked(b.pid), "the ranked claim must block").not.toBeNull();
-
       const advancing = await a.client
         .query(`select 1 from public.new_client_waitlist_entries where id = $1 for update`, [
           entryId,
         ])
         .then(() => ({ ok: true as const }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-
       expect(
         advancing.ok,
         `the issuer's entry lock failed with ${"code" in advancing ? advancing.code : ""} (40P01 = deadlock)`,
       ).toBe(true);
-
       await a.client.query("commit");
       const result = await claiming;
       expect(
@@ -2608,7 +2355,6 @@ describe("the ranked claim does not deadlock against 0192's issuer", () => {
     }
   });
 });
-
 describe("the admission round lock names the open round and nothing else", () => {
   async function connect(): Promise<{ client: Client; pid: number }> {
     const client = new Client({ connectionString: resolveLocalDbUrl() });
@@ -2616,7 +2362,6 @@ describe("the admission round lock names the open round and nothing else", () =>
     const pid = (await client.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
     return { client, pid };
   }
-
   it("does not queue behind a lock held on a CLOSED round", async () => {
     const studio = await seedStudio("roundscope-closed");
     const r1 = await openRound(studio, 5);
@@ -2625,7 +2370,6 @@ describe("the admission round lock names the open round and nothing else", () =>
       [studio.studioId, studio.userId],
     );
     await openRound(studio, 5);
-
     const service = await adminQuery(
       `insert into public.services (studio_id, name, default_duration_minutes, active, modality)
        values ($1,'Svc Consultation',30,true,'consultation') returning id`,
@@ -2635,7 +2379,6 @@ describe("the admission round lock names the open round and nothing else", () =>
       `select * from public.create_practitioner_waitlist_entry($1,$2,'P',$3,null,null)`,
       [studio.studioId, studio.userId, uniqueEmail("roundscope")],
     );
-
     const holder = await connect();
     const admitter = await connect();
     try {
@@ -2644,7 +2387,6 @@ describe("the admission round lock names the open round and nothing else", () =>
         `select 1 from public.studio_waitlist_admission_rounds where id = $1 for update`,
         [r1],
       );
-
       await admitter.client.query("begin");
       await admitter.client.query("set local statement_timeout = '4s'");
       const res = await admitter.client
@@ -2657,7 +2399,6 @@ describe("the admission round lock names the open round and nothing else", () =>
         )
         .then((r) => ({ ok: true as const, v: r.rows[0].result as string }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-
       expect(
         res.ok,
         `admission waited on a CLOSED round (${!res.ok ? res.code : ""}; 57014 = lock wait timeout)`,
@@ -2671,11 +2412,9 @@ describe("the admission round lock names the open round and nothing else", () =>
       await admitter.client.end();
     }
   });
-
   it("DOES queue behind a lock held on the OPEN round", async () => {
     const studio = await seedStudio("roundscope-open");
     const open = await openRound(studio, 5);
-
     const service = await adminQuery(
       `insert into public.services (studio_id, name, default_duration_minutes, active, modality)
        values ($1,'Svc Consultation',30,true,'consultation') returning id`,
@@ -2685,7 +2424,6 @@ describe("the admission round lock names the open round and nothing else", () =>
       `select * from public.create_practitioner_waitlist_entry($1,$2,'P',$3,null,null)`,
       [studio.studioId, studio.userId, uniqueEmail("roundscope-open")],
     );
-
     const holder = await connect();
     const admitter = await connect();
     try {
@@ -2694,7 +2432,6 @@ describe("the admission round lock names the open round and nothing else", () =>
         `select 1 from public.studio_waitlist_admission_rounds where id = $1 for update`,
         [open],
       );
-
       const admitting = admitter.client
         .query(
           `select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,$5,$6,$7,$8,1000)`,
@@ -2704,12 +2441,10 @@ describe("the admission round lock names the open round and nothing else", () =>
           ],
         )
         .then((r) => r.rows[0].result as string);
-
       expect(
         await waitUntilBlocked(admitter.pid),
         "admission must park on the OPEN round's lock",
       ).not.toBeNull();
-
       await holder.client.query("rollback");
       expect(await admitting).toBe("admitted");
     } finally {
@@ -2718,7 +2453,6 @@ describe("the admission round lock names the open round and nothing else", () =>
       await admitter.client.end();
     }
   });
-
   it("serialises admission against verified redemption at the round boundary", async () => {
     const studio = await seedStudio("roundrace");
     await openRound(studio, 2);
@@ -2734,7 +2468,6 @@ describe("the admission round lock names the open round and nothing else", () =>
       );
       return e.rows[0].entry_id as string;
     };
-
     const first = await adminQuery(
       `select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,$5,$6,$7,$8,1000)`,
       [
@@ -2743,7 +2476,6 @@ describe("the admission round lock names the open round and nothing else", () =>
       ],
     );
     expect(first.rows[0].result).toBe("admitted");
-
     const begun = await adminQuery(
       `select * from public.begin_waitlist_invitation_proof($1, 30)`,
       [first.rows[0].raw_token],
@@ -2753,7 +2485,6 @@ describe("the admission round lock names the open round and nothing else", () =>
       [first.rows[0].raw_token, begun.rows[0].raw_challenge],
     );
     expect(done.rows[0].result).toBe("verified");
-
     const secondEntry = await mk("b");
     const redeemer = await connect();
     const admitter = await connect();
@@ -2763,7 +2494,6 @@ describe("the admission round lock names the open round and nothing else", () =>
         `select * from public.redeem_new_client_waitlist_invitation_verified($1,$2)`,
         [first.rows[0].raw_token, done.rows[0].raw_capability],
       );
-
       const admitting = admitter.client
         .query(
           `select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,$5,$6,$7,$8,1000)`,
@@ -2773,16 +2503,12 @@ describe("the admission round lock names the open round and nothing else", () =>
           ],
         )
         .then((r) => r.rows[0].result as string);
-
       expect(
         await waitUntilBlocked(admitter.pid),
         "admission must serialise with an in-flight redemption on the same round",
       ).not.toBeNull();
-
       await redeemer.client.query("commit");
-
       expect(await admitting).toBe("admitted");
-
       const consumed = await adminQuery(
         `select public.waitlist_admission_round_consumed(
            (select id from public.studio_waitlist_admission_rounds
@@ -2797,7 +2523,6 @@ describe("the admission round lock names the open round and nothing else", () =>
     }
   });
 });
-
 describe("service eligibility is held through admission commit", () => {
   async function connect(): Promise<{ client: Client; pid: number }> {
     const client = new Client({ connectionString: resolveLocalDbUrl() });
@@ -2805,7 +2530,6 @@ describe("service eligibility is held through admission commit", () => {
     const pid = (await client.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
     return { client, pid };
   }
-
   async function eligibleScenario(label: string, allowance = 5) {
     const studio = await seedStudio(label);
     await openRound(studio, allowance);
@@ -2824,10 +2548,8 @@ describe("service eligibility is held through admission commit", () => {
       entryId: entry.rows[0].entry_id as string,
     };
   }
-
   const ADMIT_SQL =
     `select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,'2026-10-01','2026-10-31',null,72,1000)`;
-
   async function expectNoResidue(entryId: string) {
     const state = await adminQuery(
       `select e.status, e.claimed_at, e.claimed_by_practitioner_id, e.invited_at,
@@ -2847,7 +2569,6 @@ describe("service eligibility is held through admission commit", () => {
     expect(Number(row.invitations)).toBe(0);
     expect(Number(row.consumed)).toBe(0);
   }
-
   it("FOR KEY SHARE would NOT protect the eligibility columns, and FOR SHARE does", async () => {
     const { serviceId } = await eligibleScenario("lockmode");
     const holder = await connect();
@@ -2858,7 +2579,6 @@ describe("service eligibility is held through admission commit", () => {
         `select 1 from public.services where id = $1 for key share`,
         [serviceId],
       );
-
       await writer.client.query("begin");
       await writer.client.query("set local statement_timeout = '4s'");
       const underKeyShare = await writer.client
@@ -2871,7 +2591,6 @@ describe("service eligibility is held through admission commit", () => {
       ).toBe(true);
       await writer.client.query("rollback");
       await holder.client.query("rollback");
-
       await holder.client.query("begin");
       await holder.client.query(
         `select 1 from public.services where id = $1 for share`,
@@ -2894,7 +2613,6 @@ describe("service eligibility is held through admission commit", () => {
       await writer.client.end();
     }
   });
-
   it("FOR SHARE still admits the FK key-share an ordinary booking needs", async () => {
     const { studio, serviceId } = await eligibleScenario("lockmode-fk");
     const holder = await connect();
@@ -2905,7 +2623,6 @@ describe("service eligibility is held through admission commit", () => {
         `select 1 from public.services where id = $1 for share`,
         [serviceId],
       );
-
       await booker.client.query("begin");
       await booker.client.query("set local statement_timeout = '4s'");
       const booked = await booker.client
@@ -2933,7 +2650,6 @@ describe("service eligibility is held through admission commit", () => {
       await booker.client.end();
     }
   });
-
   it("UPDATE FIRST: admission waits, then refuses against the committed new state", async () => {
     const { studio, serviceId, entryId } = await eligibleScenario("interleave-update-first");
     const updater = await connect();
@@ -2944,15 +2660,11 @@ describe("service eligibility is held through admission commit", () => {
         `update public.services set active = false where id = $1`,
         [serviceId],
       );
-
       const admitting = admitter.client
         .query(ADMIT_SQL, [studio.studioId, studio.userId, entryId, serviceId])
         .then((r) => r.rows[0].result as string);
-
       const parked = await waitUntilBlocked(admitter.pid);
-
       await updater.client.query("commit");
-
       expect(
         await admitting,
         "admission must refuse against the COMMITTED state, not the snapshot it first saw",
@@ -2965,7 +2677,6 @@ describe("service eligibility is held through admission commit", () => {
       await admitter.client.end();
     }
   });
-
   it("UPDATE FIRST, rolled back: admission proceeds on the state that actually stands", async () => {
     const { studio, serviceId, entryId } = await eligibleScenario("interleave-rollback");
     const updater = await connect();
@@ -2980,9 +2691,7 @@ describe("service eligibility is held through admission commit", () => {
         .query(ADMIT_SQL, [studio.studioId, studio.userId, entryId, serviceId])
         .then((r) => r.rows[0].result as string);
       const parked = await waitUntilBlocked(admitter.pid);
-
       await updater.client.query("rollback");
-
       expect(await admitting, "the service is still eligible, so admission proceeds").toBe(
         "admitted",
       );
@@ -2993,7 +2702,6 @@ describe("service eligibility is held through admission commit", () => {
       await admitter.client.end();
     }
   });
-
   it("ADMISSION FIRST: an eligibility UPDATE cannot complete while admission is open", async () => {
     const { studio, serviceId, entryId } = await eligibleScenario("interleave-admit-first");
     const admitter = await connect();
@@ -3004,7 +2712,6 @@ describe("service eligibility is held through admission commit", () => {
         studio.studioId, studio.userId, entryId, serviceId,
       ]);
       expect(res.rows[0].result).toBe("admitted");
-
       const updating = updater.client
         .query("begin")
         .then(() =>
@@ -3014,17 +2721,13 @@ describe("service eligibility is held through admission commit", () => {
         )
         .then(() => ({ ok: true as const }))
         .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-
       expect(
         await waitUntilBlocked(updater.pid),
         "the eligibility update must park while the admission transaction is open",
       ).not.toBeNull();
-
       await admitter.client.query("commit");
-
       expect((await updating).ok, "the update proceeds after admission commits").toBe(true);
       await updater.client.query("commit");
-
       const live = await adminQuery(
         `select count(*)::int as n from public.new_client_waitlist_invitations where entry_id = $1`,
         [entryId],
@@ -3037,7 +2740,6 @@ describe("service eligibility is held through admission commit", () => {
       await updater.client.end();
     }
   });
-
   it("ADMISSION FIRST, refused: the lock is released and the update proceeds", async () => {
     const studio = await seedStudio("interleave-refused");
     await openRound(studio, 5);

@@ -12,9 +12,7 @@ import {
   sha256Hex,
   type MetaTrackingConfig,
 } from "@/lib/conversion/meta-capi";
-
 const enabled: MetaTrackingConfig = { pixelId: "123", enabled: true };
-
 describe("normalization + hashing (Meta spec)", () => {
   it("normalizeEmailForMeta lowercases + trims; null when unusable", () => {
     expect(normalizeEmailForMeta("  Jane.Doe@GMAIL.com ")).toBe("jane.doe@gmail.com");
@@ -33,7 +31,6 @@ describe("normalization + hashing (Meta spec)", () => {
     expect(sha256Hex(v)).toMatch(/^[a-f0-9]{64}$/);
   });
 });
-
 describe("safeServiceCategory (body-area leak guard)", () => {
   it("passes known generic modalities through", () => {
     expect(safeServiceCategory("electrolysis")).toBe("electrolysis");
@@ -47,7 +44,6 @@ describe("safeServiceCategory (body-area leak guard)", () => {
     expect(safeServiceCategory(null)).toBe("other");
   });
 });
-
 describe("buildScheduleEvent — gating", () => {
   it("skips when tracking disabled", () => {
     const r = buildScheduleEvent({ pixelId: "1", enabled: false }, base());
@@ -62,7 +58,6 @@ describe("buildScheduleEvent — gating", () => {
     expect(r).toEqual({ ok: false, skippedReason: "missing_appointment_id" });
   });
 });
-
 describe("buildScheduleEvent — event shape + safety", () => {
   const r = buildScheduleEvent(
     enabled,
@@ -76,7 +71,6 @@ describe("buildScheduleEvent — event shape + safety", () => {
     }),
   );
   if (!r.ok) throw new Error("expected ok");
-
   it("has the required Meta Schedule fields + deterministic event_id", () => {
     expect(r.event.event_name).toBe("Schedule");
     expect(r.event.action_source).toBe("website");
@@ -85,7 +79,6 @@ describe("buildScheduleEvent — event shape + safety", () => {
     expect(r.event.event_source_url).toBe("https://hone.care/book/willow-electrolysis");
     expect(r.event.custom_data).toEqual({ service_category: "electrolysis" });
   });
-
   it("email + phone are SHA-256 hashed, NEVER raw", () => {
     expect(r.event.user_data.em).toEqual([sha256Hex("jane.doe@gmail.com")]);
     expect(r.event.user_data.ph).toEqual([sha256Hex("14165551234")]);
@@ -95,7 +88,6 @@ describe("buildScheduleEvent — event shape + safety", () => {
     expect(json).not.toContain("4165551234");
     expect(r.event.user_data.em![0]).toMatch(/^[a-f0-9]{64}$/);
   });
-
   it("IP + UA pass through unhashed (per Meta spec) only when provided", () => {
     expect(r.event.user_data.client_ip_address).toBe("203.0.113.7");
     expect(r.event.user_data.client_user_agent).toBe("Mozilla/5.0");
@@ -104,14 +96,12 @@ describe("buildScheduleEvent — event shape + safety", () => {
     expect(none.event.user_data.client_ip_address).toBeUndefined();
     expect(none.event.user_data.client_user_agent).toBeUndefined();
   });
-
   it("deterministic: same appointment id → same event_id (dedup/retry safe)", () => {
     const a = buildScheduleEvent(enabled, base());
     const b = buildScheduleEvent(enabled, base());
     if (!a.ok || !b.ok) throw new Error("ok");
     expect(a.event.event_id).toBe(b.event.event_id);
   });
-
   it("a free-text service NAME passed as modality is genericized to 'other'", () => {
     const leaky = buildScheduleEvent(
       enabled,
@@ -122,7 +112,6 @@ describe("buildScheduleEvent — event shape + safety", () => {
     expect(JSON.stringify(leaky.event)).not.toMatch(/brazilian/i);
   });
 });
-
 describe("buildCapiRequestBody", () => {
   it("wraps events in { data } and only adds test_event_code when set", () => {
     const r = buildScheduleEvent(enabled, base());
@@ -134,7 +123,6 @@ describe("buildCapiRequestBody", () => {
     });
   });
 });
-
 describe("data-minimization source guard", () => {
   const SRC = readFileSync(
     path.resolve(__dirname, "../../../lib/conversion/meta-capi.ts"),
@@ -163,7 +151,6 @@ describe("data-minimization source guard", () => {
     });
   }
 });
-
 function base(over: Record<string, unknown> = {}) {
   return {
     appointmentId: "appt_1",

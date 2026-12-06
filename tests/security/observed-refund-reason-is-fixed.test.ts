@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const FIXED = "Refunded in the Stripe dashboard";
@@ -13,7 +12,6 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-
 describe("the reason of a Stripe-dashboard refund row", () => {
   it("only resolve_payment_refund_review writes source 'stripe_dashboard', and its reason is the fixed literal", () => {
     const sqlFiles = walk("supabase/migrations").filter((f) => f.endsWith(".sql"));
@@ -25,7 +23,6 @@ describe("the reason of a Stripe-dashboard refund row", () => {
     const values = inserts[0].slice(inserts[0].indexOf("values"));
     expect(values.split(",")[6].trim()).toBe(`'${FIXED}'`);
   });
-
   it("the readers never select, store or display a refund's reason: observed rows carry a fixed label instead", () => {
     const loader = read("lib/billing/visit-payments.ts");
     const select = /from\("payment_refunds"\)\.select\("([^"]+)"\)/.exec(loader)?.[1] ?? "";
@@ -38,7 +35,6 @@ describe("the reason of a Stripe-dashboard refund row", () => {
       expect(/\.reason\b/.test(read(f)) && /refund/i.test(read(f)) && /r\.reason|refund\.reason/.test(read(f)), f).toBe(false);
     }
   });
-
   it("the reviews table and the reason constant stay out of the CSV export until the field review, and out of every log call", () => {
     const reg = read("lib/export/resource-registry.ts");
     const at = reg.indexOf("payment_refund_reviews: {");

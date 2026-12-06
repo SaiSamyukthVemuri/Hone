@@ -6,7 +6,6 @@ import {
   type ExportedDisposition,
   type RegistryEntry,
 } from "@/lib/export/resource-registry";
-
 const RETURNS = ["answer_id", "kind", "why_not_work", "answers_erased_at"] as const;
 const SPEC = { keyColumn: "answer_id", returns: RETURNS } as const;
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -17,7 +16,6 @@ const row = (n: number, o: Record<string, unknown> = {}) => ({
   answers_erased_at: null,
   ...o,
 });
-
 function fakeFn(table: Array<Record<string, unknown>>) {
   const calls: Array<{ after: string | null; limit: number }> = [];
   const call = async (after: string | null, limit: number) => {
@@ -27,7 +25,6 @@ function fakeFn(table: Array<Record<string, unknown>>) {
   };
   return { call, calls };
 }
-
 describe("fetchExportRpcRows paging", () => {
   it("follows the keyset until a short page and returns every row once", async () => {
     const table = Array.from({ length: 7 }, (_, i) => row(i + 1));
@@ -82,7 +79,6 @@ describe("fetchExportRpcRows paging", () => {
     expect(out.error).not.toBeNull();
   });
 });
-
 describe("fetchExportRpcRows column check", () => {
   it("a missing declared column fails the read", async () => {
     const { answers_erased_at: _omit, ...short } = row(1);
@@ -94,7 +90,6 @@ describe("fetchExportRpcRows column check", () => {
     expect(out.error?.message).toMatch(/undeclared column\(s\): client_email/);
   });
 });
-
 describe("what a non-owner and an erased row look like", () => {
   it("a non-owner gets zero rows: an empty successful read, no data and no error", async () => {
     const out = await fetchExportRpcRows("waitlist_decline_answers", SPEC, async () => ({ data: [], error: null }));
@@ -107,14 +102,12 @@ describe("what a non-owner and an erased row look like", () => {
     expect(JSON.stringify(out.data)).not.toMatch(/synthetic answer/);
   });
 });
-
 describe("provenance of an rpc read", () => {
   it("the observed select is the declared return list, so the registry audit can see it", async () => {
     const out = await fetchExportRpcRows("waitlist_decline_answers", SPEC, fakeFn([row(1)]).call);
     expect(selectedColumnsByResource([out])).toEqual({ waitlist_decline_answers: [...RETURNS] });
   });
 });
-
 const entry = (over: Partial<ExportedDisposition> = {}): RegistryEntry<ExportedDisposition> => ({
   resource: "synthetic_answers",
   disposition: {
@@ -130,7 +123,6 @@ const entry = (over: Partial<ExportedDisposition> = {}): RegistryEntry<ExportedD
     ...over,
   },
 }) as RegistryEntry<ExportedDisposition>;
-
 describe("auditRpcSources", () => {
   const live = { export_synthetic: [...RETURNS] };
   it("passes when headers, declared returns and the live function agree", () => {

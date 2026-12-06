@@ -8,19 +8,15 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let s: SeededStudio;
 let itemId: string;
-
 beforeAll(async () => {
   s = await seedStudio("audit");
   itemId = randomUUID();
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("B: audit events are append-only for authenticated members", () => {
   it("INSERT into record_keeping_audit_events throws an RLS violation", async () => {
     await expect(
@@ -33,7 +29,6 @@ describe("B: audit events are append-only for authenticated members", () => {
       ),
     ).rejects.toThrow(/row-level security/i);
   });
-
   it("UPDATE affects zero rows", async () => {
     await adminQuery(
       `insert into public.record_keeping_exposure_incidents
@@ -50,7 +45,6 @@ describe("B: audit events are append-only for authenticated members", () => {
     );
     expect(result.rowCount).toBe(0);
   });
-
   it("DELETE affects zero rows and the rows survive", async () => {
     const before = await adminQuery(
       `select count(*)::int as n from public.record_keeping_audit_events where studio_id = $1`,
@@ -69,7 +63,6 @@ describe("B: audit events are append-only for authenticated members", () => {
     );
     expect(after.rows[0].n).toBe(before.rows[0].n);
   });
-
   it("members can SELECT their own studio's audit rows only", async () => {
     const other = await seedStudio("audit-other");
     await adminQuery(
@@ -92,7 +85,6 @@ describe("B: audit events are append-only for authenticated members", () => {
     });
   });
 });
-
 describe("C: sterile item audit triggers fire for authenticated writes", () => {
   it("INSERT by a member creates a 'created' event with resolved actor", async () => {
     await userQuery(
@@ -114,7 +106,6 @@ describe("C: sterile item audit triggers fire for authenticated writes", () => {
     expect(events.rows[0].actor_practitioner_id).toBe(s.practitionerId);
     expect(events.rows[0].actor_user_id).toBe(s.userId);
   });
-
   it("UPDATE by a member creates an 'updated' event listing the changed field", async () => {
     await userQuery(
       s.userId,
@@ -138,7 +129,6 @@ describe("C: sterile item audit triggers fire for authenticated writes", () => {
       "Harness probes box (relabeled)",
     );
   });
-
   it("an unchanged UPDATE does not create a noisy event", async () => {
     await userQuery(
       s.userId,

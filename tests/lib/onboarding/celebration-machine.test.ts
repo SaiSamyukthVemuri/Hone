@@ -9,7 +9,6 @@ import {
   type CelebrationState,
 } from "@/lib/onboarding/celebration-machine";
 import type { OnboardingModel } from "@/lib/onboarding/steps";
-
 function serverModel(shouldCelebrate: boolean): OnboardingModel {
   return {
     steps: [],
@@ -23,19 +22,16 @@ function serverModel(shouldCelebrate: boolean): OnboardingModel {
     publicBookingUrl: "https://example.test/book/studio",
   };
 }
-
 function drive(
   events: CelebrationEvent[],
   from: CelebrationState = INITIAL_CELEBRATION_STATE,
 ): CelebrationState {
   return events.reduce(celebrationReducer, from);
 }
-
 const showing = (n: number): CelebrationEvent[] => [
   { type: "CELEBRATION_SHOWN", showing: n },
   { type: "STAMP_STARTED", showing: n },
 ];
-
 describe("celebration machine — the deferred model is resolved, never dropped", () => {
   it("the exact P3: a retry's stamp cannot be spent by a previous showing's close", () => {
     const afterRetry = drive([
@@ -49,7 +45,6 @@ describe("celebration machine — the deferred model is resolved, never dropped"
     ]);
     expect(isCelebrationSpent(afterRetry)).toBe(false);
   });
-
   it("a positive model deferred during a REFUSED stamp is applied when it settles", () => {
     const beforeSettle = drive([
       { type: "SERVER_MODEL_ARRIVED", model: serverModel(true) }, // 1
@@ -57,21 +52,17 @@ describe("celebration machine — the deferred model is resolved, never dropped"
       { type: "OWNER_CLOSED_AFTER_SHOWING" }, // 4
       { type: "SERVER_MODEL_ARRIVED", model: serverModel(true) },
     ]);
-
     expect(beforeSettle.inFlight).toBe(1);
     expect(beforeSettle.deferred).not.toBeNull();
     expect(beforeSettle.closed).toBe(1);
-
     const settled = celebrationReducer(beforeSettle, {
       type: "STAMP_REFUSED_OR_FAILED",
       showing: 1,
     });
-
     expect(settled.deferred).toBeNull();
     expect(settled.closed).toBe(0);
     expect(settled.stampConfirmed).toBe(false);
     expect(isCelebrationSpent(settled)).toBe(false);
-
     const retried = drive(
       [
         ...showing(2),
@@ -79,7 +70,6 @@ describe("celebration machine — the deferred model is resolved, never dropped"
       ],
       settled,
     );
-
     expect(isCelebrationSpent(retried)).toBe(false);
     expect(
       isCelebrationSpent(
@@ -87,7 +77,6 @@ describe("celebration machine — the deferred model is resolved, never dropped"
       ),
     ).toBe(true);
   });
-
   it("a positive model deferred during a SUCCESSFUL stamp cannot undo the consumption", () => {
     const settled = drive([
       { type: "SERVER_MODEL_ARRIVED", model: serverModel(true) },
@@ -96,11 +85,9 @@ describe("celebration machine — the deferred model is resolved, never dropped"
       { type: "SERVER_MODEL_ARRIVED", model: serverModel(true) },
       { type: "STAMP_SUCCEEDED", showing: 1 },
     ]);
-
     expect(settled.deferred).toBeNull();
     expect(isCelebrationSpent(settled)).toBe(true);
   });
-
   it("holds the newest model when several arrive during one request", () => {
     const last = serverModel(true);
     const state = drive([
@@ -110,7 +97,6 @@ describe("celebration machine — the deferred model is resolved, never dropped"
     ]);
     expect(state.deferred).toBe(last);
   });
-
   it("never strands a deferred model: a thrown or failed action still settles", () => {
     const state = drive([
       ...showing(1),
@@ -122,7 +108,6 @@ describe("celebration machine — the deferred model is resolved, never dropped"
     expect(state.deferred).toBeNull();
   });
 });
-
 describe("celebration machine — required deterministic controls", () => {
   it("A: an ordinary successful stamp is spent once and does not replay", () => {
     const shownAndStamped = drive([
@@ -131,14 +116,12 @@ describe("celebration machine — required deterministic controls", () => {
       { type: "STAMP_SUCCEEDED", showing: 1 },
     ]);
     expect(isCelebrationSpent(shownAndStamped)).toBe(false);
-
     const closed = celebrationReducer(shownAndStamped, {
       type: "OWNER_CLOSED_AFTER_SHOWING",
     });
     expect(isCelebrationSpent(closed)).toBe(true);
     expect(isCelebrationSpent(closed)).toBe(true);
   });
-
   it("B: a refused stamp leaves the celebration owed", () => {
     const refused = drive([
       { type: "SERVER_MODEL_ARRIVED", model: serverModel(true) },
@@ -148,7 +131,6 @@ describe("celebration machine — required deterministic controls", () => {
     ]);
     expect(refused.stampConfirmed).toBe(false);
     expect(isCelebrationSpent(refused)).toBe(false);
-
     const authoritative = celebrationReducer(refused, {
       type: "SERVER_MODEL_ARRIVED",
       model: serverModel(true),
@@ -156,7 +138,6 @@ describe("celebration machine — required deterministic controls", () => {
     expect(authoritative.closed).toBe(0);
     expect(isCelebrationSpent(authoritative)).toBe(false);
   });
-
   it("C: closing before the stamp resolves still settles correctly", () => {
     const settled = drive([
       { type: "SERVER_MODEL_ARRIVED", model: serverModel(true) },
@@ -166,7 +147,6 @@ describe("celebration machine — required deterministic controls", () => {
     ]);
     expect(isCelebrationSpent(settled)).toBe(true);
   });
-
   it("F: after a refusal, a fresh positive model makes it eligible again", () => {
     const stuck = drive([
       ...showing(1),
@@ -174,7 +154,6 @@ describe("celebration machine — required deterministic controls", () => {
       { type: "OWNER_CLOSED_AFTER_SHOWING" },
     ]);
     expect(stuck.closed).not.toBe(0);
-
     const fresh = celebrationReducer(stuck, {
       type: "SERVER_MODEL_ARRIVED",
       model: serverModel(true),
@@ -182,7 +161,6 @@ describe("celebration machine — required deterministic controls", () => {
     expect(fresh.closed).toBe(0);
     expect(isCelebrationSpent(fresh)).toBe(false);
   });
-
   it("F: retiring suppression keeps the on-screen showing closable", () => {
     const retired = drive([
       ...showing(1),
@@ -197,7 +175,6 @@ describe("celebration machine — required deterministic controls", () => {
     });
     expect(closedAgain.closed).toBe(retired.live);
   });
-
   it("G: with no showing, a close spends nothing", () => {
     const closed = drive([
       { type: "SERVER_MODEL_ARRIVED", model: serverModel(false) },
@@ -207,7 +184,6 @@ describe("celebration machine — required deterministic controls", () => {
     expect(isCelebrationSpent(closed)).toBe(false);
   });
 });
-
 describe("celebration machine — what the client may never do", () => {
   it("never permanently spends a server-owed celebration after a refusal", () => {
     let state = drive([...showing(1)]);
@@ -223,7 +199,6 @@ describe("celebration machine — what the client may never do", () => {
       expect(isCelebrationSpent(state)).toBe(false);
     }
   });
-
   it("never lets an old close apply to a later distinct attempt", () => {
     const state = drive([
       ...showing(1),
@@ -235,7 +210,6 @@ describe("celebration machine — what the client may never do", () => {
     expect(state.closed).not.toBe(state.live);
     expect(isCelebrationSpent(state)).toBe(false);
   });
-
   it("never discards a server model merely because it arrived during a request", () => {
     const during = drive([
       ...showing(1),
@@ -245,7 +219,6 @@ describe("celebration machine — what the client may never do", () => {
     expect(during.seen).toBe(during.deferred);
     expect(during.deferred).not.toBeNull();
   });
-
   it("retains a durable success from a superseded showing, without spending it", () => {
     const state = drive([
       ...showing(1),
@@ -256,7 +229,6 @@ describe("celebration machine — what the client may never do", () => {
     expect(state.inFlight).toBe(2);
     expect(isCelebrationSpent(state)).toBe(false);
   });
-
   it("a superseded FAILURE retracts nothing and clears nothing", () => {
     const state = drive([
       ...showing(1),
@@ -267,7 +239,6 @@ describe("celebration machine — what the client may never do", () => {
     expect(state.stampConfirmed).toBe(true);
     expect(state.inFlight).toBe(2);
   });
-
   it("a durable stamp survives supersession and a later failure", () => {
     const settled = drive([
       { type: "SERVER_MODEL_ARRIVED", model: serverModel(true) },
@@ -284,7 +255,6 @@ describe("celebration machine — what the client may never do", () => {
     expect(closed.stampConfirmed).toBe(true);
     expect(isCelebrationSpent(closed)).toBe(true);
   });
-
   it("a deferred model cannot retract a success recorded while it waited", () => {
     const settled = drive([
       { type: "SERVER_MODEL_ARRIVED", model: serverModel(true) },
@@ -300,7 +270,6 @@ describe("celebration machine — what the client may never do", () => {
     });
     expect(isCelebrationSpent(closed)).toBe(true);
   });
-
   it("a positive model arriving after a confirmed stamp retracts nothing", () => {
     const spent = drive([
       ...showing(1),
@@ -308,7 +277,6 @@ describe("celebration machine — what the client may never do", () => {
       { type: "OWNER_CLOSED_AFTER_SHOWING" },
     ]);
     expect(isCelebrationSpent(spent)).toBe(true);
-
     const after = celebrationReducer(spent, {
       type: "SERVER_MODEL_ARRIVED",
       model: serverModel(true),
@@ -317,7 +285,6 @@ describe("celebration machine — what the client may never do", () => {
     expect(after.closed).toBe(spent.closed);
     expect(isCelebrationSpent(after)).toBe(true);
   });
-
   it("treats a client-only re-render as saying nothing new", () => {
     const model = serverModel(true);
     const once = drive([
@@ -331,21 +298,18 @@ describe("celebration machine — what the client may never do", () => {
     );
   });
 });
-
 describe("celebration machine — the durable premise", () => {
   const ROOT = path.resolve(__dirname, "../../..");
   const migrationsDir = path.join(ROOT, "supabase/migrations");
   const migrations = readdirSync(migrationsDir)
     .filter((f) => f.endsWith(".sql"))
     .map((f) => [f, readFileSync(path.join(migrationsDir, f), "utf8")] as const);
-
   it("finds the migrations, so this guard cannot pass vacuously", () => {
     expect(migrations.length).toBeGreaterThan(100);
     expect(
       migrations.filter(([, sql]) => /celebrated_at/.test(sql)).length,
     ).toBeGreaterThan(0);
   });
-
   it("no migration ever clears or re-stamps celebrated_at", () => {
     for (const [file, sql] of migrations) {
       const assignments =
@@ -355,7 +319,6 @@ describe("celebration machine — the durable premise", () => {
       }
     }
   });
-
   it("the only writer is a stamp-once compare-and-set", () => {
     const withStamp = migrations.filter(([, sql]) =>
       /celebrated_at\s*=\s*now\(\)/.test(sql),
@@ -364,11 +327,9 @@ describe("celebration machine — the durable premise", () => {
     const [, sql] = withStamp[0];
     expect(sql).toMatch(/where\s+so\.celebrated_at\s+is\s+null/i);
   });
-
   it("application source mentions celebrated_at only in read-only shapes", () => {
     const roots = ["app", "lib", "components"];
     const offenders: string[] = [];
-
     const isSafe = (line: string): boolean => {
       const t = line.trim();
       if (/^(\/\/|\*|\/\*)/.test(t)) return true;
@@ -377,7 +338,6 @@ describe("celebration machine — the durable premise", () => {
       if (/["'`][^"'`]*\bcelebrated_at\b\s*,[^"'`]*["'`]/.test(t)) return true;
       return false;
     };
-
     const walk = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, e.name);
@@ -395,7 +355,6 @@ describe("celebration machine — the durable premise", () => {
     for (const r of roots) walk(path.join(ROOT, r));
     expect(offenders).toEqual([]);
   });
-
   it("the shape whitelist really does see the column, so it is not vacuous", () => {
     const body = readFileSync(path.join(ROOT, "lib/onboarding/state.ts"), "utf8");
     expect(body).toMatch(/celebrated_at/);

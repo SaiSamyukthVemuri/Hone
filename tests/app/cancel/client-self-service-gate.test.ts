@@ -4,20 +4,16 @@ import { join } from "node:path";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 import { CANCELLATION_REASONS } from "@/lib/booking/cancellation-reasons";
-
 const WAITLISTED_SLUG = "e2e-waitlist-p0";
 const OPEN_SLUG = "e2e-open-studio";
 const TOKEN = "raw-url-token";
-
 const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 const writes: Array<{ table: string; op: string }> = [];
-
 type ServiceShape = {
   name: string;
   modality: string | null;
   price_cents: number | null;
 };
-
 const FREE_CONSULT: ServiceShape = {
   name: "New Client Consultation",
   modality: "consultation",
@@ -29,7 +25,6 @@ const TREATMENT: ServiceShape = {
   modality: "electrolysis",
   price_cents: 9_000,
 };
-
 const scenario = {
   tokenResolves: true,
   status: "confirmed" as string,
@@ -45,10 +40,8 @@ const scenario = {
   rpcError: null as null | { code: string; message: string },
   fetchError: null as null | { code: string; message: string },
 };
-
 const ownerEmail = vi.fn(async (): Promise<{ ok: true } | { ok: false; error: string; retryable: boolean }> => ({ ok: true }));
 const recoveryAlert = vi.fn(async () => undefined);
-
 function studioRow() {
   return {
     id: "22222222-2222-4222-8222-222222222222",
@@ -61,7 +54,6 @@ function studioRow() {
     ...scenario.flags,
   };
 }
-
 function makeQuery(table: string) {
   let columns = "";
   const chain = {
@@ -126,7 +118,6 @@ function makeQuery(table: string) {
   };
   return chain;
 }
-
 const admin = {
   from(table: string) {
     return makeQuery(table);
@@ -136,7 +127,6 @@ const admin = {
     return scenario.rpcError ? { data: null, error: scenario.rpcError } : { data: [{ result: scenario.cancelResult }], error: null };
   },
 };
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => admin,
 }));
@@ -168,7 +158,6 @@ vi.mock("next/link", async () => {
       react.createElement("a", { href: props.href }, props.children),
   };
 });
-
 const { publicCancelAppointmentAction, fetchAppointmentForCancelAction } =
   await import("@/app/cancel/[token]/actions");
 const CancelPage = (await import("@/app/cancel/[token]/page")).default;
@@ -181,12 +170,10 @@ const {
   FREE_CONSULT_WAITLIST_ONLY_CANCEL_HEADING,
   FREE_CONSULT_WAITLIST_ONLY_CANCEL_WARNING,
 } = await import("@/lib/booking/free-consult-reschedule-policy");
-
 const SCHEDULING_REASONS = ["schedule_changed", "prefer_reschedule"] as const;
 const NON_SCHEDULING_REASONS = CANCELLATION_REASONS.map((r) => r.value).filter(
   (v) => !SCHEDULING_REASONS.includes(v as (typeof SCHEDULING_REASONS)[number]),
 );
-
 function decode(html: string): string {
   return html
     .replace(/&#x27;/g, "'")
@@ -195,12 +182,10 @@ function decode(html: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&");
 }
-
 async function renderCancelPage(): Promise<string> {
   const element = await CancelPage({ params: Promise.resolve({ token: TOKEN }) });
   return decode(renderToStaticMarkup(element));
 }
-
 function renderNudge(
   reason: string,
   freeConsultationWaitlistOnly: boolean,
@@ -217,7 +202,6 @@ function renderNudge(
     ),
   );
 }
-
 function renderSuccess(waitlistBookingSlug: string | null, notificationUnconfirmed = false): string {
   return decode(
     renderToStaticMarkup(
@@ -225,11 +209,9 @@ function renderSuccess(waitlistBookingSlug: string | null, notificationUnconfirm
     ),
   );
 }
-
 function countCheckboxes(html: string): number {
   return html.split('type="checkbox"').length - 1;
 }
-
 beforeEach(() => {
   rpcCalls.length = 0;
   writes.length = 0;
@@ -247,7 +229,6 @@ beforeEach(() => {
   });
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
 });
-
 function cancelForm(overrides: Record<string, string> = {}): FormData {
   const fd = new FormData();
   fd.set("token", TOKEN);
@@ -255,7 +236,6 @@ function cancelForm(overrides: Record<string, string> = {}): FormData {
   for (const [k, v] of Object.entries(overrides)) fd.set(k, v);
   return fd;
 }
-
 describe("DEFAULT: no policy columns (today's rows) keeps cancellation exactly as before", () => {
   it("the page renders the cancel form and the submit reaches the command", async () => {
     const html = await renderCancelPage();
@@ -264,7 +244,6 @@ describe("DEFAULT: no policy columns (today's rows) keeps cancellation exactly a
     expect(r.ok).toBe(true);
     expect(rpcCalls.map((c) => c.fn)).toEqual(["public_cancel_appointment_with_token"]);
   });
-
   it("turning OTHER flags off does not touch cancellation", async () => {
     scenario.flags = { client_reschedule_enabled: false, client_portal_enabled: false };
     const r = await publicCancelAppointmentAction(cancelForm());
@@ -272,12 +251,10 @@ describe("DEFAULT: no policy columns (today's rows) keeps cancellation exactly a
     expect(rpcCalls).toHaveLength(1);
   });
 });
-
 describe("client_cancellation_enabled = false", () => {
   beforeEach(() => {
     scenario.flags = { client_cancellation_enabled: false };
   });
-
   it("the page explains, says the booking stands, and offers no Cancel button", async () => {
     const html = await renderCancelPage();
     expect(html).not.toMatch(/<button[^>]*type="submit"/);
@@ -285,13 +262,11 @@ describe("client_cancellation_enabled = false", () => {
     expect(html).toContain("still booked");
     expect(html).toContain("contact Test Studio directly");
   });
-
   it("the fetch action returns the bounded code instead of a summary", async () => {
     const r = await fetchAppointmentForCancelAction(TOKEN);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("cancellation_disabled");
   });
-
   it("a forged direct submit refuses BEFORE the command and writes nothing", async () => {
     const r = await publicCancelAppointmentAction(cancelForm({ acknowledged_policy: "true" }));
     expect(r.ok).toBe(false);
@@ -303,7 +278,6 @@ describe("client_cancellation_enabled = false", () => {
     expect(writes).toEqual([]);
     expect(ownerEmail).not.toHaveBeenCalled();
   });
-
   it("an unknown token still gets the generic collapse, never the policy", async () => {
     scenario.tokenResolves = false;
     const r = await publicCancelAppointmentAction(cancelForm());
@@ -311,7 +285,6 @@ describe("client_cancellation_enabled = false", () => {
     if (!r.ok) expect(r.code).toBeUndefined();
     expect(rpcCalls).toEqual([]);
   });
-
   it("a PAST or already-cancelled appointment gets the generic collapse, never the policy", async () => {
     for (const patch of [
       { startsAt: new Date(Date.now() - 86_400_000).toISOString() },
@@ -330,7 +303,6 @@ describe("client_cancellation_enabled = false", () => {
     expect(rpcCalls).toEqual([]);
   });
 });
-
 describe("the command's own refusal (0234) maps to the same understandable copy", () => {
   it("cancellation_disabled from the command is not collapsed to the generic error", async () => {
     scenario.cancelResult = "cancellation_disabled";
@@ -340,7 +312,6 @@ describe("the command's own refusal (0234) maps to the same understandable copy"
     expect(ownerEmail).not.toHaveBeenCalled();
   });
 });
-
 describe("an unreadable studio policy fails CLOSED", () => {
   it("refuses with the generic copy and never reaches the command", async () => {
     const originalFrom = admin.from;
@@ -365,7 +336,6 @@ describe("an unreadable studio policy fails CLOSED", () => {
     }
   });
 });
-
 describe("client_reschedule_enabled drives the cancel form's reschedule nudge", () => {
   it.each([true, false])("the fetch summary carries rescheduleEnabled=%s", async (on) => {
     scenario.flags = on ? {} : { client_reschedule_enabled: false };
@@ -373,12 +343,10 @@ describe("client_reschedule_enabled drives the cancel form's reschedule nudge", 
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.summary.rescheduleEnabled).toBe(on);
   });
-
   it("the page hands the summary's flag to the form (not a constant)", () => {
     const page = readFileSync(join(process.cwd(), "app/cancel/[token]/page.tsx"), "utf8");
     expect(page).toMatch(/rescheduleEnabled=\{result\.summary\.rescheduleEnabled\}/);
   });
-
   it("each scheduling reason x rescheduling on/off: the text and the link are shown only when it is on", () => {
     for (const reason of SCHEDULING_REASONS) {
       const on = renderNudge(reason, false, true);
@@ -388,14 +356,12 @@ describe("client_reschedule_enabled drives the cancel form's reschedule nudge", 
       expect(off, `${reason} off`).toBe("");
     }
   });
-
   it("a reason that never nudged still shows nothing, on or off", () => {
     for (const reason of NON_SCHEDULING_REASONS) {
       expect(renderNudge(reason, false, true)).toBe("");
       expect(renderNudge(reason, false, false)).toBe("");
     }
   });
-
   it("the free-consultation explanation is unaffected by the flag (it is about the consultation, not the studio)", () => {
     for (const on of [true, false]) {
       const html = renderNudge("schedule_changed", true, on);

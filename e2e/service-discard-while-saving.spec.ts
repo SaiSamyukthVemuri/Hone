@@ -2,9 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, getE2eServiceId, getServiceCalendarColor } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { SERVICE_COLOR_KEYS } from "../lib/calendar/service-colors";
-
 type Held = { release: () => void; fail: () => void; count: () => number };
-
 async function holdSaves(page: Page): Promise<Held> {
   let posts = 0;
   let decision: "go" | "fail" | null = null;
@@ -21,21 +19,17 @@ async function holdSaves(page: Page): Promise<Held> {
   });
   return { release: () => { decision = "go"; }, fail: () => { decision = "fail"; }, count: () => posts };
 }
-
 const menuNotice = (page: Page) => page.getByTestId("service-menu-notice");
-
 async function noSidewaysScroll(page: Page, label: string) {
   const w = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
   expect(w.s, `${label}: no horizontal overflow (${w.s} vs ${w.c})`).toBeLessThanOrEqual(w.c);
 }
-
 async function openEditor(page: Page, serviceId: string, serviceName: string) {
   await page.goto("/settings/services");
   await expect(page.getByRole("heading", { name: "Services", exact: true })).toBeVisible({ timeout: 20_000 });
   await page.getByTestId(`service-row-${serviceId}`).getByRole("button", { name: `Edit ${serviceName}`, exact: true }).click();
   return page.getByRole("form", { name: `Edit ${serviceName}`, exact: true });
 }
-
 test("desktop: Violet with a delayed save: discard and a second submit are inert, success persists across reload; a refused save keeps the draft", async ({ page }) => {
   const seed = await seedE2eStudio();
   const serviceId = await getE2eServiceId(seed.studioId);
@@ -45,7 +39,6 @@ test("desktop: Violet with a delayed save: discard and a second submit are inert
   const editor = await openEditor(page, serviceId, seed.serviceName);
   const discard = page.getByTestId(`discard-edits-${serviceId}`);
   const save = editor.getByRole("button", { name: /^(Save( changes| service)?|Saving…)$/i });
-
   const violet = editor.getByRole("button", { name: "Calendar color: violet" });
   await violet.click();
   await expect(violet).toHaveAttribute("aria-pressed", "true");
@@ -62,11 +55,9 @@ test("desktop: Violet with a delayed save: discard and a second submit are inert
   await expect(menuNotice(page)).toContainText(new RegExp(`Saved changes to ${seed.serviceName}`), { timeout: 20_000 });
   await expect.poll(() => getServiceCalendarColor(serviceId), { timeout: 15_000 }).toBe("violet");
   expect(held.count()).toBe(1);
-
   await page.reload();
   const again = await openEditor(page, serviceId, seed.serviceName);
   await expect(again.getByRole("button", { name: "Calendar color: violet" })).toHaveAttribute("aria-pressed", "true");
-
   const other = SERVICE_COLOR_KEYS.find((k) => k !== "violet")!;
   const swatch = again.getByRole("button", { name: `Calendar color: ${other}` });
   await swatch.click();
@@ -85,7 +76,6 @@ test("desktop: Violet with a delayed save: discard and a second submit are inert
   const last = await openEditor(page, serviceId, seed.serviceName);
   await expect(last.getByRole("button", { name: `Calendar color: ${other}` })).toHaveAttribute("aria-pressed", "true");
 });
-
 test("phone (emulated): a pending save survives rotation, the editor stays open, discard is inert, all ten colours and Save stay reachable with no sideways scroll", async ({ browser }) => {
   const seed = await seedE2eStudio();
   const serviceId = await getE2eServiceId(seed.studioId);

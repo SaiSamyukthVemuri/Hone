@@ -7,15 +7,12 @@ import {
   seedStudio,
   userQuery,
 } from "./helpers/harness";
-
 const CURRENT = "2026-05-22";
 const STALE = "2025-01-01";
 const EVIDENCE_TS = "2026-06-01T10:00:00.000Z";
-
 afterAll(async () => {
   await closePool();
 });
-
 async function newAuthUser(email: string): Promise<{ id: string; email: string }> {
   const id = randomUUID();
   await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [
@@ -24,7 +21,6 @@ async function newAuthUser(email: string): Promise<{ id: string; email: string }
   ]);
   return { id, email };
 }
-
 async function inviteTo(
   studioId: string,
   email: string,
@@ -36,7 +32,6 @@ async function inviteTo(
     [studioId, email, role, "Invited User"],
   );
 }
-
 async function addPractitioner(
   studioId: string,
   userId: string,
@@ -66,7 +61,6 @@ async function addPractitioner(
   );
   return id;
 }
-
 async function reconcile(userId: string): Promise<Record<string, unknown>> {
   const r = await userQuery(
     userId,
@@ -74,7 +68,6 @@ async function reconcile(userId: string): Promise<Record<string, unknown>> {
   );
   return r.rows[0].r as Record<string, unknown>;
 }
-
 async function accept(userId: string): Promise<Record<string, unknown>> {
   const r = await adminQuery(
     `select public.admin_accept_pending_invitation($1) as r`,
@@ -82,7 +75,6 @@ async function accept(userId: string): Promise<Record<string, unknown>> {
   );
   return r.rows[0].r as Record<string, unknown>;
 }
-
 async function inviteStatus(studioId: string, email: string): Promise<string> {
   const r = await adminQuery(
     `select status from public.pending_invitations where studio_id=$1 and lower(email)=lower($2)`,
@@ -90,7 +82,6 @@ async function inviteStatus(studioId: string, email: string): Promise<string> {
   );
   return r.rows[0]?.status;
 }
-
 async function membershipRows(studioId: string, userId: string) {
   const r = await adminQuery(
     `select terms_accepted_at, terms_version, privacy_accepted_at, privacy_version, active
@@ -99,7 +90,6 @@ async function membershipRows(studioId: string, userId: string) {
   );
   return r.rows;
 }
-
 async function seedValidEvidence(userId: string, email: string): Promise<void> {
   const ev = await seedStudio("recon-ev");
   await addPractitioner(ev.studioId, userId, email, {
@@ -109,28 +99,23 @@ async function seedValidEvidence(userId: string, email: string): Promise<void> {
     privVer: CURRENT,
   });
 }
-
 describe("0141 reconcile — evidence rules", () => {
   it("A: existing user, zero memberships, no evidence -> acceptance_required", async () => {
     const u = await newAuthUser(`a-${randomUUID().slice(0, 8)}@harness.local`);
     const t = await seedStudio("recon-a");
     await inviteTo(t.studioId, u.email);
-
     const res = await reconcile(u.id);
     expect(res.status).toBe("acceptance_required");
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(0);
     expect(await inviteStatus(t.studioId, u.email)).toBe("pending");
   });
-
   it("B: one coherent current-version evidence row -> EXACT timestamps copied", async () => {
     const u = await newAuthUser(`b-${randomUUID().slice(0, 8)}@harness.local`);
     await seedValidEvidence(u.id, u.email);
     const t = await seedStudio("recon-b");
     await inviteTo(t.studioId, u.email);
-
     const res = await reconcile(u.id);
     expect(res.status).toBe("linked");
-
     const rows = await membershipRows(t.studioId, u.id);
     expect(rows).toHaveLength(1);
     expect(new Date(rows[0].terms_accepted_at).toISOString()).toBe(EVIDENCE_TS);
@@ -139,7 +124,6 @@ describe("0141 reconcile — evidence rules", () => {
     expect(rows[0].privacy_version).toBe(CURRENT);
     expect(await inviteStatus(t.studioId, u.email)).toBe("accepted");
   });
-
   it("C: stale terms/privacy version -> acceptance_required (no copy)", async () => {
     const u = await newAuthUser(`c-${randomUUID().slice(0, 8)}@harness.local`);
     const ev = await seedStudio("recon-c-ev");
@@ -151,11 +135,9 @@ describe("0141 reconcile — evidence rules", () => {
     });
     const t = await seedStudio("recon-c");
     await inviteTo(t.studioId, u.email);
-
     expect((await reconcile(u.id)).status).toBe("acceptance_required");
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(0);
   });
-
   it("D: only one policy accepted -> acceptance_required", async () => {
     const u = await newAuthUser(`d-${randomUUID().slice(0, 8)}@harness.local`);
     const ev = await seedStudio("recon-d-ev");
@@ -167,10 +149,8 @@ describe("0141 reconcile — evidence rules", () => {
     });
     const t = await seedStudio("recon-d");
     await inviteTo(t.studioId, u.email);
-
     expect((await reconcile(u.id)).status).toBe("acceptance_required");
   });
-
   it("E: evidence split across different rows -> acceptance_required", async () => {
     const u = await newAuthUser(`e-${randomUUID().slice(0, 8)}@harness.local`);
     const ev1 = await seedStudio("recon-e-ev1");
@@ -189,23 +169,19 @@ describe("0141 reconcile — evidence rules", () => {
     });
     const t = await seedStudio("recon-e");
     await inviteTo(t.studioId, u.email);
-
     expect((await reconcile(u.id)).status).toBe("acceptance_required");
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(0);
   });
-
   it("F: case-variant invitation email -> matched (and linked with evidence)", async () => {
     const base = `f-${randomUUID().slice(0, 8)}@harness.local`;
     const u = await newAuthUser(base.toLowerCase());
     await seedValidEvidence(u.id, u.email);
     const t = await seedStudio("recon-f");
     await inviteTo(t.studioId, base.toUpperCase());
-
     expect((await reconcile(u.id)).status).toBe("linked");
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(1);
   });
 });
-
 describe("0141 reconcile — existing membership + conflict", () => {
   it("G: existing same-user active membership -> idempotent (already_linked, no dup)", async () => {
     const u = await newAuthUser(`g-${randomUUID().slice(0, 8)}@harness.local`);
@@ -217,13 +193,11 @@ describe("0141 reconcile — existing membership + conflict", () => {
       privVer: CURRENT,
     });
     await inviteTo(t.studioId, u.email);
-
     expect((await reconcile(u.id)).status).toBe("already_linked");
     await reconcile(u.id);
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(1);
     expect(await inviteStatus(t.studioId, u.email)).toBe("accepted");
   });
-
   it("H: target membership belongs to ANOTHER user -> conflict, no mutation", async () => {
     const t = await seedStudio("recon-h");
     const other = await newAuthUser(`h-other-${randomUUID().slice(0, 8)}@harness.local`);
@@ -237,7 +211,6 @@ describe("0141 reconcile — existing membership + conflict", () => {
     const u = await newAuthUser(invitedEmail);
     await seedValidEvidence(u.id, u.email);
     await inviteTo(t.studioId, invitedEmail);
-
     const res = await reconcile(u.id);
     expect(res.status).toBe("conflict");
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(0);
@@ -245,39 +218,33 @@ describe("0141 reconcile — existing membership + conflict", () => {
     expect(await membershipRows(t.studioId, other.id)).toHaveLength(1);
   });
 });
-
 describe("0141 — concurrency + atomicity", () => {
   it("I: two concurrent reconcile calls -> exactly one membership + one accepted invite", async () => {
     const u = await newAuthUser(`i-${randomUUID().slice(0, 8)}@harness.local`);
     await seedValidEvidence(u.id, u.email);
     const t = await seedStudio("recon-i");
     await inviteTo(t.studioId, u.email);
-
     const [a, b] = await Promise.all([reconcile(u.id), reconcile(u.id)]);
     const statuses = [a.status, b.status].sort();
     expect(statuses).toContain("linked");
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(1);
     expect(await inviteStatus(t.studioId, u.email)).toBe("accepted");
   });
-
   it("J: two concurrent explicit-accept calls -> exactly one membership + one acceptance", async () => {
     const u = await newAuthUser(`j-${randomUUID().slice(0, 8)}@harness.local`);
     const t = await seedStudio("recon-j");
     await inviteTo(t.studioId, u.email);
-
     const [a, b] = await Promise.all([accept(u.id), accept(u.id)]);
     const statuses = [a.status, b.status].sort();
     expect(statuses).toContain("linked");
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(1);
     expect(await inviteStatus(t.studioId, u.email)).toBe("accepted");
   });
-
   it("N: link is atomic — membership + invite-accept happen together, never partially", async () => {
     const u = await newAuthUser(`n-${randomUUID().slice(0, 8)}@harness.local`);
     await seedValidEvidence(u.id, u.email);
     const t = await seedStudio("recon-n");
     await inviteTo(t.studioId, u.email);
-
     expect((await reconcile(u.id)).status).toBe("linked");
     const rows = await membershipRows(t.studioId, u.id);
     expect(rows).toHaveLength(1);
@@ -290,7 +257,6 @@ describe("0141 — concurrency + atomicity", () => {
     expect(ob.rows).toHaveLength(1);
   });
 });
-
 describe("0141 — authorization + no forged input", () => {
   it("K: anon cannot execute the reconcile RPC", async () => {
     await expect(
@@ -299,17 +265,14 @@ describe("0141 — authorization + no forged input", () => {
       ),
     ).rejects.toThrow(/permission denied|not allowed|42501/i);
   });
-
   it("L: an authenticated user cannot reconcile another user's invitation", async () => {
     const invited = await newAuthUser(`l-inv-${randomUUID().slice(0, 8)}@harness.local`);
     const t = await seedStudio("recon-l");
     await inviteTo(t.studioId, invited.email);
     const other = await newAuthUser(`l-other-${randomUUID().slice(0, 8)}@harness.local`);
-
     expect((await reconcile(other.id)).status).toBe("no_invitation");
     expect(await inviteStatus(t.studioId, invited.email)).toBe("pending");
   });
-
   it("M: forged caller arguments are impossible (RPC takes none)", async () => {
     const u = await newAuthUser(`m-${randomUUID().slice(0, 8)}@harness.local`);
     await expect(
@@ -320,7 +283,6 @@ describe("0141 — authorization + no forged input", () => {
     ).rejects.toThrow(/does not exist|function/i);
   });
 });
-
 describe("0141 — Defect 1: acceptance command cannot be called by the browser", () => {
   it("anon cannot execute admin_accept_pending_invitation", async () => {
     await expect(
@@ -329,7 +291,6 @@ describe("0141 — Defect 1: acceptance command cannot be called by the browser"
       ),
     ).rejects.toThrow(/permission denied|not allowed|42501/i);
   });
-
   it("an authenticated user cannot execute admin_accept_pending_invitation", async () => {
     const u = await newAuthUser(`d1-${randomUUID().slice(0, 8)}@harness.local`);
     await expect(
@@ -340,14 +301,12 @@ describe("0141 — Defect 1: acceptance command cannot be called by the browser"
       ),
     ).rejects.toThrow(/permission denied|not allowed|42501/i);
   });
-
   it("the old authenticated-callable accept RPC no longer exists", async () => {
     const u = await newAuthUser(`d1b-${randomUUID().slice(0, 8)}@harness.local`);
     await expect(
       userQuery(u.id, `select public.accept_my_pending_invitation()`),
     ).rejects.toThrow(/does not exist|function/i);
   });
-
   it("service-role CAN execute it (the trusted adapter path)", async () => {
     const u = await newAuthUser(`d1c-${randomUUID().slice(0, 8)}@harness.local`);
     const t = await seedStudio("recon-d1c");
@@ -356,7 +315,6 @@ describe("0141 — Defect 1: acceptance command cannot be called by the browser"
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(1);
   });
 });
-
 describe("0141 — Defect 2: no fabricated consent for new Auth users", () => {
   it("creating an Auth user with a pending invite provisions NOTHING (trigger no-op)", async () => {
     const t = await seedStudio("recon-d2");
@@ -371,7 +329,6 @@ describe("0141 — Defect 2: no fabricated consent for new Auth users", () => {
     expect(await inviteStatus(t.studioId, email)).toBe("pending");
   });
 });
-
 describe("0141 — Defect 3: inactive target membership reactivation", () => {
   it("reconcile routes a same-user INACTIVE target row to explicit acceptance", async () => {
     const u = await newAuthUser(`d3a-${randomUUID().slice(0, 8)}@harness.local`);
@@ -386,7 +343,6 @@ describe("0141 — Defect 3: inactive target membership reactivation", () => {
     await inviteTo(t.studioId, u.email);
     expect((await reconcile(u.id)).status).toBe("acceptance_required");
   });
-
   it("explicit accept REACTIVATES the exact inactive row in place (UPDATE, no dup)", async () => {
     const u = await newAuthUser(`d3b-${randomUUID().slice(0, 8)}@harness.local`);
     const t = await seedStudio("recon-d3b");
@@ -398,7 +354,6 @@ describe("0141 — Defect 3: inactive target membership reactivation", () => {
       active: false,
     });
     await inviteTo(t.studioId, u.email, "practitioner");
-
     expect((await accept(u.id)).status).toBe("linked");
     const rows = await membershipRows(t.studioId, u.id);
     expect(rows).toHaveLength(1);
@@ -409,7 +364,6 @@ describe("0141 — Defect 3: inactive target membership reactivation", () => {
     );
     expect(await inviteStatus(t.studioId, u.email)).toBe("accepted");
   });
-
   it("Defect 5: inactive same-user row + another user's ACTIVE row (same email) -> safe conflict, NOT two active rows", async () => {
     const t = await seedStudio("recon-d3c");
     const email = `d3c-${randomUUID().slice(0, 8)}@harness.local`;
@@ -418,13 +372,11 @@ describe("0141 — Defect 3: inactive target membership reactivation", () => {
     const other = await newAuthUser(`d3c-other-${randomUUID().slice(0, 8)}@harness.local`);
     await addPractitioner(t.studioId, other.id, email, { active: true });
     await inviteTo(t.studioId, email);
-
     expect((await accept(u.id)).status).toBe("conflict");
     expect((await membershipRows(t.studioId, u.id))[0].active).toBe(false);
     expect((await membershipRows(t.studioId, other.id))[0].active).toBe(true);
     expect(await inviteStatus(t.studioId, email)).toBe("pending");
   });
-
   it("Defect 5: inactive same-user row + another user's INACTIVE row (same email) -> reactivates safely (one active)", async () => {
     const t = await seedStudio("recon-d3d");
     const email = `d3d-${randomUUID().slice(0, 8)}@harness.local`;
@@ -433,7 +385,6 @@ describe("0141 — Defect 3: inactive target membership reactivation", () => {
     const other = await newAuthUser(`d3d-other-${randomUUID().slice(0, 8)}@harness.local`);
     await addPractitioner(t.studioId, other.id, email, { active: false });
     await inviteTo(t.studioId, email);
-
     expect((await accept(u.id)).status).toBe("linked");
     expect((await membershipRows(t.studioId, u.id))[0].active).toBe(true);
     expect((await membershipRows(t.studioId, other.id))[0].active).toBe(false);

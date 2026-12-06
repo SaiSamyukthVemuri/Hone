@@ -2,10 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eMember, seedE2eIntake, seedE2eDashboardClient, getOwnerPractitionerId, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
-
 const T = 20_000;
 const DAY = 86_400_000;
-
 async function seedStudioWithMoney() {
   const seed = await seedE2eStudio();
   const prac = await getOwnerPractitionerId(seed.studioId);
@@ -14,7 +12,6 @@ async function seedStudioWithMoney() {
      values ($1,'CA','cad','operator','e2e dashboard dismissal proof')`,
     [seed.studioId],
   );
-
   const visit = async (label: string, priceCents: number, daysAgo: number, cardCents?: number, cashCents?: number) => {
     const { clientId, name } = await seedE2eDashboardClient(seed, { label });
     const serviceId = randomUUID();
@@ -55,14 +52,12 @@ async function seedStudioWithMoney() {
     }
     return { clientId, name, serviceId, apptId };
   };
-
   const unpaid = await visit("Unpaid", 12000, 2);
   const partial = await visit("Partial", 21000, 4, undefined, 6550);
   const intakeClient = await seedE2eDashboardClient(seed, { label: "Intake" });
   await seedE2eIntake(seed.studioId, intakeClient.clientId, "submitted");
   return { seed, unpaid, partial, intakeClient, visit, prac };
 }
-
 async function counts(page: Page) {
   const t = (await page.getByTestId("needs-attention-heading-count").innerText()).trim();
   const m = /^(\d+) clients?, (\d+) items?$/.exec(t);
@@ -70,17 +65,14 @@ async function counts(page: Page) {
   return { clients: Number(m[1]), items: Number(m[2]) };
 }
 const unpaidAmountOf = (page: Page, name: string) => page.locator("li[data-attention-client]").filter({ hasText: name }).getByTestId("attention-unpaid-amount");
-
 const money = (n: string) => n.replace(/\s/g, " ");
 const panel = (page: Page) => page.locator("#needs-attention-list");
 const dismissIn = (page: Page, clientName: string) => page.locator(`li[data-attention-client]`).filter({ hasText: clientName }).getByTestId("attention-dismiss").first();
-
 async function openDashboard(page: Page) {
   await page.goto("/dashboard");
   await expect(page.getByTestId("needs-attention-heading-count")).toBeVisible({ timeout: T });
   await expect(page.getByTestId("needs-attention-heading-count")).not.toHaveText(/Unavailable/, { timeout: T });
 }
-
 async function moneyHashes(seed: E2eSeed) {
   const out: Record<string, string> = {};
   for (const t of ["payment_charge_attempts", "appointment_settlements", "appointments", "studio_payment_jurisdictions", "services"]) {
@@ -89,20 +81,17 @@ async function moneyHashes(seed: E2eSeed) {
   }
   return out;
 }
-
 const GATE_ON = process.env.HONE_DASHBOARD_DISMISSALS_ENABLED === "true";
 const gated: typeof test = GATE_ON ? test : (test.skip as unknown as typeof test);
 const UNPAID_ON = process.env.HONE_DASHBOARD_UNPAID_ENABLED === "true";
 const unpaidGated: typeof test = UNPAID_ON ? test : (test.skip as unknown as typeof test);
 const gatedWithUnpaid: typeof test = GATE_ON && UNPAID_ON ? test : (test.skip as unknown as typeof test);
-
 test.describe("Dashboard Needs attention: dismissal", () => {
   gatedWithUnpaid("shows exact money, dismisses per owner across reload and a second device, reappears on a real change, never touches money", async ({ page, browser }) => {
     const { seed, unpaid, partial, intakeClient } = await seedStudioWithMoney();
     await page.setViewportSize({ width: 1280, height: 900 });
     await loginAsOwner(page, seed);
     await openDashboard(page);
-
     const unpaidCard = page.locator("li[data-attention-client]").filter({ hasText: unpaid.name });
     const partialCard = page.locator("li[data-attention-client]").filter({ hasText: partial.name });
     const unpaidLine = money((await unpaidCard.getByTestId("attention-unpaid-amount").innerText()).trim());
@@ -112,27 +101,22 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     expect(partialLine).toMatch(/^Hone can see\b.*144\.50.*still owed$/);
     expect(unpaidLine).toMatch(/CA\$|CAD/);
     expect(partialLine).toMatch(/CA\$|CAD/);
-
     const heading = page.getByTestId("needs-attention-heading-count");
     const start = await counts(page);
     expect(start.clients).toBe(3);
     expect(start.items).toBeGreaterThanOrEqual(3);
     await expect(page.getByTestId("dashboard-summary-strip")).not.toContainText(/clients to review/i);
-
     const before = await moneyHashes(seed);
-
     await page.locator("li[data-attention-client]").filter({ hasText: unpaid.name }).locator('[data-attention-issue="unpaid"]').getByTestId("attention-dismiss").click();
     await expect(heading).toHaveText(`${start.clients} clients, ${start.items - 1} ${start.items - 1 === 1 ? "item" : "items"}`, { timeout: T });
     await dismissIn(page, intakeClient.name).click();
     const afterTwo = { clients: start.clients - 1, items: start.items - 2 };
     await expect.poll(() => counts(page), { timeout: T }).toEqual(afterTwo);
-
     await page.reload();
     await expect.poll(() => counts(page), { timeout: T }).toEqual(afterTwo);
     await expect(unpaidAmountOf(page, unpaid.name)).toHaveCount(0);
     await expect(unpaidAmountOf(page, partial.name)).toHaveCount(1);
     await expect(page.getByTestId("attention-dismissed-toggle")).toContainText("Dismissed (2)");
-
     const ctx2 = await browser.newContext();
     const page2 = await ctx2.newPage();
     await page2.setViewportSize({ width: 1280, height: 900 });
@@ -142,18 +126,14 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(unpaidAmountOf(page2, unpaid.name)).toHaveCount(0);
     await expect(unpaidAmountOf(page2, partial.name)).toHaveCount(1);
     await expect(page2.getByTestId("attention-dismissed-toggle")).toContainText("Dismissed (2)");
-
     expect(await moneyHashes(seed)).toEqual(before);
-
     await seedE2eIntake(seed.studioId, intakeClient.clientId, "submitted");
     await page.reload();
     await expect(page.locator("li[data-attention-client]").filter({ hasText: intakeClient.name })).toBeVisible({ timeout: T });
-
     await sql(`update public.services set price_cents = 15000 where id = $1`, [unpaid.serviceId]);
     await page.reload();
     const regrown = page.locator("li[data-attention-client]").filter({ hasText: unpaid.name });
     await expect(regrown.getByTestId("attention-unpaid-amount")).toContainText("150.00", { timeout: T });
-
     await page.locator("li[data-attention-client]").filter({ hasText: partial.name }).locator('[data-attention-issue="unpaid"]').getByTestId("attention-dismiss").click();
     await expect(unpaidAmountOf(page, partial.name)).toHaveCount(0, { timeout: T });
     await page.getByTestId("attention-dismissed-toggle").click();
@@ -162,7 +142,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     expect(await moneyHashes(seed)).toEqual({ ...before, services: (await moneyHashes(seed)).services });
     await ctx2.close();
   });
-
   gated("setup status stays visible in Settings after its reminder is dismissed", async ({ page }) => {
     const { seed } = await seedStudioWithMoney();
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -176,7 +155,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await page.goto("/settings/payments");
     await expect(page.locator("main")).toContainText(/not connected|connect|set up|not set up/i);
   });
-
   gated("AP2-5: a resolved studio reminder's dismissal is restored by the after() restore of a real request; client/unpaid dismissals are left alone", async ({ page }) => {
     const { seed } = await seedStudioWithMoney();
     const owner = (await sql<{ user_id: string }>(`select user_id from public.practitioners where studio_id = $1 and role = 'owner' limit 1`, [seed.studioId]))[0]!.user_id;
@@ -189,23 +167,19 @@ test.describe("Dashboard Needs attention: dismissal", () => {
       [seed.studioId, owner, key],
     ))[0]!;
     expect((await latest(keys.studioA)).action).toBe("dismiss");
-
     await page.setViewportSize({ width: 1280, height: 900 });
     await loginAsOwner(page, seed);
     await openDashboard(page);
-
     await expect.poll(async () => (await latest(keys.studioA)).action, { timeout: T }).toBe("restore");
     await expect.poll(async () => (await latest(keys.studioB)).action, { timeout: T }).toBe("restore");
     expect((await latest(keys.studioA)).n).toBe("2");
     expect((await latest(keys.studioB)).n).toBe("2");
     expect(await latest(keys.untouched)).toEqual({ action: "dismiss", n: "1" });
-
     await openDashboard(page);
     await page.waitForTimeout(3000);
     expect((await latest(keys.studioA)).n).toBe("2");
     expect((await latest(keys.studioB)).n).toBe("2");
   });
-
   (GATE_ON || !UNPAID_ON ? test.skip : test)("gate OFF: no Dismiss, no Dismissed view, no note; the one count and the exact amounts still work", async ({ page }) => {
     const { seed, unpaid, partial } = await seedStudioWithMoney();
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -224,7 +198,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(page.getByTestId("needs-attention-unpaid-toggle")).toBeVisible();
     await expect(page.getByTestId("dashboard-summary-strip")).not.toContainText(/clients to review/i);
   });
-
   (UNPAID_ON ? test.skip : test)("unpaid gate OFF: no unpaid section, even at ?unpaid=all; the one count and other reminders still work", async ({ page }) => {
     const { seed, unpaid, partial, intakeClient } = await seedStudioWithMoney();
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -254,7 +227,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
       }
     }
   });
-
   test("a non-owner sees no amounts and no Dismiss", async ({ page }) => {
     const { seed } = await seedStudioWithMoney();
     const member = await seedE2eMember(seed);
@@ -271,7 +243,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(page.locator("main")).not.toContainText(/still owed/);
     await expect(page.locator("main")).not.toContainText(/\$\s?\d+\.\d\d|CAD/);
   });
-
   for (const width of [320, 390, 1280]) {
     test(`layout at ${width}px: nothing runs sideways, controls are reachable`, async ({ page }) => {
       const { seed } = await seedStudioWithMoney();
@@ -288,7 +259,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
         await page.getByTestId("attention-dismissed-toggle").click();
         await expect(page.getByTestId("attention-restore").first()).toBeVisible({ timeout: T });
       }
-
       const report = await page.evaluate((vw) => {
         const doc = document.documentElement;
         const offenders: string[] = [];
@@ -312,7 +282,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
       await page.screenshot({ path: test.info().outputPath(`needs-attention-${width}.png`), fullPage: false });
     });
   }
-
   unpaidGated("a collected settlement reduces or clears the balance, and a still_owes note never creates an amount", async ({ page }) => {
     const { seed, unpaid, partial, visit, prac } = await seedStudioWithMoney();
     const noted = await visit("Noted", 30000, 6);
@@ -329,7 +298,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(unpaidAmountOf(page, partial.name)).toContainText("144.50", { timeout: T });
     await expect(unpaidAmountOf(page, noted.name)).toContainText("300.00", { timeout: T });
     await expect(unpaidAmountOf(page, cardOnly.name)).toHaveCount(0, { timeout: T });
-
     const cashed = await visit("Cashed", 21000, 5);
     await settle(cashed.apptId, "paid_cash", 5000, 21000);
     await settle(unpaid.apptId, "paid_e_transfer", 12000, 12000);
@@ -342,7 +310,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     expect(notedLine).toContain("300.00");
     expect(notedLine).not.toContain("777");
   });
-
   unpaidGated("HON-65: a visit the appointment page calls Paid is never listed, even with a price recorded on its session", async ({ page }) => {
     const { seed, unpaid, visit } = await seedStudioWithMoney();
     const paid = await visit("PaidWithPrice", 21000, 3, 21000);
@@ -358,7 +325,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await page.goto(`/calendar/${paid.apptId}`);
     await expect(page.getByRole("heading", { name: "Payment" }).locator("xpath=..").getByText("Paid")).toBeVisible({ timeout: T });
   });
-
   unpaidGated("HON-65: a visit with no price on record is not listed but COUNTED, in words and with no amount", async ({ page }) => {
     const { seed, unpaid, visit } = await seedStudioWithMoney();
     const unknown = await visit("NoPrice", 0, 3);
@@ -373,7 +339,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(line).not.toContainText(/\d\.\d\d/);
     expect(unpaid.name).toBeTruthy();
   });
-
   unpaidGated("All outstanding: an older unpaid visit is outside the 90-day default and shown by the toggle", async ({ page }) => {
     const { seed, partial, visit } = await seedStudioWithMoney();
     const older = await visit("Older", 8800, 100);

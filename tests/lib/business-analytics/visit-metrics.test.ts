@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import {
   ALL_PRACTITIONERS,
   beyondUsualInterval,
@@ -19,7 +18,6 @@ import {
   type ClientRow,
   type VisitFact,
 } from "@/lib/business-analytics/visit-metrics";
-
 let n = 0;
 const v = (clientId: string | null, localDate: string, over: Partial<VisitFact> = {}): VisitFact => ({
   appointmentId: `a${++n}`,
@@ -30,7 +28,6 @@ const v = (clientId: string | null, localDate: string, over: Partial<VisitFact> 
   ...over,
 });
 const W = { startLocal: "2026-11-01", endLocalExclusive: "2026-11-20" };
-
 describe("what is a visit", () => {
   it("only a completed appointment is a visit; cancelled, no-show and confirmed are not", () => {
     const facts = [v("c1", "2026-11-02"), v("c1", "2026-11-03", { status: "cancelled" }), v("c1", "2026-11-04", { status: "no_show" }), v("c1", "2026-11-05", { status: "confirmed" })];
@@ -52,7 +49,6 @@ describe("what is a visit", () => {
     expect(completedVisitCount(facts, W)).toBe(2);
   });
 });
-
 describe("active clients, with a no-client fail-safe", () => {
   it("counts distinct clients; an appointment with no client is a visit but never an active client", () => {
     const facts = [v("c1", "2026-11-02"), v("c1", "2026-11-03"), v("c2", "2026-11-04"), v(null, "2026-11-05")];
@@ -69,7 +65,6 @@ describe("active clients, with a no-client fail-safe", () => {
     expect(none.known).toBe(false);
   });
 });
-
 describe("returning versus first-time", () => {
   it("returning = a completed visit before the window began; the history is the whole history", () => {
     const facts = [v("c1", "2026-09-01"), v("c1", "2026-11-02"), v("c2", "2026-11-03"), v("c3", "2026-10-31"), v("c3", "2026-11-19")];
@@ -84,7 +79,6 @@ describe("returning versus first-time", () => {
     expect(splitReturning([v("c1", "2026-09-01")], W).returningPercent.known).toBe(false);
   });
 });
-
 describe("visit interval", () => {
   it("is the mean of day gaps between distinct visit dates; two visits on one date are one date", () => {
     const h = clientHistories([v("c1", "2026-01-01"), v("c1", "2026-01-11"), v("c1", "2026-01-11"), v("c1", "2026-02-10")], "2026-11-19").get("c1")!;
@@ -114,7 +108,6 @@ describe("visit interval", () => {
     expect(clientHistories([v(null, "2026-01-01"), v(null, "2026-01-08")], "2026-11-19").size).toBe(0);
   });
 });
-
 describe("no next booking and beyond usual interval", () => {
   const facts = [
     v("c1", "2026-10-01"), // seen in the last 12 months, no future booking
@@ -148,7 +141,6 @@ describe("no next booking and beyond usual interval", () => {
     expect(r.notEnoughHistory).toEqual(["single"]);
   });
 });
-
 describe("rankings are total and stable", () => {
   const row = (clientId: string, name: string, over: Partial<ClientRow> = {}): ClientRow => ({ clientId, name, periodVisits: 1, periodPaidCents: 0, lifetimePaidCents: 0, averageGapDays: null, lastVisitDate: null, ...over });
   const rows = [

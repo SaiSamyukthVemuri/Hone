@@ -2,28 +2,23 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-
 const ALLOWED: Record<string, string> = {
   "lib/logging/safe-log.ts":
     "builds the COPY safeLog logs, from scrubText(value.message): it is the redactor, not a thrower",
 };
-
 const ERROR_NAME_RE = /^(e|err|error|exception|ex|thrown|caught|\w+Err|\w+Error)$/;
 const ERROR_PROP_RE = /^(e|err|error|exception|thrown|caught)$/;
 const TEXT_PROPS = new Set(["message", "details", "hint", "stack"]);
 const CLOSED = /^(dbErrorCode|dbFailureCode|thrownErrorClass|failureCode|safeDbCode)$/;
 const PASS_THROUGH: Record<string, readonly number[]> = { dbErrorCode: [1], failureCode: [2] };
 const ERROR_CTORS = new Set(["Error", "TypeError", "RangeError", "SyntaxError", "EvalError", "URIError"]);
-
 function bindingNames(name: ts.BindingName, out: Set<string>): void {
   if (ts.isIdentifier(name)) out.add(name.text);
   else for (const el of name.elements) if (!ts.isOmittedExpression(el)) bindingNames(el.name, out);
 }
-
 export function throwTextViolations(file: string, source: string): string[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const out: string[] = [];
-
   const errorNames = new Set<string>();
   const collect = (n: ts.Node): void => {
     if (ts.isCatchClause(n) && n.variableDeclaration) bindingNames(n.variableDeclaration.name, errorNames);
@@ -40,7 +35,6 @@ export function throwTextViolations(file: string, source: string): string[] {
   };
   collect(sf);
   const errorLike = (name: string) => errorNames.has(name) || ERROR_NAME_RE.test(name);
-
   const tainted = new Set<string>();
   function scan(node: ts.Node, leaf: boolean, found: string[], direct = false): void {
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node)) {
@@ -86,7 +80,6 @@ export function throwTextViolations(file: string, source: string): string[] {
     }
     ts.forEachChild(node, (c) => scan(c, false, found));
   }
-
   for (let changed = true; changed; ) {
     changed = false;
     const walkDecl = (n: ts.Node): void => {
@@ -110,7 +103,6 @@ export function throwTextViolations(file: string, source: string): string[] {
     };
     walkDecl(sf);
   }
-
   const visit = (n: ts.Node): void => {
     const ctor =
       ts.isNewExpression(n) || ts.isCallExpression(n)
@@ -126,7 +118,6 @@ export function throwTextViolations(file: string, source: string): string[] {
   visit(sf);
   return out;
 }
-
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     if (name === "node_modules" || name === ".next") continue;
@@ -136,7 +127,6 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-
 describe("the analyzer: RED on every way another error's text enters a thrown message", () => {
   const RED: Array<[string, string]> = [
     ["a prefixed template", "throw new Error(`Failed to save: ${error.message}`);"],
@@ -186,7 +176,6 @@ describe("the analyzer: RED on every way another error's text enters a thrown me
   for (const [name, code] of RED) {
     it(`flags ${name}`, () => expect(throwTextViolations("t.ts", code)).toHaveLength(1));
   }
-
   const GREEN: Array<[string, string]> = [
     ["a fixed sentence", 'throw new Error("That slug is already taken.");'],
     ["the closed database form", "throw new Error(`Failed to save: ${dbErrorCode(error)}`);"],
@@ -221,7 +210,6 @@ describe("the analyzer: RED on every way another error's text enters a thrown me
     it(`passes ${name}`, () => expect(throwTextViolations("t.ts", code)).toEqual([]));
   }
 });
-
 describe("whole tree", () => {
   it("no `new Error(...)` in app/, lib/ or components/ embeds another error's message, details or hint", () => {
     const root = process.cwd();
@@ -235,7 +223,6 @@ describe("whole tree", () => {
     }
     expect(violations, "use dbErrorCode(x) or thrownErrorClass(x); see the header").toEqual([]);
   }, 60_000);
-
   it("every allow-list entry still names a file that has a flagged throw (a stale entry is removed)", () => {
     for (const rel of Object.keys(ALLOWED)) {
       expect(throwTextViolations(rel, readFileSync(path.join(process.cwd(), rel), "utf8")).length, rel).toBeGreaterThan(0);

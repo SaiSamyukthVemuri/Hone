@@ -37,15 +37,12 @@ import type {
   ProviderPayload,
   WaitlistSendOutcome,
 } from "@/lib/email/new-client-waitlist-send";
-
 const SUBJECT_REF = / · Ref [2-9A-HJKMNP-Z]{6}$/;
 function withoutRef(subject: string): string {
   expect(subject).toMatch(SUBJECT_REF);
   return subject.replace(SUBJECT_REF, "");
 }
-
 type Recorded = { payload: ProviderPayload; idempotencyKey?: string };
-
 function recordingTransport(
   result: Awaited<ReturnType<IdempotentEmailTransport["emails"]["send"]>>,
 ): { transport: IdempotentEmailTransport; calls: Recorded[] } {
@@ -62,16 +59,13 @@ function recordingTransport(
     },
   };
 }
-
 const ACCEPTED = { data: { id: "msg_123" }, error: null };
-
 const STUDIO = {
   id: "11111111-1111-4111-8111-111111111111",
   name: "Willow Electrolysis",
   postcare_contact_email: "hello@willow.test",
   owner_email: "owner@willow.test",
 };
-
 const INVITATION_ID = "22222222-2222-4222-8222-222222222222";
 const CHALLENGE_ID = "33333333-3333-4333-8333-333333333333";
 const RECIPIENT = "prospect@example.test";
@@ -84,7 +78,6 @@ const INV_BASE = {
   expiresAt: INV_EXPIRES,
   now: INV_NOW,
 };
-
 describe("invitation delivery", () => {
   it("sends as the HONE PLATFORM identity, with no studio-derived header", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
@@ -96,13 +89,11 @@ describe("invitation delivery", () => {
       ...INV_BASE,
       transport,
     });
-
     expect(calls).toHaveLength(1);
     expect(calls[0].payload.from).toBe("Hone <hello@hone.care>");
     expect(calls[0].payload.replyTo).toBeUndefined();
     expect(calls[0].payload.to).toBe(RECIPIENT);
   });
-
   it("P1: the SUBJECT the provider receives names the studio, before any click", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
     await sendWaitlistInvitationEmail({
@@ -122,7 +113,6 @@ describe("invitation delivery", () => {
     }
     expect(calls[0].payload.text).not.toContain("which studio is offering");
   });
-
   it("P1: a studio with no name still sends, on the unidentified copy", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
     await sendWaitlistInvitationEmail({
@@ -137,7 +127,6 @@ describe("invitation delivery", () => {
     expect(calls[0].payload.text).not.toMatch(/consultation with\s*$/m);
     expect(calls[0].payload.text).not.toContain("available at .");
   });
-
   it("carries no Reply-To at all in V1", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
     await sendWaitlistInvitationEmail({
@@ -150,7 +139,6 @@ describe("invitation delivery", () => {
     });
     expect(calls[0].payload.replyTo).toBeUndefined();
   });
-
   it("scopes the idempotency key to the INVITATION, not just the payload", async () => {
     const a = recordingTransport(ACCEPTED);
     await sendWaitlistInvitationEmail({
@@ -161,7 +149,6 @@ describe("invitation delivery", () => {
       ...INV_BASE,
       transport: a.transport,
     });
-
     const b = recordingTransport(ACCEPTED);
     await sendWaitlistInvitationEmail({
       studio: STUDIO,
@@ -171,13 +158,11 @@ describe("invitation delivery", () => {
       ...INV_BASE,
       transport: b.transport,
     });
-
     expect(a.calls[0].idempotencyKey).toBeTruthy();
     expect(a.calls[0].idempotencyKey).not.toBe(b.calls[0].idempotencyKey);
     expect(a.calls[0].idempotencyKey).toContain(INVITATION_ID);
     expect(a.calls[0].idempotencyKey).toContain(STUDIO.id);
   });
-
   it("is stable for a genuine resubmission of the same invitation", async () => {
     const a = recordingTransport(ACCEPTED);
     const b = recordingTransport(ACCEPTED);
@@ -192,7 +177,6 @@ describe("invitation delivery", () => {
     await sendWaitlistInvitationEmail({ ...args, transport: b.transport });
     expect(a.calls[0].idempotencyKey).toBe(b.calls[0].idempotencyKey);
   });
-
   it("never mutates lifecycle, whatever the provider says", async () => {
     const rejected = recordingTransport({
       data: null,
@@ -210,12 +194,10 @@ describe("invitation delivery", () => {
     expect(out.disposition.delivered).toBe("no");
   });
 });
-
 describe("recipient proof delivery", () => {
   const NOW = new Date("2026-09-07T12:00:00.000Z");
   const IN_20 = new Date(NOW.getTime() + 20 * 60_000);
   const ISSUED = NOW;
-
   it("scopes the idempotency key to the CHALLENGE", async () => {
     const a = recordingTransport(ACCEPTED);
     const b = recordingTransport(ACCEPTED);
@@ -242,7 +224,6 @@ describe("recipient proof delivery", () => {
     expect(a.calls[0].idempotencyKey).not.toBe(b.calls[0].idempotencyKey);
     expect(a.calls[0].idempotencyKey).toContain(CHALLENGE_ID);
   });
-
   it("renders the window derived from the stored expiry, not a constant", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
     await sendWaitlistRecipientProofEmail({
@@ -260,7 +241,6 @@ describe("recipient proof delivery", () => {
     expect(calls[0].payload.text).toContain("expires in 7 minutes");
     expect(calls[0].payload.text).not.toContain("20 minutes");
   });
-
   it("REFUSES a challenge window longer than Delivery asked for", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
     const out = await sendWaitlistRecipientProofEmail({
@@ -281,7 +261,6 @@ describe("recipient proof delivery", () => {
       "rejected_challenge_minted_window_exceeds_request",
     );
   });
-
   it("REFUSES to send a proof that has already elapsed", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
     const out = await sendWaitlistRecipientProofEmail({
@@ -299,7 +278,6 @@ describe("recipient proof delivery", () => {
     expect(calls).toHaveLength(0);
     expect(out.disposition.reason).toBe("rejected_challenge_already_elapsed");
   });
-
   it("never puts the invitation URL beside the code", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
     await sendWaitlistRecipientProofEmail({
@@ -319,7 +297,6 @@ describe("recipient proof delivery", () => {
     expect(calls[0].payload.subject).not.toContain("H4K2QF7P");
   });
 });
-
 describe("provider failure classification", () => {
   it("an ambiguous send may NOT invalidate the challenge", () => {
     for (const reason of ["timeout", "concurrent", "no_message_id"] as const) {
@@ -330,27 +307,22 @@ describe("provider failure classification", () => {
       expect(d.mayMutateLifecycle).toBe(false);
     }
   });
-
   it("a definite PROOF refusal may invalidate the challenge", () => {
     const d = classifyDelivery({ status: "rejected", code: "validation_error" }, "recipient_proof");
     expect(d.delivered).toBe("no");
     expect(d.mayInvalidateChallenge).toBe(true);
     expect(d.mayMutateLifecycle).toBe(false);
   });
-
   it("acceptance still may not mutate lifecycle", () => {
     const d = classifyDelivery({ status: "accepted", messageId: "msg_1" }, "invitation");
     expect(d.delivered).toBe("yes");
     expect(d.mayMutateLifecycle).toBe(false);
   });
 });
-
 describe("the CHALLENGE window and the CAPABILITY ceiling are different things", () => {
-
   it("Delivery REQUESTS a 20-minute challenge — a product target, not a law", () => {
     expect(PROOF_CHALLENGE_TTL_TARGET_MINUTES).toBe(20);
   });
-
   it("the 30-minute figure belongs to the mutation CAPABILITY, and is never enforced here", () => {
     expect(MUTATION_CAPABILITY_TTL_CEILING_MINUTES).toBe(30);
     const now = new Date("2026-09-07T12:00:00.000Z");
@@ -360,13 +332,11 @@ describe("the CHALLENGE window and the CAPABILITY ceiling are different things",
     ).toBe(false);
     expect(challengeMailability(now, at(25), now).mailable).toBe(false);
   });
-
   it("the capability ceiling is not mechanically established in this repository", () => {
     expect(MUTATION_CAPABILITY_TTL_CEILING_MINUTES).toBeGreaterThan(
       PROOF_CHALLENGE_TTL_TARGET_MINUTES,
     );
   });
-
   it("accepts the requested window exactly and rejects a millisecond beyond it", () => {
     const t0 = new Date("2026-09-07T12:00:00.000Z");
     const at = (ms: number) => new Date(t0.getTime() + ms);
@@ -376,7 +346,6 @@ describe("the CHALLENGE window and the CAPABILITY ceiling are different things",
     expect(challengeMailability(t0, at(0), t0).mailable).toBe(false);
     expect(challengeMailability(t0, at(-1), t0).mailable).toBe(false);
   });
-
   it("P2-A: measures the MINTED duration, never the time left at send", () => {
     const issued = new Date("2026-09-07T12:00:00.000Z");
     const sentLate = new Date(issued.getTime() + 10 * 60_000);
@@ -385,7 +354,6 @@ describe("the CHALLENGE window and the CAPABILITY ceiling are different things",
     expect(verdict.mailable).toBe(false);
     expect(verdict).toMatchObject({ reason: "minted_window_exceeds_request" });
   });
-
   it("P2-A: an elapsed challenge is refused SEPARATELY from an overlong one", () => {
     const issued = new Date("2026-09-07T12:00:00.000Z");
     const ok = new Date(issued.getTime() + 20 * 60_000);
@@ -395,7 +363,6 @@ describe("the CHALLENGE window and the CAPABILITY ceiling are different things",
       reason: "already_elapsed",
     });
   });
-
   it("P2-A: a stale send is refused so the copy cannot claim a false window", () => {
     const issued = new Date("2026-09-07T12:00:00.000Z");
     const ok = new Date(issued.getTime() + 20 * 60_000);
@@ -409,7 +376,6 @@ describe("the CHALLENGE window and the CAPABILITY ceiling are different things",
     const punctual = new Date(issued.getTime() + 5_000);
     expect(challengeMailability(issued, ok, punctual).mailable).toBe(true);
   });
-
   it("the invitation retains an absolute, explicitly labelled UTC fallback", () => {
     const exp = new Date("2026-09-10T17:00:00.000Z");
     const label = invitationExpiryLabel(exp);
@@ -418,37 +384,31 @@ describe("the CHALLENGE window and the CAPABILITY ceiling are different things",
     expect(label).not.toMatch(/\bdays?\b/);
     expect(invitationExpiryLabel(exp)).toBe(label);
   });
-
   it("rounds the advertised window DOWN", () => {
     const t0 = new Date("2026-09-07T12:00:00.000Z");
     expect(proofWindowMinutes(t0, new Date(t0.getTime() + 119_000))).toBe(1);
     expect(proofWindowMinutes(t0, new Date(t0.getTime() - 1))).toBe(0);
   });
 });
-
 describe("the rate-limit policy has ONE source", () => {
   const LIMITER_SRC = readFileSync(
     join(process.cwd(), "lib/rate-limit/public.ts"),
     "utf8",
   );
-
   it("the limiter imports the shared policy", () => {
     expect(LIMITER_SRC).toContain("@/lib/waitlist/delivery/policy");
     expect(LIMITER_SRC).toContain("PROOF_REQUEST_LIMITS");
   });
-
   it("the limiter declares no competing copy", () => {
     expect(LIMITER_SRC).not.toMatch(/const\s+WAITLIST_PROOF_LIMITS\s*=/);
     expect(LIMITER_SRC).not.toMatch(/const\s+PROOF_REQUEST_LIMITS\s*=/);
   });
-
   it("the policy numbers are the ones the limiter will use", () => {
     expect(PROOF_REQUEST_LIMITS.invitation).toEqual({ limit: 3, window: "15 m" });
     expect(PROOF_REQUEST_LIMITS.ip).toEqual({ limit: 10, window: "1 h" });
     expect(LIMITER_SRC).toContain("PROOF_REQUEST_LIMITS[dimension]");
   });
 });
-
 describe("P2-B: one invitation event, one idempotency key", () => {
   it("the key does NOT move when the same invitation is retried later", async () => {
     const a = recordingTransport(ACCEPTED);
@@ -465,7 +425,6 @@ describe("P2-B: one invitation event, one idempotency key", () => {
     expect(a.calls[0].idempotencyKey).toBe(b.calls[0].idempotencyKey);
     expect(a.calls[0].payload.text).toBe(b.calls[0].payload.text);
   });
-
   it("the key carries NO payload digest, so the bearer token is not in it", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
     await sendWaitlistInvitationEmail({
@@ -481,7 +440,6 @@ describe("P2-B: one invitation event, one idempotency key", () => {
     expect(key).not.toMatch(/\/[0-9a-f]{64}$/);
     expect(key).not.toContain("RAWTOKEN");
   });
-
   it("a DIFFERENT invitation cycle still gets a different key", async () => {
     const a = recordingTransport(ACCEPTED);
     const b = recordingTransport(ACCEPTED);
@@ -499,7 +457,6 @@ describe("P2-B: one invitation event, one idempotency key", () => {
     });
     expect(a.calls[0].idempotencyKey).not.toBe(b.calls[0].idempotencyKey);
   });
-
   it("an ambiguous provider result stays ambiguous and mutates no lifecycle", async () => {
     const { transport } = recordingTransport({
       data: null,
@@ -518,7 +475,6 @@ describe("P2-B: one invitation event, one idempotency key", () => {
     expect(out.disposition.mayMutateLifecycle).toBe(false);
   });
 });
-
 describe("P2-A: a delayed retry keeps ONE identity and a TRUTHFUL expiry", () => {
   it("same invitation sent later => same key, same copy, still true", async () => {
     const a = recordingTransport(ACCEPTED);
@@ -532,18 +488,14 @@ describe("P2-A: a delayed retry keeps ONE identity and a TRUTHFUL expiry", () =>
     };
     await sendWaitlistInvitationEmail({ ...args, transport: a.transport });
     await sendWaitlistInvitationEmail({ ...args, transport: b.transport });
-
     expect(a.calls[0].idempotencyKey).toBe(b.calls[0].idempotencyKey);
     expect(a.calls[0].payload.text).toBe(b.calls[0].payload.text);
-
     expect(a.calls[0].payload.text).toContain("This invitation expires ");
     expect(a.calls[0].payload.text).not.toMatch(/expires in \d+ (day|hour)/);
     expect(a.calls[0].payload.text).toContain("September 10, 2026");
   });
 });
-
 describe("STABLE PAYLOAD: what the event-only key actually requires", () => {
-
   it("ONE INVOCATION = ONE PAYLOAD: the key is fixed by the invitation, not the bytes", async () => {
     const a = recordingTransport(ACCEPTED);
     const b = recordingTransport(ACCEPTED);
@@ -556,12 +508,10 @@ describe("STABLE PAYLOAD: what the event-only key actually requires", () => {
     };
     await sendWaitlistInvitationEmail({ ...args, transport: a.transport });
     await sendWaitlistInvitationEmail({ ...args, transport: b.transport });
-
     expect(a.calls[0].payload).toEqual(b.calls[0].payload);
     expect(a.calls[0].idempotencyKey).toBe(b.calls[0].idempotencyKey);
     expect(a.calls[0].payload.subject).toContain("Willow Electrolysis");
   });
-
   it("THE KEY DOES NOT MOVE WHEN THE STUDIO IS RENAMED — only the body does", async () => {
     const before = recordingTransport(ACCEPTED);
     const after = recordingTransport(ACCEPTED);
@@ -586,7 +536,6 @@ describe("STABLE PAYLOAD: what the event-only key actually requires", () => {
       },
       transport: after.transport,
     });
-
     expect(after.calls[0].idempotencyKey).toBe(before.calls[0].idempotencyKey);
     expect(after.calls[0].payload.from).toBe(before.calls[0].payload.from);
     expect(after.calls[0].payload.replyTo).toBeUndefined();
@@ -594,7 +543,6 @@ describe("STABLE PAYLOAD: what the event-only key actually requires", () => {
     expect(after.calls[0].payload.subject).not.toBe(before.calls[0].payload.subject);
     expect(after.calls[0].payload.subject).toContain("Willow Electrolysis & Skin");
   });
-
   it("the invitation renders the server-resolved studio timezone", async () => {
     const a = recordingTransport(ACCEPTED);
     const b = recordingTransport(ACCEPTED);
@@ -624,7 +572,6 @@ describe("STABLE PAYLOAD: what the event-only key actually requires", () => {
     }
     expect(a.calls[0].idempotencyKey).toBe(b.calls[0].idempotencyKey);
   });
-
   it("the only tenant-derived value in the key is the immutable studio id", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
     await sendWaitlistInvitationEmail({
@@ -640,7 +587,6 @@ describe("STABLE PAYLOAD: what the event-only key actually requires", () => {
     expect(key).toContain(INVITATION_ID);
     expect(key).not.toContain("Willow");
   });
-
   it("a missing studio timezone stays explicitly UTC", () => {
     const exp = new Date("2026-09-10T17:00:00.000Z");
     const label = invitationExpiryLabel(exp);
@@ -649,18 +595,15 @@ describe("STABLE PAYLOAD: what the event-only key actually requires", () => {
     expect(invitationExpiryLabel(exp)).toBe(label);
   });
 });
-
 describe("NEVER send an already-expired invitation", () => {
   const SHORT_ISSUED = new Date("2026-09-07T12:00:00.000Z");
   const SHORT_EXPIRES = new Date(SHORT_ISSUED.getTime() + 3_600_000);
   const at = (ms: number) => new Date(SHORT_EXPIRES.getTime() + ms);
-
   it("invitationIsLive: future => true, exactly now => false, past => false", () => {
     expect(invitationIsLive(SHORT_EXPIRES, at(-1))).toBe(true);
     expect(invitationIsLive(SHORT_EXPIRES, at(0))).toBe(false);
     expect(invitationIsLive(SHORT_EXPIRES, at(1))).toBe(false);
   });
-
   async function attemptAt(now: Date) {
     const r = recordingTransport(ACCEPTED);
     const out = await sendWaitlistInvitationEmail({
@@ -675,14 +618,12 @@ describe("NEVER send an already-expired invitation", () => {
     });
     return { out, calls: r.calls };
   }
-
   it("BOUNDARY future => eligible, and the send goes out", async () => {
     const { out, calls } = await attemptAt(at(-1));
     expect(calls).toHaveLength(1);
     expect(out.disposition.delivered).toBe("yes");
     expect(out.disposition.terminalScope).toBe("none");
   });
-
   it("BOUNDARY exactly now => TERMINAL refusal, no resend, zero provider calls", async () => {
     const { out, calls } = await attemptAt(at(0));
     expect(calls).toHaveLength(0);
@@ -692,7 +633,6 @@ describe("NEVER send an already-expired invitation", () => {
     expect(out.disposition.sameEventRetryAllowed).toBe(false);
     expect(out.disposition.mayMutateLifecycle).toBe(false);
   });
-
   it("BOUNDARY past => TERMINAL refusal, no resend, zero provider calls", async () => {
     const { out, calls } = await attemptAt(at(1));
     expect(calls).toHaveLength(0);
@@ -700,7 +640,6 @@ describe("NEVER send an already-expired invitation", () => {
     expect(out.disposition.terminalScope).toBe("invitation");
     expect(out.disposition.sameEventRetryAllowed).toBe(false);
   });
-
   it("a PROVIDER refusal spends the subject too — the token is gone either way", () => {
     const d = classifyDelivery({ status: "rejected", code: "validation_error" }, "invitation");
     expect(d.terminalScope).toBe("invitation");
@@ -708,7 +647,6 @@ describe("NEVER send an already-expired invitation", () => {
     expect(d.sameEventRetryAllowed).toBe(false);
   });
 });
-
 describe("P2: no send outside the provider's idempotency retention", () => {
   it("refuses a retry the key can no longer deduplicate", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
@@ -731,7 +669,6 @@ describe("P2: no send outside the provider's idempotency retention", () => {
     expect(out.disposition.sameEventRetryAllowed).toBe(false);
     expect(out.disposition.mayMutateLifecycle).toBe(false);
   });
-
   it("accepts the retention boundary exactly, and refuses a millisecond past it", () => {
     const at = (ms: number) => new Date(INV_ISSUED.getTime() + ms);
     const w = PROVIDER_IDEMPOTENCY_RETENTION_HOURS * 3_600_000;
@@ -742,7 +679,6 @@ describe("P2: no send outside the provider's idempotency retention", () => {
       reason: "outside_provider_idempotency_window",
     });
   });
-
   it("a send inside the window still goes out", async () => {
     const { calls } = await (async () => {
       const r = recordingTransport(ACCEPTED);
@@ -759,19 +695,15 @@ describe("P2: no send outside the provider's idempotency retention", () => {
     expect(calls).toHaveLength(1);
   });
 });
-
 describe("CLOCK DISAGREEMENT is retryable, not terminal", () => {
   const at = (ms: number) => new Date(INV_ISSUED.getTime() + ms);
-
   it("issuedAt == now => eligible", () => {
     expect(invitationSendWindow(INV_ISSUED, at(0))).toEqual({ eligible: true });
   });
-
   it("issuedAt slightly BEFORE now => eligible", () => {
     expect(invitationSendWindow(INV_ISSUED, at(1))).toEqual({ eligible: true });
     expect(invitationSendWindow(INV_ISSUED, at(60_000))).toEqual({ eligible: true });
   });
-
   it("issuedAt slightly AFTER now => retryable, never terminal", () => {
     for (const skew of [1, 250, 5_000]) {
       expect(invitationSendWindow(INV_ISSUED, at(-skew))).toEqual({
@@ -781,19 +713,16 @@ describe("CLOCK DISAGREEMENT is retryable, not terminal", () => {
       });
     }
   });
-
   it("advancing now past issuedAt makes the SAME input eligible", () => {
     expect(invitationSendWindow(INV_ISSUED, at(-1)).eligible).toBe(false);
     expect(invitationSendWindow(INV_ISSUED, at(1)).eligible).toBe(true);
   });
-
   it("a genuinely old issuedAt is still TERMINAL", () => {
     const w = PROVIDER_IDEMPOTENCY_RETENTION_HOURS * 3_600_000;
     expect(invitationSendWindow(INV_ISSUED, at(w + 1))).toMatchObject({
       disposition: "terminal",
     });
   });
-
   it("a future-issued invitation performs ZERO provider calls and is not terminal", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
     const now = new Date("2026-09-07T12:00:00.000Z");
@@ -816,7 +745,6 @@ describe("CLOCK DISAGREEMENT is retryable, not terminal", () => {
     expect(out.disposition.mayInvalidateChallenge).toBe(false);
     expect(out.disposition.mayMutateLifecycle).toBe(false);
   });
-
   it("an EXPIRED invitation stays terminal even when the clock disagrees", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
     const now = new Date("2026-09-07T12:00:00.000Z");
@@ -836,9 +764,7 @@ describe("CLOCK DISAGREEMENT is retryable, not terminal", () => {
     expect(out.disposition.sameEventRetryAllowed).toBe(false);
   });
 });
-
 describe("ONE INVITATION ID = ONE DELIVERY EVENT", () => {
-
   it("CONTROL B: an ambiguous delivery never authorizes retrying this event", async () => {
     const { transport } = recordingTransport({
       data: null,
@@ -857,7 +783,6 @@ describe("ONE INVITATION ID = ONE DELIVERY EVENT", () => {
     expect(out.disposition.recovery).toBe("reissue_invitation");
     expect(out.disposition.mayMutateLifecycle).toBe(false);
   });
-
   it("NO outcome that reached the provider authorizes a same-event retry", () => {
     const outcomes: SendOutcomeShape[] = [
       { status: "accepted", messageId: "m" },
@@ -875,7 +800,6 @@ describe("ONE INVITATION ID = ONE DELIVERY EVENT", () => {
     expect(retryableRefusal("y").sameEventRetryAllowed).toBe(true);
     expect(retryableRefusal("y").terminalScope).toBe("none");
   });
-
   it("CONTROL C: a reissue is a NEW event — new id yields a new key and new bytes", async () => {
     const first = recordingTransport(ACCEPTED);
     const second = recordingTransport(ACCEPTED);
@@ -901,7 +825,6 @@ describe("ONE INVITATION ID = ONE DELIVERY EVENT", () => {
     expect(first.calls[0].payload.text).toContain("TOKEN-ONE");
     expect(second.calls[0].payload.text).toContain("TOKEN-TWO");
   });
-
   it("CONTROL E: Delivery cannot reconstruct an invitation URL — it must be given one", () => {
     const raw = readFileSync(
       join(process.cwd(), "lib/waitlist/delivery/send.ts"),
@@ -915,7 +838,6 @@ describe("ONE INVITATION ID = ONE DELIVERY EVENT", () => {
     expect(code).not.toMatch(/createClient|supabase/i);
     expect(code).toMatch(/invitationUrl:\s*string/);
   });
-
   it("a key already bound to other bytes asks for a REISSUE, not a retry", () => {
     const d = classifyDelivery({
       status: "rejected",
@@ -927,7 +849,6 @@ describe("ONE INVITATION ID = ONE DELIVERY EVENT", () => {
     expect(d.terminalScope).toBe("invitation");
   });
 });
-
 describe("CONTROL A: the one retry INSIDE a single invocation is byte-identical", () => {
   it("an ambiguous first attempt retries with the same key and the same bytes", async () => {
     const studio = { ...STUDIO, timezone: "America/Toronto" };
@@ -943,7 +864,6 @@ describe("CONTROL A: the one retry INSIDE a single invocation is byte-identical"
         },
       },
     };
-
     const out = await sendWaitlistInvitationEmail({
       studio,
       invitationId: INVITATION_ID,
@@ -952,7 +872,6 @@ describe("CONTROL A: the one retry INSIDE a single invocation is byte-identical"
       ...INV_BASE,
       transport,
     });
-
     expect(attempts).toHaveLength(2);
     expect(attempts[1].key).toBe(attempts[0].key);
     expect(attempts[1].payload).toBe(attempts[0].payload);
@@ -960,7 +879,6 @@ describe("CONTROL A: the one retry INSIDE a single invocation is byte-identical"
     expect(attempts[1].payload.text).not.toContain("Asia/Tokyo");
     expect(out.disposition.delivered).toBe("yes");
   });
-
   it("bounded at ONE retry — there is deliberately no loop", async () => {
     const attempts: unknown[] = [];
     const transport: IdempotentEmailTransport = {
@@ -984,9 +902,7 @@ describe("CONTROL A: the one retry INSIDE a single invocation is byte-identical"
     expect(out.disposition.sameEventRetryAllowed).toBe(false);
   });
 });
-
 describe("recovery is DELIVERY-KIND aware", () => {
-
   it("a failed PROOF send asks for a new CHALLENGE, never an invitation reissue", async () => {
     const { transport } = recordingTransport({
       data: null,
@@ -1009,7 +925,6 @@ describe("recovery is DELIVERY-KIND aware", () => {
     expect(out.disposition.recovery).not.toBe("reissue_invitation");
     expect(out.disposition.sameEventRetryAllowed).toBe(false);
   });
-
   it("a failed INVITATION send asks for a reissue", async () => {
     const { transport } = recordingTransport({
       data: null,
@@ -1025,7 +940,6 @@ describe("recovery is DELIVERY-KIND aware", () => {
     });
     expect(out.disposition.recovery).toBe("reissue_invitation");
   });
-
   it("a PRE-SEND refusal on the proof path also stays challenge-scoped", async () => {
     const { transport, calls } = recordingTransport(ACCEPTED);
     const now = new Date("2026-09-07T12:00:00.000Z");
@@ -1044,21 +958,18 @@ describe("recovery is DELIVERY-KIND aware", () => {
     expect(calls).toHaveLength(0);
     expect(out.disposition.recovery).toBe("mint_new_challenge");
   });
-
   it("a DELIVERED send needs no recovery, whichever kind it is", () => {
     for (const kind of ["invitation", "recipient_proof"] as const) {
       const d = classifyDelivery({ status: "accepted", messageId: "m" }, kind);
       expect(d.recovery).toBe("none");
     }
   });
-
   it("recoveryForKind is the single mapping, so the two cannot drift", () => {
     expect(recoveryForKind("invitation")).toBe("reissue_invitation");
     expect(recoveryForKind("recipient_proof")).toBe("mint_new_challenge");
     expect(terminalScopeForKind("invitation")).toBe("invitation");
     expect(terminalScopeForKind("recipient_proof")).toBe("challenge");
   });
-
   it("EVERY non-delivered outcome advises the recovery of its own kind", () => {
     const outcomes: SendOutcomeShape[] = [
       { status: "ambiguous", reason: "timeout" },
@@ -1080,10 +991,8 @@ describe("recovery is DELIVERY-KIND aware", () => {
     expect(retryableRefusal("r").recovery).toBe("retry_same_event_after_clock_catchup");
   });
 });
-
 describe("terminality is SCOPED TO THE SUBJECT of the send", () => {
   const NOW = new Date("2026-09-08T12:00:00.000Z");
-
   async function proofRefusedFor(expiresAt: Date) {
     const r = recordingTransport(ACCEPTED);
     const out = await sendWaitlistRecipientProofEmail({
@@ -1100,7 +1009,6 @@ describe("terminality is SCOPED TO THE SUBJECT of the send", () => {
     });
     return { out, calls: r.calls };
   }
-
   it("an OVERLONG challenge spends the challenge, and says so about the challenge", async () => {
     const { out, calls } = await proofRefusedFor(new Date(NOW.getTime() + 99 * 60_000));
     expect(calls).toHaveLength(0);
@@ -1108,13 +1016,11 @@ describe("terminality is SCOPED TO THE SUBJECT of the send", () => {
     expect(out.disposition.recovery).toBe("mint_new_challenge");
     expect(out.disposition.recovery).not.toBe("reissue_invitation");
   });
-
   it("an EXPIRED challenge is the same shape — challenge, never invitation", async () => {
     const { out } = await proofRefusedFor(new Date(NOW.getTime() - 1));
     expect(out.disposition.terminalScope).toBe("challenge");
     expect(out.disposition.recovery).toBe("mint_new_challenge");
   });
-
   it("an EXPIRED INVITATION spends the invitation", async () => {
     const { transport } = recordingTransport(ACCEPTED);
     const out = await sendWaitlistInvitationEmail({
@@ -1130,7 +1036,6 @@ describe("terminality is SCOPED TO THE SUBJECT of the send", () => {
     expect(out.disposition.terminalScope).toBe("invitation");
     expect(out.disposition.recovery).toBe("reissue_invitation");
   });
-
   it("terminalScope and recovery agree, and AMBIGUOUS finishes nothing", () => {
     const REQUIRED: Record<string, string> = {
       challenge: "mint_new_challenge",
@@ -1160,7 +1065,6 @@ describe("terminality is SCOPED TO THE SUBJECT of the send", () => {
       );
     }
   });
-
   it("an AMBIGUOUS outcome finishes NOTHING, whichever kind it is", () => {
     for (const kind of ["invitation", "recipient_proof"] as const) {
       for (const reason of ["timeout", "concurrent", "no_message_id"] as const) {
@@ -1175,7 +1079,6 @@ describe("terminality is SCOPED TO THE SUBJECT of the send", () => {
     }
   });
 });
-
 describe("the recovery mapping is EXHAUSTIVE over DeliveryKind", () => {
   it("every kind has an entry, and the table is the only source", () => {
     const kinds: DeliveryKind[] = ["invitation", "recipient_proof"];
@@ -1187,7 +1090,6 @@ describe("the recovery mapping is EXHAUSTIVE over DeliveryKind", () => {
     expect(terminalScopeForKind("invitation")).toBe("invitation");
     expect(terminalScopeForKind("recipient_proof")).toBe("challenge");
   });
-
   it("the source uses a satisfies-checked table, not a conditional", () => {
     const src = readFileSync(
       join(process.cwd(), "lib/waitlist/delivery/policy.ts"),
@@ -1198,10 +1100,8 @@ describe("the recovery mapping is EXHAUSTIVE over DeliveryKind", () => {
     expect(src).not.toMatch(/kind === "invitation" \?/);
   });
 });
-
 describe("a FUTURE-ISSUED proof challenge is refused before any send", () => {
   const NOW = new Date("2026-09-08T12:00:00.000Z");
-
   async function proofIssuedAt(issuedAt: Date) {
     const r = recordingTransport(ACCEPTED);
     const out = await sendWaitlistRecipientProofEmail({
@@ -1218,7 +1118,6 @@ describe("a FUTURE-ISSUED proof challenge is refused before any send", () => {
     });
     return { out, calls: r.calls };
   }
-
   it("performs ZERO provider calls and spends nothing", async () => {
     const { out, calls } = await proofIssuedAt(new Date(NOW.getTime() + 5_000));
     expect(calls).toHaveLength(0);
@@ -1228,7 +1127,6 @@ describe("a FUTURE-ISSUED proof challenge is refused before any send", () => {
     expect(out.disposition.sameEventRetryAllowed).toBe(true);
     expect(out.disposition.mayMutateLifecycle).toBe(false);
   });
-
   it("matches the invitation path — the same skew, the same answer", async () => {
     const proof = await proofIssuedAt(new Date(NOW.getTime() + 1));
     const inv = recordingTransport(ACCEPTED);
@@ -1249,15 +1147,12 @@ describe("a FUTURE-ISSUED proof challenge is refused before any send", () => {
       invOut.disposition.sameEventRetryAllowed,
     );
   });
-
   it("issuedAt == now still sends — only a FUTURE mint is refused", async () => {
     const { calls } = await proofIssuedAt(NOW);
     expect(calls).toHaveLength(1);
   });
 });
-
 describe("an ambiguous first attempt is never erased by its retry", () => {
-
   function twoAttempts(
     second: Awaited<ReturnType<IdempotentEmailTransport["emails"]["send"]>>,
   ) {
@@ -1274,7 +1169,6 @@ describe("an ambiguous first attempt is never erased by its retry", () => {
     };
     return { transport, calls };
   }
-
   const NOW = new Date("2026-09-08T12:00:00.000Z");
   async function proofWith(
     second: Awaited<ReturnType<IdempotentEmailTransport["emails"]["send"]>>,
@@ -1294,7 +1188,6 @@ describe("an ambiguous first attempt is never erased by its retry", () => {
     });
     return { out, calls };
   }
-
   it("a REJECTED retry leaves the send ambiguous, and the challenge intact", async () => {
     const { out, calls } = await proofWith({
       data: null,
@@ -1306,20 +1199,17 @@ describe("an ambiguous first attempt is never erased by its retry", () => {
     expect(out.disposition.terminalScope).toBe("none");
     expect(out.disposition.reason).toMatch(/^ambiguous_/);
   });
-
   it("an ACCEPTED retry DOES resolve it — the provider replayed the original", async () => {
     const { out, calls } = await proofWith({ data: { id: "msg_1" }, error: null });
     expect(calls).toHaveLength(2);
     expect(out.disposition.delivered).toBe("yes");
     expect(out.disposition.recovery).toBe("none");
   });
-
   it("a second AMBIGUOUS attempt stays ambiguous too", async () => {
     const { out } = await proofWith(undefined);
     expect(out.disposition.delivered).toBe("unknown");
     expect(out.disposition.mayInvalidateChallenge).toBe(false);
   });
-
   it("a FIRST-attempt rejection is still definitive — nothing was in flight", async () => {
     const { transport, calls } = recordingTransport({
       data: null,
@@ -1341,7 +1231,6 @@ describe("an ambiguous first attempt is never erased by its retry", () => {
     expect(out.disposition.delivered).toBe("no");
     expect(out.disposition.mayInvalidateChallenge).toBe(true);
   });
-
   it("the invitation path behaves identically", async () => {
     const { transport, calls } = twoAttempts({
       data: null,
@@ -1360,23 +1249,19 @@ describe("an ambiguous first attempt is never erased by its retry", () => {
     expect(out.disposition.terminalScope).toBe("none");
   });
 });
-
 describe("mayInvalidateChallenge is CHALLENGE-scoped", () => {
-
   it("an INVITATION refusal never authorizes invalidating a challenge", () => {
     for (const code of ["validation_error", "invalid_to_address", null, PROVIDER_KEY_BOUND_TO_OTHER_BYTES]) {
       const d = classifyDelivery({ status: "rejected", code }, "invitation");
       expect(d.mayInvalidateChallenge, `${code}`).toBe(false);
     }
   });
-
   it("a PROOF refusal still may — nothing was delivered, so it strands nobody", () => {
     for (const code of ["validation_error", null, PROVIDER_KEY_BOUND_TO_OTHER_BYTES]) {
       const d = classifyDelivery({ status: "rejected", code }, "recipient_proof");
       expect(d.mayInvalidateChallenge, `${code}`).toBe(true);
     }
   });
-
   it("no AMBIGUOUS outcome authorizes it, whichever kind", () => {
     for (const kind of ["invitation", "recipient_proof"] as const) {
       for (const reason of ["timeout", "concurrent", "no_message_id"] as const) {
@@ -1386,16 +1271,13 @@ describe("mayInvalidateChallenge is CHALLENGE-scoped", () => {
       }
     }
   });
-
   it("it is never true where no send was attempted", () => {
     expect(terminalRefusal("x", "invitation").mayInvalidateChallenge).toBe(false);
     expect(terminalRefusal("x", "recipient_proof").mayInvalidateChallenge).toBe(false);
     expect(retryableRefusal("x").mayInvalidateChallenge).toBe(false);
   });
 });
-
 describe("a LOCAL refusal is not a provider refusal", () => {
-
   it("no provider was attempted, and nothing may be invalidated", () => {
     for (const code of LOCAL_REFUSAL_CODES) {
       const d = classifyDelivery({ status: "rejected", code }, "recipient_proof");
@@ -1405,7 +1287,6 @@ describe("a LOCAL refusal is not a provider refusal", () => {
       expect(d.mayMutateLifecycle, code).toBe(false);
     }
   });
-
   it("recovery is a NEW credential, not a retry of a spent one", () => {
     for (const code of LOCAL_REFUSAL_CODES) {
       expect(classifyDelivery({ status: "rejected", code }, "invitation").recovery, code)
@@ -1418,7 +1299,6 @@ describe("a LOCAL refusal is not a provider refusal", () => {
       ).toBe(false);
     }
   });
-
   it("a CLOCK disagreement still permits the same-event retry", () => {
     const d = retryableRefusal("clock_disagreement");
     expect(d.providerAttempted).toBe(false);
@@ -1426,7 +1306,6 @@ describe("a LOCAL refusal is not a provider refusal", () => {
     expect(d.recovery).toBe("retry_same_event_after_clock_catchup");
     expect(d.terminalScope).toBe("none");
   });
-
   it("a genuine PROVIDER refusal did reach the provider", () => {
     for (const code of ["validation_error", "invalid_to_address", "rate_limit_exceeded"]) {
       expect(isLocalRefusalCode(code), code).toBe(false);
@@ -1436,7 +1315,6 @@ describe("a LOCAL refusal is not a provider refusal", () => {
       expect(d.mayInvalidateChallenge, code).toBe(true);
     }
   });
-
   it("providerAttempted is false for EVERY pre-send refusal", () => {
     expect(terminalRefusal("x", "invitation").providerAttempted).toBe(false);
     expect(terminalRefusal("x", "recipient_proof").providerAttempted).toBe(false);
@@ -1449,7 +1327,6 @@ describe("a LOCAL refusal is not a provider refusal", () => {
     expect(classifyDelivery({ status: "ambiguous", reason: "timeout" }, "invitation").providerAttempted).toBe(true);
     expect(classifyDelivery({ status: "rejected", code: "validation_error" }, "invitation").providerAttempted).toBe(true);
   });
-
   it("the end-to-end path: an unusable recipient reaches no provider", async () => {
     let called = false;
     const now = new Date("2026-09-08T12:00:00.000Z");
@@ -1472,9 +1349,7 @@ describe("a LOCAL refusal is not a provider refusal", () => {
     expect(out.disposition.recovery).toBe("mint_new_challenge");
   });
 });
-
 describe("the refusal taxonomy is BINDING, not advisory", () => {
-
   it("localRefusal is the only constructor, and it types its code", () => {
     for (const code of LOCAL_REFUSAL_CODES) {
       expect(localRefusal(code)).toEqual({ status: "rejected", code });
@@ -1483,16 +1358,13 @@ describe("the refusal taxonomy is BINDING, not advisory", () => {
     // @ts-expect-error a code outside the union cannot be constructed
     expect(() => localRefusal("some_future_local_code")).not.toThrow();
   });
-
   it("STRUCTURAL: a bare local rejection cannot be constructed at all", () => {
-
     // @ts-expect-error an unknown code is not a RefusalCode — property order
     const reordered: WaitlistSendOutcome = { code: "brand_new_code", status: "rejected" };
     // @ts-expect-error nor does assigning it first help
     const indirect: WaitlistSendOutcome = { status: "rejected", code: "also_new" };
     // @ts-expect-error nor does the constructor accept one
     localRefusal("brand_new_code");
-
     for (const code of LOCAL_REFUSAL_CODES) {
       const a: WaitlistSendOutcome = { status: "rejected", code };
       const b: WaitlistSendOutcome = { code, status: "rejected" };
@@ -1502,7 +1374,6 @@ describe("the refusal taxonomy is BINDING, not advisory", () => {
     void reordered;
     void indirect;
   });
-
   it("the transport still routes its pre-send refusals through the constructor", () => {
     const raw = readFileSync(
       join(process.cwd(), "lib/email/new-client-waitlist-send.ts"),
@@ -1515,7 +1386,6 @@ describe("the refusal taxonomy is BINDING, not advisory", () => {
       LOCAL_REFUSAL_CODES.length,
     );
   });
-
   it("an untrusted provider name never reaches a refusal code", () => {
     for (const raw of [
       "failed for prospect@example.test via https://x.test/tok/SECRET",
@@ -1532,7 +1402,6 @@ describe("the refusal taxonomy is BINDING, not advisory", () => {
       expect(normalizeProviderRefusalCode(known)).toBe(known);
     }
   });
-
   it("a leaky provider name cannot reach the delivery log", async () => {
     const leaky = "failed for prospect@example.test via https://x.test/tok/SECRET";
     const now = new Date("2026-09-08T12:00:00.000Z");
@@ -1554,7 +1423,6 @@ describe("the refusal taxonomy is BINDING, not advisory", () => {
     expect(serialized).not.toContain("SECRET");
     expect(serialized).not.toContain("https://");
   });
-
   it("isLocalRefusalCode is what the policy uses — no second membership test", () => {
     const policy = readFileSync(
       join(process.cwd(), "lib/waitlist/delivery/policy.ts"),
@@ -1565,9 +1433,7 @@ describe("the refusal taxonomy is BINDING, not advisory", () => {
     expect(policy).not.toMatch(/const LOCAL_REFUSAL_CODES\s*[:=]/);
   });
 });
-
 describe("the policy module stays free of transport side effects", () => {
-
   it("policy.ts reaches neither the transport nor the email client", () => {
     const src = readFileSync(
       join(process.cwd(), "lib/waitlist/delivery/policy.ts"),
@@ -1578,7 +1444,6 @@ describe("the policy module stays free of transport side effects", () => {
     expect(imports).not.toContain("@/lib/email/client");
     expect(imports).toContain("@/lib/email/send-refusals");
   });
-
   it("the taxonomy module imports NOTHING, so it can never carry a side effect", () => {
     const raw = readFileSync(
       join(process.cwd(), "lib/email/send-refusals.ts"),
@@ -1592,7 +1457,6 @@ describe("the policy module stays free of transport side effects", () => {
     expect(code).not.toMatch(/process\.env/);
     expect(code).not.toMatch(/server-only/);
   });
-
   it("the codes still have ONE owner — no second copy anywhere", () => {
     const taxonomy = readFileSync(
       join(process.cwd(), "lib/email/send-refusals.ts"),

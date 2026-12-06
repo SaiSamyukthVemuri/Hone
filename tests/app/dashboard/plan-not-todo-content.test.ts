@@ -10,9 +10,7 @@ import {
 } from "@/lib/dashboard/todo-model";
 import type { ProcedureActionMetrics } from "@/lib/dashboard/practice-metrics";
 import { buildTodayWorkflow, type TodayWorkflowInput } from "@/lib/dashboard/today-workflow";
-
 const SENTINEL = "PLAN_SECRET_SENTINEL_9274";
-
 function session(
   id: string,
   clientId: string,
@@ -27,7 +25,6 @@ function session(
     next_session_note: note,
   };
 }
-
 function block(
   sessionId: string,
   over: Partial<AttentionBlockInput> = {},
@@ -41,7 +38,6 @@ function block(
     ...over,
   };
 }
-
 const NO_METRICS: ProcedureActionMetrics = {
   reviewedSessions: 0,
   incompleteRecords: 0,
@@ -49,7 +45,6 @@ const NO_METRICS: ProcedureActionMetrics = {
   aftercareNotMarked: 0,
   recordsMissingDetails: 0,
 };
-
 const NO_STUDIO: BuildDashboardTodoInput["studio"] = {
   isOwner: true,
   intakesAwaitingReviewCount: 0,
@@ -60,7 +55,6 @@ const NO_STUDIO: BuildDashboardTodoInput["studio"] = {
     payoutsEnabled: true,
   },
 };
-
 function todoFor(
   sessions: AttentionSessionInput[],
   blocks: AttentionBlockInput[],
@@ -76,7 +70,6 @@ function todoFor(
   });
   return { attention, todo };
 }
-
 describe("plan for next visit never becomes To-do content", () => {
   it("P1 plan-only: excluded at the source, and absent from the To-do list", () => {
     const { attention, todo } = todoFor(
@@ -88,7 +81,6 @@ describe("plan for next visit never becomes To-do content", () => {
     expect(JSON.stringify(todo)).not.toContain(SENTINEL);
     expect(todo.items.some((i) => i.subject.id === "planny")).toBe(false);
   });
-
   it("P2 watch + plan: the row exists because of the WATCH, with no plan text anywhere", () => {
     const { attention, todo } = todoFor(
       [session("s1", "c1", "2026-06-10T10:00:00Z", SENTINEL)],
@@ -102,7 +94,6 @@ describe("plan for next visit never becomes To-do content", () => {
     expect(row.detail ?? "").not.toContain(SENTINEL);
     expect(JSON.stringify(row)).not.toContain(SENTINEL);
   });
-
   it("P3 reaction + plan, no watch: the row exists because of the REACTION", () => {
     const { attention, todo } = todoFor(
       [session("s1", "c1", "2026-06-10T10:00:00Z", SENTINEL)],
@@ -116,7 +107,6 @@ describe("plan for next visit never becomes To-do content", () => {
     expect(row.detail ?? "").not.toContain(SENTINEL);
     expect(JSON.stringify(row)).not.toContain(SENTINEL);
   });
-
   it("P4 watch + reaction + plan: still actionable, sentinel absent from the ENTIRE item", () => {
     const { todo } = todoFor(
       [session("s1", "c1", "2026-06-10T10:00:00Z", SENTINEL)],
@@ -135,7 +125,6 @@ describe("plan for next visit never becomes To-do content", () => {
     expect(row.action.href).toBe("/clients/c1");
     expect(JSON.stringify(row)).not.toContain(SENTINEL);
   });
-
   it("P5 the SAME plan still reaches Today → Remember — this is a To-do change, not a deletion", () => {
     const base: TodayWorkflowInput = {
       appointmentId: "appt-1",
@@ -157,7 +146,6 @@ describe("plan for next visit never becomes To-do content", () => {
     expect(workflow.items).toHaveLength(1);
     expect(workflow.items[0].remember).toBe(SENTINEL);
   });
-
   it("the To-do path cannot reach plan TEXT at all — the field is not carried", () => {
     const { attention } = todoFor(
       [session("s1", "c1", "2026-06-10T10:00:00Z", SENTINEL)],

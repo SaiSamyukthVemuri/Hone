@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const SCRIPT = readFileSync(
   join(process.cwd(), "scripts/verify-practitioner-capacity.mjs"),
   "utf8",
 );
 const CODE = SCRIPT.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-
 describe("verify-practitioner-capacity: read-only DB access", () => {
   it("reads via `supabase db query --linked`", () => {
     expect(CODE).toMatch(/"db",\s*"query",\s*"--linked"/);
@@ -25,7 +23,6 @@ describe("verify-practitioner-capacity: read-only DB access", () => {
     expect(CODE).not.toMatch(/update\s+public\.studios/i);
   });
 });
-
 describe("verify-practitioner-capacity: no PII", () => {
   it("never selects client/practitioner PII columns", () => {
     expect(CODE).not.toMatch(/select\s+\*/i);
@@ -34,7 +31,6 @@ describe("verify-practitioner-capacity: no PII", () => {
     );
   });
 });
-
 describe("verify-practitioner-capacity: fail-closed + covers required checks", () => {
   it("exits non-zero on FAIL or INCOMPLETE", () => {
     expect(CODE).toMatch(/process\.exit\(\s*failed\s*>\s*0\s*\|\|\s*incompleteN\s*>\s*0\s*\?\s*1\s*:\s*0\s*\)/);

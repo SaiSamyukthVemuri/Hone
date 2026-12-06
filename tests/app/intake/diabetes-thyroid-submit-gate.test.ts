@@ -1,11 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 type Row = Record<string, unknown>;
-
 const INTAKE_ID = "11111111-1111-4111-8111-111111111111";
 const CLIENT_ID = "22222222-2222-4222-8222-222222222222";
 const STUDIO_ID = "33333333-3333-4333-8333-333333333333";
-
 const db: {
   client_intake_forms: Row[];
   clients: Row[];
@@ -17,16 +14,13 @@ const db: {
   consent_form_templates: [],
   client_consent_signatures: [],
 };
-
 let profileRace: (() => void) | null = null;
 let profileFailure = false;
-
 function makeBuilder(table: keyof typeof db) {
   const filters: Array<(r: Row) => boolean> = [];
   let op: "select" | "update" = "select";
   let projection = "";
   let patch: Row | null = null;
-
   function run() {
     const rows = db[table].filter((r) => filters.every((f) => f(r)));
     if (op === "update") {
@@ -36,7 +30,6 @@ function makeBuilder(table: keyof typeof db) {
     }
     return { data: rows, error: null };
   }
-
   const builder: Record<string, unknown> = {
     select: (columns: string) => { projection = columns; return builder; },
     update: (p: Row) => {
@@ -71,7 +64,6 @@ function makeBuilder(table: keyof typeof db) {
   };
   return builder;
 }
-
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
@@ -116,10 +108,8 @@ vi.mock("@/lib/rate-limit/public", () => ({
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: vi.fn(),
 }));
-
 import { saveIntakeStepAction, submitIntakeAction } from "@/app/intake/[token]/actions";
 import { getQuestionByKey, INTAKE_STEPS } from "@/lib/intake/questions";
-
 function completeAnswers(
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
@@ -137,7 +127,6 @@ function completeAnswers(
   }
   return { ...out, ...overrides };
 }
-
 function seedIntake(over: Partial<Row> = {}) {
   db.client_intake_forms = [
     {
@@ -155,15 +144,12 @@ function seedIntake(over: Partial<Row> = {}) {
     },
   ];
 }
-
 function storedRow(): Row {
   return db.client_intake_forms[0];
 }
-
 function storedResponses(): Record<string, unknown> {
   return storedRow().responses as Record<string, unknown>;
 }
-
 beforeEach(() => {
   profileRace = null; profileFailure = false;
   db.client_intake_forms = [];
@@ -172,7 +158,6 @@ beforeEach(() => {
   db.client_consent_signatures = [];
   seedIntake();
 });
-
 describe("CLN-004 yes/no values on the real public write actions", () => {
   it.each(["maybe", "YES", false, {}])("rejects malformed %j on draft save without writing", async (value) => {
     seedIntake({ responses: { has_allergies: "yes", has_allergies_notes: "synthetic note" } });
@@ -181,14 +166,12 @@ describe("CLN-004 yes/no values on the real public write actions", () => {
     expect(result.ok).toBe(false);
     expect(JSON.stringify(storedRow())).toBe(before);
   });
-
   it.each(["maybe", "YES", false, {}])("rejects malformed %j on submit without changing the draft", async (value) => {
     const before = JSON.stringify(storedRow());
     const result = await submitIntakeAction({ token: "good", expectedRevision: String(storedRow().revision), responses: completeAnswers({ has_allergies: value }) });
     expect(result.ok).toBe(false);
     expect(JSON.stringify(storedRow())).toBe(before);
   });
-
   it("allows incomplete drafts and preserves untouched historic values until explicitly corrected", async () => {
     seedIntake({ responses: { has_allergies: "historic-unknown" } });
     expect((await saveIntakeStepAction({ token: "good", expectedRevision: String(storedRow().revision), step: 1, responses: { preferred_name: "Demo" } })).ok).toBe(true);
@@ -199,29 +182,24 @@ describe("CLN-004 yes/no values on the real public write actions", () => {
     expect(storedResponses().has_allergies).toBe("no");
   });
 });
-
 describe("1. a new intake reporting the condition must state the type", () => {
   it("refuses diabetes with no type, and writes nothing", async () => {
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
       responses: completeAnswers({ medical_conditions: ["diabetes"] }),
     });
-
     expect(res.ok).toBe(false);
     expect(storedRow().status).toBe("in_progress");
     expect(storedRow().submitted_at).toBeNull();
   });
-
   it("refuses a thyroid condition with no type, and writes nothing", async () => {
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
       responses: completeAnswers({ medical_conditions: ["thyroid"] }),
     });
-
     expect(res.ok).toBe(false);
     expect(storedRow().status).toBe("in_progress");
   });
-
   it("accepts EVERY canonical diabetes type, catch-alls included", async () => {
     const options = getQuestionByKey("diabetes_type")?.options ?? [];
     expect(options.length).toBeGreaterThan(0);
@@ -234,13 +212,11 @@ describe("1. a new intake reporting the condition must state the type", () => {
           diabetes_type: opt.value,
         }),
       });
-
       expect(res.ok, opt.value).toBe(true);
       expect(storedRow().status, opt.value).toBe("submitted");
       expect(storedResponses().diabetes_type).toBe(opt.value);
     }
   });
-
   it("accepts EVERY canonical thyroid type, catch-all included", async () => {
     const options = getQuestionByKey("thyroid_type")?.options ?? [];
     expect(options.length).toBeGreaterThan(0);
@@ -253,13 +229,11 @@ describe("1. a new intake reporting the condition must state the type", () => {
           thyroid_type: opt.value,
         }),
       });
-
       expect(res.ok, opt.value).toBe(true);
       expect(storedRow().status, opt.value).toBe("submitted");
       expect(storedResponses().thyroid_type).toBe(opt.value);
     }
   });
-
   it("lets a gestational or unsure client through — the point of the change", async () => {
     seedIntake();
     const gestational = await submitIntakeAction({
@@ -271,7 +245,6 @@ describe("1. a new intake reporting the condition must state the type", () => {
     });
     expect(gestational.ok).toBe(true);
     expect(storedResponses().diabetes_type).toBe("gestational");
-
     seedIntake();
     const unsure = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
@@ -285,7 +258,6 @@ describe("1. a new intake reporting the condition must state the type", () => {
     expect(storedResponses().diabetes_type).toBe("other_or_unsure");
     expect(storedResponses().thyroid_type).toBe("other_or_unsure");
   });
-
   it("requires BOTH types when both conditions are reported", async () => {
     const half = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
@@ -296,7 +268,6 @@ describe("1. a new intake reporting the condition must state the type", () => {
     });
     expect(half.ok).toBe(false);
     expect(storedRow().status).toBe("in_progress");
-
     const whole = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
       responses: completeAnswers({
@@ -308,19 +279,16 @@ describe("1. a new intake reporting the condition must state the type", () => {
     expect(whole.ok).toBe(true);
     expect(storedRow().status).toBe("submitted");
   });
-
   it("asks for no type when neither condition is reported", async () => {
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
       responses: completeAnswers({ medical_conditions: ["pcos"] }),
     });
-
     expect(res.ok).toBe(true);
     expect(storedRow().status).toBe("submitted");
     expect(storedResponses().diabetes_type).toBeUndefined();
   });
 });
-
 describe("2. the browser does not decide what is a valid type", () => {
   it("refuses a value that is not one of the offered options", async () => {
     for (const bad of ["Type 1", "type_3", "gestational_diabetes", "other", "<script>"]) {
@@ -332,12 +300,10 @@ describe("2. the browser does not decide what is a valid type", () => {
           diabetes_type: bad,
         }),
       });
-
       expect(res.ok, bad).toBe(false);
       expect(storedRow().status, bad).toBe("in_progress");
     }
   });
-
   it("refuses a non-string value", async () => {
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
@@ -346,25 +312,20 @@ describe("2. the browser does not decide what is a valid type", () => {
         diabetes_type: { value: "type_1" },
       }),
     });
-
     expect(res.ok).toBe(false);
     expect(storedRow().status).toBe("in_progress");
   });
-
   it("catches a bad value planted by an earlier draft save", async () => {
     seedIntake({
       responses: { medical_conditions: ["diabetes"], diabetes_type: "forged" },
     });
-
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
       responses: completeAnswers({ medical_conditions: ["diabetes"] }),
     });
-
     expect(res.ok).toBe(false);
     expect(storedRow().status).toBe("in_progress");
   });
-
   it("does not block on a stale value the client can no longer see", async () => {
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
@@ -373,12 +334,10 @@ describe("2. the browser does not decide what is a valid type", () => {
         diabetes_type: "type_1",
       }),
     });
-
     expect(res.ok).toBe(true);
     expect(storedRow().status).toBe("submitted");
   });
 });
-
 describe("3. intakes that predate the subtype are untouched", () => {
   it("does not re-validate — or rewrite — an already-submitted intake", async () => {
     const legacy = { medical_conditions: ["diabetes"], legal_name: "Dana" };
@@ -388,18 +347,15 @@ describe("3. intakes that predate the subtype are untouched", () => {
       submitted_at: "2026-01-01T00:00:00.000Z",
     });
     const before = JSON.parse(JSON.stringify(storedRow()));
-
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
       responses: completeAnswers({ medical_conditions: ["diabetes"] }),
     });
-
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.code).toBe("terminal");
     expect(storedRow()).toEqual(before);
     expect(storedResponses().diabetes_type).toBeUndefined();
   });
-
   it("does not re-validate — or rewrite — a reviewed intake", async () => {
     const legacy = { medical_conditions: ["thyroid"] };
     seedIntake({
@@ -408,7 +364,6 @@ describe("3. intakes that predate the subtype are untouched", () => {
       submitted_at: "2026-01-01T00:00:00.000Z",
     });
     const before = JSON.parse(JSON.stringify(storedRow()));
-
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
       responses: completeAnswers({
@@ -416,22 +371,18 @@ describe("3. intakes that predate the subtype are untouched", () => {
         thyroid_type: "hypothyroidism",
       }),
     });
-
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.code).toBe("terminal");
     expect(storedRow()).toEqual(before);
     expect(storedResponses().thyroid_type).toBeUndefined();
   });
-
   it("lets a legacy IN-PROGRESS intake finish, once the type is given", async () => {
     seedIntake({ responses: { medical_conditions: ["diabetes"] } });
-
     const blocked = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
       responses: completeAnswers({ medical_conditions: ["diabetes"] }),
     });
     expect(blocked.ok).toBe(false);
-
     const done = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
       responses: completeAnswers({
@@ -443,7 +394,6 @@ describe("3. intakes that predate the subtype are untouched", () => {
     expect(storedResponses().diabetes_type).toBe("type_2");
   });
 });
-
 describe("4332229852 whole-map draft navigation", () => {
   it.each(["historic-unknown", false, { legacy: "unknown" }])("preserves unchanged legacy %j posted with the whole public map", async (legacy) => {
     seedIntake({ responses: { has_allergies: legacy, preferred_name: "Before" } });
@@ -460,7 +410,6 @@ describe("4332229852 whole-map draft navigation", () => {
     expect((await saveIntakeStepAction({ token: "good", expectedRevision: String(storedRow().revision), step: 3, responses: { ...storedResponses(), has_allergies: "no" } })).ok).toBe(true);
   });
 });
-
 describe("0243 public snapshot conflicts through real actions", () => {
   it("two editors with the same snapshot cannot overwrite the first save", async () => {
     const snapshot = String(storedRow().revision);
@@ -478,7 +427,6 @@ describe("0243 public snapshot conflicts through real actions", () => {
     expect(JSON.stringify(storedRow())).toBe(before);
   });
 });
-
 describe("0243 profile synchronization through the real submit action", () => {
   it("preserves a practitioner edit interleaved with the old profile read/write window", async () => {
     db.clients[0].allergies = "Prior allergies";
@@ -511,7 +459,6 @@ describe("0243 profile synchronization through the real submit action", () => {
     expect(JSON.stringify(storedRow())).toBe(before);
   });
 });
-
 describe("0246 real public action snapshot boundary", () => {
   it("uses issued required rules after current catalogue changes and never accepts caller catalogue text", async () => {
     const { ISSUED_QUESTIONNAIRE } = await import("@/lib/intake/questionnaire");

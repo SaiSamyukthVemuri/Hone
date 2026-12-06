@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import {
   DATABASE_PERSISTENCE,
   NO_PERSISTENCE,
@@ -16,14 +15,11 @@ import {
   INVENTORY_SOURCE,
 } from "@/lib/machines/studio-devices";
 import { resolveSelection, selectionKey } from "@/lib/machines/selection";
-
 const ALICE = { studioId: "studio-A", practitionerId: "alice" };
 const BOB = { studioId: "studio-A", practitionerId: "bob" };
 const ALICE_AT_B = { studioId: "studio-B", practitionerId: "alice" };
-
 const asAlice = async () => ALICE;
 const asNobody = async () => null;
-
 describe("a scope the caller does not own is refused at the store boundary", () => {
   it("reads the caller's own selection", async () => {
     const inner = createMemoryStore();
@@ -31,21 +27,18 @@ describe("a scope the caller does not own is refused at the store boundary", () 
     const store = createVerifyingStore(asAlice, inner);
     expect(await store.read(ALICE)).toEqual({ deviceId: "room-1", modeKey: null });
   });
-
   it("returns NOTHING for another practitioner, leaking not even existence", async () => {
     const inner = createMemoryStore();
     await inner.write(BOB, { deviceId: "room-2", modeKey: null });
     const store = createVerifyingStore(asAlice, inner);
     expect(await store.read(BOB)).toBeNull();
   });
-
   it("returns nothing for the same person in another studio", async () => {
     const inner = createMemoryStore();
     await inner.write(ALICE_AT_B, { deviceId: "b-1", modeKey: null });
     const store = createVerifyingStore(asAlice, inner);
     expect(await store.read(ALICE_AT_B)).toBeNull();
   });
-
   it("THROWS on a write to a scope the caller does not own", async () => {
     const inner = createMemoryStore();
     const store = createVerifyingStore(asAlice, inner);
@@ -54,7 +47,6 @@ describe("a scope the caller does not own is refused at the store boundary", () 
     ).rejects.toBeInstanceOf(ScopeMismatchError);
     expect(inner.size()).toBe(0);
   });
-
   it("refuses both halves when there is no authenticated caller", async () => {
     const inner = createMemoryStore();
     await inner.write(ALICE, { deviceId: "room-1", modeKey: null });
@@ -64,49 +56,41 @@ describe("a scope the caller does not own is refused at the store boundary", () 
       store.write(ALICE, { deviceId: "room-1", modeKey: null }),
     ).rejects.toBeInstanceOf(ScopeMismatchError);
   });
-
   it("compares through the real key, so both halves of the scope count", async () => {
     expect(selectionKey(ALICE)).not.toBe(selectionKey(ALICE_AT_B));
     expect(selectionKey(ALICE)).not.toBe(selectionKey(BOB));
   });
 });
-
 describe("the real store refuses to pretend", () => {
   it("reads null, because there is nowhere a selection could have been stored", async () => {
     expect(await createUnavailableStore().read(ALICE)).toBeNull();
   });
-
   it("THROWS on write rather than no-op", async () => {
     await expect(
       createUnavailableStore().write(ALICE, { deviceId: "x", modeKey: null }),
     ).rejects.toBeInstanceOf(PersistenceUnavailableError);
   });
-
   it("carries the practitioner-facing reason on the error", async () => {
     await expect(
       createUnavailableStore().write(ALICE, { deviceId: "x", modeKey: null }),
     ).rejects.toThrow(/lasts for this form only/i);
   });
 });
-
 describe("database, test-store and degraded are three distinguishable states", () => {
   it("the DATABASE capability is the only one that claims a real column", () => {
     expect(DATABASE_PERSISTENCE.persisted).toBe(true);
     expect(DATABASE_PERSISTENCE.kind).toBe("database");
   });
-
   it("the degraded capability says nothing persists, and why", () => {
     expect(NO_PERSISTENCE.persisted).toBe(false);
     expect(NO_PERSISTENCE.kind).toBe("none");
     expect(NO_PERSISTENCE.reason).toMatch(/lasts for\s+this form only/i);
     expect(NO_PERSISTENCE.reason).not.toMatch(/does not exist/i);
   });
-
   it("the test capability is labelled as a test store, not as a database", () => {
     expect(TEST_STORE_PERSISTENCE.kind).toBe("test-store");
     expect(TEST_STORE_PERSISTENCE.reason).toMatch(/not a database/i);
   });
-
   it("every kind is distinct, so the UI can never conflate them", () => {
     const kinds = [NO_PERSISTENCE, DATABASE_PERSISTENCE, TEST_STORE_PERSISTENCE].map(
       (c) => c.kind,
@@ -114,7 +98,6 @@ describe("database, test-store and degraded are three distinguishable states", (
     expect(new Set(kinds).size).toBe(3);
   });
 });
-
 describe("the device inventory distinguishes empty from unreadable", () => {
   const emptyDb = {
     rpc: async () => ({ data: null, error: null }),
@@ -127,7 +110,6 @@ describe("the device inventory distinguishes empty from unreadable", () => {
       }),
     }),
   } as unknown as Parameters<typeof listStudioDevices>[0];
-
   const brokenDb = {
     rpc: async () => ({ data: null, error: { message: "boom" } }),
     from: () => ({
@@ -143,7 +125,6 @@ describe("the device inventory distinguishes empty from unreadable", () => {
       }),
     }),
   } as unknown as Parameters<typeof listStudioDevices>[0];
-
   it("a studio with nothing registered says so, and is NOT 'unreadable'", async () => {
     const inv = await listStudioDevices(emptyDb, "studio-A");
     expect(inv.devices).toEqual([]);
@@ -151,7 +132,6 @@ describe("the device inventory distinguishes empty from unreadable", () => {
     expect(inventoryUnavailable(inv)).toBe(false);
     expect(inv.reason).toMatch(/no machine registered yet/i);
   });
-
   it("a FAILED read warns against adding a duplicate", async () => {
     const inv = await listStudioDevices(brokenDb, "studio-A");
     expect(inv.devices).toEqual([]);
@@ -159,7 +139,6 @@ describe("the device inventory distinguishes empty from unreadable", () => {
     expect(inventoryUnavailable(inv)).toBe(true);
     expect(inv.reason).toMatch(/do not add a\s+duplicate/i);
   });
-
   it("writes down what has to exist, without encoding a migration number", () => {
     expect(INVENTORY_SOURCE.table).toBe("public.studio_machines");
     expect(INVENTORY_SOURCE.columns).toContain("machine_profile_version");
@@ -167,11 +146,9 @@ describe("the device inventory distinguishes empty from unreadable", () => {
     expect(INVENTORY_SOURCE.note).toMatch(/never here/i);
   });
 });
-
 describe("isolation and reload, through the verifying store (TEST STORE)", () => {
   const forAlice = () => createVerifyingStore(asAlice, shared);
   let shared = createMemoryStore();
-
   it("a remembered choice survives repeated reads, as reload would", async () => {
     shared = createMemoryStore();
     await forAlice().write(ALICE, { deviceId: "room-1", modeKey: null });
@@ -182,7 +159,6 @@ describe("isolation and reload, through the verifying store (TEST STORE)", () =>
       });
     }
   });
-
   it("two practitioners in one studio keep different machines", async () => {
     shared = createMemoryStore();
     await createVerifyingStore(asAlice, shared).write(ALICE, {
@@ -203,7 +179,6 @@ describe("isolation and reload, through the verifying store (TEST STORE)", () =>
     });
     expect(shared.keys().sort()).toEqual(["studio-A:alice", "studio-A:bob"]);
   });
-
   it("resolution through the real store yields nothing, so no machine is offered", async () => {
     const resolved = await resolveSelection(ALICE, [], createUnavailableStore());
     expect(resolved).toEqual({ state: "none" });

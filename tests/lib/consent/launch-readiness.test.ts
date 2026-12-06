@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 type Row = Record<string, unknown>;
-
 const h = vi.hoisted(() => ({
   rows: [] as Row[],
   error: null as { code: string; message: string } | null,
@@ -13,7 +11,6 @@ const h = vi.hoisted(() => ({
   selects: [] as string[],
   limits: [] as number[],
 }));
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     if (h.constructThrows) throw new Error("no supabase env");
@@ -50,7 +47,6 @@ vi.mock("@/lib/supabase/server", () => ({
     };
   },
 }));
-
 const {
   getTreatmentConsentReadiness,
   LAUNCH_TREATMENT_CONSENT_FORM_TYPE,
@@ -59,10 +55,8 @@ const {
 const { INTAKE_CONSENT_COLLECTED_FORM_TYPES } = await import(
   "@/lib/intake/consent-forms"
 );
-
 const STUDIO = "studio-a";
 const OTHER_STUDIO = "studio-b";
-
 function template(over: Row = {}): Row {
   return {
     id: "tpl-1",
@@ -73,7 +67,6 @@ function template(over: Row = {}): Row {
     ...over,
   };
 }
-
 beforeEach(() => {
   h.rows = [];
   h.error = null;
@@ -85,7 +78,6 @@ beforeEach(() => {
   vi.restoreAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
-
 describe("getTreatmentConsentReadiness — the qualifying rule", () => {
   it("CASE 1: zero live consent templates is a KNOWN not-ready", async () => {
     h.rows = [];
@@ -94,7 +86,6 @@ describe("getTreatmentConsentReadiness — the qualifying rule", () => {
       ready: false,
     });
   });
-
   it("CASE 2: one live treatment consent is READY", async () => {
     h.rows = [template()];
     await expect(getTreatmentConsentReadiness(STUDIO)).resolves.toEqual({
@@ -102,7 +93,6 @@ describe("getTreatmentConsentReadiness — the qualifying rule", () => {
       ready: true,
     });
   });
-
   it("CASE 3a: a DRAFT treatment consent does not satisfy readiness", async () => {
     h.rows = [template({ status: "draft", is_live: false })];
     await expect(getTreatmentConsentReadiness(STUDIO)).resolves.toEqual({
@@ -110,7 +100,6 @@ describe("getTreatmentConsentReadiness — the qualifying rule", () => {
       ready: false,
     });
   });
-
   it("CASE 3b: an ARCHIVED treatment consent does not satisfy readiness", async () => {
     h.rows = [template({ status: "archived", is_live: false })];
     await expect(getTreatmentConsentReadiness(STUDIO)).resolves.toEqual({
@@ -118,7 +107,6 @@ describe("getTreatmentConsentReadiness — the qualifying rule", () => {
       ready: false,
     });
   });
-
   it("CASE 3c: ACTIVE but NOT LIVE does not satisfy readiness", async () => {
     h.rows = [template({ status: "active", is_live: false })];
     await expect(getTreatmentConsentReadiness(STUDIO)).resolves.toEqual({
@@ -126,7 +114,6 @@ describe("getTreatmentConsentReadiness — the qualifying rule", () => {
       ready: false,
     });
   });
-
   it("CASE 4: another studio's live treatment consent does not satisfy readiness", async () => {
     h.rows = [template({ studio_id: OTHER_STUDIO })];
     await expect(getTreatmentConsentReadiness(STUDIO)).resolves.toEqual({
@@ -134,7 +121,6 @@ describe("getTreatmentConsentReadiness — the qualifying rule", () => {
       ready: false,
     });
   });
-
   it("a live PHOTO / CARD / GENERAL / POLICY form does not satisfy treatment consent", async () => {
     for (const formType of [
       "photo_consent",
@@ -149,7 +135,6 @@ describe("getTreatmentConsentReadiness — the qualifying rule", () => {
       });
     }
   });
-
   it("a disqualified row alongside a qualifying one still reads READY", async () => {
     h.rows = [
       template({ id: "draft", status: "draft", is_live: false }),
@@ -162,7 +147,6 @@ describe("getTreatmentConsentReadiness — the qualifying rule", () => {
     });
   });
 });
-
 describe("getTreatmentConsentReadiness — what it asks the database", () => {
   it("queries consent_form_templates with all four scoping filters", async () => {
     h.rows = [template()];
@@ -178,7 +162,6 @@ describe("getTreatmentConsentReadiness — what it asks the database", () => {
     );
     expect(h.filters).toHaveLength(4);
   });
-
   it("is an existence question: projects id only, bounded to one row", async () => {
     h.rows = [template()];
     await getTreatmentConsentReadiness(STUDIO);
@@ -186,14 +169,12 @@ describe("getTreatmentConsentReadiness — what it asks the database", () => {
     expect(h.selects.join()).not.toContain("body");
     expect(h.limits).toEqual([1]);
   });
-
   it("issues exactly ONE statement per call (no N+1)", async () => {
     h.rows = [template()];
     await getTreatmentConsentReadiness(STUDIO);
     expect(h.tables).toHaveLength(1);
   });
 });
-
 describe("getTreatmentConsentReadiness — unknown is neither ready nor not-ready", () => {
   it("a query error returns { ok: false }, never a boolean readiness", async () => {
     h.rows = [template()];
@@ -202,14 +183,12 @@ describe("getTreatmentConsentReadiness — unknown is neither ready nor not-read
     expect(out).toEqual({ ok: false });
     expect(out).not.toHaveProperty("ready");
   });
-
   it("a thrown client construction returns { ok: false }, and does not escape", async () => {
     h.constructThrows = true;
     await expect(getTreatmentConsentReadiness(STUDIO)).resolves.toEqual({
       ok: false,
     });
   });
-
   it("failure logging is bounded to code + message, with no studio id", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     h.error = { code: "42501", message: "permission denied" };
@@ -220,14 +199,12 @@ describe("getTreatmentConsentReadiness — unknown is neither ready nor not-read
     expect(line).not.toContain(STUDIO);
   });
 });
-
 describe("the required form type is one the intake actually collects", () => {
   it("treatment_consent is in INTAKE_CONSENT_COLLECTED_FORM_TYPES", () => {
     expect([...INTAKE_CONSENT_COLLECTED_FORM_TYPES]).toContain(
       LAUNCH_TREATMENT_CONSENT_FORM_TYPE,
     );
   });
-
   it("the helper pins the type literally rather than importing the intake set", () => {
     const src = readFileSync(
       join(process.cwd(), "lib/consent/launch-readiness.ts"),
@@ -237,7 +214,6 @@ describe("the required form type is one the intake actually collects", () => {
     expect(LAUNCH_TREATMENT_CONSENT_FORM_TYPE).toBe("treatment_consent");
   });
 });
-
 describe("the settings route it sends an owner to", () => {
   it("is the real consent settings route, and that page exists", () => {
     expect(CONSENT_SETTINGS_HREF).toBe("/settings/consent");

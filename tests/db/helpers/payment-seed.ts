@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { adminQuery, purgeAppointmentAudit, seedStudio, type SeededStudio } from "./harness";
-
 const AMOUNT_MINOR = 22500;
-
 export type PaymentScenario = {
   runId: string;
   studioId: string;
@@ -16,7 +14,6 @@ export type PaymentScenario = {
   serviceName: string | null;
   servicePriceCents: number | null;
 };
-
 export type SeedOptions = {
   label?: string;
   appointmentStatus?: "confirmed" | "completed" | "cancelled" | "no_show";
@@ -35,9 +32,7 @@ export type SeedOptions = {
   bookedService?: { name: string; priceCents: number | null; durationMinutes?: number };
   clientPricing?: Array<{ serviceName: string; priceCents: number; effectiveFrom: string; notes?: string }>;
 };
-
 const runToken = () => randomUUID().replace(/-/g, "").slice(0, 12);
-
 type Ids = {
   runId: string;
   studio: SeededStudio;
@@ -46,7 +41,6 @@ type Ids = {
   paymentMethodId: string;
   setupIntentId: string;
 };
-
 async function seedConnect(ids: Ids, opts: SeedOptions): Promise<void> {
   const mode = opts.connect ?? "enabled";
   if (mode === "missing_account") return;
@@ -60,7 +54,6 @@ async function seedConnect(ids: Ids, opts: SeedOptions): Promise<void> {
     [ids.studio.studioId, ids.accountId, status, opts.connectLivemode ?? false],
   );
 }
-
 async function seedCustomer(ids: Ids, opts: SeedOptions): Promise<void> {
   if ((opts.connect ?? "enabled") === "missing_account") return;
   await adminQuery(
@@ -76,7 +69,6 @@ async function seedCustomer(ids: Ids, opts: SeedOptions): Promise<void> {
     ],
   );
 }
-
 async function seedAuthorization(
   ids: Ids,
   opts: SeedOptions,
@@ -109,7 +101,6 @@ async function seedAuthorization(
     opts.signatureCurrent === false ? null : await insertSig(currentVersion);
   return { templateId, currentSignatureId, oldSignatureId };
 }
-
 async function seedCard(
   ids: Ids,
   opts: SeedOptions,
@@ -140,7 +131,6 @@ async function seedCard(
     ],
   );
 }
-
 async function seedBookedService(
   ids: Ids,
   opts: SeedOptions,
@@ -163,7 +153,6 @@ async function seedBookedService(
     priceCents: opts.bookedService.priceCents,
   };
 }
-
 async function seedClientPricing(ids: Ids, opts: SeedOptions): Promise<void> {
   for (const row of opts.clientPricing ?? []) {
     await adminQuery(
@@ -181,7 +170,6 @@ async function seedClientPricing(ids: Ids, opts: SeedOptions): Promise<void> {
     );
   }
 }
-
 async function seedAppointmentAndSession(
   ids: Ids,
   opts: SeedOptions,
@@ -223,7 +211,6 @@ async function seedAppointmentAndSession(
   );
   return { appointmentId, sessionId: sess.rows[0].id };
 }
-
 async function seedAttempt(
   ids: Ids,
   sessionId: string | undefined,
@@ -261,7 +248,6 @@ async function seedAttempt(
     ],
   );
 }
-
 export async function seedQuickCheckoutScenario(
   opts: SeedOptions = {},
 ): Promise<PaymentScenario> {
@@ -297,7 +283,6 @@ export async function seedQuickCheckoutScenario(
     servicePriceCents: service?.priceCents ?? null,
   };
 }
-
 export function seedEligibleQuickCheckoutScenario(
   opts: SeedOptions = {},
 ): Promise<PaymentScenario> {
@@ -315,7 +300,6 @@ export function seedEligibleQuickCheckoutScenario(
     ...opts,
   });
 }
-
 export type ClinicalIntegritySnapshot = {
   exists: boolean;
   started: boolean;
@@ -324,7 +308,6 @@ export type ClinicalIntegritySnapshot = {
   consultationNoteCount: number;
   skinHairNoteCount: number;
 };
-
 export async function readClinicalIntegritySnapshot(
   sessionId: string,
 ): Promise<ClinicalIntegritySnapshot> {
@@ -358,7 +341,6 @@ export async function readClinicalIntegritySnapshot(
     skinHairNoteCount,
   };
 }
-
 export async function getSessionPaymentAttempts(sessionId: string): Promise<
   Array<{ status: string; refund_status: string | null; receipt_status: string | null; amount_cents: number }>
 > {
@@ -371,7 +353,6 @@ export async function getSessionPaymentAttempts(sessionId: string): Promise<
   );
   return r.rows;
 }
-
 export async function cleanupPaymentScenario(studioId: string): Promise<void> {
   await purgeAppointmentAudit(studioId);
   if (!/^[0-9a-f-]{36}$/.test(studioId)) throw new Error("cleanupPaymentScenario: studio id is not a uuid");

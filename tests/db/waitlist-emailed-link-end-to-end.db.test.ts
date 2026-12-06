@@ -2,12 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { createHash } from "node:crypto";
 import { adminQuery, asUser, closePool, seedStudio } from "./helpers/harness";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "@/e2e/helpers/local-env";
-
 type SentMail = {
   payload: { from: string; to: string; subject: string; html: string; text: string; replyTo?: string };
   idempotencyKey?: string;
 };
-
 const hoisted = vi.hoisted(() => ({
   sends: [] as SentMail[],
   jar: new Map<string, string>(),
@@ -17,7 +15,6 @@ const hoisted = vi.hoisted(() => ({
     studio: { id: string; name: string; timezone: string; postcare_contact_email: string };
   },
 }));
-
 vi.mock("@/lib/email/client", () => ({
   FROM_ADDRESS: "Hone <hello@hone.care>",
   getResendTransport: () => null,
@@ -30,7 +27,6 @@ vi.mock("@/lib/email/client", () => ({
     },
   },
 }));
-
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) =>
@@ -42,12 +38,10 @@ vi.mock("next/headers", () => ({
   }),
   headers: async () => hoisted.requestHeaders,
 }));
-
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   after: () => {},
 }));
-
 vi.mock("@/lib/supabase/queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/supabase/queries")>()),
   getCurrentPractitionerWithStudio: async () => {
@@ -55,11 +49,9 @@ vi.mock("@/lib/supabase/queries", async (importOriginal) => ({
     return hoisted.session;
   },
 }));
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const ORIGIN = "https://hone-link-proof.test";
 const savedEnv = {
   url: process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -67,14 +59,12 @@ const savedEnv = {
   secret: process.env.APPOINTMENT_SIGNING_SECRET,
   origin: process.env.NEXT_PUBLIC_APP_ORIGIN,
 };
-
 beforeAll(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
   process.env.APPOINTMENT_SIGNING_SECRET = "wait-emailed-link-secret";
   process.env.NEXT_PUBLIC_APP_ORIGIN = ORIGIN;
 });
-
 afterAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = savedEnv.url;
   process.env.SUPABASE_SERVICE_ROLE_KEY = savedEnv.key;
@@ -82,14 +72,11 @@ afterAll(async () => {
   process.env.NEXT_PUBLIC_APP_ORIGIN = savedEnv.origin;
   await closePool();
 });
-
 beforeEach(() => {
   hoisted.sends.length = 0;
   hoisted.jar.clear();
 });
-
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
-
 async function seedProspect(label: string) {
   const studio = await seedStudio(label);
   const slug = `wl-link-${studio.studioId.slice(0, 8)}`;
@@ -144,7 +131,6 @@ async function seedProspect(label: string) {
   };
   return { studio, entryId, serviceId: svc.rows[0].id as string, email };
 }
-
 async function sendInvitation(p: Awaited<ReturnType<typeof seedProspect>>) {
   const { admissionCommandAdapter } = await import("@/lib/waitlist/invite-to-book-adapter");
   const outcome = await admissionCommandAdapter.inviteToBook({
@@ -156,24 +142,19 @@ async function sendInvitation(p: Awaited<ReturnType<typeof seedProspect>>) {
   expect(invitationMails, "exactly one email carries the invitation link").toHaveLength(1);
   return { outcome, mail: invitationMails[0] };
 }
-
 function linkTokens(body: string): string[] {
   return [...body.matchAll(/https:\/\/hone-link-proof\.test\/invitation\/([A-Za-z0-9_-]+)/g)].map((m) => m[1]);
 }
-
 function codeFromDeliveredEmail(text: string): string {
   const m = /Your confirmation code is ([^\s]+)/.exec(text);
   expect(m, "the delivered email must state a confirmation code").not.toBeNull();
   return (m as RegExpExecArray)[1];
 }
-
 const actions = () => import("@/app/invitation/[token]/actions");
-
 describe("the emailed link and the emailed code, end to end", () => {
   it("the token in the delivered link hashes to the stored token_hash of the invitation that send created, and the emailed code then books", async () => {
     const p = await seedProspect("link-e2e");
     const { mail } = await sendInvitation(p);
-
     const inText = linkTokens(mail.payload.text);
     const inHtml = linkTokens(mail.payload.html);
     expect(inText, "one link in the text body").toHaveLength(1);
@@ -181,7 +162,6 @@ describe("the emailed link and the emailed code, end to end", () => {
     for (const t of inHtml) expect(t).toBe(inText[0]);
     const token = inText[0];
     expect(mail.payload.to).toBe(p.email);
-
     const stored = await adminQuery(
       `select id, token_hash from public.new_client_waitlist_invitations where entry_id = $1`,
       [p.entryId],
@@ -189,7 +169,6 @@ describe("the emailed link and the emailed code, end to end", () => {
     expect(stored.rows, "this send created exactly one invitation").toHaveLength(1);
     expect(stored.rows[0].token_hash).toBe(sha256(token));
     expect(stored.rows[0].token_hash).not.toBe(token);
-
     const { requestInvitationProofAction, submitInvitationProofAction, loadInvitationAction, bookInvitationSlotAction } =
       await actions();
     const requested = await requestInvitationProofAction(token);
@@ -205,7 +184,6 @@ describe("the emailed link and the emailed code, end to end", () => {
       expiresAt: requested.stage.expiresAt,
     });
     expect(submitted.kind).toBe("offer");
-
     const loaded = await loadInvitationAction(token);
     if (loaded.kind !== "offer") throw new Error(`expected the proven offer, got ${loaded.kind}`);
     const slots = loaded.days.flatMap((d) => [...d.slots]);
@@ -222,7 +200,6 @@ describe("the emailed link and the emailed code, end to end", () => {
     expect(after.rows[0].redeemed_at).not.toBeNull();
     expect(after.rows[0].status).toBe("converted");
   });
-
   it("NEGATIVE CONTROL: the emailed token corrupted by one character is refused, sends no code and books nothing", async () => {
     const p = await seedProspect("link-neg");
     const { mail } = await sendInvitation(p);
@@ -238,7 +215,6 @@ describe("the emailed link and the emailed code, end to end", () => {
       [p.entryId],
     );
     expect(sha256(corrupt)).not.toBe(stored.rows[0].token_hash);
-
     hoisted.requestHeaders = new Headers({ "x-forwarded-for": "203.0.113.22" });
     const before = hoisted.sends.length;
     const { requestInvitationProofAction, loadInvitationAction, bookInvitationSlotAction } = await actions();

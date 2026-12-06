@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-
 type Status = "helper" | "upstream" | "gap" | "unrendered" | "fine" | "unreviewed";
-
 const RAW_NAME =
   /\bclient\??\.name\b|\bclientData\.client\.name\b|\bdata\??\.client\??\.name\b|\ba\.client\?\.name\b|\bp\.client\.name\b|\be\.client\?\.name\b/g;
 const HELPER = /clientDisplayName|clientCommunicationName|clientClinicalName|clientIdentityPair|lib\/clients\/(identity|print-identity|profile-name)/;
-
 const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
   ["app/(app)/calendar/AppointmentOverlapChooser.tsx", 1, "upstream"],
   ["app/(app)/calendar/AppointmentPreviewDrawer.tsx", 2, "upstream"],
@@ -35,7 +32,6 @@ const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
   ["lib/finance/statement-document.ts", 2, "helper"],
   ["lib/record-keeping/queries.ts", 2, "unreviewed"],
 ];
-
 const GAP_EVIDENCE: Record<string, string> = {
   "app/(app)/clients/[id]/clinical-notes/print/page.tsx": "clinical output prints the stored name; the rule is the legal identity (clientClinicalName) when one is set",
   "lib/billing/manual-fee-card-view.ts": "owner-facing fee card shows the client by the stored name",
@@ -52,7 +48,6 @@ const FINE_REASON: Record<string, string> = {
   "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx": "the one remaining read feeds the postcare PREVIEW, which is pinned to the stored name so it matches the send; the page's screen wording uses clientDisplayName",
   "lib/clients/name-search.ts": "search deliberately matches BOTH the stored and the preferred name (tests/lib/clients/name-search.test.ts)",
 };
-
 function walk(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {
     if (n === "node_modules" || n === ".next") continue;
@@ -62,7 +57,6 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-
 const found = new Map<string, number>();
 for (const dir of ["app", "components", "lib"]) {
   for (const f of walk(dir)) {
@@ -71,42 +65,34 @@ for (const dir of ["app", "components", "lib"]) {
   }
 }
 const recorded = new Map(BASELINE.map(([f, n]) => [f, n] as const));
-
 describe("client-name census: which files read a stored client name", () => {
   it("the census sees files at all (a broken pattern must not pass as 'nothing found')", () => {
     expect(found.size).toBeGreaterThan(15);
     expect(found.has("app/api/cron/appointment-reminders/route.ts")).toBe(true);
   });
-
   it("no file reads a stored client name that is not recorded here, with a status chosen by a person", () => {
     const unrecorded = [...found.keys()].filter((f) => !recorded.has(f));
     expect(unrecorded, "new raw client-name read: use clientDisplayName / clientCommunicationName, or record it with a status").toEqual([]);
   });
-
   it("no file reads it more often than recorded", () => {
     const over = BASELINE.filter(([f, n]) => (found.get(f) ?? 0) > n).map(([f, n]) => `${f}: ${found.get(f)} > ${n}`);
     expect(over).toEqual([]);
   });
-
   it("a recorded file that no longer reads a stored name, or reads it less, is updated here (the record cannot go stale)", () => {
     const stale = BASELINE.filter(([f, n]) => (found.get(f) ?? 0) < n).map(([f, n]) => `${f}: now ${found.get(f) ?? 0}, recorded ${n}`);
     expect(stale).toEqual([]);
   });
 });
-
 describe("statuses are true of the files they are attached to", () => {
   const read = (f: string) => readFileSync(f, "utf8");
-
   it('"helper" files really import the identity helpers', () => {
     for (const [f, , s] of BASELINE) if (s === "helper") expect(HELPER.test(read(f)), f).toBe(true);
   });
-
   it('"gap" files are exactly the confirmed set, each with its evidence, and none has been given a helper (a fixed one must be reclassified)', () => {
     const gaps = BASELINE.filter(([, , s]) => s === "gap").map(([f]) => f).sort();
     expect(gaps).toEqual(Object.keys(GAP_EVIDENCE).sort());
     for (const f of gaps) expect(HELPER.test(read(f)), `${f} now uses a helper: reclassify it`).toBe(false);
   });
-
   it('"unrendered" and "fine" files are exactly their recorded sets, with the evidence in place', () => {
     const of = (s: Status) => BASELINE.filter(([, , x]) => x === s).map(([f]) => f).sort();
     expect(of("unrendered")).toEqual(Object.keys(UNRENDERED_EVIDENCE).sort());
@@ -115,7 +101,6 @@ describe("statuses are true of the files they are attached to", () => {
     expect((tpl.match(/clientName/g) ?? []).length, "the postcare template now uses clientName: decide which name it greets with, then reclassify").toBe(1);
     expect(read("tests/app/calendar/calendar-communication-preview-name.test.ts")).toContain("does not render the client's name today");
   });
-
   it('"upstream" files are the calendar components the existing display-name test pins, and they read no second name field', () => {
     for (const [f, , s] of BASELINE) {
       if (s !== "upstream") continue;
@@ -125,7 +110,6 @@ describe("statuses are true of the files they are attached to", () => {
       expect(src).not.toMatch(/legal/i);
     }
   });
-
   it("the legal identity is read only where the rule allows: a closed list of files (a new reader must be added here on purpose)", () => {
     const LEGAL = /\blegal_(given_name|middle_name|family_name|name)\b/;
     const ALLOWED = new Set([

@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const db = vi.hoisted(() => ({
   result: { data: null as unknown, error: null as { message?: string } | null },
   throws: false,
   calls: [] as Array<[string, Record<string, unknown>]>,
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
@@ -15,32 +13,26 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { readReceptionistInvites } = await import("@/lib/team-seats/front-desk-rollout");
-
 beforeEach(() => {
   db.result = { data: null, error: null };
   db.throws = false;
   db.calls = [];
 });
-
 describe("readReceptionistInvites", () => {
   it("reads the front_desk switch for exactly the given studio", async () => {
     db.result = { data: true, error: null };
     await readReceptionistInvites("studio-1");
     expect(db.calls).toEqual([["platform_rollout_enabled_for", { p_key: "front_desk", p_studio: "studio-1" }]]);
   });
-
   it("switched on: available", async () => {
     db.result = { data: true, error: null };
     expect(await readReceptionistInvites("studio-1")).toBe("available");
   });
-
   it("switched off: off", async () => {
     db.result = { data: false, error: null };
     expect(await readReceptionistInvites("studio-1")).toBe("off");
   });
-
   it("fails OPEN: an error, a non-boolean answer or a throw is unknown, never off", async () => {
     db.result = { data: null, error: { message: "boom" } };
     expect(await readReceptionistInvites("studio-1")).toBe("unknown");

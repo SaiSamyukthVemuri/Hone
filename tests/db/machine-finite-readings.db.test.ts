@@ -3,9 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { publicationFixture } from "../fixtures/machine-publication";
 import { planContractPublication } from "../../lib/machines/contract-publication";
 import { asRole, closePool, RECORD_GROUP_SQL, seedSession, seedStudio } from "./helpers/harness";
-
 afterAll(closePool);
-
 describe("direct RPC callers cannot persist non-finite clinical readings", () => {
   it.each(["NaN", "Infinity", "-Infinity"])("refuses %s with zero persisted capture/reading delta", async (value) => {
     const p = publicationFixture(`synthetic:finite-${randomUUID()}`);

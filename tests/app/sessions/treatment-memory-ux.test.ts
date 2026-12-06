@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
-
 const FORM = read(
   "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx",
 );
@@ -21,21 +19,18 @@ const APPOINTMENT_PAGE = read("app/(app)/calendar/[id]/page.tsx");
 const CLIENT_PAGE = read("app/(app)/clients/[id]/page.tsx");
 const TIMELINE = read("components/client-appointment-timeline.tsx");
 const SUMMARY_COMPONENT = read("components/last-session-summary.tsx");
-
 function codeOnly(src: string): string {
   return src
     .split("\n")
     .filter((line) => !/^\s*\/\/|^\s*\{?\/\*|^\s*\*/.test(line))
     .join("\n");
 }
-
 describe("1. a new treatment area never auto-copies the previous area", () => {
   it("the plan-area seed applies only when the session has no areas yet", () => {
     expect(BLOCKS_VIEW).toMatch(
       /defaultPrimaryArea=\{blocks\.length === 0 \? defaultPrimaryArea : null\}/,
     );
   });
-
   it("the create draft never seeds the area from the previous block", () => {
     const initial = FORM.slice(
       FORM.indexOf("function initialDraft"),
@@ -47,26 +42,22 @@ describe("1. a new treatment area never auto-copies the previous area", () => {
     expect(initial).not.toMatch(/previousBlock/);
   });
 });
-
 describe("2. copy settings: area-aware", () => {
   const copyFn = codeOnly(FORM).slice(
     codeOnly(FORM).indexOf("function copySettings"),
     codeOnly(FORM).indexOf("function runSave"),
   );
-
   it("prefers the most recent saved area matching the selected area", () => {
     expect(copyFn).toMatch(/wantedArea/);
     expect(copyFn).toMatch(
       /\(b\.primary_area \?\? ""\)\.trim\(\)\.toLowerCase\(\) === wantedArea/,
     );
   });
-
   it("shows a clear message, including the no-match case", () => {
     expect(copyFn).toMatch(/No previous treatment area to copy from\./);
     expect(copyFn).toMatch(/No earlier \$\{draft\.primaryArea\.trim\(\)\} settings/);
     expect(FORM).toMatch(/\{copyMessage && \(/);
   });
-
   it("the wording never implies cross-session copying (review patch)", () => {
     expect(FORM).toMatch(/Copy settings from another area in this session/);
     expect(FORM).not.toMatch(/Copy settings from last treatment area/);
@@ -77,25 +68,21 @@ describe("2. copy settings: area-aware", () => {
     }
   });
 });
-
 describe("5 + 6. per-area summary and ONE combined warning box", () => {
   it("the shared component renders one mini-summary per treatment area", () => {
     expect(SUMMARY_COMPONENT).toMatch(/summary\.areas\.map\(\(area\)/);
     expect(SUMMARY_COMPONENT).toMatch(/Tolerance/);
     expect(SUMMARY_COMPONENT).toMatch(/Response/);
   });
-
   it("the combined box carries Watch lines AND the Plan, under one heading", () => {
     expect(SUMMARY_COMPONENT).toMatch(/From last visit, for today/);
     expect(SUMMARY_COMPONENT).toMatch(/Watch:<\/span>/);
     expect(SUMMARY_COMPONENT).toMatch(/Plan:<\/span>/);
   });
-
   it("no surface renders the old separate warning boxes any more", () => {
     expect(NEW_SESSION_PAGE).not.toMatch(/Watch today/);
     expect(NEW_SESSION_PAGE).not.toMatch(/cautionFlagged/);
     expect((NEW_SESSION_PAGE.match(/<FromLastVisitForToday /g) ?? []).length).toBe(1);
-
     expect(APPOINTMENT_PAGE).not.toMatch(/<FromLastVisitForToday /);
     expect(APPOINTMENT_PAGE).not.toMatch(/<AreaSummaries /);
     expect(APPOINTMENT_PAGE).not.toMatch(/cautionFlagged/);
@@ -107,19 +94,16 @@ describe("5 + 6. per-area summary and ONE combined warning box", () => {
     expect((CARD.match(/notes\.forNextVisit\.label/g) ?? []).length).toBe(1);
     expect((CARD.match(/notes\.cautions\.map/g) ?? []).length).toBe(1);
   });
-
   it("no misleading first-area-only labeling remains", () => {
     for (const page of [APPOINTMENT_PAGE, NEW_SESSION_PAGE]) {
       expect(page).not.toMatch(/Settings \(first area\)/);
       expect(page).not.toMatch(/blockCount/);
     }
   });
-
   it("practitioner-facing copy says treatment area, not block", () => {
     expect(SUMMARY_COMPONENT).not.toMatch(/>[^<]*\bblock\b[^<]*</i);
   });
 });
-
 describe("4. back navigation returns to the Sessions tab", () => {
   it("session detail and new-session back links carry ?tab=sessions", () => {
     expect(SESSION_PAGE).toMatch(/href=\{`\/clients\/\$\{id\}\?tab=sessions`\}/);
@@ -128,7 +112,6 @@ describe("4. back navigation returns to the Sessions tab", () => {
     );
   });
 });
-
 describe("7. bucketed charting form", () => {
   it("PR #199 order: tolerance, then observations & skin response; next visit moved to the session level", () => {
     const resp = FORM.indexOf("Client tolerance");
@@ -137,7 +120,6 @@ describe("7. bucketed charting form", () => {
     expect(obs).toBeGreaterThan(resp);
     expect(FORM.indexOf(">For next visit<")).toBe(-1);
   });
-
   it("each bucket explains its purpose", () => {
     expect(FORM).toMatch(/\{OBSERVATIONS_RESPONSE_HELPER\}/);
     expect(LABELS).toMatch(/What you saw and how the skin responded/);
@@ -149,7 +131,6 @@ describe("7. bucketed charting form", () => {
     );
   });
 });
-
 describe("8. Sessions tab order (Chloe's order, verbatim)", () => {
   it("treatment time, then last session, then appointments, then history", () => {
     const sessionsTab = CLIENT_PAGE.slice(
@@ -165,7 +146,6 @@ describe("8. Sessions tab order (Chloe's order, verbatim)", () => {
     expect(timeline).toBeGreaterThan(last);
     expect(history).toBeGreaterThan(timeline);
   });
-
   it("Needs charting renders above Upcoming in the appointment timeline", () => {
     const groupsBlock = TIMELINE.slice(
       TIMELINE.indexOf("const groups: Group[]"),

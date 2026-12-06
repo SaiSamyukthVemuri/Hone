@@ -1,12 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const ACTIONS = readFileSync(
   join(process.cwd(), "app/(app)/calendar/actions.ts"),
   "utf8",
 );
-
 const booking = vi.hoisted(() => ({
   managed: false,
   assignedId: "B",
@@ -59,17 +57,14 @@ vi.mock("@/lib/email/send-appointment", () => ({
   sendCancellationEmail: vi.fn(), sendPostcareToClient: vi.fn(),
 }));
 vi.mock("@/lib/sms/send-appointment", () => ({ sendBookingConfirmationSmsToClient: vi.fn() }));
-
 import { bookAppointmentForClientAction } from "@/app/(app)/calendar/actions";
 import { fetchSlotsForClientBookingAction } from "@/app/(app)/clients/[id]/booking-actions";
 import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
-
 function bookFor(target = "B") {
   const form = new FormData();
   for (const [key, value] of Object.entries({ client_id: "client", service_id: "service", starts_at: "2099-01-01T15:00:00.000Z", practitioner_id: target })) form.set(key, value);
   return bookAppointmentForClientAction(form);
 }
-
 beforeEach(() => {
   booking.managed = false;
   booking.onSlotsRead = null;
@@ -78,7 +73,6 @@ beforeEach(() => {
   vi.clearAllMocks(); booking.assignedId = "B"; booking.lookupError = false;
   booking.assigned = { id: "B", studio_id: "studio", active: true, display_name: "Assigned B", email: "b@example.test" };
 });
-
 describe("SCH-001 assigned notification context preserves booking actor", () => {
   it("owner A books B: client context and practitioner recipient name B, but audit/authorization actor stays A", async () => {
     expect(await bookFor()).toEqual({ ok: true, appointmentId: "appointment" });
@@ -87,12 +81,10 @@ describe("SCH-001 assigned notification context preserves booking actor", () => 
     expect(booking.practitionerEmail).toHaveBeenCalledWith(expect.objectContaining({ practitionerName: "Assigned B", practitionerEmail: "b@example.test" }));
     expect(booking.event).toHaveBeenCalledWith(expect.objectContaining({ actor: { kind: "user", id: "A" } }));
   });
-
   it("uses the committed assignment rather than trusting a submitted target for notification", async () => {
     await bookFor("submitted-target");
     expect(booking.practitionerEmail).toHaveBeenCalledWith(expect.objectContaining({ practitionerEmail: "b@example.test" }));
   });
-
   it.each(["foreign", "inactive", "lookup error", "blank email"])("never falls back to notifying the actor when assigned contact is %s", async (mode) => {
     if (mode === "foreign") booking.assigned.studio_id = "other-studio";
     if (mode === "blank email") booking.assigned.email = "   ";
@@ -106,7 +98,6 @@ describe("SCH-001 assigned notification context preserves booking actor", () => 
       expect(JSON.stringify(log.mock.calls)).not.toContain("synthetic private lookup detail");
     } finally { log.mockRestore(); }
   });
-
   it("retains self-assigned owner notifications", async () => {
     booking.assignedId = "A";
     booking.assigned = { ...booking.assigned, id: "A", display_name: "Owner A", email: "a@example.test" };
@@ -114,19 +105,16 @@ describe("SCH-001 assigned notification context preserves booking actor", () => 
     expect(booking.practitionerEmail).toHaveBeenCalledWith(expect.objectContaining({ practitionerEmail: "a@example.test" }));
   });
 });
-
 describe("booking action — post-commit + safe-error hardening (Item 8)", () => {
   it("the post-commit notification dispatch is fail-open (a throw never fails a committed booking)", () => {
     expect(ACTIONS).toMatch(/try \{\s*\n\s*await dispatchBookingEmails\(/);
     expect(ACTIONS).toMatch(/booking_action_post_commit_error:dispatch:/);
   });
-
   it("no server action returns a raw Postgres/PostgREST message to the browser", () => {
     expect(ACTIONS.match(/error:\s*[\w?.]*\.message/g) ?? []).toEqual([]);
     expect(ACTIONS.match(/err instanceof Error \? err\.message/g) ?? []).toEqual([]);
     expect(ACTIONS.match(/\$\{[^}]*\.message\}/g) ?? []).toEqual([]);
   });
-
   it("the new-client + last-service helpers log a bounded SQLSTATE and return fixed copy", () => {
     expect(ACTIONS).toMatch(/logBookingDbError\("create_client", "insert", dbErrorCode\(error\)\)/);
     expect(ACTIONS).toMatch(/Could not create the client\. Please try again\./);
@@ -134,7 +122,6 @@ describe("booking action — post-commit + safe-error hardening (Item 8)", () =>
     expect(ACTIONS).toMatch(/Could not load the last service\. Please try again\./);
   });
 });
-
 describe("SCH-002 internal submit advisory availability failures", () => {
   it.each(["blockouts", "reservations", "window", "defaults"])("refuses a failed %s preflight even when the ON pre-read command would accept", async (stage) => {
     booking.slotError = new Error(`availability_read_failed:${stage}:PRIVATE_SENTINEL`);
@@ -166,7 +153,6 @@ describe("SCH-002 internal submit advisory availability failures", () => {
     await expect(bookFor()).rejects.toBe(failure); expect(booking.rpc).not.toHaveBeenCalled();
   });
 });
-
 describe("SCH-002 legacy internal submission retains the app availability boundary", () => {
   it.each([false, null, undefined])("does not defer a failed preflight when capacity is %s, even if the command would accept", async (capacity) => {
     booking.capacityEnabled = capacity;
@@ -196,7 +182,6 @@ describe("SCH-002 legacy internal submission retains the app availability bounda
     expect(booking.rpc).toHaveBeenCalledWith("create_internal_appointment_v2", expect.objectContaining({ p_actor_practitioner_id: "A", p_target_practitioner_id: "A", p_allow_outside_availability: false }));
   });
 });
-
 describe("SCH-002 internal client discovery uses its typed retryable refusal", () => {
   const discover = () => fetchSlotsForClientBookingAction({ serviceId: "service", date: "2099-01-01" });
   it.each(["blockouts", "window", "reservations"])("returns only sanitized failure for unread %s, never available/empty slots", async (stage) => {
@@ -225,7 +210,6 @@ describe("SCH-002 internal client discovery uses its typed retryable refusal", (
     expect(booking.rpc).not.toHaveBeenCalled();
   });
 });
-
 describe("staff booking remains available while studio-managed mode is on",()=>{
   it("the authenticated owner still books through the internal command and sends confirmation",async()=>{
     booking.managed=true;
@@ -234,7 +218,6 @@ describe("staff booking remains available while studio-managed mode is on",()=>{
     expect(booking.clientEmail).toHaveBeenCalledOnce();
   });
 });
-
 describe("HON-48 internal booking: the client confirmation never names the practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
     booking.assigned = { ...booking.assigned, display_name: displayName as string, email: PRACTITIONER_EMAIL };

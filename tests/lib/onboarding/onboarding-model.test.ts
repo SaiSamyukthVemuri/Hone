@@ -5,7 +5,6 @@ import {
   type OnboardingSignals,
   type OnboardingPersisted,
 } from "@/lib/onboarding/steps";
-
 const EMPTY_SIGNALS: OnboardingSignals = {
   studioName: "Test Studio",
   hasSlug: true,
@@ -16,7 +15,6 @@ const EMPTY_SIGNALS: OnboardingSignals = {
   paymentsReady: false,
   publicBookingUrl: "",
 };
-
 const FRESH_PERSISTED: OnboardingPersisted = {
   currentStep: "welcome",
   completedSteps: [],
@@ -25,7 +23,6 @@ const FRESH_PERSISTED: OnboardingPersisted = {
   completedAt: null,
   celebratedAt: null,
 };
-
 const READY_SIGNALS: OnboardingSignals = {
   studioName: "Test Studio",
   hasSlug: true,
@@ -36,7 +33,6 @@ const READY_SIGNALS: OnboardingSignals = {
   paymentsReady: false,
   publicBookingUrl: "https://hone.care/book/test",
 };
-
 describe("buildOnboardingModel — progress + honesty", () => {
   it("a brand-new studio has zero done and is not complete", () => {
     const m = buildOnboardingModel(EMPTY_SIGNALS, FRESH_PERSISTED);
@@ -46,7 +42,6 @@ describe("buildOnboardingModel — progress + honesty", () => {
     expect(m.isComplete).toBe(false);
     expect(m.currentStep).toBe("welcome");
   });
-
   it("data-backed steps flip done ONLY when data proves it", () => {
     const m = buildOnboardingModel(READY_SIGNALS, FRESH_PERSISTED);
     const status = (k: string) => m.steps.find((s) => s.key === k)!.status;
@@ -56,7 +51,6 @@ describe("buildOnboardingModel — progress + honesty", () => {
     expect(m.requiredComplete).toBe(true);
     expect(status("payments")).toBe("todo");
   });
-
   it("a data step regresses to todo if its data goes away (no false green)", () => {
     const m = buildOnboardingModel(
       { ...READY_SIGNALS, hasAvailability: false, isPubliclyBookable: false },
@@ -65,7 +59,6 @@ describe("buildOnboardingModel — progress + honesty", () => {
     expect(m.steps.find((s) => s.key === "availability")!.status).toBe("todo");
     expect(m.requiredComplete).toBe(false);
   });
-
   it("welcome/done advance only on persisted acknowledgement", () => {
     const beforeAck = buildOnboardingModel(EMPTY_SIGNALS, FRESH_PERSISTED);
     expect(beforeAck.steps.find((s) => s.key === "welcome")!.status).toBe(
@@ -81,7 +74,6 @@ describe("buildOnboardingModel — progress + honesty", () => {
     expect(afterAck.doneCount).toBe(1);
   });
 });
-
 describe("buildOnboardingModel — payments optionality", () => {
   it("payments is 'skipped' when the owner skipped it and it isn't ready", () => {
     const m = buildOnboardingModel(READY_SIGNALS, {
@@ -91,7 +83,6 @@ describe("buildOnboardingModel — payments optionality", () => {
     expect(m.steps.find((s) => s.key === "payments")!.status).toBe("skipped");
     expect(m.requiredComplete).toBe(true);
   });
-
   it("payments 'done' (ready) wins even if also in skipped list", () => {
     const m = buildOnboardingModel(
       { ...READY_SIGNALS, paymentsReady: true },
@@ -100,13 +91,11 @@ describe("buildOnboardingModel — payments optionality", () => {
     expect(m.steps.find((s) => s.key === "payments")!.status).toBe("done");
   });
 });
-
 describe("buildOnboardingModel — completion + celebrate-once", () => {
   it("isComplete requires BOTH required data done AND the success acknowledgement", () => {
     const notAcked = buildOnboardingModel(READY_SIGNALS, FRESH_PERSISTED);
     expect(notAcked.requiredComplete).toBe(true);
     expect(notAcked.isComplete).toBe(false);
-
     const acked = buildOnboardingModel(READY_SIGNALS, {
       ...FRESH_PERSISTED,
       completedAt: "2026-07-21T00:00:00Z",
@@ -114,24 +103,20 @@ describe("buildOnboardingModel — completion + celebrate-once", () => {
     expect(acked.isComplete).toBe(true);
     expect(acked.steps.find((s) => s.key === "done")!.status).toBe("done");
   });
-
   it("shouldCelebrate fires once required setup is green and never again after celebrated", () => {
     const first = buildOnboardingModel(READY_SIGNALS, FRESH_PERSISTED);
     expect(first.shouldCelebrate).toBe(true);
-
     const afterCelebrated = buildOnboardingModel(READY_SIGNALS, {
       ...FRESH_PERSISTED,
       celebratedAt: "2026-07-21T00:00:00Z",
     });
     expect(afterCelebrated.shouldCelebrate).toBe(false);
   });
-
   it("does not celebrate before required setup is complete", () => {
     const m = buildOnboardingModel(EMPTY_SIGNALS, FRESH_PERSISTED);
     expect(m.shouldCelebrate).toBe(false);
   });
 });
-
 describe("buildOnboardingModel — resume pointer", () => {
   it("honours a valid persisted current_step", () => {
     const m = buildOnboardingModel(EMPTY_SIGNALS, {
@@ -140,7 +125,6 @@ describe("buildOnboardingModel — resume pointer", () => {
     });
     expect(m.currentStep).toBe("availability");
   });
-
   it("falls back to the first open step when persisted step is invalid", () => {
     const m = buildOnboardingModel(
       { ...EMPTY_SIGNALS, hasService: true },
@@ -148,7 +132,6 @@ describe("buildOnboardingModel — resume pointer", () => {
     );
     expect(m.currentStep).toBe("availability");
   });
-
   it("resumes at the optional payments step when it's the only thing left", () => {
     const m = buildOnboardingModel(READY_SIGNALS, {
       ...FRESH_PERSISTED,
@@ -157,7 +140,6 @@ describe("buildOnboardingModel — resume pointer", () => {
     });
     expect(m.currentStep).toBe("payments");
   });
-
   it("points at 'done' when nothing is left to do", () => {
     const m = buildOnboardingModel(
       { ...READY_SIGNALS, paymentsReady: true },
@@ -169,7 +151,6 @@ describe("buildOnboardingModel — resume pointer", () => {
     );
     expect(m.currentStep).toBe("done");
   });
-
   it("steps past a completed data step even if it's the persisted pointer", () => {
     const m = buildOnboardingModel(READY_SIGNALS, {
       ...FRESH_PERSISTED,
@@ -178,12 +159,10 @@ describe("buildOnboardingModel — resume pointer", () => {
     });
     expect(m.currentStep).toBe("payments");
   });
-
   it("an unacknowledged welcome is always the first stop, even if setup is done", () => {
     const m = buildOnboardingModel(READY_SIGNALS, FRESH_PERSISTED);
     expect(m.currentStep).toBe("welcome");
   });
-
   it("booking step resolves its href to the live public URL when known", () => {
     const m = buildOnboardingModel(READY_SIGNALS, FRESH_PERSISTED);
     expect(m.steps.find((s) => s.key === "booking")!.resolvedHref).toBe(

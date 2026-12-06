@@ -7,15 +7,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
-
 const PRIVACY = read("app/privacy/page.tsx");
 const FORM = read("app/book/[slug]/NewClientWaitlistForm.tsx");
 const GATE = read("scripts/check-production-env-gates.mjs");
-
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/new-client-admission")>();
@@ -32,15 +29,12 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
     ),
   };
 });
-
 vi.mock("@/app/book/[slug]/waitlist-actions", () => ({
   submitNewClientBookingWaitlistAction: async () => ({ ok: true as const }),
 }));
-
 const { NewClientWaitlistForm } = await import(
   "@/app/book/[slug]/NewClientWaitlistForm"
 );
-
 const waitlistHtml = () =>
   renderToStaticMarkup(
     createElement(NewClientWaitlistForm, {
@@ -49,14 +43,12 @@ const waitlistHtml = () =>
       onContinueAsExistingClient: () => {},
     }),
   );
-
 describe("privacy policy — prospective client / waitlist coverage", () => {
   it("SCOPE names prospective clients as a covered category, alongside the two that existed", () => {
     expect(PRIVACY).toMatch(/<strong>Practitioners<\/strong>/);
     expect(PRIVACY).toMatch(/<strong>Clients<\/strong>/);
     expect(PRIVACY).toMatch(/<strong>Prospective clients<\/strong>/);
   });
-
   it("says coverage does NOT depend on booking, or on a practitioner entering anything", () => {
     expect(PRIVACY).toMatch(/before becoming a client at all/);
     expect(PRIVACY).toMatch(/whether or not you ever book/);
@@ -64,14 +56,12 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
       /whether or not a practitioner has\s+ever entered anything about you/,
     );
   });
-
   it("has a collection section for information the PROSPECT supplies directly", () => {
     expect(PRIVACY).toMatch(/id="from-prospective-clients"/);
     expect(PRIVACY).toMatch(/From prospective clients directly/);
     expect(PRIVACY).toMatch(/no practitioner\s+enters it/);
     expect(PRIVACY).toMatch(/you do not need an account/);
   });
-
   it("enumerates exactly what the waitlist form actually collects, and no more", () => {
     expect(PRIVACY).toMatch(/Your name and email address/);
     expect(PRIVACY).toMatch(/Your phone number, which is required so the studio can contact you/);
@@ -84,33 +74,28 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
       /Where the studio keeps its waitlist with us, whether you are still\s+waiting, or have been removed/,
     );
   });
-
   it("names the studio's own record of text-message permission (0208), and no longer calls the list whole", () => {
     expect(PRIVACY).toMatch(
       /We also keep records of text-message permission you gave directly to the\s+studio, including who recorded it, when, the agreed scope, an evidence\s+reference, and the date permission was given if known\./,
     );
     expect(PRIVACY).not.toMatch(/That is the whole list/);
   });
-
   it("does NOT over-claim: no health data is asked for, and no client record is created", () => {
     expect(PRIVACY).toMatch(/does not ask for health\s+information|does not ask for health information/);
     expect(PRIVACY).toMatch(
       /joining a waitlist does not create a client record, an\s+appointment, or an intake form/,
     );
   });
-
   it("states the PURPOSE the data is used for", () => {
     expect(PRIVACY).toMatch(
       /Run a studio&rsquo;s new-client waitlist on its behalf, and let that\s+studio contact you about availability/,
     );
   });
-
   it("states who the entry is shared with, and that it is single-studio", () => {
     expect(PRIVACY).toMatch(/With the studio whose waitlist you joined/);
     expect(PRIVACY).toMatch(/visible only to that studio/);
     expect(PRIVACY).toMatch(/not shared with any other\s+studio/);
   });
-
   it("distinguishes the two handlings instead of claiming one for everybody", () => {
     expect(PRIVACY).toMatch(
       /<strong>What happens to your request depends on the studio\.<\/strong>/,
@@ -121,7 +106,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     expect(PRIVACY).toMatch(/Which applies is a setting on the\s+studio, not on you/);
     expect(PRIVACY).toMatch(/Ask the studio, or write to\{" "\}/);
   });
-
   it("guarantees STORAGE only WHERE the waitlist is kept with us", () => {
     expect(PRIVACY).toMatch(
       /<strong>Where the waitlist is kept with us<\/strong>, your entry is\s+recorded when you submit it/,
@@ -136,7 +120,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     expect(guarantee).toBeGreaterThan(scope);
     expect(PRIVACY.slice(scope, guarantee)).not.toContain("</P>");
   });
-
   it("states the legacy path truthfully: no record, and no false success", () => {
     expect(PRIVACY).toMatch(
       /<strong>Where it is not kept with us<\/strong>, we keep no waitlist\s+entry for you at all/,
@@ -145,7 +128,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
       /that message is the request itself\s+rather than a notification about a record on our side/,
     );
   });
-
   it("splits DEFINITE failure from an UNCERTAIN outcome, as the code does", () => {
     expect(PRIVACY).toMatch(
       /If we know the request was not sent\s+&mdash; for example because there is no studio email address available,\s+or because the send cannot be started or is refused &mdash; we tell you\s+the request did not go through/,
@@ -168,7 +150,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     }
     expect(PRIVACY).toContain("Resend (transactional email delivery)");
   });
-
   it("NEGATIVE CONTROL: 'not accepted' may never be reported as definite failure", () => {
     for (const banned of [
       /\bIf the message is not accepted\b/i,
@@ -180,7 +161,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
       expect(PRIVACY, `must not collapse the uncertain branch: ${banned}`).not.toMatch(banned);
     }
   });
-
   it("ANTI-VACUITY: the runtime really does return two different results", () => {
     const action = read("app/book/[slug]/waitlist-actions.ts");
     const lib = read("lib/booking/new-client-waitlist.ts");
@@ -212,7 +192,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     expect(unconfirmed as string).toMatch(/couldn.t confirm/i);
     expect(unconfirmed as string).toMatch(/contact the studio/i);
   });
-
   it("distinguishes accepted-for-sending from delivered, in plain language", () => {
     expect(PRIVACY).toMatch(/Instead we <strong>attempt to send<\/strong> your/);
     expect(PRIVACY).toMatch(
@@ -224,7 +203,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
       /we will not claim to delete a record we\s+never held/,
     );
   });
-
   it("NEGATIVE CONTROL: WAIT-01 success may never imply persistence anywhere", () => {
     expect(PRIVACY).not.toMatch(/your details are held by the studio/i);
     expect(PRIVACY).not.toMatch(/in the\s+studio&rsquo;s mailbox/i);
@@ -241,7 +219,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     expect(PRIVACY).toMatch(/copies of it may remain in/);
     expect(PRIVACY).toMatch(/the studio may keep it under its own\s+practices/);
   });
-
   it("ANTI-VACUITY: provider acceptance really is all the code knows", () => {
     const action = read("app/book/[slug]/waitlist-actions.ts");
     expect(action).toMatch(/if \(studioSend\.status !== "accepted"\)/);
@@ -256,7 +233,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     expect(legacy).not.toMatch(/\.rpc\(/);
     expect(legacy).not.toMatch(/join_new_client_waitlist/);
   });
-
   it("NEGATIVE CONTROL: the unconditional storage claim cannot come back", () => {
     expect(PRIVACY).not.toMatch(/we store it for that studio/i);
     for (const banned of [
@@ -269,12 +245,10 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
       expect(PRIVACY, `must not claim universal storage: ${banned}`).not.toMatch(banned);
     }
   });
-
   it("NEGATIVE CONTROL: the scoped guarantee exists ONCE, and only in its own scope", () => {
     const guarantee = "Your entry is stored either way.";
     const hits = [...PRIVACY.matchAll(/Your entry is stored either way\./g)];
     expect(hits, `expected exactly one "${guarantee}"`).toHaveLength(1);
-
     const at = hits[0].index as number;
     const scope = PRIVACY.lastIndexOf(
       "<strong>Where the waitlist is kept with us</strong>",
@@ -283,7 +257,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     expect(scope, "the guarantee must follow its scoping clause").toBeGreaterThan(-1);
     expect(PRIVACY.slice(scope, at)).not.toContain("</P>");
   });
-
   it("ANTI-VACUITY: the code really does have two commit points, and ships on the legacy one", () => {
     const action = read("app/book/[slug]/waitlist-actions.ts");
     expect(action).not.toMatch(/isNewClientWaitlistDurableEnabled\s*\(/);
@@ -294,7 +267,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     expect(lib).toMatch(/DEFAULT OFF/);
     expect(lib).toMatch(/return slugIsListed\(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, studioSlug\)/);
   });
-
   it("does NOT guarantee email delivery — notification is attempted, not promised", () => {
     expect(PRIVACY).toMatch(/We also try to notify that studio by email/);
     expect(PRIVACY).toMatch(/to send you an\s+acknowledgement that you joined/);
@@ -302,7 +274,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     expect(PRIVACY).toMatch(/a message can fail to\s+send\s+or fail to arrive/);
     expect(PRIVACY).toMatch(/a studio may have no email address set up to\s+receive one/);
   });
-
   it("NEGATIVE CONTROL: the categorical delivery claims cannot come back", () => {
     expect(PRIVACY).not.toMatch(/is emailed to that studio/i);
     expect(PRIVACY).not.toMatch(/We also email you an acknowledgement/i);
@@ -318,7 +289,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
       expect(PRIVACY, `must not promise delivery: ${banned}`).not.toMatch(banned);
     }
   });
-
   it("ANTI-VACUITY: the code really does treat delivery as best effort", () => {
     const action = read("app/book/[slug]/waitlist-actions.ts");
     expect(action).toMatch(
@@ -327,25 +297,21 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     expect(action).toMatch(/new_client_waitlist_no_studio_recipient/);
     expect(action).toMatch(/new_client_waitlist_client_email_threw/);
   });
-
   it("does not imply a waitlist join creates an appointment or client record", () => {
     expect(PRIVACY).toMatch(
       /Under either handling, joining a waitlist does not create an\s+appointment, a client record, or an intake form for you/,
     );
   });
-
   it("keeps the collection surface's truthful 'contact you about availability' wording", () => {
     expect(FORM).toContain("contact you about availability");
     expect(FORM).not.toMatch(/\bwe (?:will |always )?email you\b/i);
   });
-
   it("gives a prospect a removal / access route that does not need an account", () => {
     expect(PRIVACY).toMatch(/If you joined a studio&rsquo;s new-client waitlist<\/strong>/);
     expect(PRIVACY).toMatch(/contact the studio/);
     expect(PRIVACY).toMatch(/privacy@hone\.care/);
     expect(PRIVACY).toMatch(/You do not need\s+an account with us to make either request/);
   });
-
   it("describes waitlist retention TRUTHFULLY and invents no statutory period", () => {
     expect(PRIVACY).toMatch(
       /A <strong>stored new-client waitlist entry<\/strong> &mdash; one held for\s+a studio whose waitlist is kept with us, as section 6 describes &mdash;\s+is kept for as long as the studio keeps it/,
@@ -354,7 +320,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     expect(PRIVACY).toMatch(/We do not\s+currently run an automatic timed purge of waitlist entries/);
     expect(PRIVACY).toMatch(/we do\s+not claim any fixed retention period for them/);
   });
-
   it("says what is retained where NO entry of ours exists — hedged, not asserted", () => {
     expect(PRIVACY).toMatch(
       /Where a studio&rsquo;s waitlist is <strong>not<\/strong> kept with us,\s+we keep no waitlist entry for you, so there is nothing on our side to\s+retain and nothing for us to delete/,
@@ -365,7 +330,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     );
     expect(PRIVACY).toMatch(/under their retention practices rather than ours/);
   });
-
   it("promises only the CURRENT handling, never a historical reconstruction", () => {
     expect(PRIVACY).toMatch(
       /we can tell you how that\s+studio&rsquo;s waitlist is handled <strong>now<\/strong>/,
@@ -383,7 +347,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
       /we may not be able to tell\s+you afterwards which handling applied or whether the message reached the\s+studio/,
     );
   });
-
   it("NEGATIVE CONTROL: no unconditional promise to identify a past handling", () => {
     for (const banned of [
       /\bwe will tell you which handling\b/i,
@@ -396,15 +359,12 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
       expect(PRIVACY, `must not promise historical reconstruction: ${banned}`).not.toMatch(banned);
     }
   });
-
   it("ANTI-VACUITY: nothing in the architecture records the handling per request", () => {
     const action = read("app/book/[slug]/waitlist-actions.ts");
     const lib = read("lib/booking/new-client-waitlist.ts");
     const migration = read("supabase/migrations/0185_new_client_waitlist_entries.sql");
-
     expect(lib).toMatch(/return parseWaitlistSlugs\(process\.env\[envVar\]\)\.has\(slug\)/);
     expect(lib).toMatch(/UNCACHED/);
-
     expect(action).toMatch(/rpc\("join_new_client_waitlist_with_phone_and_sms_answer", \{/);
     const call = action.slice(action.indexOf('rpc("join_new_client_waitlist_with_phone_and_sms_answer"'));
     const args = call.slice(0, call.indexOf("}"));
@@ -425,38 +385,32 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
       expect(columns, `table must not carry ${forbidden}`).not.toContain(forbidden);
     }
   });
-
   it("invents no new statutory retention number anywhere", () => {
     const years = [...PRIVACY.matchAll(/(\d+)\s*years?/gi)].map((m) => m[0]);
     expect(years).toEqual(["7 years"]);
   });
 });
-
 describe("policy dates — the section 13 rule is stated, not invented", () => {
   it("keeps the 30-day account-holder notice promise verbatim", () => {
     expect(PRIVACY).toMatch(
       /Material changes will be\s+communicated via email to account holders at least 30 days before\s+taking effect/,
     );
   });
-
   it("explains what the two header dates mean, so a revision is not read as retroactive", () => {
     expect(PRIVACY).toMatch(/<strong>Effective date<\/strong> is when this policy took effect/);
     expect(PRIVACY).toMatch(/<strong>Last updated<\/strong> is when its text was last revised/);
     expect(PRIVACY).toMatch(/We\s+do not apply a revision retroactively/);
   });
-
   it("carries the effective date in ONE named constant, so the operator edits one line", () => {
     expect(PRIVACY).toMatch(/const EFFECTIVE_DATE = "[^"]+";/);
     expect(PRIVACY).toMatch(/const LAST_UPDATED = "[^"]+";/);
     expect(PRIVACY).toMatch(/effectiveDate=\{EFFECTIVE_DATE\}/);
     expect(PRIVACY).toMatch(/lastUpdated=\{LAST_UPDATED\}/);
   });
-
   it("records that the effective date is an operator/legal decision, not a repository one", () => {
     expect(PRIVACY).toMatch(/notice date \+ 30 days/);
     expect(PRIVACY).toMatch(/THIS CONSTANT IS THE ONE PLACE THAT CHANGES/);
   });
-
   it("the revision moved lastUpdated forward without back-dating the text", () => {
     const effective = PRIVACY.match(/const EFFECTIVE_DATE = "([^"]+)";/)?.[1];
     const lastUpdated = PRIVACY.match(/const LAST_UPDATED = "([^"]+)";/)?.[1];
@@ -467,17 +421,14 @@ describe("policy dates — the section 13 rule is stated, not invented", () => {
     );
   });
 });
-
 describe("public waitlist form — notice at the point of collection", () => {
   const html = waitlistHtml();
-
   it("names WHO handles it, WHAT is collected, and WHY", () => {
     expect(html).toContain("Willow Electrolysis and Hone use");
     expect(html).toContain("the name, email and phone number you enter here");
     expect(html).toContain("and whether you agreed to text messages");
     expect(html).toContain("to manage this waitlist and contact you about availability");
   });
-
   it("does not promise storage the studio's commit point may not provide", () => {
     expect(html).not.toMatch(/\bHone will store\b/i);
     expect(html).not.toMatch(/\b(?:we|Hone) (?:will |always )?(?:store|keep|save|record)s? (?:it|your|the name)\b/i);
@@ -488,7 +439,6 @@ describe("public waitlist form — notice at the point of collection", () => {
       /export function NewClientWaitlistForm\(\{\s*slug,\s*studioName,\s*onContinueAsExistingClient,\s*\}: \{\s*slug: string;\s*studioName: string;\s*onContinueAsExistingClient: \(\) => void;\s*\}\)/,
     );
   });
-
   it("the e2e locator for this notice still matches what the form renders", () => {
     const spec = read("e2e/new-client-waitlist.spec.ts");
     const source = spec.match(
@@ -498,12 +448,10 @@ describe("public waitlist form — notice at the point of collection", () => {
     const [, pattern, flags] = source as RegExpMatchArray;
     expect(html).toMatch(new RegExp(pattern, flags));
   });
-
   it("links to the privacy policy from the collection surface itself", () => {
     expect(html).toMatch(/<a[^>]*href="\/privacy"[^>]*>/);
     expect(html).toMatch(/Privacy Policy<\/a>/);
   });
-
   it("is NOT hidden, collapsed, or visually suppressed", () => {
     const at = html.indexOf("Willow Electrolysis and Hone use");
     const notice = html.slice(html.lastIndexOf("<p", at));
@@ -511,7 +459,6 @@ describe("public waitlist form — notice at the point of collection", () => {
     expect(notice).not.toMatch(/<details|hidden|sr-only|display:\s*none|opacity:\s*0|font-size:\s*(?:[0-9]|10|11)px/);
     expect(notice).toMatch(/underline/);
   });
-
   it("sits WITH the submit control, not in a footer far from it", () => {
     const cta = html.indexOf("Join waitlist");
     const notice = html.indexOf("Willow Electrolysis and Hone use");
@@ -519,7 +466,6 @@ describe("public waitlist form — notice at the point of collection", () => {
     expect(notice).toBeGreaterThan(cta);
     expect(html.slice(cta, notice)).not.toContain("</form>");
   });
-
   it("adds NO consent checkbox — this collection is not separable from the request", () => {
     const inputs = [...html.matchAll(/<input[^>]*>/g)].map((m) => m[0]);
     const radios = inputs.filter((input) => input.includes('type="radio"'));
@@ -531,7 +477,6 @@ describe("public waitlist form — notice at the point of collection", () => {
     }
     expect(html).not.toContain('type="checkbox"');
   });
-
   it("keeps the existing copy discipline: no capacity, queue or position signal", () => {
     const lower = html.toLowerCase();
     for (const forbidden of [
@@ -541,7 +486,6 @@ describe("public waitlist form — notice at the point of collection", () => {
       expect(lower, `notice must not introduce "${forbidden}"`).not.toContain(forbidden);
     }
   });
-
   it("the CONFIRMATION panel is untouched — it carries no new outcome-bearing copy", () => {
     expect(FORM).toMatch(/NewClientWaitlistJoinedPanel\(\{ studioName \}: \{ studioName: string \}\)/);
     expect(FORM).not.toMatch(/JoinedPanel[\s\S]{0,400}COLLECTION_NOTICE/);
@@ -565,7 +509,6 @@ describe("the Stage-B contract is stated verbatim where operators read it", () =
     admission:
       "Naming a studio in NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS activates\n *      nothing unless that studio is also named in\n *      NEW_CLIENT_WAITLIST_STUDIO_SLUGS.",
   } as const;
-
   it("the gate script is still the single place they are authored", () => {
     const gate = read("scripts/check-production-env-gates.mjs");
     expect(gate).toContain("GATE 4 CONTRACT");
@@ -573,7 +516,6 @@ describe("the Stage-B contract is stated verbatim where operators read it", () =
       expect(gate, `contract sentence missing: ${name}`).toContain(sentence);
     }
   });
-
   it("the runtime module repeats the three an implementer needs", () => {
     const lib = read("lib/booking/new-client-waitlist.ts");
     expect(lib).toContain(CONTRACT.role);
@@ -585,7 +527,6 @@ describe("the Stage-B contract is stated verbatim where operators read it", () =
       "Naming a studio in NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS\n * activates nothing unless that studio is also named in\n * NEW_CLIENT_WAITLIST_STUDIO_SLUGS",
     );
   });
-
   it("the deployment guide repeats the four an operator needs", () => {
     const doc = read("docs/10_DEPLOYMENT_AND_ENV.md");
     expect(doc).toContain(CONTRACT.role);
@@ -600,14 +541,12 @@ describe("the Stage-B contract is stated verbatim where operators read it", () =
       "Naming a studio in `NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS` activates nothing unless that studio is also named in `NEW_CLIENT_WAITLIST_STUDIO_SLUGS`.",
     );
   });
-
   it("the risk register repeats the three a reviewer needs", () => {
     const risks = read("docs/03_SECURITY_AND_PRIVACY.md");
     expect(risks).toContain(CONTRACT.existence);
     expect(risks).toContain(CONTRACT.activation);
     expect(risks).toContain(CONTRACT.runtime);
   });
-
   it("the SKIP path states both halves, and denies neither", () => {
     const gate = read("scripts/check-production-env-gates.mjs");
     expect(gate).toContain(
@@ -619,18 +558,15 @@ describe("the Stage-B contract is stated verbatim where operators read it", () =
     );
   });
 });
-
 describe("the activation guard rests on the disclosure above", () => {
   it("the Stage-A blanket prohibition is gone", () => {
     expect(GATE).not.toMatch(/stage-a-durable-waitlist-env/);
     expect(GATE).toMatch(/stage-b-durable-waitlist-env/);
   });
-
   it("the gate cites the disclosure it depends on, by path", () => {
     expect(GATE).toContain("app/privacy/page.tsx");
     expect(GATE).toContain("tests/app/privacy/waitlist-prospect-disclosure.test.ts");
   });
-
   it("activation still requires an explicit per-studio name in production", () => {
     expect(GATE).toContain("NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS");
     expect(GATE).toMatch(/MODERN_WRITER_SLUG_RE/);

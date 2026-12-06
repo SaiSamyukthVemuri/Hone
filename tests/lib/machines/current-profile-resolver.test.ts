@@ -1,14 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
-
 import { describe, expect, it } from "vitest";
-
 import {
   activeProfiles,
   currentProfile,
   type MachineProfile,
 } from "@/lib/machines/profile-contract";
-
 const profile = (
   profileId: string,
   version: number,
@@ -28,7 +25,6 @@ const profile = (
     evidence: [],
     openQuestions: [],
   }) as unknown as MachineProfile;
-
 describe("currentProfile resolves the HIGHEST version", () => {
   it("picks v2 when v1 is listed FIRST", () => {
     const out = currentProfile(
@@ -37,7 +33,6 @@ describe("currentProfile resolves the HIGHEST version", () => {
     );
     expect(out?.version, "the first match was returned, not the current one").toBe(2);
   });
-
   it("and picks v2 when v2 is listed first, so order cannot flatter it", () => {
     const out = currentProfile(
       [profile("p", 2, "active"), profile("p", 1, "active")],
@@ -45,7 +40,6 @@ describe("currentProfile resolves the HIGHEST version", () => {
     );
     expect(out?.version).toBe(2);
   });
-
   it("resolves a BLOCKED profile too, which is the whole reason it is separate", () => {
     const out = currentProfile(
       [profile("p", 1, "blocked"), profile("p", 2, "blocked")],
@@ -54,16 +48,13 @@ describe("currentProfile resolves the HIGHEST version", () => {
     expect(out?.version).toBe(2);
     expect(out?.availability).toBe("blocked");
   });
-
   it("resolves a LEGACY-ONLY profile too", () => {
     const out = currentProfile([profile("p", 3, "legacy-only")], "p");
     expect(out?.version).toBe(3);
   });
-
   it("returns undefined for an id it does not hold", () => {
     expect(currentProfile([profile("p", 1, "active")], "other")).toBeUndefined();
   });
-
   it("keeps profiles apart", () => {
     const out = currentProfile(
       [profile("a", 5, "active"), profile("b", 2, "active")],
@@ -72,7 +63,6 @@ describe("currentProfile resolves the HIGHEST version", () => {
     expect(out?.version).toBe(2);
   });
 });
-
 describe("activeProfiles still means current AND active", () => {
   it("offers the current version when it is active", () => {
     const out = activeProfiles([
@@ -81,7 +71,6 @@ describe("activeProfiles still means current AND active", () => {
     ]);
     expect(out.map((p) => p.version)).toEqual([2]);
   });
-
   it("offers NOTHING when the current version is blocked, even if v1 was active", () => {
     const out = activeProfiles([
       profile("p", 1, "active"),
@@ -93,17 +82,13 @@ describe("activeProfiles still means current AND active", () => {
     ).toEqual([]);
   });
 });
-
 describe("and EVERY site uses it, so they cannot diverge again", () => {
   const read = (rel: string) =>
     readFileSync(nodePath.resolve(__dirname, "../../..", rel), "utf8");
-
   const FIRST_MATCH =
     /\.find\(\s*\((\w+)\)\s*=>\s*\1\.profileId\s*===\s*([^)]*?)\s*,?\s*\)/g;
-
   const stripComments = (src: string) =>
     src.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
-
   const offenders = (src: string): string[] => {
     const out: string[] = [];
     for (const m of stripComments(src).matchAll(FIRST_MATCH)) {
@@ -111,7 +96,6 @@ describe("and EVERY site uses it, so they cannot diverge again", () => {
     }
     return out;
   };
-
   const walk = (rel: string): string[] => {
     const abs = nodePath.resolve(__dirname, "../../..", rel);
     const out: string[] = [];
@@ -123,14 +107,12 @@ describe("and EVERY site uses it, so they cannot diverge again", () => {
     }
     return out;
   };
-
   const SITES = [
     "components/machines/machine-recorded-setups.tsx",
     "components/machines/machine-prior-setup.tsx",
     "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts",
     "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
   ];
-
   it("each resolves through the shared current or exact recorded-version resolver", () => {
     for (const rel of SITES) {
       expect(read(rel), `${rel} does not use the resolver`).toMatch(
@@ -138,7 +120,6 @@ describe("and EVERY site uses it, so they cannot diverge again", () => {
       );
     }
   });
-
   it("and none of them resolves a profile by its own find", () => {
     for (const rel of SITES) {
       expect(
@@ -147,7 +128,6 @@ describe("and EVERY site uses it, so they cannot diverge again", () => {
       ).toEqual([]);
     }
   });
-
   it("and NOTHING in app, lib or components does, which is what makes the list complete", () => {
     const found: string[] = [];
     for (const rel of [...walk("app"), ...walk("lib"), ...walk("components")]) {
@@ -155,7 +135,6 @@ describe("and EVERY site uses it, so they cannot diverge again", () => {
     }
     expect(found, "a surface resolves a profile id by its own find").toEqual([]);
   });
-
   it("and the sweep can still SEE the banned form, so an empty result means absence", () => {
     expect(
       offenders("const x = list.find((q) => q.profileId === wanted);"),

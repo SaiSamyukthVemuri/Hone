@@ -16,24 +16,19 @@ import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { sessionPaymentRegion } from "../e2e-payment/helpers/checkout-flow";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
-
 test.beforeAll(async () => { await setPlatformRolloutMode("all"); });
 test.afterAll(async () => { await setPlatformRolloutMode("off"); });
-
 const T = 20_000;
 const root = (page: Page) => page.getByTestId("charting-view-root");
-
 async function expectNoHorizontalOverflow(page: Page) {
   const [scrollW, clientW] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   expect(scrollW, `no horizontal scroll (scrollWidth ${scrollW} vs clientWidth ${clientW})`).toBeLessThanOrEqual(clientW);
 }
-
 async function shot(page: Page, info: TestInfo, name: string) {
   const dir = process.env.HONE_E2E_SHOTS_DIR;
   if (!dir) return;
   await root(page).screenshot({ path: path.join(dir, `${info.project.name}-${name}.png`) });
 }
-
 async function expectTouchFloorAndNoOverflow(page: Page, state: string) {
   const toggleBox = await page.getByTestId("charting-view-toggle").boundingBox();
   expect(toggleBox, `${state}: the switch is on screen`).not.toBeNull();
@@ -45,21 +40,18 @@ async function expectTouchFloorAndNoOverflow(page: Page, state: string) {
   }
   await expectNoHorizontalOverflow(page);
 }
-
 async function setView(page: Page, view: "current" | "new") {
   const toggle = page.getByTestId("charting-view-toggle");
   if ((await toggle.getAttribute("aria-checked")) === String(view === "new")) return;
   await toggle.click();
   await expect(root(page)).toHaveAttribute("data-charting-view", view, { timeout: T });
 }
-
 async function addBlock(page: Page, area: string, note: string) {
   await page.getByTestId("add-settings-block-cta").click();
   await page.getByRole("button", { name: area, exact: true }).click();
   await page.getByTestId("additional-notes").fill(note);
   await page.getByTestId("save-treatment-area").click();
 }
-
 async function blockRows(sessionId: string) {
   return sql<{ primary_area: string; comments: string | null }>(
     `select b.primary_area, e.comments from public.session_blocks b
@@ -68,19 +60,16 @@ async function blockRows(sessionId: string) {
     [sessionId],
   );
 }
-
 async function storedView(email: string): Promise<string | null> {
   const rows = await sql<{ v: string | null }>(`select raw_user_meta_data->>'charting_view' as v from auth.users where email = $1`, [email]);
   return rows[0]?.v ?? null;
 }
-
 test("the switch: Current by default, steps and summary only in New, unsaved values and DOM nodes survive, one record saves from either view, the choice is remembered", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   const toggle = page.getByTestId("charting-view-toggle");
-
   await test.step("Current is the default: the switch is shown, off, at least 44px tall, and no New view furniture exists", async () => {
     await page.goto(url);
     await expect(toggle, "the switch must exist: the platform rollout row must be set to all").toBeVisible({ timeout: T });
@@ -94,7 +83,6 @@ test("the switch: Current by default, steps and summary only in New, unsaved val
     await expectTouchFloorAndNoOverflow(page, "current, default");
     await shot(page, testInfo, "1-current-default");
   });
-
   await test.step("open the block form and type unsaved values", async () => {
     await page.getByTestId("add-settings-block-cta").click();
     await page.getByRole("button", { name: "Chin", exact: true }).click();
@@ -102,7 +90,6 @@ test("the switch: Current by default, steps and summary only in New, unsaved val
     await page.getByTestId("additional-notes").fill("unsaved note, not yet saved");
     await expectTouchFloorAndNoOverflow(page, "current, block form open");
   });
-
   await test.step("switch to New: no charting request, no navigation, the same DOM node, the unsaved values kept, no row written", async () => {
     await page.getByTestId("charting-view-content").evaluate((el) => el.setAttribute("data-e2e-same-node", "1"));
     const posts: { action: string | undefined; body: string | null }[] = [];
@@ -125,7 +112,6 @@ test("the switch: Current by default, steps and summary only in New, unsaved val
     await expectTouchFloorAndNoOverflow(page, "new, block form open");
     await shot(page, testInfo, "2-new-after-switch-unsaved-kept");
   });
-
   await test.step("New view shows steps 1-5 in order and the read-only This visit summary", async () => {
     for (const n of [1, 2, 3, 4, 5]) await expect(page.getByTestId(`new-view-step-${n}`)).toBeVisible();
     await expect(page.getByTestId("charting-view-summary")).toBeVisible();
@@ -135,11 +121,9 @@ test("the switch: Current by default, steps and summary only in New, unsaved val
     expect([...ys].sort((a, b) => a - b)).toEqual(ys);
     await shot(page, testInfo, "3-new-steps-and-summary");
   });
-
   await test.step("the choice is remembered: stored for the user, and still New after a reload", async () => {
     await expect.poll(() => storedView(seed.ownerEmail), { timeout: T }).toBe("new");
   });
-
   await test.step("save from New: exactly one block, with the values typed before the switch", async () => {
     await page.getByTestId("save-treatment-area").click();
     await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(1);
@@ -148,7 +132,6 @@ test("the switch: Current by default, steps and summary only in New, unsaved val
     expect(entry?.comments).toBe("unsaved note, not yet saved");
     expect(entry?.observation_chips).toContain("Coarse hair");
   });
-
   await test.step("reload opens in New, and the same record opens in Current with the same values", async () => {
     await page.goto(url);
     await expect(root(page)).toHaveAttribute("data-charting-view", "new", { timeout: T });
@@ -163,7 +146,6 @@ test("the switch: Current by default, steps and summary only in New, unsaved val
     await expectNoHorizontalOverflow(page);
   });
 });
-
 test("multi-block and edit and re-save: two areas saved in New read in Current; an edit in either view reads in the other after a reload", async ({ page }) => {
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -171,7 +153,6 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
   await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the platform rollout row must be set to all").toBeVisible({ timeout: T });
-
   await test.step("save two blocks with different areas and notes from New", async () => {
     await setView(page, "new");
     await addBlock(page, "Chin", "chin note A");
@@ -180,7 +161,6 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
     await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(2);
     await expectTouchFloorAndNoOverflow(page, "new, two blocks saved");
   });
-
   await test.step("Current shows both, with the same areas and notes", async () => {
     await page.goto(url);
     await setView(page, "current");
@@ -189,7 +169,6 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
     expect(rows.map((r) => [r.primary_area, r.comments])).toEqual([["Chin", "chin note A"], ["Upper lip", "lip note B"]]);
     await expectTouchFloorAndNoOverflow(page, "current, two blocks");
   });
-
   await test.step("edit the first block in Current, save, reload: New shows the edit", async () => {
     await page.getByTestId(/^edit-area-/).first().click();
     await page.getByTestId("additional-notes").fill("chin note A, edited in Current");
@@ -202,7 +181,6 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
     await expect(page.getByTestId("additional-notes")).toHaveValue("chin note A, edited in Current", { timeout: T });
     await expectTouchFloorAndNoOverflow(page, "new, edit form open");
   });
-
   await test.step("edit the second block in New, save, reload: Current shows the edit; still exactly two blocks", async () => {
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.getByTestId(/^edit-area-/).nth(1).click();
@@ -216,7 +194,6 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
     expect(await getSessionBlockCount(sessionId)).toBe(2);
   });
 });
-
 test("history: sessions saved before the machine-first model, and an older machine block, open and read the same in both views", async ({ page }) => {
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -250,7 +227,6 @@ test("history: sessions saved before the machine-first model, and an older machi
   expect(await getSessionBlockCount(sessionId)).toBe(2);
   await expectTouchFloorAndNoOverflow(page, "new, historical blocks");
 });
-
 test("next-visit note: saved in one view, shown and recalled in the other", async ({ page }) => {
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -259,7 +235,6 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   await page.goto(url);
   await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the platform rollout row must be set to all").toBeVisible({ timeout: T });
   const note = async () => (await sql<{ n: string | null }>(`select next_session_note as n from public.sessions where id = $1`, [sessionId]))[0]?.n;
-
   await setView(page, "new");
   const box = page.getByPlaceholder(/Upper lip: start lower/);
   await box.fill("from New: start lower, check sensitivity");
@@ -268,7 +243,6 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   await page.goto(url);
   await setView(page, "current");
   await expect(page.getByPlaceholder(/Upper lip: start lower/)).toHaveValue("from New: start lower, check sensitivity", { timeout: T });
-
   await page.getByPlaceholder(/Upper lip: start lower/).fill("from Current: keep the same settings");
   await page.getByRole("button", { name: "Save note", exact: true }).click();
   await expect.poll(note, { timeout: T }).toBe("from Current: keep the same settings");
@@ -277,13 +251,11 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   await expect(page.getByPlaceholder(/Upper lip: start lower/)).toHaveValue("from Current: keep the same settings", { timeout: T });
   await expectTouchFloorAndNoOverflow(page, "new, next-visit note");
 });
-
 test("roles: a practitioner sees no payment or price in either view; a receptionist cannot open the chart at all", async ({ page }) => {
   test.setTimeout(240_000);
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
-
   const member = await seedE2eMember(seed);
   await loginByMagicLink(page, member.email);
   await page.goto(url);
@@ -295,7 +267,6 @@ test("roles: a practitioner sees no payment or price in either view; a reception
     expect(await page.getByTestId("charting-view-root").innerText(), `${view}: no price shown`).not.toMatch(/\$\s?\d/);
     await expectTouchFloorAndNoOverflow(page, `${view}, practitioner`);
   }
-
   const r = await seedNoStudioAuthUser();
   const uid = (await sql<{ id: string }>(`select id from auth.users where lower(email) = lower($1)`, [r.email]))[0]!.id;
   await sql(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1, $2, 'Synthetic Front Desk', true)`, [seed.studioId, uid]);

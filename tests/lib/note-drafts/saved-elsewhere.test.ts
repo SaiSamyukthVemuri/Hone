@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { draftSavedElsewhere } from "@/lib/note-drafts/saved-elsewhere";
-
 const draft = (fields: { body?: string; areas?: string[] }) => ({ fields, savedAt: "2026-11-02T10:00:00Z" });
 const note = (body: string, created_at: string, areas: string[] = []) => ({ body, areas, created_at });
-
 describe("draftSavedElsewhere", () => {
   it("no note saved after the draft's last edit: no warning at all (an older note never flags it)", () => {
     expect(draftSavedElsewhere(draft({ body: "x" }), [note("x", "2026-11-02T09:59:59Z")], false)).toBeNull();

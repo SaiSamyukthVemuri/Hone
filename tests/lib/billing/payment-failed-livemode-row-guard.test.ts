@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => {
   const state = {
     livemode: true,
@@ -50,7 +49,6 @@ const h = vi.hoisted(() => {
   };
   return { state, makeBuilder };
 });
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => h.makeBuilder(),
 }));
@@ -65,11 +63,9 @@ vi.mock("@/lib/ops/alerts", () => ({
     h.state.alerts.push(a);
   },
 }));
-
 const { handlePaymentIntentPaymentFailed } = await import(
   "@/lib/billing/payment-webhook-reconciliation"
 );
-
 function attemptRow(over: Record<string, unknown> = {}) {
   return {
     id: "att_1",
@@ -92,7 +88,6 @@ function attemptRow(over: Record<string, unknown> = {}) {
     ...over,
   };
 }
-
 function failedEvent(over: Record<string, unknown> = {}) {
   return {
     id: "evt_1",
@@ -118,9 +113,7 @@ function failedEvent(over: Record<string, unknown> = {}) {
     ...over,
   } as never;
 }
-
 const CTX = { studioId: "stud_1", stripeAccountId: "acct_row", livemode: true };
-
 beforeEach(() => {
   h.state.livemode = true;
   h.state.selectResult = { data: null, error: null };
@@ -129,7 +122,6 @@ beforeEach(() => {
   h.state.rpcCalls = [];
   h.state.alerts = [];
 });
-
 describe("payment_intent.payment_failed — resolved-row livemode guard", () => {
   it("WRONG-mode row: does NOT mutate, fires the published mode-specific refusal before any command", async () => {
     h.state.livemode = true;
@@ -137,9 +129,7 @@ describe("payment_intent.payment_failed — resolved-row livemode guard", () => 
       data: attemptRow({ stripe_livemode: false, status: "ready" }),
       error: null,
     };
-
     const result = await handlePaymentIntentPaymentFailed(failedEvent(), CTX);
-
     expect(h.state.updateCalls).toHaveLength(0);
     const alert = h.state.alerts.find(
       (a) => a.event === "payment_intent_failed_livemode_row_mismatch",
@@ -152,7 +142,6 @@ describe("payment_intent.payment_failed — resolved-row livemode guard", () => 
     expect(result).toMatchObject({ livemodeRowMismatch: true, attemptId: "att_1" });
     expect(result).not.toHaveProperty("identityMismatch");
   });
-
   it("MATCHING-mode row (regression): still flips ready → failed with sanitized error fields", async () => {
     h.state.livemode = true;
     h.state.selectResult = {
@@ -160,9 +149,7 @@ describe("payment_intent.payment_failed — resolved-row livemode guard", () => 
       error: null,
     };
     h.state.updateResult = { data: [{ id: "att_1" }], error: null };
-
     const result = await handlePaymentIntentPaymentFailed(failedEvent(), CTX);
-
     expect(h.state.rpcCalls[0]).toMatchObject({ p_stripe_account_id: "acct_row", p_livemode: true,
       p_object: { customer_id: "cus_row", payment_intent_id: "pi_row", amount_cents: 2500, currency: "cad" } });
     expect(h.state.updateCalls).toHaveLength(1);
@@ -178,7 +165,6 @@ describe("payment_intent.payment_failed — resolved-row livemode guard", () => 
     ).toBeUndefined();
     expect(result).not.toHaveProperty("livemodeRowMismatch");
   });
-
   it("MATCHING-mode pending_stripe row also flips to failed (unchanged behavior)", async () => {
     h.state.selectResult = {
       data: attemptRow({ stripe_livemode: true, status: "pending_stripe" }),
@@ -190,7 +176,6 @@ describe("payment_intent.payment_failed — resolved-row livemode guard", () => 
     expect(h.state.updateCalls[0].status).toBe("failed");
   });
 });
-
 for (const status of ["ready", "pending_stripe"]) {
   it(`${status}: failed-event RPC evidence excludes private provider prose`, async () => {
     const privateText = "synthetic-private@example.invalid token=synthetic-secret";

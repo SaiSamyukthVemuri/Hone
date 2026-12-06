@@ -5,15 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FormDirtyGuard } from "@/components/settings/form-dirty-guard";
 import { UnsavedChangesProvider } from "@/components/settings/unsaved-changes";
 import { ServiceOrderList, ServiceSaveForm } from "@/app/(app)/settings/services/ServiceOrderList";
-
 vi.mock("@/app/(app)/settings/services/actions", () => ({ moveServiceAction: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: vi.fn() }),
 }));
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 let host: HTMLElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
@@ -25,7 +22,6 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
 });
-
 function ServiceMenu({ save }: { save: (name: string) => Promise<string> }) {
   const [names, setNames] = useState(["Consultation", "Electrolysis"]);
   const rows = names.map((name, i) => ({
@@ -48,7 +44,6 @@ function ServiceMenu({ save }: { save: (name: string) => Promise<string> }) {
     }),
   });
 }
-
 function select(index: number) {
   return act(async () => document.getElementById(`service-select-${index}`)!.click());
 }
@@ -63,7 +58,6 @@ function isDirty() {
   window.dispatchEvent(beforeUnload);
   return beforeUnload.defaultPrevented;
 }
-
 it("keeps the draft and navigation guard on refusal, then restores the accepted server value on retry", async () => {
   const save = vi.fn<(name: string) => Promise<string>>()
     .mockRejectedValueOnce(new Error("temporarily refused"))
@@ -91,7 +85,6 @@ it("keeps the draft and navigation guard on refusal, then restores the accepted 
   expect(host.querySelector('[role="status"]')?.textContent).toMatch(/saved/i);
   expect(isDirty()).toBe(false);
 });
-
 it("keeps Discard edits disabled while a save is in flight, so a newer draft is never erased, and re-enables it after a refused save", async () => {
   let release!: (value: string) => void; let refuse!: (error: Error) => void;
   const pending = new Promise<string>((resolve, reject) => { release = resolve; refuse = reject; });

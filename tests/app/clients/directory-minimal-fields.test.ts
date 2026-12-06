@@ -1,6 +1,5 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-
 const FULL_ROW = {
   id: "c1", studio_id: "studio-1", name: "Visible Name", pronouns: "they/them",
   phone: "+1 555 0100", email: "visible@example.test", address: "SENTINEL-address",
@@ -13,14 +12,12 @@ const FULL_ROW = {
   sms_consent_at: "SENTINEL-consent-at", sms_consent_source: "SENTINEL-consent-src",
   sms_opted_out_at: null, sms_opt_out_source: null, normalized_email: "SENTINEL-normalized",
 };
-
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({
     studio: { id: "studio-1" },
     practitioner: { id: "p1", role: "owner" },
   }),
 }));
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
@@ -33,15 +30,12 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 vi.mock("@/components/pending-link", () => ({ PendingLink: () => null }));
 vi.mock("@/components/pending-button", () => ({ PendingButton: () => null }));
 vi.mock("@/components/formatted-date-time", () => ({ FormattedDateTime: () => null }));
 vi.mock("@/app/(app)/clients/[id]/actions", () => ({ unarchiveClientAction: async () => {} }));
-
 import ClientsPage from "@/app/(app)/clients/page";
 import { DirectoryResults } from "@/app/(app)/clients/ClientsDirectory";
-
 function findElement(node: ReactNode, type: unknown): ReactElement<Record<string, unknown>> | null {
   if (Array.isArray(node)) {
     for (const child of node) {
@@ -55,7 +49,6 @@ function findElement(node: ReactNode, type: unknown): ReactElement<Record<string
   if (element.type === type) return element;
   return findElement(element.props.children as ReactNode, type);
 }
-
 describe("DAT-001 /clients hands its components only what it renders", () => {
   it("passes the projected row fields and no other client value", async () => {
     const tree = await ClientsPage({ searchParams: Promise.resolve({}) });

@@ -4,7 +4,6 @@ import {
   MAX_BACKOFF_SECONDS,
   MIN_BACKOFF_SECONDS,
 } from "@/lib/google-calendar/sync/backoff";
-
 describe("computeBackoff", () => {
   it("always returns a whole number in [5, 21600]", () => {
     for (let attempts = 1; attempts <= 30; attempts++) {
@@ -16,23 +15,19 @@ describe("computeBackoff", () => {
       }
     }
   });
-
   it("full jitter: rng=0 floors to MIN, rng~1 approaches the window", () => {
     expect(computeBackoff({ attempts: 3, rng: () => 0 })).toBe(MIN_BACKOFF_SECONDS);
     expect(computeBackoff({ attempts: 3, rng: () => 0.999999 })).toBe(120);
     expect(computeBackoff({ attempts: 3, rng: () => 0.5 })).toBe(60);
   });
-
   it("window is capped before jitter so it never overshoots MAX", () => {
     expect(computeBackoff({ attempts: 40, rng: () => 0.999999 })).toBe(MAX_BACKOFF_SECONDS);
   });
-
   it("a server Retry-After overrides the exponential curve (bounded)", () => {
     expect(computeBackoff({ attempts: 1, retryAfterSeconds: 900, rng: () => 0 })).toBe(900);
     expect(computeBackoff({ attempts: 1, retryAfterSeconds: 1, rng: () => 0.9 })).toBe(5);
     expect(computeBackoff({ attempts: 1, retryAfterSeconds: 99999, rng: () => 0 })).toBe(21600);
   });
-
   it("distribution spreads across the window (not a constant)", () => {
     const seen = new Set<number>();
     let seed = 1;

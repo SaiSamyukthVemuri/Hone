@@ -566,7 +566,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     rescheduleAppointmentViaTokenAction: "not_staff(token_link)+admin",
   },
 };
-
 export const RPC_NAMES: readonly string[] = [
   "edit_studio_portal_presentation",
   "acknowledge_waitlist_times_feedback",
@@ -772,7 +771,6 @@ export const RPC_NAMES: readonly string[] = [
   "whole_session_copy_source_descriptor",
   "write_intake_revision",
 ];
-
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   edit_studio_portal_presentation: "-u-D",
   acknowledge_waitlist_times_feedback: "--sD",
@@ -978,7 +976,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   whole_session_copy_source_descriptor: "-usD",
   write_intake_revision: "--sD",
 };
-
 export const DYNAMIC_RPC_FILES: readonly string[] = [
   "app/(app)/settings/payments/cancellation-fee-actions.ts",
   "app/(app)/settings/waitlist/actions.ts",
@@ -990,7 +987,6 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   "lib/waitlist/invitation-booking-summary-read.ts",
   "lib/waitlist/profile-completion-server.ts",
 ];
-
 export const FINDINGS: ReadonlyArray<{ id: string; entries: readonly string[]; found: string }> = [
   {
     id: "messaging-per-send-role",

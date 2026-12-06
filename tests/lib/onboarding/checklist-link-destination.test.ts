@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { buildGettingStarted, checklistLinkDestination, type GettingStartedSignals } from "@/lib/onboarding/getting-started";
-
 describe("checklistLinkDestination", () => {
   it.each([
     ["/settings/profile", "profile settings"], ["/settings/services", "services"], ["/settings/booking", "booking settings"],

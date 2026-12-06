@@ -7,7 +7,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 const QUERY = `
   select probe_key, probe_lot_number, probe_lot_confirmed, created_at
   from public.session_blocks
@@ -17,7 +16,6 @@ const QUERY = `
     and deleted_at is null
   order by probe_key asc, probe_lot_confirmed desc, created_at desc
 `;
-
 function reduce(
   rows: Array<{ probe_key: string | null; probe_lot_number: string | null }>,
 ): Record<string, string> {
@@ -30,12 +28,10 @@ function reduce(
   }
   return map;
 }
-
 let a: SeededStudio;
 let b: SeededStudio;
 let aSession: string;
 let bSession: string;
-
 async function insertBlock(
   studio: SeededStudio,
   sessionId: string,
@@ -63,27 +59,22 @@ async function insertBlock(
     ],
   );
 }
-
 beforeAll(async () => {
   a = await seedStudio("probe-lot-a");
   b = await seedStudio("probe-lot-b");
   aSession = (await seedSession(a)).sessionId;
   bSession = (await seedSession(b)).sessionId;
-
   await insertBlock(a, aSession, { probeKey: "X", lot: "L2", confirmed: true, createdAt: "2026-01-01T00:00:00Z" });
   await insertBlock(a, aSession, { probeKey: "X", lot: "L1", confirmed: false, createdAt: "2026-06-01T00:00:00Z" });
   await insertBlock(a, aSession, { probeKey: "Y", lot: "L3", confirmed: false, createdAt: "2026-03-01T00:00:00Z" });
   await insertBlock(a, aSession, { probeKey: "X", lot: "   ", confirmed: false, createdAt: "2026-07-01T00:00:00Z" });
   await insertBlock(a, aSession, { probeKey: null, lot: "L9", confirmed: true, createdAt: "2026-07-01T00:00:00Z" });
   await insertBlock(a, aSession, { probeKey: "Z", lot: "L6", confirmed: true, createdAt: "2026-05-01T00:00:00Z", deleted: true });
-
   await insertBlock(b, bSession, { probeKey: "X", lot: "STUDIO_B_LOT", confirmed: true, createdAt: "2026-06-15T00:00:00Z" });
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("getLatestProbeLotByProbeKey semantics", () => {
   it("prefers a confirmed lot over a newer unconfirmed one, per probe", async () => {
     const { rows } = await adminQuery(QUERY, [a.studioId]);
@@ -91,7 +82,6 @@ describe("getLatestProbeLotByProbeKey semantics", () => {
     expect(map["X"]).toBe("L2");
     expect(map["Y"]).toBe("L3");
   });
-
   it("excludes null probe_key, blank lots, and soft-deleted blocks", async () => {
     const { rows } = await adminQuery(QUERY, [a.studioId]);
     const map = reduce(rows as never[]);
@@ -99,21 +89,18 @@ describe("getLatestProbeLotByProbeKey semantics", () => {
     expect(map["Z"]).toBeUndefined();
     expect(Object.values(map)).not.toContain("L9");
   });
-
   it("never suggests across studios", async () => {
     const { rows } = await adminQuery(QUERY, [a.studioId]);
     const map = reduce(rows as never[]);
     expect(map["X"]).not.toBe("STUDIO_B_LOT");
     expect(Object.values(map)).not.toContain("STUDIO_B_LOT");
   });
-
   it("a studio with no prior probe lots yields an empty map", async () => {
     const empty = await seedStudio("probe-lot-empty");
     const { rows } = await adminQuery(QUERY, [empty.studioId]);
     expect(reduce(rows as never[])).toEqual({});
   });
 });
-
 const SUGG_QUERY = `
   select probe_key, probe_label, probe_lot_number, probe_lot_confirmed,
          probe_inventory_item_id, created_at
@@ -123,7 +110,6 @@ const SUGG_QUERY = `
     and deleted_at is null
   order by probe_lot_confirmed desc, created_at desc
 `;
-
 type SuggRow = {
   probe_key: string | null;
   probe_label: string | null;
@@ -139,11 +125,9 @@ type Sugg = {
   lastConfirmedInventoryItemId: string | null;
   lastCharted: string;
 };
-
 function normalizeLabel(label: string | null): string {
   return (label ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 }
-
 function reduceSuggestions(rows: SuggRow[]): {
   byKey: Record<string, Sugg>;
   byLabel: Record<string, Sugg>;
@@ -197,7 +181,6 @@ function reduceSuggestions(rows: SuggRow[]): {
   }
   return { byKey, byLabel };
 }
-
 async function insertLabeledBlock(
   studio: SeededStudio,
   sessionId: string,
@@ -223,7 +206,6 @@ async function insertLabeledBlock(
     ],
   );
 }
-
 async function seedSterileItem(
   studio: SeededStudio,
   opts: { probeKey?: string; lot?: string } = {},
@@ -237,7 +219,6 @@ async function seedSterileItem(
   );
   return id;
 }
-
 describe("getProbeLotSuggestions semantics (byKey + byLabel, confirmed-aware)", () => {
   let c: SeededStudio;
   let cSession: string;
@@ -254,14 +235,12 @@ describe("getProbeLotSuggestions semantics (byKey + byLabel, confirmed-aware)", 
     const dSession = (await seedSession(d)).sessionId;
     await insertLabeledBlock(d, dSession, { probeKey: "K", label: "L Brand · Gold · F2", lot: "D_LOT", confirmed: true, createdAt: "2026-07-01T00:00:00Z" });
   });
-
   it("byKey prefers confirmed over newer unconfirmed; keeps unconfirmed fallback", async () => {
     const { rows } = await adminQuery(SUGG_QUERY, [c.studioId]);
     const { byKey } = reduceSuggestions(rows as SuggRow[]);
     expect(byKey["K"]).toEqual({ lot: "KC", confirmed: true, inventoryItemId: kInventoryId, lastConfirmedInventoryItemId: kInventoryId, lastCharted: "KU" });
     expect(byKey["U"]).toEqual({ lot: "UU", confirmed: false, inventoryItemId: null, lastConfirmedInventoryItemId: null, lastCharted: "UU" });
   });
-
   it("(#4) surfaces the CONFIRMED lot's linked inventory id (the auto-fill source); the unconfirmed fallback carries no confirmed id", async () => {
     const { rows } = await adminQuery(SUGG_QUERY, [c.studioId]);
     const { byKey } = reduceSuggestions(rows as SuggRow[]);
@@ -270,13 +249,11 @@ describe("getProbeLotSuggestions semantics (byKey + byLabel, confirmed-aware)", 
     expect(byKey["U"].confirmed).toBe(false);
     expect(byKey["U"].inventoryItemId).toBeNull();
   });
-
   it("byLabel provides a normalized free-text fallback (probe_key null)", async () => {
     const { rows } = await adminQuery(SUGG_QUERY, [c.studioId]);
     const { byLabel } = reduceSuggestions(rows as SuggRow[]);
     expect(byLabel["sterex · gold · two-piece · f2 short"]).toEqual({ lot: "FREETEXTLOT", confirmed: false, inventoryItemId: null, lastConfirmedInventoryItemId: null, lastCharted: "FREETEXTLOT" });
   });
-
   it("never leaks another studio's lot into byKey/byLabel", async () => {
     const { rows } = await adminQuery(SUGG_QUERY, [c.studioId]);
     const { byKey, byLabel } = reduceSuggestions(rows as SuggRow[]);
@@ -284,7 +261,6 @@ describe("getProbeLotSuggestions semantics (byKey + byLabel, confirmed-aware)", 
     expect(all).not.toContain("D_LOT");
   });
 });
-
 describe("last-confirmed LINKED selection (0155 issue #2)", () => {
   let s: SeededStudio;
   let sess: string;
@@ -292,33 +268,26 @@ describe("last-confirmed LINKED selection (0155 issue #2)", () => {
   let linkedOlderId: string;
   let linkedNewerId: string;
   let crossStudioId: string;
-
   beforeAll(async () => {
     s = await seedStudio("lcl-main");
     sess = (await seedSession(s)).sessionId;
     other = await seedStudio("lcl-other");
     const otherSess = (await seedSession(other)).sessionId;
-
     linkedOlderId = await seedSterileItem(s, { probeKey: "P1", lot: "P1-LINKED" });
     await insertLabeledBlock(s, sess, { probeKey: "P1", lot: "P1-LINKED", confirmed: true, createdAt: "2026-01-01T00:00:00Z", inventoryItemId: linkedOlderId });
     await insertLabeledBlock(s, sess, { probeKey: "P1", lot: "P1-MANUAL-NEWER", confirmed: true, createdAt: "2026-06-01T00:00:00Z", inventoryItemId: null });
-
     const p2Older = await seedSterileItem(s, { probeKey: "P2", lot: "P2-OLD" });
     linkedNewerId = await seedSterileItem(s, { probeKey: "P2", lot: "P2-NEW" });
     await insertLabeledBlock(s, sess, { probeKey: "P2", lot: "P2-OLD", confirmed: true, createdAt: "2026-02-01T00:00:00Z", inventoryItemId: p2Older });
     await insertLabeledBlock(s, sess, { probeKey: "P2", lot: "P2-NEW", confirmed: false, createdAt: "2026-07-01T00:00:00Z", inventoryItemId: linkedNewerId });
-
     await insertLabeledBlock(s, sess, { probeKey: "P3", lot: "P3-MANUAL", confirmed: true, createdAt: "2026-03-01T00:00:00Z", inventoryItemId: null });
-
     await insertLabeledBlock(s, sess, { probeKey: null, label: "Legacy · Probe · Label", lot: "LEGACY-OLDER", confirmed: false, createdAt: "2026-02-01T00:00:00Z" });
     await insertLabeledBlock(s, sess, { probeKey: null, label: "Legacy · Probe · Label", lot: "LEGACY-NEWER", confirmed: false, createdAt: "2026-06-01T00:00:00Z" });
-
     const p4Deleted = await seedSterileItem(s, { probeKey: "P4", lot: "P4-DEL" });
     await insertLabeledBlock(s, sess, { probeKey: "P4", lot: "P4-DEL", confirmed: true, createdAt: "2026-04-01T00:00:00Z", inventoryItemId: p4Deleted, deleted: true });
     crossStudioId = await seedSterileItem(other, { probeKey: "P4", lot: "P4-OTHER" });
     await insertLabeledBlock(other, otherSess, { probeKey: "P4", lot: "P4-OTHER", confirmed: true, createdAt: "2026-05-01T00:00:00Z", inventoryItemId: crossStudioId });
   });
-
   it("newer confirmed MANUAL + older confirmed LINKED → the older linked id wins", async () => {
     const { rows } = await adminQuery(SUGG_QUERY, [s.studioId]);
     const { byKey } = reduceSuggestions(rows as SuggRow[]);
@@ -326,7 +295,6 @@ describe("last-confirmed LINKED selection (0155 issue #2)", () => {
     expect(byKey["P1"].confirmed).toBe(true);
     expect(byKey["P1"].lastConfirmedInventoryItemId).toBe(linkedOlderId);
   });
-
   it("newer UNCONFIRMED linked + older CONFIRMED linked → the older confirmed linked id wins", async () => {
     const { rows } = await adminQuery(SUGG_QUERY, [s.studioId]);
     const { byKey } = reduceSuggestions(rows as SuggRow[]);
@@ -334,14 +302,12 @@ describe("last-confirmed LINKED selection (0155 issue #2)", () => {
     expect(p2Older).not.toBeNull();
     expect(p2Older).not.toBe(linkedNewerId);
   });
-
   it("only confirmed MANUAL rows → no last-confirmed inventory id", async () => {
     const { rows } = await adminQuery(SUGG_QUERY, [s.studioId]);
     const { byKey } = reduceSuggestions(rows as SuggRow[]);
     expect(byKey["P3"].confirmed).toBe(true);
     expect(byKey["P3"].lastConfirmedInventoryItemId).toBeNull();
   });
-
   it("lastCharted is recency-ONLY: a newer UNCONFIRMED lot beats an older CONFIRMED one", async () => {
     const { rows } = await adminQuery(SUGG_QUERY, [s.studioId]);
     const { byKey } = reduceSuggestions(rows as SuggRow[]);
@@ -350,14 +316,12 @@ describe("last-confirmed LINKED selection (0155 issue #2)", () => {
     expect(byKey["P2"].lot).toBe("P2-OLD");
     expect(byKey["P2"].lastCharted).not.toBe(byKey["P2"].lot);
   });
-
   it("lastCharted tracks byLabel independently (legacy rows with no probe_key)", async () => {
     const { rows } = await adminQuery(SUGG_QUERY, [s.studioId]);
     const { byLabel } = reduceSuggestions(rows as SuggRow[]);
     const label = normalizeLabel("Legacy · Probe · Label");
     expect(byLabel[label].lastCharted).toBe("LEGACY-NEWER");
   });
-
   it("deleted rows never contribute, and cross-studio linked ids never leak", async () => {
     const { rows } = await adminQuery(SUGG_QUERY, [s.studioId]);
     const { byKey } = reduceSuggestions(rows as SuggRow[]);

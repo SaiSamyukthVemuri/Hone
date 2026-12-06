@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-
 import { areaPathD, barLayout, drawnValues, isolatedPoints, lineLayout, linePathD, niceAxis, segmentShares, truncateLabel } from "@/lib/business-analytics/chart-geometry";
-
 describe("axis", () => {
   it("is zero-based and covers the data in at most the requested steps", () => {
     for (const m of [1, 7, 99, 100, 101, 2499, 2500, 2501, 123456, 0.4]) {
@@ -18,7 +16,6 @@ describe("axis", () => {
     for (const m of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) expect(niceAxis(m)).toEqual({ max: 1, step: 1, ticks: [0, 1] });
   });
 });
-
 describe("bars", () => {
   const axis = niceAxis(200, 4);
   const pts = [{ key: "a", value: 0 }, { key: "b", value: 100 }, { key: "c", value: 200 }];
@@ -44,7 +41,6 @@ describe("bars", () => {
     expect(barLayout(pts, axis, 0, 100)).toEqual([]);
   });
 });
-
 describe("labels and shares", () => {
   it("truncates with an ellipsis, never past the limit, and does not split an emoji", () => {
     expect(truncateLabel("Short", 10)).toBe("Short");
@@ -60,7 +56,6 @@ describe("labels and shares", () => {
     expect(segmentShares([{ key: "a", value: -2 }, { key: "b", value: 2 }]).map((x) => x.fraction)).toEqual([0, 1]);
   });
 });
-
 describe("line layout", () => {
   const axis = niceAxis(100, 4);
   it("spreads the slots edge to edge, with value 0 on the baseline and the axis maximum at the top", () => {
@@ -91,7 +86,6 @@ describe("line layout", () => {
     expect(linePathD([])).toBe("");
   });
 });
-
 describe("line layout: slots and isolated points ", () => {
   const axis = niceAxis(100, 4);
   it("values beyond the slots are not drawn: only the first `slots` values are laid out", () => {
@@ -107,7 +101,6 @@ describe("line layout: slots and isolated points ", () => {
     expect(isolatedPoints([null, null])).toEqual([]);
   });
 });
-
 describe("area under the line ", () => {
   const axis = niceAxis(100, 4);
   it("closes to the baseline under an unbroken run", () => {
@@ -121,7 +114,6 @@ describe("area under the line ", () => {
     expect(areaPathD([], 100)).toBe("");
   });
 });
-
 describe("the axis is scaled from what is drawn", () => {
   it("drawnValues is exactly the slice lineLayout draws", () => {
     const values = [1, 2, 3, 4, 5];

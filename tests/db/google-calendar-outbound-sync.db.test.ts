@@ -7,16 +7,13 @@ import {
   userQuery,
   type SeededStudio,
 } from "./helpers/harness";
-
 beforeEach(async () => {
   await adminQuery("delete from public.calendar_sync_outbox");
   await adminQuery("update public.calendar_sync_control set worker_enabled = true");
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 const OWNED_EVENT_SCOPE =
   "https://www.googleapis.com/auth/calendar.events.owned";
 async function seedConnection(studio: SeededStudio): Promise<string> {
@@ -40,7 +37,6 @@ async function seedConnection(studio: SeededStudio): Promise<string> {
   );
   return id;
 }
-
 async function insertOutbox(
   studio: SeededStudio,
   connId: string,
@@ -74,7 +70,6 @@ async function insertOutbox(
   );
   return id;
 }
-
 const claim = (n: number) =>
   adminQuery("select * from public.claim_calendar_sync_op($1)", [n]);
 const result = (
@@ -83,7 +78,6 @@ const result = (
   adminQuery("select public.record_calendar_sync_result($1,$2,$3,$4,$5,$6) as r", [
     id, token, ok, code ?? null, msg ?? null, backoff ?? null,
   ]);
-
 describe("calendar_event_links — constraints + isolation", () => {
   it("same-studio insert succeeds; cross-studio connection is rejected", async () => {
     const a = await seedStudio("elA");
@@ -102,7 +96,6 @@ describe("calendar_event_links — constraints + isolation", () => {
       ),
     ).rejects.toThrow();
   });
-
   it("one active link per Hone entity; a soft-deleted link permits replacement", async () => {
     const a = await seedStudio("elDup");
     const conn = await seedConnection(a);
@@ -130,7 +123,6 @@ describe("calendar_event_links — constraints + isolation", () => {
     );
     expect(ok.rowCount).toBe(1);
   });
-
   it("one active mapping per Google event id", async () => {
     const a = await seedStudio("elGoog");
     const conn = await seedConnection(a);
@@ -147,7 +139,6 @@ describe("calendar_event_links — constraints + isolation", () => {
       ),
     ).rejects.toThrow();
   });
-
   it("a member SELECTs only same-studio links and cannot INSERT/UPDATE/DELETE", async () => {
     const a = await seedStudio("elRls");
     const b = await seedStudio("elRls2");
@@ -172,7 +163,6 @@ describe("calendar_event_links — constraints + isolation", () => {
         [a.studioId, conn, randomUUID()]),
     ).rejects.toThrow();
   });
-
   it("connection deletion is blocked while a link exists (RESTRICT)", async () => {
     const a = await seedStudio("elRestrict");
     const conn = await seedConnection(a);
@@ -186,7 +176,6 @@ describe("calendar_event_links — constraints + isolation", () => {
     ).rejects.toThrow();
   });
 });
-
 describe("calendar_sync_outbox — constraints + idempotency + isolation", () => {
   it("deterministic idempotency key: accepted once, duplicate rejected, a done row still blocks it", async () => {
     const a = await seedStudio("obKey");
@@ -202,7 +191,6 @@ describe("calendar_sync_outbox — constraints + idempotency + isolation", () =>
       insertOutbox(a, conn, { hone_entity_id: entity, idempotency_key: key }),
     ).rejects.toThrow();
   });
-
   it("cross-studio job rejected; priority outside 0..1000 rejected", async () => {
     const a = await seedStudio("obX");
     const b = await seedStudio("obX2");
@@ -211,7 +199,6 @@ describe("calendar_sync_outbox — constraints + idempotency + isolation", () =>
     await expect(insertOutbox(a, connA, { priority: 1001 })).rejects.toThrow();
     await expect(insertOutbox(a, connA, { priority: -1 })).rejects.toThrow();
   });
-
   it("entity ops require an entity; full.resync requires none", async () => {
     const a = await seedStudio("obEnt");
     const conn = await seedConnection(a);
@@ -236,7 +223,6 @@ describe("calendar_sync_outbox — constraints + idempotency + isolation", () =>
     );
     expect(ok.rowCount).toBe(1);
   });
-
   it("claim-metadata CHECK: processing needs full metadata; non-processing must have none", async () => {
     const a = await seedStudio("obMeta");
     const conn = await seedConnection(a);
@@ -248,7 +234,6 @@ describe("calendar_sync_outbox — constraints + idempotency + isolation", () =>
       insertOutbox(a, conn, { status: "done", claim_token: randomUUID(), claimed_at: new Date().toISOString(), lease_expires_at: new Date().toISOString() }),
     ).rejects.toThrow();
   });
-
   it("a member cannot SELECT or mutate outbox jobs (default-deny)", async () => {
     const a = await seedStudio("obRls");
     const conn = await seedConnection(a);
@@ -256,7 +241,6 @@ describe("calendar_sync_outbox — constraints + idempotency + isolation", () =>
     await expect(userQuery(a.userId, "select id from public.calendar_sync_outbox")).rejects.toThrow();
     await expect(userQuery(a.userId, "update public.calendar_sync_outbox set priority=1")).rejects.toThrow();
   });
-
   it("the claim/result RPCs are not executable by the authenticated role", async () => {
     const a = await seedStudio("obGrant");
     await expect(userQuery(a.userId, "select * from public.claim_calendar_sync_op(1)")).rejects.toThrow();
@@ -265,7 +249,6 @@ describe("calendar_sync_outbox — constraints + idempotency + isolation", () =>
     ).rejects.toThrow();
   });
 });
-
 describe("claim_calendar_sync_op", () => {
   it("claims due pending jobs; skips future/max-attempt; enforces batch cap; safe fields only", async () => {
     const a = await seedStudio("clm");
@@ -285,31 +268,26 @@ describe("claim_calendar_sync_op", () => {
     expect(lease).toBeGreaterThan(4 * 60_000);
     expect(lease).toBeLessThan(6 * 60_000);
   });
-
   it("priority ASC, then next_attempt_at, then created_at, governs WHICH rows are claimed", async () => {
     const a = await seedStudio("clmOrd");
     const conn = await seedConnection(a);
     const p200 = await insertOutbox(a, conn, { priority: 200 });
     const p50 = await insertOutbox(a, conn, { priority: 50 });
     const p100 = await insertOutbox(a, conn, { priority: 100 });
-
     const first = await claim(2);
     const firstIds = first.rows.map((x: Record<string, unknown>) => x.id as string);
     expect(firstIds).toHaveLength(2);
     expect(new Set(firstIds)).toEqual(new Set([p50, p100]));
     expect(firstIds).not.toContain(p200);
-
     const second = await claim(1);
     expect(second.rows.map((x: Record<string, unknown>) => x.id)).toEqual([p200]);
   });
-
   it("caps the batch at 25", async () => {
     const a = await seedStudio("clmBatch");
     const conn = await seedConnection(a);
     for (let i = 0; i < 30; i++) await insertOutbox(a, conn, { idempotency_key: `k-${i}-${randomUUID()}` });
     expect((await claim(100)).rowCount).toBe(25);
   });
-
   it("reclaims a stale lease (< max) with a new token; done/dead are never reclaimed", async () => {
     const a = await seedStudio("clmStale");
     const conn = await seedConnection(a);
@@ -327,7 +305,6 @@ describe("claim_calendar_sync_op", () => {
     expect(Number(reclaimed.attempts)).toBe(3);
     expect(r.rowCount).toBe(1);
   });
-
   it("transitions a stale-at-max processing row to DEAD (orphan reaper) and never returns it", async () => {
     const a = await seedStudio("clmOrphan");
     const conn = await seedConnection(a);
@@ -346,7 +323,6 @@ describe("claim_calendar_sync_op", () => {
     expect(dead.rows[0].claim_token).toBeNull();
     expect(dead.rows[0].processed_at).toBeNull();
   });
-
   it("two concurrent claimers of one job: exactly one wins (SKIP LOCKED)", async () => {
     const a = await seedStudio("clmConc");
     const conn = await seedConnection(a);
@@ -355,7 +331,6 @@ describe("claim_calendar_sync_op", () => {
     expect((r1.rowCount ?? 0) + (r2.rowCount ?? 0)).toBe(1);
   });
 });
-
 describe("record_calendar_sync_result", () => {
   async function claimOne(studio: SeededStudio, conn: string, o: Record<string, unknown> = {}) {
     const id = await insertOutbox(studio, conn, o);
@@ -363,7 +338,6 @@ describe("record_calendar_sync_result", () => {
     const row = r.rows.find((x: Record<string, unknown>) => x.id === id) as Record<string, unknown>;
     return { id, token: row.claim_token as string };
   }
-
   it("success -> done, sets processed_at, clears claim metadata, retains prior diagnostics; repeat is no-op", async () => {
     const a = await seedStudio("resOk");
     const conn = await seedConnection(a);
@@ -376,7 +350,6 @@ describe("record_calendar_sync_result", () => {
     expect(row.last_error_code).toBe("PRIOR");
     expect((await result(id, token, true)).rows[0].r).toBe("already_done");
   });
-
   it("retryable failure -> pending + future next_attempt_at + cleared claim metadata", async () => {
     const a = await seedStudio("resRetry");
     const conn = await seedConnection(a);
@@ -387,7 +360,6 @@ describe("record_calendar_sync_result", () => {
     expect(row.claim_token).toBeNull();
     expect(new Date(row.next_attempt_at).getTime()).toBeGreaterThan(Date.now() + 60_000);
   });
-
   it("rejects backoff of 0, negative, < 5s, and > 6h", async () => {
     const a = await seedStudio("resBackoff");
     const conn = await seedConnection(a);
@@ -396,7 +368,6 @@ describe("record_calendar_sync_result", () => {
       await expect(result(id, token, false, "E", "m", bad)).rejects.toThrow();
     }
   });
-
   it("exhaustion -> dead (processed_at stays NULL); wrong/stale token rejected; error message capped", async () => {
     const a = await seedStudio("resDead");
     const conn = await seedConnection(a);

@@ -6,7 +6,6 @@ import {
   type SynthStudio,
 } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
 let B: SynthStudio;
 let serviceId: string;
 const owner = () => B.practitioners[0].practitionerId;
@@ -15,7 +14,6 @@ const DATE = "2031-09-15";
 const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay();
 const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 async function setup(capacity: boolean) {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -44,7 +42,6 @@ async function setup(capacity: boolean) {
     );
   }
 }
-
 const book = (
   actor: string,
   target: string,
@@ -55,7 +52,6 @@ const book = (
     `select * from public.create_internal_appointment_v2($1,$2,$3,$4,$5,$6::timestamptz,$7,null,null,$8)`,
     [B.studioId, actor, target, B.clientId, serviceId, start, hash64(), outside],
   ).then((r) => r.rows[0] as { result: string; appointment_id: string | null });
-
 const directInsert = (
   practitionerId: string | null,
   start: string,
@@ -69,52 +65,43 @@ const directInsert = (
      values ($1,$2,$3,$4,$5,$6::timestamptz,$7::timestamptz,60,'confirmed',$8)`,
     [randomUUID(), B.studioId, practitionerId, B.clientId, serviceId, start, end, outsideFlag],
   );
-
 afterEach(async () => {
   if (B) await dropSynthStudio(B);
 });
 afterAll(async () => {
   await closePool();
 });
-
 for (const capacity of [false, true]) {
   const mode = capacity ? "capacity ON (per-practitioner)" : "capacity OFF (studio-wide)";
   const P = () => (capacity ? owner() : owner());
-
   describe(`0152 manual override — ${mode}`, () => {
     beforeEach(async () => {
       await setup(capacity);
       const first = await book(owner(), P(), T("13:00"));
       expect(first.result).toBe("created");
     });
-
     it("A: override 12:00–13:00 (immediately before) → created", async () => {
       const r = await book(owner(), P(), T("12:00"), true);
       expect(r.result).toBe("created");
     });
-
     it("B: override 14:00–15:00 (immediately after) → created", async () => {
       const r = await book(owner(), P(), T("14:00"), true);
       expect(r.result).toBe("created");
     });
-
     it("C: override OFF, both buffer-proximate times → buffer_conflict", async () => {
       expect((await book(owner(), P(), T("12:00"), false)).result).toBe("buffer_conflict");
       expect((await book(owner(), P(), T("14:00"), false)).result).toBe("buffer_conflict");
     });
-
     it("D: override ON but ACTUAL overlap 12:59–13:59 → hard reject (23P01)", async () => {
       await expect(book(owner(), P(), T("12:59"), true)).rejects.toMatchObject({
         code: "23P01",
       });
     });
-
     it("non-override actual overlap 12:59–13:59 → hard reject (23P01), not the soft buffer", async () => {
       await expect(book(owner(), P(), T("12:59"), false)).rejects.toMatchObject({
         code: "23P01",
       });
     });
-
     it("E: two concurrent override bookings at the SAME slot → exactly one confirmed", async () => {
       await Promise.allSettled([
         book(owner(), P(), T("15:00"), true),
@@ -127,7 +114,6 @@ for (const capacity of [false, true]) {
       );
       expect(n.rows[0].n).toBe(1);
     });
-
     it("G: exact touching boundary override 14:00 & 12:00 leave the neighbour intact (1 confirmed + 2 new)", async () => {
       expect((await book(owner(), P(), T("12:00"), true)).result).toBe("created");
       expect((await book(owner(), P(), T("14:00"), true)).result).toBe("created");
@@ -138,20 +124,17 @@ for (const capacity of [false, true]) {
       );
       expect(c.rows[0].n).toBe(3);
     });
-
     it("normal writer (direct insert, no flag) buffer-proximate → HB001 trigger", async () => {
       await expect(
         directInsert(P(), T("12:00"), T("13:00"), false),
       ).rejects.toMatchObject({ code: "HB001" });
     });
-
     it("member cannot forge the override (owner-only) → not_authorized", async () => {
       const r = await book(member(), member(), T("12:00"), true);
       expect(r.result).toBe("not_authorized");
     });
   });
 }
-
 describe("0152 — a NULL-practitioner direct insert (public booking, cap OFF) still buffered", () => {
   beforeEach(async () => {
     await setup(false);

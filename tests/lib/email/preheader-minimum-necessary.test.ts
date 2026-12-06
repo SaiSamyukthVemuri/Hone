@@ -29,7 +29,6 @@ import {
   previewWindow,
   simulatedPreview,
 } from "./helpers/email-preview";
-
 const CLIENT = "Zephyrine Synthetic-Client";
 const SERVICE = "Synthetic Upper Lip Electrolysis";
 const SHORTEST_STUDIO = "Q";
@@ -39,13 +38,11 @@ const STUDIO_NAMES = [SHORTEST_STUDIO, DEFAULT_STUDIO, LONG_STUDIO];
 const TZ = "America/Toronto";
 const START = new Date("2031-03-04T20:45:00Z");
 const END = new Date("2031-03-04T21:30:00Z");
-
 type Case = [
   label: string,
   build: () => { subject: string; html: string; text: string },
   expected: string,
 ];
-
 function casesFor(STUDIO: string): Case[] {
   const reminderProps = {
     clientName: CLIENT,
@@ -211,13 +208,11 @@ function casesFor(STUDIO: string): Case[] {
   ],
   ];
 }
-
 function afterPreheader(preview: string, preheader: string): string | null {
   if (preheader.startsWith(preview)) return "";
   if (preview.startsWith(preheader)) return preview.slice(preheader.length);
   return null;
 }
-
 describe.each(STUDIO_NAMES)("every preheader-bearing template, studio %j: the preview is the neutral preheader only", (studioName) => {
   it.each(casesFor(studioName))("%s", (_label, build, expected) => {
     const { html, subject } = build();
@@ -235,7 +230,6 @@ describe.each(STUDIO_NAMES)("every preheader-bearing template, studio %j: the pr
     for (const re of FORBIDDEN) expect(expected).not.toMatch(re);
   });
 });
-
 describe.each(STUDIO_NAMES)("every preheader-bearing template, studio %j: a plain-text client's preview leaks nothing", (studioName) => {
   it.each(casesFor(studioName))("%s", (_label, build) => {
     const { text, subject } = build();
@@ -243,7 +237,6 @@ describe.each(STUDIO_NAMES)("every preheader-bearing template, studio %j: a plai
     expect(previewLeaks(subject, preview), `text-part preview of ${_label}: ${preview}`).toEqual([]);
   });
 });
-
 describe("helper", () => {
   it("escapes the preheader text", () => {
     expect(preheaderBlock(`A <b>"x"</b> & y`)).toContain("A &lt;b&gt;&quot;x&quot;&lt;/b&gt; &amp; y");

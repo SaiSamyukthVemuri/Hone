@@ -9,15 +9,12 @@ import {
   userQuery,
   type SeededStudio,
 } from "./helpers/harness";
-
 const additiveMigration = readFileSync("supabase/migrations/0243_intake_revision_cas_and_profile_sync.sql", "utf8");
 const additiveStart = additiveMigration.indexOf("create function public.advance_intake_revision()");
 const additiveGuardSql = additiveMigration.slice(additiveStart, additiveMigration.indexOf("\n$$;", additiveStart) + 4)
   .replace("create function", "create or replace function");
-
 let A: SeededStudio;
 let B: SeededStudio;
-
 async function seedIntake(
   studio: SeededStudio,
   state: "in_progress" | "submitted" | "reviewed",
@@ -44,7 +41,6 @@ async function seedIntake(
   }
   return id;
 }
-
 beforeAll(async () => {
   A = await seedStudio("intake-a");
   B = await seedStudio("intake-b");
@@ -52,7 +48,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 describe("0118: draft edits + approved review/amendment paths still work", () => {
   it("1a. additive0243 retains the legacy authenticated draft edit before248", async () => {
     const id = await seedIntake(A, "in_progress");
@@ -79,7 +74,6 @@ describe("0118: draft edits + approved review/amendment paths still work", () =>
     expect((await adminQuery("select responses,current_step,revision::text from public.client_intake_forms where id=$1", [id])).rows[0])
       .toEqual({ responses: { q: "draft" }, current_step: 1, revision: "0" });
   });
-
   it("1b. final248 denies direct draft replacement and permits the governed CAS edit", async () => {
     const id = await seedIntake(A, "in_progress");
     const before = (await adminQuery("select responses,current_step,revision::text from public.client_intake_forms where id=$1", [id])).rows[0];
@@ -94,7 +88,6 @@ describe("0118: draft edits + approved review/amendment paths still work", () =>
     expect((await adminQuery("select responses,current_step,status,revision::text from public.client_intake_forms where id=$1", [id])).rows[0])
       .toEqual({ responses: { q: "draft2" }, current_step: 2, status: "in_progress", revision: "1" });
   });
-
   it("9. the approved review action (submitted -> reviewed by the caller) works", async () => {
     const id = await seedIntake(A, "submitted");
     const r = await userQuery(
@@ -106,7 +99,6 @@ describe("0118: draft edits + approved review/amendment paths still work", () =>
     );
     expect(r.rowCount).toBe(1);
   });
-
   it("practitioner_notes remain editable on a reviewed row (review metadata)", async () => {
     const id = await seedIntake(A, "reviewed");
     const r = await userQuery(
@@ -116,7 +108,6 @@ describe("0118: draft edits + approved review/amendment paths still work", () =>
     );
     expect(r.rowCount).toBe(1);
   });
-
   it("10/11. amendment via a NEW row preserves the original submitted/reviewed row", async () => {
     const original = await seedIntake(A, "reviewed");
     const amendment = randomUUID();
@@ -134,7 +125,6 @@ describe("0118: draft edits + approved review/amendment paths still work", () =>
     expect(read.rows[0].status).toBe("reviewed");
   });
 });
-
 describe("0118: submitted/reviewed answers are immutable to a member", () => {
   it("2. submitted answers cannot be directly updated", async () => {
     const id = await seedIntake(A, "submitted");
@@ -146,7 +136,6 @@ describe("0118: submitted/reviewed answers are immutable to a member", () => {
       ),
     ).rejects.toThrow();
   });
-
   it("3. reviewed answers cannot be directly updated", async () => {
     const id = await seedIntake(A, "reviewed");
     await expect(
@@ -162,7 +151,6 @@ describe("0118: submitted/reviewed answers are immutable to a member", () => {
     );
     expect(check.rows[0].q).toBe("orig");
   });
-
   it("4. a submitted/reviewed intake cannot be reverted to draft", async () => {
     const id = await seedIntake(A, "submitted");
     await expect(
@@ -173,7 +161,6 @@ describe("0118: submitted/reviewed answers are immutable to a member", () => {
       ),
     ).rejects.toThrow();
   });
-
   it("submitted_at cannot be rewritten on a terminal row", async () => {
     const id = await seedIntake(A, "reviewed");
     await expect(
@@ -184,7 +171,6 @@ describe("0118: submitted/reviewed answers are immutable to a member", () => {
       ),
     ).rejects.toThrow();
   });
-
   it("5. reviewed_by cannot be forged to a foreign practitioner", async () => {
     const id = await seedIntake(A, "submitted");
     await expect(
@@ -195,7 +181,6 @@ describe("0118: submitted/reviewed answers are immutable to a member", () => {
       ),
     ).rejects.toThrow();
   });
-
   it("6. reviewed_at cannot be forged/backdated once reviewed", async () => {
     const id = await seedIntake(A, "reviewed");
     await expect(
@@ -207,7 +192,6 @@ describe("0118: submitted/reviewed answers are immutable to a member", () => {
     ).rejects.toThrow();
   });
 });
-
 describe("0118: cross-tenant + delete posture", () => {
   it("7. Studio A cannot update a Studio B intake (RLS studio scope)", async () => {
     const id = await seedIntake(B, "submitted");
@@ -220,7 +204,6 @@ describe("0118: cross-tenant + delete posture", () => {
     // (8. Client-level isolation for the CLIENT-facing edit path is enforced by
     // the tokenized server action, not member RLS — members are studio-scoped.)
   });
-
   it("12/13. DELETE stays blocked (no policy); historical rows remain readable", async () => {
     const id = await seedIntake(A, "reviewed");
     const del = await userQuery(

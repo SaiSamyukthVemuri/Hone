@@ -20,7 +20,6 @@ import {
   TREATMENT_AREA_LABEL,
   parseTreatmentAreaIds,
 } from "@/lib/waitlist/treatment-area-catalog";
-
 const COMPLETE = {
   firstName: "Sarah",
   lastName: "Jones",
@@ -29,11 +28,9 @@ const COMPLETE = {
   treatmentAreaIds: ["chin"],
   availabilityPreference: "both",
 } as const;
-
 function submitted(over: Record<string, unknown> = {}) {
   return validateWaitlistJoinProfile({ ...COMPLETE, smsOperationalConsent: false, ...over });
 }
-
 describe("CLAUSE — first name and last name are separate required fields", () => {
   it("both are required, independently", () => {
     expect(REQUIRED_PROFILE_FIELDS).toContain("firstName");
@@ -43,7 +40,6 @@ describe("CLAUSE — first name and last name are separate required fields", () 
     expect(submitted().ok).toBe(true);
   });
 });
-
 describe("CLAUSE — email is required", () => {
   it("refuses a missing or malformed address, accepts a valid one", () => {
     expect(REQUIRED_PROFILE_FIELDS).toContain("email");
@@ -52,7 +48,6 @@ describe("CLAUSE — email is required", () => {
     expect(submitted().ok).toBe(true);
   });
 });
-
 describe("CLAUSE — mobile is required", () => {
   it("is structurally required, not merely encouraged", () => {
     expect(REQUIRED_PROFILE_FIELDS).toContain("mobile");
@@ -60,18 +55,15 @@ describe("CLAUSE — mobile is required", () => {
     expect(blank.ok).toBe(false);
     if (!blank.ok) expect(blank.errors.mobile).toBeTruthy();
   });
-
   it("a ticked SMS consent does NOT excuse a missing mobile", () => {
     expect(submitted({ mobile: "", smsOperationalConsent: true }).ok).toBe(false);
   });
-
   it("an incomplete row is missing `mobile` where the legacy entry had none", () => {
     const legacy = assessProfileCompleteness({ legacyName: "Sarah Jones", email: "s@e.com" });
     expect(legacy.status).toBe(PROFILE_INCOMPLETE);
     if (legacy.status === PROFILE_INCOMPLETE) expect(legacy.missing).toContain("mobile");
   });
 });
-
 describe("CLAUSE — treatment areas are a controlled multi-select, no free text", () => {
   it("the catalog is exactly AREAS minus the public free-text 'Other' and the practitioner-only areas", () => {
     const labels = TREATMENT_AREA_IDS.map((id) => TREATMENT_AREA_LABEL[id]);
@@ -80,22 +72,18 @@ describe("CLAUSE — treatment areas are a controlled multi-select, no free text
     );
     expect(labels).not.toContain(OTHER_AREA);
   });
-
   it("MULTI-select: more than one area is a valid answer", () => {
     expect(submitted({ treatmentAreaIds: ["chin", "neck", "back"] }).ok).toBe(true);
   });
-
   it("at least one area is required", () => {
     expect(submitted({ treatmentAreaIds: [] }).ok).toBe(false);
   });
-
   it("no arbitrary string can enter, and no free-text limb exists to catch it", () => {
     for (const bad of [["Other"], ["anything else"], ["Chin"], ["chin", "elbow"]]) {
       expect(parseTreatmentAreaIds(bad).ok).toBe(false);
       expect(submitted({ treatmentAreaIds: bad }).ok).toBe(false);
     }
   });
-
   it("the rendered picker offers checkboxes and no text input for an area", () => {
     const html = renderToStaticMarkup(
       createElement(WaitlistJoinForm, { collectsSmsConsent: true,
@@ -108,25 +96,21 @@ describe("CLAUSE — treatment areas are a controlled multi-select, no free text
     expect((html.match(/type="(text|email|tel)"/g) ?? [])).toHaveLength(4);
   });
 });
-
 describe("CLAUSE — availability is weekdays / weekends / both, with NO default", () => {
   it("offers exactly the three structured answers", () => {
     for (const value of ["weekdays", "weekends", "both"]) {
       expect(submitted({ availabilityPreference: value }).ok).toBe(true);
     }
   });
-
   it("is unanswered until answered — on both drafts", () => {
     expect(emptyJoinProfileDraft().availabilityPreference).toBeNull();
     expect(
       completionDraftFromStored({ legacyName: "Sarah Jones" }).availabilityPreference,
     ).toBeNull();
   });
-
   it("refuses to proceed unanswered rather than assuming 'both'", () => {
     expect(submitted({ availabilityPreference: null }).ok).toBe(false);
   });
-
   it("renders no pre-selected radio", () => {
     const html = renderToStaticMarkup(
       createElement(WaitlistJoinForm, { collectsSmsConsent: true,
@@ -137,27 +121,22 @@ describe("CLAUSE — availability is weekdays / weekends / both, with NO default
     expect(html).not.toContain("checked=");
   });
 });
-
 describe("CLAUSE — SMS consent is collected, and declining costs nothing", () => {
   it("declining does NOT make a profile incomplete", () => {
     expect(REQUIRED_PROFILE_FIELDS).not.toContain("smsOperationalConsent");
     expect(assessProfileCompleteness(COMPLETE).status).toBe(PROFILE_COMPLETE);
   });
-
   it("declining does NOT block a future Invite-to-book", () => {
     expect(invitationEligibility(COMPLETE).eligible).toBe(true);
   });
-
   it("a declined submission is still a valid, complete submission", () => {
     const declined = submitted({ smsOperationalConsent: false });
     expect(declined.ok).toBe(true);
     if (declined.ok) expect(declined.value.smsOperationalConsent).toBe(false);
   });
 });
-
 describe("CLAUSE — legacy entries stay honestly incomplete", () => {
   const legacy = { legacyName: "Sarah Jones", email: "sarah@example.com" };
-
   it("reads INCOMPLETE, naming only what is genuinely absent", () => {
     const assessed = assessProfileCompleteness(legacy);
     expect(assessed.status).toBe(PROFILE_INCOMPLETE);
@@ -167,13 +146,11 @@ describe("CLAUSE — legacy entries stay honestly incomplete", () => {
       ["availabilityPreference", "firstName", "lastName", "mobile", "treatmentAreaIds"].sort(),
     );
   });
-
   it("the combined name is NEVER guessed into first/last", () => {
     const draft = completionDraftFromStored(legacy);
     expect(draft.firstName).toBe("");
     expect(draft.lastName).toBe("");
   });
-
   it("and the guess is not made in the markup either", () => {
     const html = renderToStaticMarkup(
       createElement(CompleteProfilePanel, { collectsSmsConsent: true,
@@ -186,7 +163,6 @@ describe("CLAUSE — legacy entries stay honestly incomplete", () => {
     expect(html).not.toContain('value="Jones"');
   });
 });
-
 describe("CLAUSE — the public completion payload names neither the row nor the address", () => {
   it("carries no entryId, no email, no joinedAt", () => {
     const v = submitted();
@@ -196,7 +172,6 @@ describe("CLAUSE — the public completion payload names neither the row nor the
       expect(patch).not.toHaveProperty(forbidden);
     }
   });
-
   it("and the completion surface renders no email control at all", () => {
     const html = renderToStaticMarkup(
       createElement(CompleteProfilePanel, { collectsSmsConsent: true,

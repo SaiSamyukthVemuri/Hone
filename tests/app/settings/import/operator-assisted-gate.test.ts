@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const practitioner = {
   id: "prac-1",
   role: "owner" as string,
@@ -7,21 +6,16 @@ const practitioner = {
   user_id: "user-1",
   email: "practitioner-row@example.com",
 };
-
 const authUser: { email: string | null } = { email: "owner@studio.example" };
-
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
     practitioner,
     studio: { id: "studio-1" },
   }),
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-
 type Op = { table: string; verb: "insert" | "update"; rows: number };
 const ops: Op[] = [];
-
 vi.mock("@/lib/supabase/server", () => {
   function builder(table: string) {
     const state: { verb: string; payload: unknown } = {
@@ -87,23 +81,19 @@ vi.mock("@/lib/supabase/server", () => {
     }),
   };
 });
-
 import {
   confirmImportAction,
   previewImportAction,
 } from "@/app/(app)/settings/import/actions";
 import { IMPORT_OPERATOR_ASSISTED_DENIAL } from "@/lib/import/operator-assist";
-
 const TSV = [
   "client_name\temail\ttreatment_area\tlast_visit_date\tprobe_lot",
   "Maya Gate\tmaya-gate@example.com\tUpper lip\t2024-11-02\tL-204",
   "Maya Gate\tmaya-gate@example.com\tChin\t2024-11-15\tL-205",
   "Jordan Gate\tjordan-gate@example.com\tNeck\t2024-10-01\t",
 ].join("\n");
-
 const OPERATOR = "operator@hone.care";
 const ORDINARY_OWNER = "owner@studio.example";
-
 beforeEach(() => {
   ops.length = 0;
   practitioner.role = "owner";
@@ -111,15 +101,12 @@ beforeEach(() => {
   authUser.email = ORDINARY_OWNER;
   vi.stubEnv("ADMIN_EMAILS", OPERATOR);
 });
-
 afterEach(() => {
   vi.unstubAllEnvs();
 });
-
 function writes(): Op[] {
   return ops;
 }
-
 describe("an ordinary studio owner cannot execute the import", () => {
   it("confirm is refused, and refused with the operator-assisted wording", async () => {
     const res = await confirmImportAction(TSV, "paper_card");
@@ -127,19 +114,16 @@ describe("an ordinary studio owner cannot execute the import", () => {
     expect(!res.ok && res.error).toBe(IMPORT_OPERATOR_ASSISTED_DENIAL);
     expect(!res.ok && res.error).toMatch(/operator-assisted/i);
   });
-
   it("confirm writes NOTHING — not the batch, not the clients, not anywhere", async () => {
     await confirmImportAction(TSV, "paper_card");
     expect(writes()).toEqual([]);
   });
-
   it("preview is refused too, so the flow has no half-open first step", async () => {
     const res = await previewImportAction(TSV);
     expect(res.ok).toBe(false);
     expect(!res.ok && res.error).toBe(IMPORT_OPERATOR_ASSISTED_DENIAL);
     expect(writes()).toEqual([]);
   });
-
   it("the denial is not vacuous: this exact paste DID import before the gate", async () => {
     authUser.email = OPERATOR;
     const res = await confirmImportAction(TSV, "paper_card");
@@ -152,14 +136,12 @@ describe("an ordinary studio owner cannot execute the import", () => {
     ).toEqual(["import_batches", "clients", "imported_treatment_memories"]);
   });
 });
-
 describe("direct server-action invocation cannot get around it", () => {
   it("calling the action directly is refused (no page render involved)", async () => {
     const res = await confirmImportAction(TSV, "spreadsheet");
     expect(res.ok).toBe(false);
     expect(writes()).toEqual([]);
   });
-
   it("no source_type value unlocks it", async () => {
     for (const source of [
       "paper_card",
@@ -178,7 +160,6 @@ describe("direct server-action invocation cannot get around it", () => {
       expect(writes(), `source_type "${source}" wrote`).toEqual([]);
     }
   });
-
   it("no paste shape unlocks it — empty, huge, or crafted", async () => {
     const huge = [
       "client_name\temail\ttreatment_area",
@@ -194,7 +175,6 @@ describe("direct server-action invocation cannot get around it", () => {
       expect(writes()).toEqual([]);
     }
   });
-
   it("the practitioner-row email is NOT an authorization signal", async () => {
     practitioner.email = OPERATOR;
     authUser.email = ORDINARY_OWNER;
@@ -204,7 +184,6 @@ describe("direct server-action invocation cannot get around it", () => {
     practitioner.email = "practitioner-row@example.com";
   });
 });
-
 describe("the operator check is additional to ownership, never instead of it", () => {
   it("a non-owner is still refused first, with the owner message", async () => {
     practitioner.role = "practitioner";
@@ -214,7 +193,6 @@ describe("the operator check is additional to ownership, never instead of it", (
     expect(!res.ok && res.error).toMatch(/only studio owners can import/i);
     expect(writes()).toEqual([]);
   });
-
   it("an INACTIVE owner is refused even with operator standing", async () => {
     practitioner.active = false;
     authUser.email = OPERATOR;
@@ -222,14 +200,12 @@ describe("the operator check is additional to ownership, never instead of it", (
     expect(res.ok).toBe(false);
     expect(writes()).toEqual([]);
   });
-
   it("an anonymous caller (no auth user) cannot be an operator", async () => {
     authUser.email = null;
     const res = await confirmImportAction(TSV, "paper_card");
     expect(res.ok).toBe(false);
     expect(writes()).toEqual([]);
   });
-
   it("fails CLOSED in production when ADMIN_EMAILS is unset", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("ADMIN_EMAILS", "");
@@ -243,12 +219,10 @@ describe("the operator check is additional to ownership, never instead of it", (
       expect(writes()).toEqual([]);
     }
   });
-
   it("allowlist matching is case-insensitive but not prefix-loose", async () => {
     vi.stubEnv("ADMIN_EMAILS", OPERATOR);
     authUser.email = "OPERATOR@HONE.CARE";
     expect((await confirmImportAction(TSV, "paper_card")).ok).toBe(true);
-
     for (const nearMiss of [
       "operator@hone.care.attacker.example",
       "xoperator@hone.care",

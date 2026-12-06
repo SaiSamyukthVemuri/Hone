@@ -1,6 +1,5 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
 import { E2E_WEB_SERVER_ENV } from "./local-env";
-
 export type ResendLedgerRecord = {
   t: string;
   pid: number;
@@ -13,9 +12,7 @@ export type ResendLedgerRecord = {
   text_sha256?: string;
   html_sha256?: string;
 };
-
 export type ResendLedgerMark = { offset: number };
-
 function ledgerPath(): string {
   const file = E2E_WEB_SERVER_ENV.HONE_E2E_FAKE_RESEND_LEDGER;
   if (!file) {
@@ -25,7 +22,6 @@ function ledgerPath(): string {
   }
   return file;
 }
-
 export function markResendLedger(): ResendLedgerMark {
   const file = ledgerPath();
   if (!existsSync(file)) return { offset: 0 };
@@ -36,7 +32,6 @@ export function markResendLedger(): ResendLedgerMark {
     closeSync(fd);
   }
 }
-
 export function readResendLedger(mark: ResendLedgerMark): ResendLedgerRecord[] {
   const file = ledgerPath();
   if (!existsSync(file)) return [];

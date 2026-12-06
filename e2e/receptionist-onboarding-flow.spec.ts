@@ -4,9 +4,7 @@ import { loginAsOwner } from "./helpers/flows";
 import {
   getE2eServiceId, getOwnerPractitionerId, seedE2eClient, seedE2eMember, seedE2eStudio, sql,
 } from "./helpers/seed";
-
 const T = 60_000;
-
 for (const profile of [
   { name: "desktop", context: {} },
   { name: "iPhone", context: { ...devices["iPhone 13"] } },
@@ -18,7 +16,6 @@ for (const profile of [
     const member = await seedE2eMember(studio);
     const ownerId = await getOwnerPractitionerId(studio.studioId);
     const serviceId = await getE2eServiceId(studio.studioId);
-
     const { clientId } = await seedE2eClient(studio);
     await sql("update public.clients set name='Ari Account', preferred_name='Ari Rowan', phone='+14165550188' where id=$1", [clientId]);
     const { clientId: returningId } = await seedE2eClient(studio);
@@ -38,7 +35,6 @@ for (const profile of [
        select $1, $2, $3, $4, a.starts_at, a.ends_at, a.blocked_ends_at, 30, 0, 'confirmed' from public.appointments a where a.studio_id = $5 limit 1`,
       [other.studioId, await getOwnerPractitionerId(other.studioId), otherClient.clientId, await getE2eServiceId(other.studioId), studio.studioId],
     );
-
     const ownerCtx = await browser.newContext();
     const ownerPage = await ownerCtx.newPage();
     await loginAsOwner(ownerPage, studio);
@@ -50,7 +46,6 @@ for (const profile of [
     await expect
       .poll(async () => (await sql<{ role: string }>(`select role from public.pending_invitations where studio_id=$1 and lower(email)=$2 and status='pending'`, [studio.studioId, deskEmail]))[0]?.role, { timeout: 30_000 })
       .toBe("receptionist");
-
     const deskCtx = await browser.newContext(profile.context);
     const desk = await deskCtx.newPage();
     await signInWithMagicLink(desk, deskEmail);
@@ -58,19 +53,16 @@ for (const profile of [
     await desk.getByLabel(/I agree to the current/).check();
     await desk.getByRole("button", { name: /Join .* as/ }).click();
     await desk.waitForURL(/\/desk(?:\?|$)/, { timeout: T });
-
     const rows = await sql<{ studio_id: string; active: boolean }>(
       `select r.studio_id, r.active from public.studio_receptionists r join auth.users u on u.id = r.user_id where lower(u.email) = $1`, [deskEmail]);
     expect(rows).toEqual([{ studio_id: studio.studioId, active: true }]);
     expect((await sql(`select 1 from public.practitioners p join auth.users u on u.id = p.user_id where lower(u.email) = $1`, [deskEmail])).length).toBe(0);
     await expectPathRefused(desk, "/dashboard");
-
     await desk.goto(`/desk?view=month&date=${date}`);
     await expect(desk.getByRole("button", { name: /Ari Rowan/ })).toBeVisible({ timeout: T });
     await expect(desk.getByText("Other Studio Person")).toHaveCount(0);
     await expect(desk.getByText("Ari Account")).toHaveCount(0);
     await expectNoOverflow(desk, profile.name === "iPhone");
-
     await desk.getByRole("button", { name: "Find an opening", exact: true }).first().click();
     const book = desk.getByRole("region", { name: "Desk booking" });
     await book.getByRole("combobox", { name: "Service", exact: true }).selectOption(serviceId);
@@ -85,29 +77,24 @@ for (const profile of [
     await expect
       .poll(async () => (await sql(`select 1 from public.appointments where studio_id=$1 and client_id=$2 and created_by_receptionist_id is not null`, [studio.studioId, returningId])).length, { timeout: 30_000 })
       .toBe(1);
-
     await ownerPage.goto("/settings/team");
     await ownerPage.locator("li", { hasText: deskEmail }).getByRole("button", { name: /deactivate/i }).click();
     await ownerPage.getByTestId("confirm-dialog-confirm").click();
     await expect
       .poll(async () => (await sql<{ active: boolean }>(`select r.active from public.studio_receptionists r join auth.users u on u.id = r.user_id where lower(u.email)=$1`, [deskEmail]))[0]?.active, { timeout: 30_000 })
       .toBe(false);
-
     await desk.getByRole("link", { name: "Week", exact: true }).first().click();
     await expect(desk).toHaveURL(/\/no-access/, { timeout: T });
     await expectPathRefused(desk, "/desk");
-
     await ownerCtx.close();
     await deskCtx.close();
   });
 }
-
 async function expectNoOverflow(page: Page, check: boolean) {
   if (!check) return;
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, "the desk must not scroll sideways on a phone").toBeLessThanOrEqual(0);
 }
-
 async function switchOnFrontDesk(studioId: string): Promise<void> {
   await sql(`insert into public.platform_rollouts as r (key, mode) values ('front_desk', 'pilot') on conflict (key) do update set mode = 'pilot', updated_at = now() where r.mode = 'off'`);
   await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [studioId]);

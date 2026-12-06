@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const next: { add: unknown; edit: unknown } = { add: undefined, edit: undefined };
 const calls = { add: 0, edit: 0 };
 vi.mock("../clients/[id]/pinned-notes-actions", () => ({ addClientPinnedNoteAction: async () => { calls.add++; if (next.add instanceof Error) throw next.add; return next.add; }, editClientPinnedNoteAction: async () => { calls.edit++; if (next.edit instanceof Error) throw next.edit; return next.edit; } }));
 vi.mock("@/app/(app)/clients/[id]/pinned-notes-actions", () => ({ addClientPinnedNoteAction: async () => { calls.add++; if (next.add instanceof Error) throw next.add; return next.add; }, editClientPinnedNoteAction: async () => { calls.edit++; if (next.edit instanceof Error) throw next.edit; return next.edit; } }));
-
 async function mount(note?: { id: string; text: string; created_by_practitioner_id: string | null }) {
   const { createElement, act } = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -21,7 +19,6 @@ async function mount(note?: { id: string; text: string; created_by_practitioner_
   return { host, ta, set, save };
 }
 beforeEach(() => { calls.add = 0; calls.edit = 0; next.add = undefined; next.edit = undefined; });
-
 describe("a refused or failed save keeps the dialog open and the typed note", () => {
   it("returned {ok:false,error}: the sentence shows, the textarea keeps the text, the dialog stays open, no pin is drawn", async () => {
     next.add = { ok: false, error: "Shorten the note to 200 characters or fewer, then save it again." };
@@ -52,7 +49,6 @@ describe("a refused or failed save keeps the dialog open and the typed note", ()
     expect(host.querySelector('[role="alert"]')!.textContent).toContain("Reload the page");
   });
 });
-
 describe("a successful save draws the pin and closes (both shapes)", () => {
   it("new shape {ok:true,data}", async () => {
     next.add = { ok: true, data: { id: "n9", text: "Beta blockers", created_by_practitioner_id: "p1" } };

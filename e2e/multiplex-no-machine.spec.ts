@@ -1,14 +1,11 @@
 import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-
 import { seedE2eStudio, seedE2eMember, setPlatformRolloutMode, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
-
 const T = 20_000;
 test.use({ video: process.env.HONE_E2E_RECORD === "1" ? "on" : "off" });
 test.beforeAll(async () => { await setPlatformRolloutMode("off"); });
-
 async function seedZeroMachineStudio() {
   const seed = await seedE2eStudio();
   const member = await seedE2eMember(seed);
@@ -21,14 +18,12 @@ async function seedZeroMachineStudio() {
   expect(machines[0]!.n, "the studio starts with ZERO machines of any kind").toBe(0);
   return { seed, member, clientId };
 }
-
 async function startSession(page: Page, clientId: string): Promise<string> {
   await page.goto(`/clients/${clientId}/sessions/new`);
   await page.locator('[data-modality="electrolysis"]').click({ timeout: T });
   await page.waitForURL(/\/clients\/[^/]+\/sessions\/[0-9a-f-]{36}/, { timeout: T });
   return page.url().match(/sessions\/([0-9a-f-]{36})/)![1]!;
 }
-
 const blocksOf = (sessionId: string) =>
   sql<{ id: string; mode: string | null; machine_profile_id: string | null; studio_machine_id: string | null; machine_mode_key: string | null }>(
     `select id, mode, machine_profile_id, studio_machine_id, machine_mode_key from public.session_blocks where session_id=$1 and deleted_at is null order by sort_order`,
@@ -47,14 +42,12 @@ async function noOverflow(page: Page) {
 }
 const pill = (page: Page, label: string) => page.locator("button", { hasText: new RegExp(`^${label}$`) }).and(page.locator(":not([data-testid^='machine-mode-'])")).first();
 const draft = (page: Page) => page.getByTestId("machine-setting-draft").locator("input");
-
 const modality = (page: Page) => page.getByTestId("modality-select");
 async function chooseMultiplex(page: Page) {
   if ((await page.locator('[data-testid="modality-select"] option[value="Multiplex"]').count()) === 0) await pill(page, "Thermolysis").click();
   await modality(page).selectOption("Multiplex");
 }
 const V = { el: "12", slowDur: "1.85", slowInt: "30", flashDur: "0.033", flashInt: "60", pulses: "3" };
-
 async function reopenAndRecall(page: Page, s: { clientId: string; seed: { studioId: string } }, sessionId: string, blockId: string) {
   await expect.poll(async () => Object.keys(await readingsOf(blockId)).length, { timeout: T }).toBeGreaterThan(0);
   const r = await readingsOf(blockId);
@@ -82,24 +75,20 @@ async function reopenAndRecall(page: Page, s: { clientId: string; seed: { studio
   await expect(page.getByTestId("machine-prior-setup")).toContainText("0.033");
   expect((await blocksOf(next)).length, "nothing is written for the new visit").toBe(0);
 }
-
 const DEVICES = [
   { name: "desktop 1280", viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, only: "chromium" },
   { name: "iPhone-size 390 (Chromium emulation)", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, only: "chromium" },
   { name: "iPhone 13 (WebKit emulation)", viewport: null, isMobile: false, hasTouch: false, only: "webkit-iphone-visit" },
 ] as const;
-
 for (const device of DEVICES) {
   test.describe(`MultiPlex with no registered machine, ${device.name}`, () => {
     if (device.viewport) test.use({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
     test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== device.only, `runs in the ${device.only} project`); });
-
     test("pill from the first visit, type and switch modes, save, reopen, next visit; no New View toggle", async ({ page }) => {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-
       await expect(page.getByTestId("machine-first-open")).toBeVisible({ timeout: T });
       await expect(page.getByTestId("mode-multiplex")).toHaveCount(0);
       for (const m of ["Thermolysis", "Blend", "Galvanic"]) await expect(pill(page, m)).toBeVisible();
@@ -108,7 +97,6 @@ for (const device of DEVICES) {
       await pill(page, "Blend").click();
       await expect(modality(page).locator('option[value="Multiplex"]'), "Blend has no MultiPlex").toHaveCount(0);
       await expect(page.getByTestId("charting-view-toggle")).toHaveCount(0);
-
       await pill(page, "Thermolysis").click();
       const legacyIntensity = page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first();
       await legacyIntensity.fill("42");
@@ -118,7 +106,6 @@ for (const device of DEVICES) {
       await pill(page, "Thermolysis").click();
       await expect(legacyIntensity).toHaveValue("42");
       await chooseMultiplex(page);
-
       const region = page.getByRole("region", { name: "Treatment readings" });
       await expect(region.getByTestId("machine-setting-draft")).toBeVisible({ timeout: T });
       await expect(page.getByTestId("machine-setting-draft")).toHaveCount(1);
@@ -140,12 +127,10 @@ for (const device of DEVICES) {
       await expect(inputs.nth(5)).toHaveValue(V.pulses);
       await expect(page.getByTestId("reading-displayed_ul"), "HON-8: no UL input").toHaveCount(0);
       await expect(inputs.nth(6)).toHaveValue("");
-
       await page.getByRole("button", { name: "Chin", exact: true }).click();
       await page.getByTestId("laterality-Chin-left").click();
       await noOverflow(page);
       await page.getByTestId("save-treatment-area").click({ timeout: T });
-
       let blocks: Awaited<ReturnType<typeof blocksOf>> = [];
       await expect.poll(async () => (blocks = await blocksOf(sessionId)).length, { timeout: T }).toBe(1);
       const blockId = blocks[0]!.id;
@@ -162,7 +147,6 @@ for (const device of DEVICES) {
       expect(r["displayed_el"]).toBe("12");
       expect("displayed_ul" in r, "blank UL stays blank").toBe(false);
       expect("snap.snap_interval" in r, "blank interval stays blank").toBe(false);
-
       await page.reload();
       const card = page.getByTestId(`area-section-${blockId}`);
       await expect(card.getByTestId("machine-recorded-setups")).toBeVisible({ timeout: T });
@@ -174,7 +158,6 @@ for (const device of DEVICES) {
       await expect(modality(page)).toHaveValue("Multiplex");
       await expect(page.getByTestId("machine-recorded-setups")).toContainText("0.033");
       await noOverflow(page);
-
       await page.goto(`/clients/${s.clientId}/sessions/${sessionId}`);
       await sql("update public.sessions set started_at = now() - interval '2 hours' where id = $1", [sessionId]);
       const next = await startSession(page, s.clientId);
@@ -186,7 +169,6 @@ for (const device of DEVICES) {
       expect((await sql<{ n: number }>(`select count(*)::int n from public.studio_machines where studio_id=$1 and not is_unspecified`, [s.seed.studioId]))[0]!.n, "still zero registered machines").toBe(0);
       await noOverflow(page);
     });
-
     test("pressing Save right after picking MultiPlex never saves a legacy area", async ({ page }) => {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
@@ -217,7 +199,6 @@ for (const device of DEVICES) {
       expect(r["displayed_el"]).toBe("12");
       await reopenAndRecall(page, s, sessionId, blocks[0]!.id);
     });
-
     test("a failed MultiPlex load saves nothing, keeps the typed values, and the retry saves as MultiPlex", async ({ page }) => {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
@@ -240,7 +221,6 @@ for (const device of DEVICES) {
       await expect(page.locator("body")).toContainText("MultiPlex could not be loaded", { timeout: T });
       expect((await blocksOf(sessionId)).length, "nothing was saved, legacy or otherwise").toBe(0);
       await expect(intensity, "the typed value is still there").toHaveValue("42");
-
       refuse = false;
       await page.unroute("**/*");
       await chooseMultiplex(page);
@@ -260,7 +240,6 @@ for (const device of DEVICES) {
     });
   });
 }
-
 test.describe("a studio with the rollout OFF", () => {
   test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== "chromium", "chromium project only"); });
   test("gets MultiPlex and NO New View toggle", async ({ page }) => {
@@ -275,7 +254,6 @@ test.describe("a studio with the rollout OFF", () => {
     await expect(page.getByTestId("charting-view-toggle")).toHaveCount(0);
   });
 });
-
 for (const device of [
   { name: "desktop 1280", viewport: { width: 1280, height: 800 }, only: "chromium" },
   { name: "iPhone 13 (WebKit emulation)", viewport: null, only: "webkit-iphone-visit" },
@@ -283,13 +261,11 @@ for (const device of [
   test.describe(`the three existing modes in a studio with no machine, ${device.name}`, () => {
     if (device.viewport) test.use({ viewport: device.viewport });
     test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== device.only, `runs in the ${device.only} project`); });
-
     test("Thermolysis, Blend and Galvanic areas save, reopen unchanged, and attach no machine", async ({ page }) => {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
       const num = (n: string) => page.getByRole("spinbutton", { name: n, exact: true });
-
       const saveArea = async (area: string, side: string, mode: string, fill: () => Promise<void>, expected: number) => {
         await page.getByTestId("add-settings-block-cta").click({ timeout: T });
         await pill(page, mode).click({ timeout: T });
@@ -316,13 +292,11 @@ for (const device of [
         await num("Galvanic duration (s)").fill("9");
         await num("Galvanic mA").fill("0.5");
       }, 3);
-
       const blocks = await blocksOf(sessionId);
       for (const b of blocks) expect(b, "no machine of any kind is attached").toMatchObject({ studio_machine_id: null, machine_profile_id: null, machine_mode_key: null });
       expect(blocks.map((b) => b.mode)).toEqual(["thermo", "blend", "galv"]);
       expect((await sql<{ n: number }>(`select count(*)::int n from public.studio_machines where studio_id=$1`, [s.seed.studioId]))[0]!.n, "no placeholder or any machine row was created").toBe(0);
       expect((await sql<{ n: number }>(`select count(*)::int n from public.treatment_setup_readings where session_block_id = any($1)`, [blocks.map((b) => b.id)]))[0]!.n, "no native readings for legacy modes").toBe(0);
-
       await page.reload();
       const reopen = async (id: string) => {
         await page.getByTestId(`edit-area-${id}`).click({ timeout: T });

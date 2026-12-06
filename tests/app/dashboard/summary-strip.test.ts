@@ -2,18 +2,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 vi.mock("next/link", () => ({
   default: (p: { href: string; children?: unknown }) => createElement("a", { href: p.href }, p.children as never),
 }));
-
 const { SummaryStrip } = await import("@/app/(app)/dashboard/summary-strip");
 const { computeTimeInsights, formatInsightHours, insightPeriod } = await import("@/lib/calendar/time-insights");
-
 const ALL = { mode: "all" as const, ids: new Set<string>() };
 const day = insightPeriod(new Date("2026-11-02T05:00:00Z"), new Date("2026-11-03T05:00:00Z"));
-
 describe("summary strip (fidelity A)", () => {
   it("renders the two labelled values, and no second Needs attention count (Sam, 4 Nov)", () => {
     const out = renderToStaticMarkup(
@@ -41,7 +37,6 @@ describe("summary strip (fidelity A)", () => {
     expect(formatInsightHours(m.minutes)).toBe("2 h 30 min");
   });
 });
-
 describe("narrow phones (Codex P2 on #1308: 320px horizontal scroll)", () => {
   const strip = readFileSync("app/(app)/dashboard/summary-strip.tsx", "utf8");
   it("a long value can break and cells can shrink, so 'Unavailable' never widens the card", () => {
@@ -61,9 +56,7 @@ describe("narrow phones (Codex P2 on #1308: 320px horizontal scroll)", () => {
     );
     expect(out.match(/\[overflow-wrap:anywhere\]/g)).toHaveLength(4);
   });
-
 });
-
 describe("long client names never widen the row (T-1: 22px horizontal scroll at 390)", () => {
   const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
   it("the row, the row-body link and the name can shrink and are capped at their parent", () => {
@@ -76,7 +69,6 @@ describe("long client names never widen the row (T-1: 22px horizontal scroll at 
     expect(page).toContain('const clientLabel = appt.client ? clientDisplayName(appt.client) : "Client deleted";');
   });
 });
-
 describe("an unbroken long name wraps inside Needs attention and the visit details (Photos re-measure at e254f146d)", () => {
   const panel = readFileSync("app/(app)/dashboard/needs-attention-panel.tsx", "utf8");
   const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
@@ -92,7 +84,6 @@ describe("an unbroken long name wraps inside Needs attention and the visit detai
     expect(details).toContain("basis-full");
   });
 });
-
 describe("Needs attention shows ONE count, in its heading, from the model the owner sees", () => {
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
   const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
@@ -139,7 +130,6 @@ describe("Needs attention shows ONE count, in its heading, from the model the ow
     expect(out).toContain("0 clients, 0 items");
   });
 });
-
 describe("booked time counts a midnight-crossing visit (Codex P2)", () => {
   const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
   const day = { startUtc: new Date("2026-11-02T00:00:00Z"), endUtc: new Date("2026-11-03T00:00:00Z") };
@@ -164,7 +154,6 @@ describe("booked time counts a midnight-crossing visit (Codex P2)", () => {
     expect(page).toMatch(/getBoundaryCrossingAppointments\(studio\.id, startUtc\)\)?\.catch\(\s*\(\) => null/);
   });
 });
-
 describe("panel headers share one top edge (fidelity B)", () => {
   const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
   it("both column header rows have the same minimum height; the Needs attention header carries the one count", () => {
@@ -172,7 +161,6 @@ describe("panel headers share one top edge (fidelity B)", () => {
     expect(page).toMatch(/<h2 id="needs-attention-heading"[\s\S]{0,200}<\/h2>\s*<NeedsAttentionHeadingCount/);
   });
 });
-
 describe("Practice snapshot is one integrated card (fidelity E)", () => {
   const snap = readFileSync("app/(app)/dashboard/practice-snapshot.tsx", "utf8");
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
@@ -187,7 +175,6 @@ describe("Practice snapshot is one integrated card (fidelity E)", () => {
     expect(stack).toMatch(/\{isOwner && !practiceMetrics && capacityLink\}/);
   });
 });
-
 describe("Birthdays: full-width desktop strip (fidelity G)", () => {
   const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
@@ -216,13 +203,11 @@ describe("Birthdays: full-width desktop strip (fidelity G)", () => {
     expect(page).toMatch(/lg:col-span-2[\s\S]{0,80}<OnboardingSurface/);
   });
 });
-
 describe("compact appointment rows (fidelity C)", () => {
   const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
   const row = page.slice(page.indexOf("function AppointmentRow("), page.indexOf("function AppointmentStatusPill("));
   const body = row.slice(row.indexOf('data-testid="today-row-body"'), row.indexOf("</PendingContainerLink>"));
   const details = row.slice(row.indexOf('<div data-testid="today-row-details"'));
-
   const safety = readFileSync("app/(app)/dashboard/row-safety-lines.tsx", "utf8");
   it("the collapsed row keeps time+end, name, service, practitioner, status, pinned note and allergy flag", () => {
     for (const marker of ["today-row-end-time", "clientLabel", "serviceName", "performerName", "AppointmentStatusPill", "Allergies", "<RowSafetyLines"]) {
@@ -278,7 +263,6 @@ describe("compact appointment rows (fidelity C)", () => {
     expect(row).toMatch(/\{isOwner && <CardOnFilePill status=\{cardOnFile\} \/>\}/);
   });
 });
-
 describe("lower row: Charting and the booking card, moved not duplicated (fidelity F)", () => {
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
   const snap = readFileSync("app/(app)/dashboard/practice-snapshot.tsx", "utf8");

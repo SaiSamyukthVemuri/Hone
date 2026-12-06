@@ -34,10 +34,8 @@ import {
 } from "@/lib/finance/statement-document";
 import { statementMoneySummary } from "@/lib/billing/visit-money";
 import { AMOUNT_KINDS, type StatementKind, type StatementMoneyLine } from "@/lib/finance/statement";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const fmt = (c: number) => `$${(c / 100).toFixed(0)}`;
-
 const line = (kind: StatementKind, cents: number | null, source: StatementMoneyLine["source"] = "card"): StatementMoneyLine => ({
   kind,
   cents: AMOUNT_KINDS.includes(kind) ? cents : null,
@@ -63,7 +61,6 @@ const visit = (over: Partial<DocumentVisitInput> = {}): DocumentVisitInput => {
 };
 const quote = (cents: number | null): FeeCandidate => ({ source: "settlement_quote", cents });
 const charged = (cents: number | null): FeeCandidate => ({ source: "card_attempt", cents });
-
 const build = (visits: DocumentVisitInput[], over: Partial<BuildDocumentInput> = {}) =>
   buildStatementDocument({
     studioId: "studio-1",
@@ -80,7 +77,6 @@ const doc = (visits: DocumentVisitInput[], over: Partial<BuildDocumentInput> = {
   if (!r.ok) throw new Error(`expected ok, got ${r.error}`);
   return r.document;
 };
-
 describe("the recorded fee comes only from stored records", () => {
   it("no record means NOT recorded (never a current price, never zero)", () => {
     expect(resolveRecordedFee([])).toEqual({ state: "not_recorded", ambiguous: false });
@@ -101,7 +97,6 @@ describe("the recorded fee comes only from stored records", () => {
     expect(resolveRecordedFee([quote(-1), charged(12.5)])).toEqual({ state: "not_recorded", ambiguous: false });
   });
 });
-
 describe("three states stay distinct: paid, unknown, confirmed unpaid", () => {
   it("collected money, nothing uncertain: paid", () => {
     const v = classifyVisit(visit({ feeCandidates: [quote(5000)], lines: [line("collected_card_session", 5000)] }));
@@ -168,7 +163,6 @@ describe("three states stay distinct: paid, unknown, confirmed unpaid", () => {
     expect(VISIT_FLAGS).toContain("fee_not_recorded");
   });
 });
-
 describe("no balance while anything is unknown", () => {
   it("established (zero) when every visit is paid", () => {
     const d = doc([visit({ feeCandidates: [quote(5000)], lines: [line("collected_card_session", 5000)] })]);
@@ -194,7 +188,6 @@ describe("no balance while anything is unknown", () => {
     expect(doc([visit({ lines: [line("still_owes_note", null, "settlement")] })]).balanceDue).toEqual({ kind: "not_established", because: "fee_not_recorded" });
   });
 });
-
 describe("the approved missing-payment example is representable exactly", () => {
   const four = [10000, 20000, 11000, 10000].map((c, i) =>
     visit({ localDate: `2026-11-0${i + 1}`, startsAt: `2026-11-0${i + 1}T15:00:00Z`, feeCandidates: [quote(c)], lines: [line("collected_card_session", c)] }),
@@ -230,7 +223,6 @@ describe("the approved missing-payment example is representable exactly", () => 
     expect(paidSummaryLine(d3, fmt)).toBe("$0 paid · 2 visits awaiting payment confirmation");
   });
 });
-
 describe("total paid has one definition, and refunds and waivers are never netted or counted twice", () => {
   const d = doc([
     visit({ feeCandidates: [quote(5000)], lines: [line("collected_card_session", 5000)] }),
@@ -261,7 +253,6 @@ describe("total paid has one definition, and refunds and waivers are never nette
     expect(e.totals.feeTotalComplete).toBe(false);
   });
 });
-
 describe("scope: month, full history, inclusive range, chosen visits", () => {
   const nov30 = visit({ localDate: "2026-11-30", startsAt: "2026-11-30T20:00:00Z" });
   const dec01 = visit({ localDate: "2026-12-01", startsAt: "2026-12-01T15:00:00Z" });
@@ -303,7 +294,6 @@ describe("scope: month, full history, inclusive range, chosen visits", () => {
     expect(selectVisits("client-1", all, { kind: "visits", appointmentIds: [other.appointmentId] })).toEqual({ ok: false, error: "unknown_visit" });
   });
 });
-
 describe("visit rules: eligibility, fee line items, total spend, Not completed", () => {
   const NOW = "2026-11-19T12:00:00Z";
   const el = (status: string, startsAt: string, hasFeeRecord = false) => classifyEligibility({ status, startsAt, hasFeeRecord }, NOW);
@@ -376,7 +366,6 @@ describe("visit rules: eligibility, fee line items, total spend, Not completed",
     it("copy is exactly 'Not completed'", () => expect(NOT_COMPLETED_COPY).toBe("Not completed"));
   });
 });
-
 describe("projections pick fields explicitly: no id ever reaches a snapshot or CSV", () => {
   const ids = { client: "client-SECRET-1", appt: "appt-SECRET-1", prac: "prac-SECRET-1", studio: "studio-SECRET-1", fee: "fee-SECRET-1" };
   const v1 = visit({ appointmentId: ids.appt, clientId: ids.client, practitionerId: ids.prac, feeCandidates: [quote(5000)], lines: [line("collected_card_session", 5000)] });
@@ -427,7 +416,6 @@ describe("projections pick fields explicitly: no id ever reaches a snapshot or C
     expect(tail.replace(/\[\.\.\.[a-z.]+\]/g, "")).not.toMatch(/\.\.\.(doc|v|f|i|r|body|input)\b/);
   });
 });
-
 describe("money-rule hardening (Insurance F1 to F5)", () => {
   const item = (over: Partial<FeeItemInput> = {}): FeeItemInput => {
     n += 1;
@@ -483,7 +471,6 @@ describe("money-rule hardening (Insurance F1 to F5)", () => {
     expect(onlyUnresolved.totals.paidCents).toBe(0);
   });
 });
-
 describe("recorded-fee totals include cancellation and no-show fees", () => {
   const feeLine = (over: Partial<FeeItemInput> = {}): FeeItemInput => {
     n += 1;
@@ -513,7 +500,6 @@ describe("recorded-fee totals include cancellation and no-show fees", () => {
     expect(d.totals.recordedFeeCents).toBe(0);
   });
 });
-
 describe("a refund is never a service credit: owed is the quote minus RETAINED money and waivers", () => {
   it("quote 5000, a refunded 2000 payment, owner attests still owes: owed is 5000, not 3000", () => {
     const v = classifyVisit(visit({ feeCandidates: [quote(5000)], lines: [line("refunded_card_session", 2000), line("still_owes_note", null, "settlement")] }));
@@ -547,7 +533,6 @@ describe("a refund is never a service credit: owed is the quote minus RETAINED m
     expect(v.flags).toContain("fee_not_recorded");
   });
 });
-
 describe("a payment on an uncompleted booking (Sam's rule)", () => {
   const unfinished = visit({ appointmentId: "unfinished-1", eligibility: "not_completed", localDate: "2026-11-02", startsAt: "2026-11-02T15:00:00Z" });
   const pay: FeeItemInput = { appointmentId: "unfinished-1", clientId: "client-1", localDate: "2026-11-02", startsAt: "2026-11-02T15:00:00Z", reason: "uncompleted_booking_payment", feeCandidates: [], lines: [line("collected_card_session", 6000)] };
@@ -607,7 +592,6 @@ describe("a payment on an uncompleted booking (Sam's rule)", () => {
     expect(build([unfinished], { feeItems: [{ ...pay, reason: "no_show_fee" }] })).toEqual({ ok: false, error: "duplicate_appointment" });
   });
 });
-
 describe("identity and words", () => {
   it("carries only the identity it is given and the exact attribution", () => {
     const d = doc([], { identity: { studioName: "Second Studio", legalEntityName: "Second Studio Inc.", address: null, contactEmail: "hello@example.test" } });
@@ -626,7 +610,6 @@ describe("identity and words", () => {
     expect(v.flags).toEqual(expect.arrayContaining(["practitioner_unattributed", "service_not_recorded", "fee_not_recorded"]));
   });
 });
-
 describe("source guard: the model is pure and can never write, charge or message", () => {
   const src = readFileSync(path.join(ROOT, "lib/finance/statement-document.ts"), "utf8");
   const imports = [...src.matchAll(/^import .* from "([^"]+)";/gm)].map((m) => m[1]);
@@ -643,7 +626,6 @@ describe("source guard: the model is pure and can never write, charge or message
     expect(src).not.toMatch(/\.(insert|update|upsert|delete|rpc)\(/);
   });
 });
-
 describe("the document shows the display name", () => {
   it("the preferred name when set, else the stored name, never a legal name", () => {
     expect(doc([], { client: { id: "c", name: "Alexandra Smith", preferred_name: "Alex" } }).client.name).toBe("Alex");
@@ -651,7 +633,6 @@ describe("the document shows the display name", () => {
     expect(doc([], { client: { id: "c", name: "Alexandra Smith" } }).client.name).toBe("Alexandra Smith");
   });
 });
-
 describe("what a visit's amount is called: 'Agreed fee' only when price evidence backs it; an amount taken from a payment is 'Charged'", () => {
   const legacy = (cents: number | null): FeeCandidate => ({ source: "legacy_fee", cents });
   it("a settlement quote (the price the owner recorded) is the ONLY source labelled 'Agreed fee'", () => {
@@ -675,7 +656,6 @@ describe("what a visit's amount is called: 'Agreed fee' only when price evidence
     expect(awaitingVisitLine(d2.visits[0], fmt)).toBe("Nov 19, 2026 · $60 agreed fee · No payment recorded");
   });
 });
-
 describe("Codex P2 (#1827): a card payment refunded BEFORE the split bill is not part of the bill's coverage", () => {
   const bill100 = (extra: StatementMoneyLine[]) => visit({ feeCandidates: [quote(10000)], lines: [line("bill_note", null, "settlement"), line("collected_cash", 4000, "settlement"), ...extra] });
   it("$100 legacy card payment fully refunded BEFORE a new $100 bill, then $40 cash: $60 is still due (not paid, no add-back)", () => {
@@ -690,7 +670,6 @@ describe("Codex P2 (#1827): a card payment refunded BEFORE the split bill is not
     expect(v.state).toBe("paid");
   });
 });
-
 describe("keptCents: money kept for the retained-spend figures (Codex P2 on #1827)", () => {
   const L = (kind: string, cents: number) => ({ kind, cents }) as never;
   it("$100 received and $40 returned by a split refund is $60 kept; the visit's own paidCents and state are unchanged", () => {

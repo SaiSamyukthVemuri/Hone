@@ -1,12 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const UP = readFileSync("supabase/migrations/0374_receptionist_name_rule.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0374_receptionist_name_rule.down.sql", "utf8");
 const S0274 = readFileSync("supabase/migrations/0274_receptionist_desk_projection.sql", "utf8");
 const S0266 = readFileSync("supabase/migrations/0266_legal_name_receptionist_access.sql", "utf8");
-
 const HOSTED_MD5: Record<string, string> = {
   receptionist_client_directory: "d2cb9ea68f5696213cc8bf98b4cd58a4",
   receptionist_calendar_v2: "e826a57397d3609874b6687cf659fc0d",
@@ -18,7 +16,6 @@ const SIG: Record<string, string> = {
   receptionist_client_contacts_v2: "uuid, text, integer",
 };
 const NAMES = Object.keys(HOSTED_MD5);
-
 function fnText(src: string, name: string, kw: "create" | "create or replace"): string {
   const a = src.indexOf(`${kw} function public.${name}(`);
   expect(a, `${name} defined`).toBeGreaterThan(-1);
@@ -33,13 +30,11 @@ const OLD: Record<string, string> = {
   receptionist_client_contacts_v2: fnText(S0266, "receptionist_client_contacts_v2", "create"),
 };
 const NEW: Record<string, string> = Object.fromEntries(NAMES.map((n) => [n, fnText(UP, n, "create or replace")]));
-
 describe("0374 is shaped like a sealed migration", () => {
   it("exists as a migration file and as its own rollback", () => {
     expect(UP.length).toBeGreaterThan(0);
     expect(DOWN.length).toBeGreaterThan(0);
   });
-
   it("opens its own transaction and arms lock_timeout inside it", () => {
     const begin = UP.search(/^begin;/m);
     const lock = UP.search(/^set local lock_timeout = '5s';/m);
@@ -52,7 +47,6 @@ describe("0374 is shaped like a sealed migration", () => {
     expect(DOWN.search(/^set local lock_timeout = '5s';/m)).toBeGreaterThan(DOWN.search(/^begin;/m));
     expect(DOWN.search(/^commit;\s*$/m)).toBeGreaterThan(DOWN.search(/^set local lock_timeout/m));
   });
-
   it("refuses to run unless each of the three bodies is exactly the hosted one (md5 of the source), and says so in the file", () => {
     const pre = UP.slice(UP.indexOf("$guard$"), UP.indexOf("create or replace function"));
     for (const [n, md5] of Object.entries(HOSTED_MD5)) expect(pre, n).toContain(`('${n}', '${md5}')`);
@@ -62,11 +56,9 @@ describe("0374 is shaped like a sealed migration", () => {
     for (const n of NAMES) expect(createMd5(body(OLD[n])), n).toBe(HOSTED_MD5[n]);
   });
 });
-
 function createMd5(s: string): string {
   return createHash("md5").update(s, "utf8").digest("hex");
 }
-
 describe("what changed in the three bodies, and nothing else", () => {
   it("each new body differs from the one it replaces only in the display, search and order expressions", () => {
     const changed = (a: string, b: string) => {
@@ -106,7 +98,6 @@ describe("what changed in the three bodies, and nothing else", () => {
       "+order by d.name_on_file, d.display_name, d.id",
     ]);
   });
-
   it("the guards, the intake and consent facts and the escaping are byte for byte the old text", () => {
     const slice = (t: string, a: string, b: string) => t.slice(t.indexOf(a), t.indexOf(b));
     for (const n of NAMES) {
@@ -122,7 +113,6 @@ describe("what changed in the three bodies, and nothing else", () => {
     }
   });
 });
-
 describe("the stored name is referenced by none of the three bodies (resolved from the FROM clause, not by spelling)", () => {
   it("no alias of public.clients is ever followed by .name or .*, and clients is never named bare", () => {
     for (const n of NAMES) {
@@ -139,7 +129,6 @@ describe("the stored name is referenced by none of the three bodies (resolved fr
       expect(/row_to_json|to_jsonb|json_build_object|\bc\b\s*(?:,|\))/i.test(code.replace(/\bc\.[a-z_]+/gi, "")), `${n}: a whole-row reference to clients`).toBe(false);
     }
   });
-
   it("no RAISE in the three bodies can carry a value: fixed words and an error code only", () => {
     for (const n of NAMES) {
       const code = stripSqlComments(body(NEW[n]));
@@ -151,7 +140,6 @@ describe("the stored name is referenced by none of the three bodies (resolved fr
     }
   });
 });
-
 describe("grants and the after-check", () => {
   it("re-states the grants by name for every function: authenticated only, PUBLIC, anon and service_role revoked by name", () => {
     for (const n of NAMES) {
@@ -162,13 +150,11 @@ describe("grants and the after-check", () => {
       expect(UP, `${n} grant to others`).not.toMatch(new RegExp(`grant[^;]*public\\.${n}[^;]*to\\s+(anon|service_role|public)`, "i"));
     }
   });
-
   it("the after-check verifies the grants, the absence of the stored-name column and the md5 of each new body", () => {
     const chk = UP.slice(UP.indexOf("$check$"));
     for (const must of ["has_function_privilege('authenticated'", "has_function_privilege('anon'", "has_function_privilege('service_role'", "aclexplode", "a.grantee = 0", "mc\\.name\\M", "new_md5"]) expect(chk, must).toContain(must);
     for (const n of NAMES) expect(chk, n).toContain(`('${n}', 'public.${n}(${SIG[n]})', '`);
   });
-
   it("the after-check's recorded md5 equals the md5 of the body in this file", () => {
     for (const n of NAMES) {
       const m = UP.match(new RegExp(`\\('${n}', 'public\\.${n}\\([^)]*\\)', '([0-9a-f]{32})'\\)`));
@@ -177,7 +163,6 @@ describe("grants and the after-check", () => {
     }
   });
 });
-
 describe("the down file", () => {
   it("is labelled an emergency measure, restores the exact previous bodies and asserts the hosted md5s afterwards", () => {
     expect(DOWN).toMatch(/EMERGENCY ONLY/);

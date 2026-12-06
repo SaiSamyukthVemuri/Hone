@@ -1,17 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-
 import { NOW, STUDIO, studio, studioClient, synthetic, table } from "./helpers-synthetic-studio";
-
 type Clients = { sort: "spend"; chip: "all"; page: number };
 const load = async (client: SupabaseClient, strategy: "shared" | "separate", raw: Record<string, string> = {}, clients?: Clients) => {
   const { loadOverview } = await import("@/lib/business-analytics/server/overview-read");
   return loadOverview({ role: "owner" }, studio, "cad", raw, { strict: false, appointmentReads: strategy, ...(clients ? { clients } : {}) }, NOW, client);
 };
-
 const PERIODS: Array<[string, Record<string, string>]> = [
   ["month to date (default)", {}],
   ["previous month", { period: "previous_month" }],
@@ -20,7 +16,6 @@ const PERIODS: Array<[string, Record<string, string>]> = [
   ["custom range, same dates last year", { period: "custom", from: "2026-06-01", to: "2026-07-31", compare: "same_dates_last_year" }],
   ["one practitioner", { practitioner: "pr-2" }],
 ];
-
 describe("the five appointment sets: the shared read cuts exactly the rows the separate reads returned, in the same order", () => {
   const data = synthetic();
   const instants = ["2026-11-19T18:00:00Z", "2026-05-01T14:00:00Z", "2026-08-15T03:30:00Z", "2027-02-01T00:00:00Z"];
@@ -57,7 +52,6 @@ describe("the five appointment sets: the shared read cuts exactly the rows the s
     expect(new Set(counts).size).toBe(5);
   });
 });
-
 describe("the Overview read: the shared appointment read returns exactly what the separate reads did", () => {
   const data = synthetic();
   for (const [label, raw] of PERIODS) {
@@ -75,7 +69,6 @@ describe("the Overview read: the shared appointment read returns exactly what th
       expect(shared).toEqual(separate);
     });
   }
-
   it("anti-vacuity: the data really crosses the windows and the output is not empty", async () => {
     const r = await load(studioClient(data).client, "shared", { period: "year_to_date" }, { sort: "spend", chip: "all", page: 1 });
     expect(r).toMatchObject({ ok: true });
@@ -83,7 +76,6 @@ describe("the Overview read: the shared appointment read returns exactly what th
     expect(JSON.stringify(view).length).toBeGreaterThan(2000);
     expect(JSON.stringify(view)).toContain("Client ");
   });
-
   it("reads the studio's appointments about once instead of about three times", async () => {
     const a = studioClient(data);
     const b = studioClient(data);
@@ -93,9 +85,7 @@ describe("the Overview read: the shared appointment read returns exactly what th
     expect(a.log.appointmentPages).toBeGreaterThan(b.log.appointmentPages * 2);
   });
 });
-
 vi.setConfig({ testTimeout: 60_000 });
-
 describe("the Overview read: failure and cap semantics are unchanged", () => {
   const data = synthetic();
   it("a failed shared read falls back to the separate reads and the answer is the same as theirs", async () => {

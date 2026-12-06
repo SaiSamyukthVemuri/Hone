@@ -4,14 +4,12 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
 const root = path.resolve(__dirname, "../..");
 const script = path.join(root, "scripts/publish-machine-contracts.mjs");
 const dryRun = () => JSON.parse(execFileSync(process.execPath, [script, "--dry-run"], {
   cwd: root, encoding: "utf8", timeout: 15000,
   env: { ...process.env, HONE_MACHINE_PUBLICATION_SERVICE_ROLE_KEY: "test-secret-must-not-appear", NEXT_PUBLIC_SUPABASE_URL: "https://hosted.invalid" },
 }));
-
 describe("machine publication operator entry", () => {
   it("runs on the declared TypeScript compiler, without credentials or a server", () => {
     const { sha256, ...plan } = dryRun();
@@ -37,7 +35,6 @@ describe("machine publication operator entry", () => {
     expect(result.stderr).toContain("Catalogue plan changed");
   }, 20000);
 });
-
 describe("--owned-target refusals (no real slot file, no real docker: a temp HOME and a fake docker on PATH)", () => {
   const { sha256 } = dryRun();
   const fixture = (opts: { holder?: string | null; names?: string[]; ports?: Record<string, string>; labels?: Record<string, string> }) => {
@@ -68,7 +65,6 @@ esac
     ports: { supabase_kong_mine: "0.0.0.0:59401", supabase_db_mine: "0.0.0.0:59402" },
     labels: { supabase_kong_mine: "mine", supabase_db_mine: "mine" },
   };
-
   it("refuses with its own message when there is NO heavy-slot file (not a raw ENOENT)", () => {
     const r = run(fixture({ holder: null }), { HONE_SLOT_HOLDER: "photos", ...PAIR });
     expect(r.status).toBe(1);
@@ -101,7 +97,6 @@ esac
     expect(run(fixture({ holder: "photos", ...shared }), env).stderr).toContain("must not be the shared stack");
   }, 60000);
 });
-
 describe("allocated finite-reading migration (static evidence only)", () => {
   const source = readFileSync(path.join(root, "supabase/migrations/0235_machine_finite_readings.sql"), "utf8");
   const sql = source.replace(/--[^\n]*/g, "");

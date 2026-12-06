@@ -12,15 +12,12 @@ import {
   userQuery,
   type SeededStudio,
 } from "./helpers/harness";
-
 const additiveMigration = readFileSync("supabase/migrations/0243_intake_revision_cas_and_profile_sync.sql", "utf8");
 const additiveStart = additiveMigration.indexOf("create function public.advance_intake_revision()");
 const additiveGuardSql = additiveMigration.slice(additiveStart, additiveMigration.indexOf("\n$$;", additiveStart) + 4)
   .replace("create function", "create or replace function");
-
 let A: SeededStudio;
 let B: SeededStudio;
-
 beforeAll(async () => {
   A = await seedStudio("intake0162-a");
   B = await seedStudio("intake0162-b");
@@ -28,9 +25,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const CHECK_VIOLATION = "23514";
-
 type IntakeSnapshot = {
   status: string;
   submitted_at: Date | null;
@@ -39,7 +34,6 @@ type IntakeSnapshot = {
   practitioner_notes: string | null;
   responses: Record<string, unknown>;
 };
-
 async function readRow(id: string): Promise<IntakeSnapshot> {
   const res = await adminQuery(
     `select status, submitted_at, reviewed_at, reviewed_by, practitioner_notes, responses
@@ -48,7 +42,6 @@ async function readRow(id: string): Promise<IntakeSnapshot> {
   );
   return res.rows[0] as IntakeSnapshot;
 }
-
 async function seedIntake(
   studio: SeededStudio,
   over: {
@@ -79,7 +72,6 @@ async function seedIntake(
   );
   return id;
 }
-
 async function reviewIt(studio: SeededStudio, id: string): Promise<void> {
   await userQuery(
     studio.userId,
@@ -89,7 +81,6 @@ async function reviewIt(studio: SeededStudio, id: string): Promise<void> {
     [id, studio.practitionerId],
   );
 }
-
 const APP_REVIEW_SQL = `
   update public.client_intake_forms
      set status = 'reviewed',
@@ -103,11 +94,9 @@ const APP_REVIEW_SQL = `
      and status = 'submitted'
      and submitted_at is not null
   returning id, client_id`;
-
 describe("F-CLIN-004 / INVERTED: the incoming review transition is now guarded", () => {
   it("1. in_progress -> reviewed is REJECTED; submitted_at and review metadata stay NULL", async () => {
     const id = await seedIntake(A, { status: "in_progress", submitted_at: null });
-
     await expect(
       userQuery(
         A.userId,
@@ -117,20 +106,17 @@ describe("F-CLIN-004 / INVERTED: the incoming review transition is now guarded",
         [id, A.practitionerId],
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-
     const row = await readRow(id);
     expect(row.status).toBe("in_progress");
     expect(row.submitted_at).toBeNull();
     expect(row.reviewed_at).toBeNull();
     expect(row.reviewed_by).toBeNull();
   });
-
   it("2. in_progress carrying a FORGED submitted_at -> reviewed is REJECTED", async () => {
     const id = await seedIntake(A, {
       status: "in_progress",
       submitted_at: new Date().toISOString(),
     });
-
     await expect(
       userQuery(
         A.userId,
@@ -140,15 +126,12 @@ describe("F-CLIN-004 / INVERTED: the incoming review transition is now guarded",
         [id, A.practitionerId],
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-
     const row = await readRow(id);
     expect(row.status).toBe("in_progress");
     expect(row.reviewed_by).toBeNull();
   });
-
   it("3. submitted with a NULL submitted_at -> reviewed is REJECTED", async () => {
     const id = await seedIntake(A, { status: "submitted", submitted_at: null });
-
     await expect(
       userQuery(
         A.userId,
@@ -158,18 +141,15 @@ describe("F-CLIN-004 / INVERTED: the incoming review transition is now guarded",
         [id, A.practitionerId],
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-
     const row = await readRow(id);
     expect(row.status).toBe("submitted");
     expect(row.reviewed_at).toBeNull();
     expect(row.reviewed_by).toBeNull();
   });
 });
-
 describe("F-CLIN-004 / the legitimate review still succeeds", () => {
   it("4. a valid submitted -> reviewed succeeds exactly once", async () => {
     const id = await seedIntake(A);
-
     const first = await userQuery(
       A.userId,
       `update public.client_intake_forms
@@ -180,7 +160,6 @@ describe("F-CLIN-004 / the legitimate review still succeeds", () => {
     );
     expect(first.rowCount).toBe(1);
     expect((await readRow(id)).status).toBe("reviewed");
-
     const stamped = await readRow(id);
     const second = await userQuery(
       A.userId,
@@ -195,11 +174,9 @@ describe("F-CLIN-004 / the legitimate review still succeeds", () => {
     expect(after.reviewed_at).toEqual(stamped.reviewed_at);
     expect(after.reviewed_by).toBe(stamped.reviewed_by);
   });
-
   it("5. a NON-OWNER active practitioner in the same studio may review", async () => {
     const member = await seedMember(A, "reviewer");
     const id = await seedIntake(A);
-
     const res = await userQuery(
       member.userId,
       `update public.client_intake_forms
@@ -212,7 +189,6 @@ describe("F-CLIN-004 / the legitimate review still succeeds", () => {
     expect((await readRow(id)).reviewed_by).toBe(member.practitionerId);
   });
 });
-
 describe("F-CLIN-004 / reviewer must be the caller's own active same-studio practitioner", () => {
   it("6. reviewed_by from ANOTHER studio is REJECTED", async () => {
     const id = await seedIntake(A);
@@ -227,7 +203,6 @@ describe("F-CLIN-004 / reviewer must be the caller's own active same-studio prac
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect((await readRow(id)).status).toBe("submitted");
   });
-
   it("6b. one user holding practitioner rows in TWO studios cannot review studio A's intake with studio B's row", async () => {
     const crossId = randomUUID();
     await adminQuery(
@@ -236,7 +211,6 @@ describe("F-CLIN-004 / reviewer must be the caller's own active same-studio prac
        values ($1, $2, $3, 'Cross Studio', $4, 'practitioner', true)`,
       [crossId, B.studioId, A.userId, `cross-${crossId.slice(0, 8)}@harness.local`],
     );
-
     const id = await seedIntake(A);
     await expect(
       userQuery(
@@ -249,7 +223,6 @@ describe("F-CLIN-004 / reviewer must be the caller's own active same-studio prac
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect((await readRow(id)).reviewed_by).toBeNull();
   });
-
   it("7. reviewed_by from the SAME studio but a DIFFERENT user is REJECTED", async () => {
     const other = await seedMember(A, "otheruser");
     const id = await seedIntake(A);
@@ -264,7 +237,6 @@ describe("F-CLIN-004 / reviewer must be the caller's own active same-studio prac
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect((await readRow(id)).reviewed_by).toBeNull();
   });
-
   it("8. an INACTIVE practitioner cannot review — RLS removes the row before the trigger is reached", async () => {
     const inactive = await seedMember(A, "inactive");
     await adminQuery(
@@ -272,7 +244,6 @@ describe("F-CLIN-004 / reviewer must be the caller's own active same-studio prac
       [inactive.practitionerId],
     );
     const id = await seedIntake(A);
-
     const res = await userQuery(
       inactive.userId,
       `update public.client_intake_forms
@@ -282,13 +253,11 @@ describe("F-CLIN-004 / reviewer must be the caller's own active same-studio prac
       [id, inactive.practitionerId],
     );
     expect(res.rowCount).toBe(0);
-
     const row = await readRow(id);
     expect(row.status).toBe("submitted");
     expect(row.reviewed_at).toBeNull();
     expect(row.reviewed_by).toBeNull();
   });
-
   it("8b. an ACTIVE caller naming ANOTHER user's deactivated practitioner is REJECTED", async () => {
     const retired = await seedMember(A, "retired");
     await adminQuery(
@@ -296,7 +265,6 @@ describe("F-CLIN-004 / reviewer must be the caller's own active same-studio prac
       [retired.practitionerId],
     );
     const id = await seedIntake(A);
-
     await expect(
       userQuery(
         A.userId,
@@ -306,12 +274,10 @@ describe("F-CLIN-004 / reviewer must be the caller's own active same-studio prac
         [id, retired.practitionerId],
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-
     const row = await readRow(id);
     expect(row.status).toBe("submitted");
     expect(row.reviewed_by).toBeNull();
   });
-
   it("9. a NULL reviewed_by is REJECTED", async () => {
     const id = await seedIntake(A);
     await expect(
@@ -325,7 +291,6 @@ describe("F-CLIN-004 / reviewer must be the caller's own active same-studio prac
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect((await readRow(id)).status).toBe("submitted");
   });
-
   it("9b. an ARBITRARY UUID reviewed_by is REJECTED", async () => {
     const id = await seedIntake(A);
     await expect(
@@ -339,7 +304,6 @@ describe("F-CLIN-004 / reviewer must be the caller's own active same-studio prac
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect((await readRow(id)).reviewed_by).toBeNull();
   });
-
   it("the refusal message leaks no intake, client, practitioner or studio identity", async () => {
     const id = await seedIntake(A);
     let message = "";
@@ -368,7 +332,6 @@ describe("F-CLIN-004 / reviewer must be the caller's own active same-studio prac
     }
   });
 });
-
 describe("F-CLIN-004 / the database is authoritative for reviewed_at", () => {
   it("10. a NULL reviewed_at is STAMPED by the database, not rejected", async () => {
     const id = await seedIntake(A);
@@ -383,14 +346,12 @@ describe("F-CLIN-004 / the database is authoritative for reviewed_at", () => {
     );
     const after = new Date();
     expect(res.rowCount).toBe(1);
-
     const row = await readRow(id);
     expect(row.reviewed_at).not.toBeNull();
     const stamped = (row.reviewed_at as Date).getTime();
     expect(stamped).toBeGreaterThanOrEqual(before.getTime() - 5_000);
     expect(stamped).toBeLessThanOrEqual(after.getTime() + 5_000);
   });
-
   it("11. a FORGED HISTORICAL reviewed_at is overwritten with server time", async () => {
     const id = await seedIntake(A);
     const forged = "2001-01-01T00:00:00.000Z";
@@ -401,14 +362,12 @@ describe("F-CLIN-004 / the database is authoritative for reviewed_at", () => {
         where id = $1`,
       [id, A.practitionerId, forged],
     );
-
     const row = await readRow(id);
     expect(row.reviewed_at).not.toBeNull();
     const stamped = (row.reviewed_at as Date).getTime();
     expect(stamped).not.toBe(new Date(forged).getTime());
     expect(stamped).toBeGreaterThan(new Date("2020-01-01T00:00:00Z").getTime());
   });
-
   it("12. a FORGED FUTURE reviewed_at is overwritten with server time", async () => {
     const id = await seedIntake(A);
     const forged = "2099-12-31T23:59:59.000Z";
@@ -419,13 +378,11 @@ describe("F-CLIN-004 / the database is authoritative for reviewed_at", () => {
         where id = $1`,
       [id, A.practitionerId, forged],
     );
-
     const row = await readRow(id);
     const stamped = (row.reviewed_at as Date).getTime();
     expect(stamped).not.toBe(new Date(forged).getTime());
     expect(stamped).toBeLessThan(new Date("2090-01-01T00:00:00Z").getTime());
   });
-
   it("12b. the stamped reviewed_at is never earlier than the submission it reviews", async () => {
     const submittedAt = new Date(Date.now() - 60_000).toISOString();
     const id = await seedIntake(A, { submitted_at: submittedAt });
@@ -442,14 +399,12 @@ describe("F-CLIN-004 / the database is authoritative for reviewed_at", () => {
     );
   });
 });
-
 describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
   it("13. a second review may not rewrite attribution", async () => {
     const id = await seedIntake(A);
     await reviewIt(A, id);
     const stamped = await readRow(id);
     const other = await seedMember(A, "rewriter");
-
     await expect(
       userQuery(
         other.userId,
@@ -459,12 +414,10 @@ describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
         [id, other.practitionerId],
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-
     const after = await readRow(id);
     expect(after.reviewed_at).toEqual(stamped.reviewed_at);
     expect(after.reviewed_by).toBe(stamped.reviewed_by);
   });
-
   it("14. reviewed -> in_progress is REJECTED", async () => {
     const id = await seedIntake(A);
     await reviewIt(A, id);
@@ -477,12 +430,10 @@ describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect((await readRow(id)).status).toBe("reviewed");
   });
-
   it("14b. 0162 HARDENING — reviewed -> submitted is REJECTED (closes two-step attribution laundering)", async () => {
     const id = await seedIntake(A);
     await reviewIt(A, id);
     const stamped = await readRow(id);
-
     await expect(
       userQuery(
         A.userId,
@@ -490,16 +441,13 @@ describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
         [id],
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-
     const after = await readRow(id);
     expect(after.status).toBe("reviewed");
     expect(after.reviewed_by).toBe(stamped.reviewed_by);
     expect(after.reviewed_at).toEqual(stamped.reviewed_at);
   });
-
   it("14c. 0162 HARDENING — an authenticated member cannot forge the CLIENT'S SUBMISSION", async () => {
     const id = await seedIntake(A, { status: "in_progress", submitted_at: null });
-
     await expect(
       userQuery(
         A.userId,
@@ -509,15 +457,12 @@ describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
         [id],
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-
     const row = await readRow(id);
     expect(row.status).toBe("in_progress");
     expect(row.submitted_at).toBeNull();
   });
-
   it("14d. the two-step in_progress -> submitted -> reviewed bypass is CLOSED end to end", async () => {
     const id = await seedIntake(A, { status: "in_progress", submitted_at: null });
-
     await expect(
       userQuery(
         A.userId,
@@ -527,7 +472,6 @@ describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
         [id],
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-
     await expect(
       userQuery(
         A.userId,
@@ -537,14 +481,12 @@ describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
         [id, A.practitionerId],
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-
     const row = await readRow(id);
     expect(row.status).toBe("in_progress");
     expect(row.submitted_at).toBeNull();
     expect(row.reviewed_at).toBeNull();
     expect(row.reviewed_by).toBeNull();
   });
-
   it("15. submitted -> in_progress is REJECTED", async () => {
     const id = await seedIntake(A);
     await expect(
@@ -556,7 +498,6 @@ describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect((await readRow(id)).status).toBe("submitted");
   });
-
   it("15b. 0162 HARDENING — review metadata cannot be attached to a non-reviewed row", async () => {
     const draft = await seedIntake(A, { status: "in_progress", submitted_at: null });
     await expect(
@@ -571,7 +512,6 @@ describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
     const row = await readRow(draft);
     expect(row.reviewed_at).toBeNull();
     expect(row.reviewed_by).toBeNull();
-
     const submitted = await seedIntake(A);
     await expect(
       userQuery(
@@ -582,7 +522,6 @@ describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect((await readRow(submitted)).reviewed_by).toBeNull();
   });
-
   it("16. mutating a SUBMITTED row's answers is REJECTED", async () => {
     const id = await seedIntake(A);
     await expect(
@@ -594,7 +533,6 @@ describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect((await readRow(id)).responses).toEqual({ q: "placeholder" });
   });
-
   it("17. mutating a REVIEWED row's answers is REJECTED", async () => {
     const id = await seedIntake(A);
     await reviewIt(A, id);
@@ -607,7 +545,6 @@ describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect((await readRow(id)).responses).toEqual({ q: "placeholder" });
   });
-
   it("18. mutating submitted_at after submission is REJECTED", async () => {
     const id = await seedIntake(A);
     const original = (await readRow(id)).submitted_at;
@@ -620,7 +557,6 @@ describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect((await readRow(id)).submitted_at).toEqual(original);
   });
-
   it("18b. the reviewing statement may not also rewrite submitted_at", async () => {
     const id = await seedIntake(A);
     await expect(
@@ -636,7 +572,6 @@ describe("F-CLIN-004 / terminal immutability preserved and hardened", () => {
     expect((await readRow(id)).status).toBe("submitted");
   });
 });
-
 describe("F-CLIN-004 / legitimate edits are unaffected", () => {
   it("19. practitioner_notes may be edited on a SUBMITTED row", async () => {
     const id = await seedIntake(A);
@@ -648,7 +583,6 @@ describe("F-CLIN-004 / legitimate edits are unaffected", () => {
     expect(res.rowCount).toBe(1);
     expect((await readRow(id)).practitioner_notes).toBe("note-s");
   });
-
   it("20. practitioner_notes may be edited on a REVIEWED row, without disturbing attribution", async () => {
     const id = await seedIntake(A);
     await reviewIt(A, id);
@@ -664,7 +598,6 @@ describe("F-CLIN-004 / legitimate edits are unaffected", () => {
     expect(after.reviewed_at).toEqual(stamped.reviewed_at);
     expect(after.reviewed_by).toBe(stamped.reviewed_by);
   });
-
   it("21a. additive0243 permits the legacy authenticated response save before248", async () => {
     const id = await seedIntake(A, { status: "in_progress", submitted_at: null });
     await adminTx(async q => {
@@ -689,7 +622,6 @@ describe("F-CLIN-004 / legitimate edits are unaffected", () => {
     });
     expect((await readRow(id)).responses).toEqual({ q: "placeholder" });
   });
-
   it("21. final248 refuses blind response replacement and allows the scoped CAS save", async () => {
     const id = await seedIntake(A, { status: "in_progress", submitted_at: null });
     const before = await readRow(id);
@@ -705,7 +637,6 @@ describe("F-CLIN-004 / legitimate edits are unaffected", () => {
     expect((await adminQuery("select current_step,revision::text from public.client_intake_forms where id=$1", [id])).rows[0])
       .toEqual({ current_step: 2, revision: "1" });
   });
-
   it("21b. the actual SERVICE-ROLE CAS client submission path still works", async () => {
     const id = await seedIntake(A, { status: "in_progress", submitted_at: null });
     const submitted = await adminTx(async q => {
@@ -720,7 +651,6 @@ describe("F-CLIN-004 / legitimate edits are unaffected", () => {
     expect(row.submitted_at).not.toBeNull();
   });
 });
-
 describe("F-CLIN-004 / tenancy and caller class", () => {
   it("22. a wrong-studio authenticated member cannot review another studio's intake", async () => {
     const id = await seedIntake(A);
@@ -731,7 +661,6 @@ describe("F-CLIN-004 / tenancy and caller class", () => {
         where id = $1 returning id`,
       [id, B.practitionerId],
     ).catch((e: { code?: string }) => e);
-
     expect(
       typeof (res as { rowCount?: number }).rowCount,
       "cross-studio update must return a result (RLS filters), not raise",
@@ -741,7 +670,6 @@ describe("F-CLIN-004 / tenancy and caller class", () => {
     expect(row.status).toBe("submitted");
     expect(row.reviewed_by).toBeNull();
   });
-
   it("23. an ANONYMOUS direct update is refused", async () => {
     const id = await seedIntake(A);
     const client = new PgClient({ connectionString: resolveLocalDbUrl() });
@@ -765,19 +693,16 @@ describe("F-CLIN-004 / tenancy and caller class", () => {
     } finally {
       await client.end();
     }
-
     if (outcome.kind === "error") {
       expect(outcome.code, "anon must be refused by privilege/RLS, not a harness error")
         .toMatch(/^(42501|23514)$/);
     } else {
       expect(outcome.n).toBe(0);
     }
-
     const row = await readRow(id);
     expect(row.status).toBe("submitted");
     expect(row.reviewed_by).toBeNull();
   });
-
   it("24. SERVICE-ROLE review transitions are REJECTED (explicit 0162 decision)", async () => {
     const id = await seedIntake(A);
     await expect(
@@ -788,13 +713,11 @@ describe("F-CLIN-004 / tenancy and caller class", () => {
         [id, A.practitionerId],
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-
     const row = await readRow(id);
     expect(row.status).toBe("submitted");
     expect(row.reviewed_at).toBeNull();
     expect(row.reviewed_by).toBeNull();
   });
-
   it("24b. service role retains its other trusted intake writes", async () => {
     const id = await seedIntake(A);
     const res = await adminQuery(
@@ -809,12 +732,10 @@ describe("F-CLIN-004 / tenancy and caller class", () => {
     expect((await readRow(id)).practitioner_notes).toBe("admin note");
   });
 });
-
 describe("F-CLIN-004 / deployed PR #497 application compatibility", () => {
   it("25. the exact statement markIntakeReviewedAction issues succeeds", async () => {
     const id = await seedIntake(A);
     const appSentReviewedAt = new Date(Date.now() - 3_600_000).toISOString();
-
     const res = await userQuery(A.userId, APP_REVIEW_SQL, [
       id,
       appSentReviewedAt,
@@ -823,10 +744,8 @@ describe("F-CLIN-004 / deployed PR #497 application compatibility", () => {
       A.studioId,
       A.clientId,
     ]);
-
     expect(res.rowCount).toBe(1);
     expect(res.rows[0].client_id).toBe(A.clientId);
-
     const row = await readRow(id);
     expect(row.status).toBe("reviewed");
     expect(row.reviewed_by).toBe(A.practitionerId);
@@ -838,7 +757,6 @@ describe("F-CLIN-004 / deployed PR #497 application compatibility", () => {
       new Date(appSentReviewedAt).getTime(),
     );
   });
-
   it("25b. the application statement is still refused for an in_progress intake", async () => {
     const id = await seedIntake(A, { status: "in_progress", submitted_at: null });
     const res = await userQuery(A.userId, APP_REVIEW_SQL, [
@@ -854,7 +772,6 @@ describe("F-CLIN-004 / deployed PR #497 application compatibility", () => {
     expect(row.status).toBe("in_progress");
     expect(row.reviewed_by).toBeNull();
   });
-
   it("25c. the application's notes-only statement still succeeds in every status", async () => {
     for (const status of ["in_progress", "submitted"] as const) {
       const id = await seedIntake(A, {
@@ -871,7 +788,6 @@ describe("F-CLIN-004 / deployed PR #497 application compatibility", () => {
       );
       expect(res.rowCount, status).toBe(1);
     }
-
     const reviewed = await seedIntake(A);
     await reviewIt(A, reviewed);
     const res = await userQuery(
@@ -885,12 +801,10 @@ describe("F-CLIN-004 / deployed PR #497 application compatibility", () => {
     expect(res.rowCount).toBe(1);
   });
 });
-
 describe("F-CLIN-004 / RESIDUAL: the INSERT path is CLOSED by 0163", () => {
   it("an authenticated member can NO LONGER INSERT a row already 'reviewed' with a forged reviewed_at", async () => {
     const forgedId = randomUUID();
     const forgedAt = "2001-01-01T00:00:00.000Z";
-
     let code: string | undefined;
     try {
       await userQuery(
@@ -904,16 +818,13 @@ describe("F-CLIN-004 / RESIDUAL: the INSERT path is CLOSED by 0163", () => {
     } catch (error) {
       code = (error as { code?: string }).code;
     }
-
     expect(code, "the forged already-reviewed INSERT must be refused").toBe("42501");
-
     const still = await adminQuery(
       `select id from public.client_intake_forms where id = $1`,
       [forgedId],
     );
     expect(still.rowCount, "no forged row may exist").toBe(0);
   });
-
   it("a plain authenticated INSERT is refused too — the capability is gone, not merely constrained", async () => {
     let code: string | undefined;
     try {
@@ -927,7 +838,6 @@ describe("F-CLIN-004 / RESIDUAL: the INSERT path is CLOSED by 0163", () => {
     }
     expect(code).toBe("42501");
   });
-
   it("0162 still binds a service-role-created row: it cannot be UPDATED into a new review", async () => {
     const forgedId = randomUUID();
     await adminQuery(
@@ -936,7 +846,6 @@ describe("F-CLIN-004 / RESIDUAL: the INSERT path is CLOSED by 0163", () => {
        values ($1, $2, $3, 'reviewed', '{"q":"placeholder"}'::jsonb, null, now(), $4)`,
       [forgedId, A.studioId, A.clientId, A.practitionerId],
     );
-
     await expect(
       userQuery(
         A.userId,
@@ -944,7 +853,6 @@ describe("F-CLIN-004 / RESIDUAL: the INSERT path is CLOSED by 0163", () => {
         [forgedId],
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-
     const other = await seedMember(A, "forgedrewriter");
     await expect(
       userQuery(
@@ -953,22 +861,18 @@ describe("F-CLIN-004 / RESIDUAL: the INSERT path is CLOSED by 0163", () => {
         [forgedId, other.practitionerId],
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-
     await adminQuery(`delete from public.client_intake_forms where id = $1`, [forgedId]);
   });
 });
-
 describe("F-CLIN-004 / concurrency: exactly one transition", () => {
   it("two genuinely concurrent submitted -> reviewed updates yield ONE transition", async () => {
     const id = await seedIntake(A);
     const racer = await seedMember(A, "racer");
-
     const url = resolveLocalDbUrl();
     const c1 = new PgClient({ connectionString: url });
     const c2 = new PgClient({ connectionString: url });
     await c1.connect();
     await c2.connect();
-
     async function begin(c: PgClient, userId: string) {
       await c.query("begin");
       await c.query("set local role authenticated");
@@ -976,22 +880,18 @@ describe("F-CLIN-004 / concurrency: exactly one transition", () => {
         JSON.stringify({ sub: userId, role: "authenticated" }),
       ]);
     }
-
     const reviewSql = `
       update public.client_intake_forms
          set status = 'reviewed', reviewed_at = now(), reviewed_by = $2
        where id = $1 and status = 'submitted'
       returning id`;
-
     let rows1 = -1;
     let outcome2: { rows: number; err?: string };
     try {
       await begin(c1, A.userId);
       await begin(c2, racer.userId);
-
       const r1 = await c1.query(reviewSql, [id, A.practitionerId]);
       rows1 = r1.rowCount ?? 0;
-
       const p2 = c2
         .query(reviewSql, [id, racer.practitionerId])
         .then((r) => ({ rows: r.rowCount ?? 0 }))
@@ -999,7 +899,6 @@ describe("F-CLIN-004 / concurrency: exactly one transition", () => {
           rows: 0,
           err: String(e.message ?? e),
         }));
-
       await c1.query("commit");
       outcome2 = await p2;
       await c2.query("commit").catch(() => undefined);
@@ -1007,23 +906,19 @@ describe("F-CLIN-004 / concurrency: exactly one transition", () => {
       await c1.end().catch(() => undefined);
       await c2.end().catch(() => undefined);
     }
-
     expect(rows1).toBe(1);
     expect(outcome2.rows).toBe(0);
-
     const row = await readRow(id);
     expect(row.status).toBe("reviewed");
     expect(row.reviewed_by).toBe(A.practitionerId);
     expect(row.reviewed_by).not.toBe(racer.practitionerId);
     expect(row.reviewed_at).not.toBeNull();
   });
-
   it("the loser cannot rewrite attribution afterwards", async () => {
     const id = await seedIntake(A);
     const loser = await seedMember(A, "loser");
     await reviewIt(A, id);
     const stamped = await readRow(id);
-
     await expect(
       userQuery(
         loser.userId,
@@ -1033,7 +928,6 @@ describe("F-CLIN-004 / concurrency: exactly one transition", () => {
         [id, loser.practitionerId],
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-
     const after = await readRow(id);
     expect(after.reviewed_at).toEqual(stamped.reviewed_at);
     expect(after.reviewed_by).toBe(stamped.reviewed_by);

@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
 function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 }
-
 const MIGRATION = read("supabase/migrations/0114_entry_soft_delete.sql");
 const SESSION_ACTIONS = read(
   "app/(app)/clients/[id]/sessions/[sessionId]/actions.ts",
@@ -25,7 +23,6 @@ const SESSION_PAGE = read(
 );
 const REMOVE_BTN = read("components/remove-pass-button.tsx");
 const TYPES = read("lib/types/database.ts");
-
 describe("0114 migration: additive soft-delete columns on both pass tables", () => {
   it("adds deleted_at/deleted_by/delete_reason to electrolysis_entries and laser_entries", () => {
     for (const tbl of ["electrolysis_entries", "laser_entries"]) {
@@ -37,7 +34,6 @@ describe("0114 migration: additive soft-delete columns on both pass tables", () 
       expect(chunk).toMatch(/add column if not exists delete_reason text/);
     }
   });
-
   it("adds active partial indexes and is non-destructive (no backfill / no RLS change)", () => {
     expect(MIGRATION).toMatch(/electrolysis_entries_active_idx[\s\S]*where deleted_at is null/);
     expect(MIGRATION).toMatch(/laser_entries_active_idx[\s\S]*where deleted_at is null/);
@@ -47,7 +43,6 @@ describe("0114 migration: additive soft-delete columns on both pass tables", () 
     expect(MIGRATION).not.toMatch(/enable row level security/i);
   });
 });
-
 describe("server actions: audited soft-delete, no hard delete", () => {
   it("removes a pass via UPDATE of deleted_at/deleted_by/delete_reason (not DELETE)", () => {
     expect(SESSION_ACTIONS_CODE).toMatch(/deleted_at: new Date\(\)\.toISOString\(\)/);
@@ -60,7 +55,6 @@ describe("server actions: audited soft-delete, no hard delete", () => {
       /from\("laser_entries"\)[\s\S]{0,80}\.delete\(\)/,
     );
   });
-
   it("guards active-only (no double-void) + active practitioner + session ownership + rejects already-removed", () => {
     expect(SESSION_ACTIONS_CODE).toMatch(/\.is\("deleted_at", null\)/);
     expect(SESSION_ACTIONS_CODE).toMatch(/practitioner\.active/);
@@ -69,7 +63,6 @@ describe("server actions: audited soft-delete, no hard delete", () => {
     expect(SESSION_ACTIONS_CODE).toMatch(/\.eq\("id", id\)/);
     expect(SESSION_ACTIONS_CODE).toMatch(/\.eq\("session_id", sessionId\)/);
   });
-
   it("the authorization sequence runs BEFORE the service-role client is built", () => {
     const fn = SESSION_ACTIONS_CODE.slice(
       SESSION_ACTIONS_CODE.indexOf("async function softDeleteEntry("),
@@ -84,7 +77,6 @@ describe("server actions: audited soft-delete, no hard delete", () => {
     expect(actorAt, "actor resolution must precede service-role").toBeLessThan(adminAt);
     expect(lineageAt, "lineage assertion must precede service-role").toBeLessThan(adminAt);
   });
-
   it("deleted_by comes from the server-resolved practitioner, never from the form", () => {
     expect(SESSION_ACTIONS_CODE).toMatch(/deleted_by: practitioner\.id/);
     const fn = SESSION_ACTIONS_CODE.slice(
@@ -94,7 +86,6 @@ describe("server actions: audited soft-delete, no hard delete", () => {
     const reads = [...body.matchAll(/formData\.get\("([a-z_]+)"\)/g)].map((m) => m[1]);
     expect(new Set(reads)).toEqual(new Set(["id", "session_id", "client_id", "reason"]));
   });
-
   it("requires exactly one changed row and keeps raw DB errors out of the response", () => {
     expect(SESSION_ACTIONS_CODE).toMatch(/data\.length !== 1/);
     expect(SESSION_ACTIONS_CODE).not.toMatch(/Failed to remove pass: \$\{error\.message\}/);
@@ -106,7 +97,6 @@ describe("server actions: audited soft-delete, no hard delete", () => {
     expect(logBlock).not.toMatch(/error\.message/);
     expect(logBlock).not.toMatch(/reason|comments|observation|area\b/);
   });
-
   it("both delete-entry actions route through the soft-delete helper", () => {
     expect(SESSION_ACTIONS_CODE).toMatch(
       /deleteElectrolysisEntryAction[\s\S]{0,120}softDeleteEntry\("electrolysis_entries"/,
@@ -116,7 +106,6 @@ describe("server actions: audited soft-delete, no hard delete", () => {
     );
   });
 });
-
 describe("read paths exclude voided passes (not counted as active anywhere)", () => {
   it("client + session loaders strip soft-deleted entries", () => {
     expect(QUERIES).toMatch(/function stripDeletedEntries/);
@@ -124,7 +113,6 @@ describe("read paths exclude voided passes (not counted as active anywhere)", ()
     expect(QUERIES).toMatch(/\.map\(\s*stripDeletedEntries/);
     expect(QUERIES).toMatch(/stripDeletedEntries\(data as SessionWithEntries\)/);
   });
-
   it("block-level + count + recent-entry loaders exclude voided passes", () => {
     expect(QUERIES).toMatch(
       /from\("electrolysis_entries"\)[\s\S]{0,120}\.is\("deleted_at", null\)/,
@@ -133,14 +121,12 @@ describe("read paths exclude voided passes (not counted as active anywhere)", ()
     expect(QUERIES).toMatch(/if \(e\.deleted_at\) continue/);
     expect(QUERIES).toMatch(/\.filter\(\(e\) => !e\.deleted_at\)/);
   });
-
   it("Treatment Intelligence + dashboard preview do not count voided-pass hairs", () => {
     expect(CLIENT_PAGE).toMatch(/electrolysis_entries\(hairs_treated, observation_chips, deleted_at\)/);
     expect(CLIENT_PAGE).toMatch(/\.filter\(\(e\) => !e\.deleted_at\)/);
     expect(PREVIEWS).toMatch(/electrolysis_entries\(hairs_treated, deleted_at\), laser_entries\(id, deleted_at\)/);
     expect(PREVIEWS).toMatch(/\.filter\(\s*\(e\) => !e\.deleted_at/);
   });
-
   it("entry types carry the soft-delete triad", () => {
     const el = TYPES.slice(TYPES.indexOf("export type ElectrolysisEntry"));
     expect(el.slice(0, el.indexOf("};"))).toMatch(/deleted_at: string \| null/);
@@ -148,7 +134,6 @@ describe("read paths exclude voided passes (not counted as active anywhere)", ()
     expect(la.slice(0, la.indexOf("};"))).toMatch(/deleted_at: string \| null/);
   });
 });
-
 describe("UI: Remove pass with confirmation, no bare-✕ hard delete", () => {
   it("RemovePassButton shows the exact retrospective confirmation copy + optional reason", () => {
     expect(REMOVE_BTN).toMatch(
@@ -157,7 +142,6 @@ describe("UI: Remove pass with confirmation, no bare-✕ hard delete", () => {
     expect(REMOVE_BTN).toMatch(/name="reason"/);
     expect(REMOVE_BTN).toMatch(/Reason \(optional\)/);
   });
-
   it("both charting surfaces use RemovePassButton and drop the old ✕ delete form", () => {
     expect(BLOCKS_VIEW).toMatch(/<RemovePassButton/);
     expect(SESSION_PAGE).toMatch(/<RemovePassButton/);
@@ -167,7 +151,6 @@ describe("UI: Remove pass with confirmation, no bare-✕ hard delete", () => {
     expect(SESSION_PAGE).not.toMatch(/>✕</);
   });
 });
-
 describe("no unrelated behavior touched", () => {
   it("no photos deleted + no payment/email/SMS in the changed action file", () => {
     expect(SESSION_ACTIONS_CODE).not.toMatch(/treatment_images|storage|\.remove\(/);

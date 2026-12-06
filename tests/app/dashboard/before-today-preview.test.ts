@@ -3,16 +3,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { compactBeforeToday } from "@/lib/dashboard/before-today-previews";
 import type { BeforeToday } from "@/lib/sessions/before-today";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const PAGE = read("app/(app)/dashboard/page.tsx");
 const PREVIEWS = read("lib/dashboard/before-today-previews.ts");
 const SNAPSHOT = read("app/(app)/dashboard/practice-snapshot.tsx");
 const OVERVIEW = read("app/(app)/clients/[id]/page.tsx");
-
 function briefing(over: Partial<BeforeToday> = {}): BeforeToday {
   return {
     unavailable: false,
@@ -47,7 +44,6 @@ function briefing(over: Partial<BeforeToday> = {}): BeforeToday {
     ...over,
   };
 }
-
 describe("compactBeforeToday", () => {
   it("no charted history collapses to the compact empty state", () => {
     const p = compactBeforeToday(
@@ -56,7 +52,6 @@ describe("compactBeforeToday", () => {
     expect(p.hasHistory).toBe(false);
     expect(p.rememberLine).toBeNull();
   });
-
   it("Watch wins over Plan for the single Remember line", () => {
     expect(compactBeforeToday(briefing()).rememberLine).toBe(
       "start lower next time",
@@ -82,7 +77,6 @@ describe("compactBeforeToday", () => {
     );
     expect(none.rememberLine).toBeNull();
   });
-
   it("records line summarizes (count, not checklist) and agrees with the full card", () => {
     expect(compactBeforeToday(briefing()).recordsLine).toBe(
       "Records look complete.",
@@ -94,7 +88,6 @@ describe("compactBeforeToday", () => {
       compactBeforeToday(briefing({ reminders: ["a", "b"] })).recordsLine,
     ).toBe("Records: 2 reminders");
   });
-
   it("setup line passes through; null means Not recorded at render time", () => {
     expect(compactBeforeToday(briefing()).setupLine).toBe(
       "27.12 MHz · Ballet F3 · Thermolysis",
@@ -104,7 +97,6 @@ describe("compactBeforeToday", () => {
     ).toBeNull();
   });
 });
-
 describe("placement + reuse", () => {
   it("each Today roster row renders the compact preview", () => {
     expect(PAGE).toMatch(/beforeTodayPreviews\.get\(appt\.id\)/);
@@ -115,12 +107,10 @@ describe("placement + reuse", () => {
     expect(PAGE).toContain("New client · No charted history yet");
     expect(PAGE).toContain("No appointments today.");
   });
-
   it("preview is NOT in the snapshot metric cards; full card stays on the Overview", () => {
     expect(SNAPSHOT).not.toMatch(/BeforeToday|Remember:/);
     expect(OVERVIEW).toMatch(/<BeforeTodayCard/);
   });
-
   it("the preview reuses the exact PR #211 pipeline (no duplicated rules)", () => {
     for (const fn of [
       "pickLastTreatment",
@@ -133,7 +123,6 @@ describe("placement + reuse", () => {
       expect(PREVIEWS).toMatch(new RegExp(fn));
     }
   });
-
   it("batched: four bounded reads for the roster, never per-appointment", () => {
     expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(4);
     expect(PREVIEWS).toMatch(/\.in\("client_id", ids\)/);
@@ -145,7 +134,6 @@ describe("placement + reuse", () => {
     );
   });
 });
-
 describe("safety", () => {
   it("read-only and no unsafe wording", () => {
     expect(PREVIEWS).not.toMatch(/\.insert\(|\.update\(|\.delete\(/);

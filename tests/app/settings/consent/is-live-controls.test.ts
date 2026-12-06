@@ -1,25 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const EDITOR_PATH = path.resolve(
   __dirname,
   "../../../../app/(app)/settings/consent/ConsentTemplatesEditor.tsx",
 );
 const EDITOR = readFileSync(EDITOR_PATH, "utf8");
-
 const ACTIONS_PATH = path.resolve(
   __dirname,
   "../../../../app/(app)/settings/consent/actions.ts",
 );
 const ACTIONS = readFileSync(ACTIONS_PATH, "utf8");
-
 const PAGE_PATH = path.resolve(
   __dirname,
   "../../../../app/(app)/settings/consent/page.tsx",
 );
 const PAGE = readFileSync(PAGE_PATH, "utf8");
-
 describe("Settings -> Consent: new templates default to draft + not live", () => {
   it("createConsentTemplateAction inserts status='draft' and is_live=false", () => {
     const fn =
@@ -29,75 +25,62 @@ describe("Settings -> Consent: new templates default to draft + not live", () =>
     expect(fn).toMatch(/status: "draft"/);
     expect(fn).toMatch(/is_live: false/);
   });
-
   it("createConsentTemplateAction does NOT read status from the form data", () => {
     const block =
       ACTIONS.match(/export async function createConsentTemplateAction[\s\S]*?\n\}/)?.[0] ??
       "";
     expect(block).not.toMatch(/fdStr\(formData, "status"\)/);
   });
-
   it("the create form helper copy names the consequence", () => {
     expect(EDITOR).toContain(
       "New forms are saved as Draft. They are not shown to clients until",
     );
     expect(EDITOR).toContain("you mark them Active and then Live in client portal.");
   });
-
   it("the create form no longer auto-stamps status='active' on submit", () => {
     expect(EDITOR).not.toMatch(/fd\.set\("status", "active"\)/);
   });
 });
-
 describe("Settings -> Consent: per-template Live toggle", () => {
   it("the editor accepts a setLiveAction prop", () => {
     expect(EDITOR).toMatch(/setLiveAction:\s*ActionStatus/);
   });
-
   it("the editor handles the live toggle via a handleLive function", () => {
     expect(EDITOR).toMatch(/function handleLive\(/);
     expect(EDITOR).toMatch(/fd\.set\("is_live"/);
   });
-
   it("a Make live button is rendered when status='active' && !is_live", () => {
     expect(EDITOR).toMatch(
       /t\.status === "active" && !t\.is_live[\s\S]{0,500}Make live in client portal/,
     );
   });
-
   it("a Hide from portal button is rendered when is_live=true", () => {
     expect(EDITOR).toMatch(
       /t\.is_live[\s\S]{0,500}Hide from client portal/,
     );
   });
-
   it("the Live/Draft badge renders next to the status label", () => {
     expect(EDITOR).toMatch(/function LiveBadge/);
     expect(EDITOR).toMatch(/<LiveBadge isLive=\{t\.is_live\}/);
   });
 });
-
 describe("Settings -> Consent: action wire-up", () => {
   it("page.tsx imports setConsentTemplateLiveAction", () => {
     expect(PAGE).toMatch(/setConsentTemplateLiveAction/);
   });
-
   it("page.tsx passes setLiveAction to the editor", () => {
     expect(PAGE).toMatch(/setLiveAction=\{setConsentTemplateLiveAction\}/);
   });
-
   it("page.tsx mentions 'Live in client portal' in the header copy", () => {
     expect(PAGE).toContain("Live in client portal");
   });
 });
-
 describe("setConsentTemplateLiveAction (server)", () => {
   it("rejects making a non-active template live with a clear message", () => {
     expect(ACTIONS).toMatch(
       /Mark the template active first, then make it live in the client portal/,
     );
   });
-
   it("is studio-scoped and owner-only", () => {
     const fn =
       ACTIONS.match(
@@ -107,14 +90,12 @@ describe("setConsentTemplateLiveAction (server)", () => {
     expect(fn).toMatch(/practitioner\.role !== "owner"/);
   });
 });
-
 describe("setConsentTemplateStatusAction: side effect on draft/archive", () => {
   it("moving to draft or archived also writes is_live = false", () => {
     expect(ACTIONS).toMatch(
       /if \(status === "draft" \|\| status === "archived"\)[\s\S]{0,80}update\.is_live = false/,
     );
   });
-
   it("moving to active does NOT auto-flip is_live to true", () => {
     const fn =
       ACTIONS.match(

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 describe("0106 — sender stays gated (production inert without config)", () => {
   function read(rel: string): string {
     return readFileSync(path.resolve(__dirname, "../../", rel), "utf8");

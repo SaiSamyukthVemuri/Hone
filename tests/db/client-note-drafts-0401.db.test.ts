@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
-
 let a: SeededStudio;
 const SAVE = `select * from public.save_client_note_draft($1, $2, $3, $4, $5::jsonb, $6, $7, $8)`;
 const BUDGET = `select public.upsert_client_budget_context($1, 'somewhat_limited', 'n', $2)`;
-
 beforeAll(async () => {
   a = await seedStudio("nd0401-a");
   await adminQuery(`insert into public.client_note_draft_enabled_studios (studio_id) values ($1) on conflict do nothing`, [a.studioId]);
@@ -13,7 +11,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const draft = (fields: object, rev: number, generation: string) =>
   asUser(a.userId, async (q) => (await q(SAVE, [a.studioId, a.clientId, "budget", "current", JSON.stringify(fields), rev, randomUUID(), generation])).rows[0]);
 const row = async () =>
@@ -23,7 +20,6 @@ async function reset() {
   await adminQuery(`delete from public.client_note_drafts where studio_id = $1`, [a.studioId]);
   await adminQuery(`delete from public.client_budget_context where client_id = $1`, [a.clientId]);
 }
-
 describe("0401: the budget clear trigger leaves a live draft of a DIFFERENT generation alone", () => {
   it("G saves, H autosaves, a stale G Save follows: H's text survives and H is still live", async () => {
     await reset();
@@ -162,7 +158,6 @@ describe("0401: the budget clear trigger leaves a live draft of a DIFFERENT gene
     }
   });
 });
-
 const NOTE_RPC = `select public.add_client_clinical_note($1, 'consultation', $2, '{}'::text[], null, null, $3) as id`;
 const noteDraft = (fields: object, rev: number, generation: string) =>
   asUser(a.userId, async (q) => (await q(SAVE, [a.studioId, a.clientId, "consultation", "new", JSON.stringify(fields), rev, randomUUID(), generation])).rows[0]);
@@ -171,7 +166,6 @@ const noteRow = async () =>
 const noteSave = (body: string, generation: string | null) => asUser(a.userId, (q) => q(NOTE_RPC, [a.clientId, body, generation]));
 const noteCount = async () => (await adminQuery(`select count(*)::int n from public.client_clinical_notes where client_id = $1`, [a.clientId])).rows[0].n as number;
 const wipeNotes = () => adminQuery(`delete from public.client_note_drafts where studio_id = $1`, [a.studioId]);
-
 describe("0401 r2: the NOTE clear trigger ends only the draft whose generation the Save names", () => {
   it("MBwC: a Save naming NO generation (session chart / failed read) saves the note, ends no live draft, creates no tombstone", async () => {
     await wipeNotes();

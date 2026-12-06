@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
-
 class Unexpected extends Error {}
-
 const h = vi.hoisted(() => ({
   attempt: {} as Record<string, unknown>,
   rpcResult: "reconciled" as string,
@@ -11,14 +9,12 @@ const h = vi.hoisted(() => ({
   alerts: [] as Array<{ event: string; severity: string; message: string }>,
   writes: [] as string[],
 }));
-
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: async (a: { event: string; severity: string; message: string }) => {
     h.alerts.push({ event: a.event, severity: a.severity, message: a.message });
   },
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -61,13 +57,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { handlePaymentIntentSucceeded } = await import(
   "@/lib/billing/payment-webhook-reconciliation"
 );
-
 const ATTEMPT_ID = "33333333-3333-4333-8333-333333333333";
-
 function baseAttempt(status: string): Record<string, unknown> {
   return {
     id: ATTEMPT_ID,
@@ -89,7 +82,6 @@ function baseAttempt(status: string): Record<string, unknown> {
     stripe_refund_id: null,
   };
 }
-
 const EVENT = {
   id: "evt_1",
   type: "payment_intent.succeeded",
@@ -106,9 +98,7 @@ const EVENT = {
     },
   },
 } as unknown as Stripe.Event;
-
 const CTX = { studioId: "11111111-1111-4111-8111-111111111111", stripeAccountId: "acct_test_1", livemode: false };
-
 beforeEach(() => {
   h.attempt = baseAttempt("ready");
   h.rpcResult = "reconciled";
@@ -117,30 +107,23 @@ beforeEach(() => {
   h.alerts = [];
   h.writes = [];
 });
-
 describe("1 · a settlement committed first is NAMED, not reported as 'terminal'", () => {
   it("reaches the locked command even though the row reads as cancelled", async () => {
     h.attempt = baseAttempt("cancelled");
     h.rpcResult = "settled_externally_conflict";
     h.rpcStatusBefore = "cancelled";
-
     const out = await handlePaymentIntentSucceeded(EVENT, CTX);
-
     expect(h.rpcCalls).toContain("reconcile_bound_payment_event");
     expect(out.settledExternallyConflict).toBe(true);
     expect(out.localTerminalMismatch).toBeUndefined();
   });
-
   it("raises the CONFLICT alert, at critical, naming the resolution", async () => {
     h.attempt = baseAttempt("cancelled");
     h.rpcResult = "settled_externally_conflict";
-
     await handlePaymentIntentSucceeded(EVENT, CTX);
-
     const events = h.alerts.map((a) => a.event);
     expect(events).toContain("payment_intent_succeeded_settled_externally_conflict");
     expect(events).not.toContain("payment_intent_succeeded_local_terminal_mismatch");
-
     const alert = h.alerts.find(
       (a) => a.event === "payment_intent_succeeded_settled_externally_conflict",
     )!;
@@ -148,7 +131,6 @@ describe("1 · a settlement committed first is NAMED, not reported as 'terminal'
     expect(alert.message).toMatch(/paid cash|non-card settlement/i);
     expect(alert.message).toMatch(/refund|supersed/i);
   });
-
   it("writes nothing itself", async () => {
     h.attempt = baseAttempt("cancelled");
     h.rpcResult = "settled_externally_conflict";
@@ -156,21 +138,17 @@ describe("1 · a settlement committed first is NAMED, not reported as 'terminal'
     expect(h.writes).toEqual([]);
   });
 });
-
 describe("2 · another success writer winning the lock is a NO-OP, not a reconcile", () => {
   it("reports idempotent already-succeeded, never reconciledFromStatus", async () => {
     h.attempt = baseAttempt("ready");
     h.rpcResult = "already_succeeded";
     h.rpcStatusBefore = "succeeded";
-
     const out = await handlePaymentIntentSucceeded(EVENT, CTX);
-
     expect(out.alreadySucceeded).toBe(true);
     expect(out.reconciledFromStatus).toBeUndefined();
     expect(h.writes).toEqual([]);
     expect(h.alerts).toEqual([]);
   });
-
   it("the same holds when the row was read as pending_stripe", async () => {
     h.attempt = baseAttempt("pending_stripe");
     h.rpcResult = "already_succeeded";
@@ -179,7 +157,6 @@ describe("2 · another success writer winning the lock is a NO-OP, not a reconci
     expect(out.reconciledFromStatus).toBeUndefined();
   });
 });
-
 describe("3 + 4 · the ordinary reconciliations still happen", () => {
   it("ready -> succeeded reconciles", async () => {
     h.attempt = baseAttempt("ready");
@@ -190,7 +167,6 @@ describe("3 + 4 · the ordinary reconciliations still happen", () => {
     expect(out.alreadySucceeded).toBeUndefined();
     expect(h.alerts).toEqual([]);
   });
-
   it("pending_stripe -> succeeded reconciles", async () => {
     h.attempt = baseAttempt("pending_stripe");
     h.rpcResult = "reconciled";
@@ -198,7 +174,6 @@ describe("3 + 4 · the ordinary reconciliations still happen", () => {
     expect(out.reconciledFromStatus).toBe("pending_stripe");
     expect(h.alerts).toEqual([]);
   });
-
   it("reports the status the COMMAND saw under the lock, not the stale read", async () => {
     h.attempt = baseAttempt("ready");
     h.rpcResult = "reconciled";
@@ -207,7 +182,6 @@ describe("3 + 4 · the ordinary reconciliations still happen", () => {
     expect(out.reconciledFromStatus).toBe("pending_stripe");
   });
 });
-
 describe("5 · already succeeded BEFORE the initial read stays idempotent", () => {
   it("revalidates the idempotent event inside the bound command", async () => {
     h.attempt = baseAttempt("succeeded");
@@ -218,7 +192,6 @@ describe("5 · already succeeded BEFORE the initial read stays idempotent", () =
     expect(h.alerts).toEqual([]);
   });
 });
-
 describe("6 · a terminal row unrelated to any settlement keeps its behaviour", () => {
   it.each(["failed", "cancelled", "blocked"])(
     "%s still raises the terminal-mismatch alert and flips nothing",
@@ -226,14 +199,11 @@ describe("6 · a terminal row unrelated to any settlement keeps its behaviour", 
       h.attempt = baseAttempt(status);
       h.rpcResult = "terminal_mismatch";
       h.rpcStatusBefore = status;
-
       const out = await handlePaymentIntentSucceeded(EVENT, CTX);
-
       expect(h.rpcCalls).toContain("reconcile_bound_payment_event");
       expect(out.localTerminalMismatch).toBe(status);
       expect(out.reconciledFromStatus).toBeUndefined();
       expect(h.writes).toEqual([]);
-
       const alert = h.alerts.find(
         (a) => a.event === "payment_intent_succeeded_local_terminal_mismatch",
       )!;
@@ -242,7 +212,6 @@ describe("6 · a terminal row unrelated to any settlement keeps its behaviour", 
       expect(alert.message).toContain(`'${status}'`);
     },
   );
-
   it("zero-row detection still refuses to claim a reconciliation", async () => {
     h.attempt = baseAttempt("ready");
     h.rpcResult = "zero_rows";
@@ -254,7 +223,6 @@ describe("6 · a terminal row unrelated to any settlement keeps its behaviour", 
     );
   });
 });
-
 describe("the no-false-reconciliation contract, stated once", () => {
   it("reconciledFromStatus appears ONLY for an actual reconcile", async () => {
     for (const result of [

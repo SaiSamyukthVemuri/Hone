@@ -6,10 +6,8 @@ import { cleanupPaymentScenario, seedEligibleQuickCheckoutScenario, type Payment
 import { loadOverview, readSetsSeparately, readSetsShared } from "@/lib/business-analytics/server/overview-read";
 import { resolvePeriod } from "@/lib/business-analytics/period";
 import { localDateString } from "@/lib/booking/tz";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-
 const API = process.env.E2E_SUPABASE_URL ?? "http://127.0.0.1:54321";
 const LOCAL_JWT_SECRET = process.env.HONE_LOCAL_JWT_SECRET ?? "super-secret-jwt-token-with-at-least-32-characters-long";
 function jwt(claims: Record<string, unknown>): string {
@@ -20,13 +18,11 @@ function jwt(claims: Record<string, unknown>): string {
 }
 const restAs = (userId: string): SupabaseClient =>
   createClient(API, jwt({ role: "anon" }), { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${jwt({ role: "authenticated", sub: userId })}` } } });
-
 const created: string[] = [];
 let s: PaymentScenario;
 let tz: string;
 const TOTAL = 1100;
 const NOW = new Date();
-
 beforeAll(async () => {
   s = await seedEligibleQuickCheckoutScenario({ label: "overview-shared" });
   created.push(s.studioId);
@@ -53,18 +49,15 @@ beforeAll(async () => {
     [s.studioId, s.practitionerId],
   );
 }, 300_000);
-
 afterAll(async () => {
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
   await closePool();
 }, 300_000);
-
 const PERIODS: Array<[string, Record<string, string>]> = [
   ["month to date", {}],
   ["previous month", { period: "previous_month" }],
   ["year to date", { period: "year_to_date" }],
 ];
-
 describe("the Overview read through the real REST layer: shared and separate appointment reads agree", () => {
   it("the five sets are row-for-row identical, and the studio really has more than two pages", async () => {
     const client = restAs(s.practitionerUserId);
@@ -81,7 +74,6 @@ describe("the Overview read through the real REST layer: shared and separate app
     expect(rows(sh.past)).toBeGreaterThan(500);
     expect(rows(sh.future)).toBeGreaterThan(0);
   }, 120_000);
-
   for (const [label, raw] of PERIODS) {
     it(`Overview and Clients tab, ${label}: the whole output is identical`, async () => {
       const client = restAs(s.practitionerUserId);

@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const root = join(__dirname, "..", "..");
 const NAME = "0352_payment_charge_attempt_claimed_at";
 const exec = (sql: string) => sql.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");
 const DOWN = exec(readFileSync(join(root, `supabase/rollbacks/${NAME}.down.sql`), "utf8"));
-
 describe("0352: rollback", () => {
   it("rollback drops the trigger, the function and the column", () => {
     expect(DOWN).toMatch(/drop trigger if exists payment_charge_attempts_claimed_at_guard on public\.payment_charge_attempts/);

@@ -3,9 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
 vi.setConfig({ testTimeout: 120_000 });
-
 const SCRIPT = path.resolve(__dirname, "../../scripts/ci/playwright-system-deps.sh");
 const scratch: string[] = [];
 afterEach(() => {
@@ -15,9 +13,7 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
 type Mode = "ok" | "stall-then-ok" | "stall" | "stall-leak" | "fail";
-
 function setup(mode: Mode, cached: string[] = [], mirrorUrl = "http://azure.archive.ubuntu.com/ubuntu/") {
   const dir = mkdtempSync(path.join(tmpdir(), "hone-pw-deps-"));
   scratch.push(dir);
@@ -87,7 +83,6 @@ touch "${archives}/libnss3_$n.deb"`,
   };
   return { dir, lock, run };
 }
-
 describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached, bounded INSIDE sudo, retried once on a clean apt", () => {
   it("a healthy install runs once, inside sudo, keeps the mirror, and saves the .debs for the cache", () => {
     const r = setup("ok").run();
@@ -96,21 +91,18 @@ describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached
     expect(r.mirror).toContain("azure.archive.ubuntu.com");
     expect(r.cache).toEqual(["libnss3_1.deb"]);
   });
-
   it("apt is told never to upgrade a package the image already has, BEFORE the first install runs (4 mesa upgrades stalled 6 jobs on 18 Nov)", () => {
     const h = setup("ok");
     const r = h.run();
     expect(r.status, r.stderr).toBe(0);
     expect(readFileSync(path.join(h.dir, "conf-at-apt-1"), "utf8").trim()).toBe('APT::Get::Upgrade "false";');
   });
-
   it("the retry's mirror switch really switches a regional (ec2) mirror, not only azure", () => {
     const r = setup("stall-then-ok", [], "http://us-east-2.ec2.archive.ubuntu.com/ubuntu/").run();
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.calls[0]).toContain("mirror=http://us-east-2.ec2.archive.ubuntu.com/ubuntu/");
     expect(r.calls[r.calls.length - 1]).toContain("mirror=http://archive.ubuntu.com/ubuntu/");
   }, 120_000);
-
   it("the mirror rewrite is idempotent and leaves security and other hosts alone", () => {
     const h = setup("stall-then-ok", [], "http://archive.ubuntu.com/ubuntu/");
     const r = h.run();
@@ -118,14 +110,12 @@ describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached
     expect(r.mirror).toContain("http://archive.ubuntu.com/ubuntu/");
     expect(r.mirror).not.toContain("archive.archive");
   }, 120_000);
-
   it("cached .debs are put where apt looks BEFORE the install runs", () => {
     const r = setup("ok", ["libgbm1_1.deb", "libnss3_0.deb"]).run();
     expect(r.status, r.stderr).toBe(0);
     expect(r.archives).toEqual(expect.arrayContaining(["libgbm1_1.deb", "libnss3_0.deb"]));
     expect(r.stdout).toContain("restored 2 cached .deb file(s)");
   });
-
   it("a STALLED privileged apt is killed within the bound and releases its lock; dpkg is repaired; the retry runs on archive.ubuntu.com", () => {
     const r = setup("stall-then-ok").run();
     expect(r.status, r.stdout + r.stderr).toBe(0);
@@ -140,7 +130,6 @@ describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached
     expect(r.cache).toEqual(["libnss3_2.deb"]);
     expect(r.ms, "1 s limit + 1 s kill-after, not the 60 s stall").toBeLessThan(15_000);
   }, 120_000);
-
   it("a stall that outlasts the retry fails the step, bounded, and leaves nothing running", () => {
     const r = setup("stall").run();
     expect(r.status).not.toBe(0);
@@ -149,7 +138,6 @@ describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached
     expect(r.lockHeld).toBe(false);
     expect(r.ms).toBeLessThan(20_000);
   }, 120_000);
-
   it("a lock still held after the kill window FAILS LOUDLY and never retries into it", () => {
     const t = setup("stall-leak");
     const r = t.run();
@@ -159,7 +147,6 @@ describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached
     expect(r.calls.filter((c) => c.startsWith("npx")), "no retry").toHaveLength(1);
     expect(r.calls, "no dpkg repair while apt is busy").not.toContain("dpkg --configure -a");
   }, 120_000);
-
   const decoy = (where: string) => {
     mkdirSync(where, { recursive: true });
     const exe = path.join(where, "apt-get");
@@ -169,7 +156,6 @@ describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached
     child.unref();
     return child;
   };
-
   it("an apt-get belonging to ANOTHER tenant of the host does not make the stall test refuse to retry", () => {
     const foreign = mkdtempSync(path.join(tmpdir(), "hone-pw-deps-foreign-"));
     const child = decoy(foreign);
@@ -182,7 +168,6 @@ describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached
       rmSync(foreign, { recursive: true, force: true });
     }
   }, 120_000);
-
   it("CONTROL: an apt-get of THIS test that outlives the kill window still fails loudly (the scope hides only foreign processes)", () => {
     const t = setup("stall-then-ok");
     decoy(path.join(t.dir, "decoy"));
@@ -191,20 +176,17 @@ describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached
     expect(r.stdout).toContain("::error::apt is still busy 2s after the timed-out install was killed; not retrying into a held lock:");
     expect(r.calls.filter((c) => c.startsWith("npx")), "no retry").toHaveLength(1);
   }, 120_000);
-
   it("`webkit` installs WebKit's packages through the same bounded path (HON-62)", () => {
     const r = setup("ok").run(["webkit"]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.calls).toEqual(["npx playwright install-deps webkit | root=1 | mirror=http://azure.archive.ubuntu.com/ubuntu/"]);
   });
-
   it("an unknown browser fails before apt is touched", () => {
     const r = setup("ok").run(["firefox"]);
     expect(r.status).toBe(2);
     expect(r.stdout).toContain("unknown browser 'firefox'");
     expect(r.calls).toEqual([]);
   });
-
   it("a NON-timeout failure is returned as-is: no mirror switch, no retry", () => {
     const r = setup("fail").run();
     expect(r.status).toBe(2);

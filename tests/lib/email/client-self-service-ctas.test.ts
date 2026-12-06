@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Appointment, Studio } from "@/lib/types/database";
 import type { ClientSelfServiceStudioFlags } from "@/lib/booking/client-self-service-policy";
-
 const sent = vi.hoisted(
   () => [] as Array<{ to: string; subject: string; html: string; text: string; attachments?: Array<{ content: Buffer }> }>,
 );
-
 vi.mock("@/lib/email/client", () => ({
   FROM_ADDRESS: "Hone <hello@hone.care>",
   getResendTransport: () => ({
@@ -18,10 +16,8 @@ vi.mock("@/lib/email/client", () => ({
   }),
 }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
-
 const ORIGIN = "https://app.example.invalid";
 vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", ORIGIN);
-
 const {
   sendBookingConfirmationToClient,
   send24hReminderToClient,
@@ -30,9 +26,7 @@ const {
   sendNoShowFollowupToClient,
   sendPostcareToClient,
 } = await import("@/lib/email/send-appointment");
-
 type Flags = ClientSelfServiceStudioFlags;
-
 function studio(flags: Flags = {}): Studio {
   return {
     id: "00000000-0000-4000-8000-000000000047",
@@ -45,26 +39,22 @@ function studio(flags: Flags = {}): Studio {
     ...flags,
   } as unknown as Studio;
 }
-
 const APPOINTMENT = {
   id: "00000000-0000-4000-8000-0000000000a1",
   starts_at: "2031-03-04T15:00:00Z",
   ends_at: "2031-03-04T15:45:00Z",
   duration_minutes: 45,
 } as unknown as Appointment;
-
 const CANCEL = `${ORIGIN}/cancel/SYNTHETIC_TOKEN`;
 const RESCHEDULE = `${ORIGIN}/reschedule/SYNTHETIC_TOKEN`;
 const PORTAL = `${ORIGIN}/portal/login?studio=synthetic-studio`;
 const BOOK = `${ORIGIN}/book/synthetic-studio`;
 const CONTACT = "please contact Synthetic Studio directly";
-
 const ALL_OFF: Flags = {
   client_cancellation_enabled: false,
   client_reschedule_enabled: false,
   client_portal_enabled: false,
 };
-
 function confirmation(s: Studio, intakeUrl: string | null = null) {
   return sendBookingConfirmationToClient({
     appointment: APPOINTMENT,
@@ -80,7 +70,6 @@ function confirmation(s: Studio, intakeUrl: string | null = null) {
     appBaseUrl: ORIGIN,
   });
 }
-
 function reminder(kind: "24h" | "2h", s: Studio) {
   const send = kind === "24h" ? send24hReminderToClient : send2hReminderToClient;
   return send({
@@ -95,21 +84,17 @@ function reminder(kind: "24h" | "2h", s: Studio) {
     treatmentTimeLine: null,
   });
 }
-
 function last() {
   const m = sent.at(-1);
   if (!m) throw new Error("nothing was sent");
   return { ...m, both: `${m.html}\n${m.text}` };
 }
-
 function ics(m: (typeof sent)[number]): string {
   return (m.attachments ?? []).map((a) => a.content.toString("utf8")).join("\n");
 }
-
 beforeEach(() => {
   sent.length = 0;
 });
-
 describe("DEFAULT: a studio with no policy columns (today's rows) is unchanged", () => {
   it("confirmation carries Cancel, Reschedule and the portal CTA, and the invite carries Cancel", async () => {
     expect((await confirmation(studio())).ok).toBe(true);
@@ -120,7 +105,6 @@ describe("DEFAULT: a studio with no policy columns (today's rows) is unchanged",
     expect(m.both).not.toContain(CONTACT);
     expect(ics(sent[0])).toContain("Cancel:");
   });
-
   it("explicit TRUE flags render byte-for-byte the same as absent flags", async () => {
     await confirmation(studio());
     const absent = last();
@@ -131,7 +115,6 @@ describe("DEFAULT: a studio with no policy columns (today's rows) is unchanged",
     expect(explicit.html).toBe(absent.html);
     expect(explicit.text).toBe(absent.text);
   });
-
   it.each(["24h", "2h"] as const)("%s reminder carries Cancel, Reschedule and the portal CTA", async (kind) => {
     expect((await reminder(kind, studio())).ok).toBe(true);
     const m = last();
@@ -141,7 +124,6 @@ describe("DEFAULT: a studio with no policy columns (today's rows) is unchanged",
     expect(m.both).not.toContain(CONTACT);
   });
 });
-
 describe("each flag withdraws only its own CTA", () => {
   it("cancellation off: no Cancel link anywhere, Reschedule and portal stay, still delivered", async () => {
     expect((await confirmation(studio({ client_cancellation_enabled: false }))).ok).toBe(true);
@@ -152,7 +134,6 @@ describe("each flag withdraws only its own CTA", () => {
     expect(m.both).toContain(RESCHEDULE);
     expect(m.both).toContain(PORTAL);
   });
-
   it("rescheduling off: no Reschedule link, Cancel and portal stay", async () => {
     await confirmation(studio({ client_reschedule_enabled: false }));
     const m = last();
@@ -160,7 +141,6 @@ describe("each flag withdraws only its own CTA", () => {
     expect(m.both).toContain(CANCEL);
     expect(m.both).toContain(PORTAL);
   });
-
   it("portal off: no portal CTA, Cancel and Reschedule stay", async () => {
     await confirmation(studio({ client_portal_enabled: false }));
     const m = last();
@@ -170,10 +150,8 @@ describe("each flag withdraws only its own CTA", () => {
     expect(m.both).toContain(RESCHEDULE);
   });
 });
-
 describe("the selected initial policy (all three off): reminders still deliver, with no self-service CTA", () => {
   const SELF_SERVICE = /\/(cancel|reschedule|manage|portal|book)(\/|\?|\b)/;
-
   it("confirmation delivers the appointment details and says how to make a change", async () => {
     const r = await confirmation(studio(ALL_OFF));
     expect(r.ok).toBe(true);
@@ -185,7 +163,6 @@ describe("the selected initial policy (all three off): reminders still deliver, 
     expect(m.both).not.toContain("links to manage your booking");
     expect(ics(sent[0])).not.toMatch(SELF_SERVICE);
   });
-
   it.each(["24h", "2h"] as const)("%s reminder delivers with the contact line and no CTA", async (kind) => {
     const r = await reminder(kind, studio(ALL_OFF));
     expect(r.ok).toBe(true);
@@ -194,7 +171,6 @@ describe("the selected initial policy (all three off): reminders still deliver, 
     expect(m.both).toContain("Synthetic Service");
     expect(m.both).toContain(CONTACT);
   });
-
   it("postcare delivers unchanged: it never carried a self-service CTA", async () => {
     for (const s of [studio(), studio(ALL_OFF)]) {
       const r = await sendPostcareToClient({
@@ -219,7 +195,6 @@ describe("the selected initial policy (all three off): reminders still deliver, 
     expect(b.html).toBe(a.html);
     expect(b.text).toBe(a.text);
   });
-
   it("the client cancellation notice drops 'book another' only when the portal is off", async () => {
     const send = (s: Studio) =>
       sendCancellationEmail({
@@ -242,7 +217,6 @@ describe("the selected initial policy (all three off): reminders still deliver, 
     expect((await send(studio({ client_portal_enabled: false }))).ok).toBe(true);
     expect(last().both).not.toContain("/book/");
   });
-
   it("the no-show follow-up drops 'book another' only when the portal is off", async () => {
     const send = (s: Studio) =>
       sendNoShowFollowupToClient({
@@ -258,7 +232,6 @@ describe("the selected initial policy (all three off): reminders still deliver, 
     expect(last().both).not.toContain("/book/");
   });
 });
-
 describe("studio-managed appointment messages",()=>{
   it("still sends confirmation without portal, cancel or reschedule links",async()=>{
     const r=await confirmation(studio({studio_managed_appointments:true}),`${ORIGIN}/intake/standalone`);

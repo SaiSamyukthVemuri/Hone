@@ -3,16 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/finance/statement-money-read", async (orig) => {
   const real = await orig<typeof import("@/lib/finance/statement-money-read")>();
   return { ...real, readMoneyForAppointments: vi.fn(real.readMoneyForAppointments) };
 });
-
 import { NOW, studio, studioClient, synthetic } from "./helpers-synthetic-studio";
-
 const GOLDEN = path.join(__dirname, "overview-lifetime-scope.golden.json");
 type Sort = "spend" | "lifetime" | "visits" | "name";
 const CASES: Array<[string, Record<string, string>, Sort, number]> = [
@@ -30,7 +27,6 @@ const run = async (client: SupabaseClient, raw: Record<string, string>, sort: So
   const { loadOverview } = await import("@/lib/business-analytics/server/overview-read");
   return loadOverview({ role: "owner" }, studio, "cad", raw, { strict: false, clients: { sort, chip: "all", page } }, NOW, client);
 };
-
 describe("the Clients tab output is unchanged by reading the lifetime money for the period's clients only", () => {
   const data = synthetic();
   const golden: Record<string, string> = fs.existsSync(GOLDEN) ? JSON.parse(fs.readFileSync(GOLDEN, "utf8")) : {};
@@ -49,7 +45,6 @@ describe("the Clients tab output is unchanged by reading the lifetime money for 
     expect(JSON.stringify(r)).toMatch(/lifetimePaidCents":[1-9]/);
   });
 });
-
 describe("the lifetime money read asks only about the period's clients", () => {
   const data = synthetic();
   const clientOf = new Map(data.appointments.map((a) => [a.id as string, a.client_id as string]));
@@ -75,5 +70,4 @@ describe("the lifetime money read asks only about the period's clients", () => {
     expect(expected.length).toBeLessThan(everyEarlier.length / 2);
   });
 });
-
 vi.setConfig({ testTimeout: 60_000 });

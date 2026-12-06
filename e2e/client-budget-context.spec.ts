@@ -1,15 +1,12 @@
 import { test, expect } from "@playwright/test";
 import { seedE2eStudio, seedE2eClient, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.use({
   viewport: { width: 390, height: 844 },
   hasTouch: true,
   isMobile: true,
 });
-
 type BudgetRow = { budget_level: string | null; budget_notes: string };
-
 async function budgetRow(clientId: string): Promise<BudgetRow | null> {
   const rows = await sql<BudgetRow>(
     `select budget_level, budget_notes
@@ -18,35 +15,28 @@ async function budgetRow(clientId: string): Promise<BudgetRow | null> {
   );
   return rows[0] ?? null;
 }
-
 test("budget context: chips, notes, clearing and reload — on mobile", async ({
   page,
 }) => {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);
   const notes = `Saving for chin; prefers fewer, longer visits ${seed.runId}`;
-
   await test.step("owner logs in via a real magic link", async () => {
     await loginAsOwner(page, seed);
   });
-
   await test.step("A. an untouched client shows an empty Budget card on the Consultation tab", async () => {
     await page.goto(`/clients/${clientId}?tab=consultation`);
-
     const budget = page.getByRole("heading", { name: /^budget$/i });
     await expect(budget).toBeVisible({ timeout: 20_000 });
-
     await expect(
       page.getByRole("heading", { name: /consultation notes/i }),
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: /skin & hair analysis/i }),
     ).toBeVisible();
-
     await expect(
       page.getByText(/record financial preferences or limits/i),
     ).toBeVisible();
-
     for (const label of [
       "No stated limit",
       "Somewhat limited",
@@ -57,7 +47,6 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
     await expect(
       page.getByRole("button", { name: /^unlimited$/i }),
     ).toHaveCount(0);
-
     for (const label of [
       "No stated limit",
       "Somewhat limited",
@@ -69,7 +58,6 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
     }
     expect(await budgetRow(clientId)).toBeNull();
   });
-
   await test.step("M. chips meet the 44px touch target and the page does not overflow 390px", async () => {
     for (const label of [
       "No stated limit",
@@ -87,26 +75,21 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
     );
     expect(overflow).toBeLessThanOrEqual(0);
   });
-
   await test.step("D. a chip plus notes save together and land in the database", async () => {
     await page.getByRole("button", { name: "Somewhat limited" }).click();
     await expect(
       page.getByRole("button", { name: "Somewhat limited" }),
     ).toHaveAttribute("aria-pressed", "true");
-
     const box = page.getByLabel("Budget notes");
     await expect(box).toHaveValue("");
-
     await box.fill(notes);
     await page.getByRole("button", { name: /save budget/i }).click();
     await expect(page.getByText("Saved.")).toBeVisible({ timeout: 20_000 });
-
     expect(await budgetRow(clientId)).toEqual({
       budget_level: "somewhat_limited",
       budget_notes: notes,
     });
   });
-
   await test.step("saved state reloads exactly as stored", async () => {
     await page.reload();
     await expect(
@@ -114,12 +97,10 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
     ).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByLabel("Budget notes")).toHaveValue(notes);
   });
-
   await test.step("E. switching chips leaves exactly ONE selected", async () => {
     await page.getByRole("button", { name: "Severely limited" }).click();
     await page.getByRole("button", { name: /save budget/i }).click();
     await expect(page.getByText("Saved.")).toBeVisible({ timeout: 20_000 });
-
     await page.reload();
     await expect(
       page.getByRole("button", { name: "Severely limited" }),
@@ -131,17 +112,14 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
     }
     expect((await budgetRow(clientId))?.budget_level).toBe("severely_limited");
   });
-
   await test.step("F. clearing the chip leaves the notes intact", async () => {
     await page.getByRole("button", { name: /clear budget level/i }).click();
     await page.getByRole("button", { name: /save budget/i }).click();
     await expect(page.getByText("Saved.")).toBeVisible({ timeout: 20_000 });
-
     expect(await budgetRow(clientId)).toEqual({
       budget_level: null,
       budget_notes: notes,
     });
-
     await page.reload();
     await expect(page.getByLabel("Budget notes")).toHaveValue(notes);
     for (const label of [
@@ -154,19 +132,16 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
       ).toHaveAttribute("aria-pressed", "false");
     }
   });
-
   await test.step("G. clearing the notes leaves the chip intact", async () => {
     await page.getByRole("button", { name: "No stated limit" }).click();
     await page.getByLabel("Budget notes").fill("");
     await page.getByRole("button", { name: /save budget/i }).click();
     await expect(page.getByText("Saved.")).toBeVisible({ timeout: 20_000 });
-
     expect(await budgetRow(clientId)).toEqual({
       budget_level: "no_stated_limit",
       budget_notes: "",
     });
   });
-
   await test.step("the chips are reachable and operable by keyboard", async () => {
     await page.reload();
     const chip = page.getByRole("button", { name: "Severely limited" });
@@ -176,14 +151,12 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
     await expect(chip).toHaveAttribute("aria-pressed", "true");
   });
 });
-
 test("treatment plan: budget is no longer editable there, and legacy notes survive read-only", async ({
   page,
 }) => {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);
   const legacy = `Legacy: about $50 a week ${seed.runId}`;
-
   const [{ id: planId }] = await sql<{ id: string }>(
     `insert into public.treatment_plans
        (studio_id, client_id, name, budget_notes, practitioner_notes, status)
@@ -196,9 +169,7 @@ test("treatment plan: budget is no longer editable there, and legacy notes survi
       `Plan reasoning ${seed.runId}`,
     ],
   );
-
   await loginAsOwner(page, seed);
-
   await test.step("J. the legacy note renders, clearly labelled as legacy", async () => {
     await page.goto(`/clients/${clientId}?tab=treatment`);
     await expect(page.getByText(/legacy plan budget note/i)).toBeVisible({
@@ -209,7 +180,6 @@ test("treatment plan: budget is no longer editable there, and legacy notes survi
       page.getByText(/current budget lives under consultation/i),
     ).toBeVisible();
   });
-
   await test.step("I. the plan editor offers no Budget notes control", async () => {
     await page.getByRole("button", { name: "Edit plan" }).first().click();
     const practitionerBox = page.getByPlaceholder(/dense terminal hair/i);
@@ -217,7 +187,6 @@ test("treatment plan: budget is no longer editable there, and legacy notes survi
     await expect(page.getByText(/client budget notes/i)).toHaveCount(0);
     await expect(page.getByPlaceholder(/unlimited budget/i)).toHaveCount(0);
   });
-
   await test.step("K. an unrelated plan edit does NOT erase the legacy value", async () => {
     await page
       .getByPlaceholder(/dense terminal hair/i)
@@ -226,7 +195,6 @@ test("treatment plan: budget is no longer editable there, and legacy notes survi
     await expect(
       page.getByRole("button", { name: "Edit plan" }).first(),
     ).toBeVisible({ timeout: 20_000 });
-
     const [row] = await sql<{
       budget_notes: string | null;
       practitioner_notes: string | null;
@@ -238,7 +206,6 @@ test("treatment plan: budget is no longer editable there, and legacy notes survi
     expect(row.practitioner_notes).toBe(`Edited reasoning ${seed.runId}`);
     expect(row.budget_notes).toBe(legacy);
   });
-
   await test.step("the legacy value was NOT promoted to current client context", async () => {
     const rows = await sql(
       `select 1 from public.client_budget_context where client_id = $1`,

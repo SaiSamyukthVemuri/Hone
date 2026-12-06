@@ -6,11 +6,9 @@ import {
   toggleChip,
   hydrateLegacyChips,
 } from "@/lib/observation-chips";
-
 const A = OBSERVATION_CHIPS[0];
 const B = OBSERVATION_CHIPS[1];
 const C = OBSERVATION_CHIPS[2];
-
 describe("normalizeChips — safe read-side contract", () => {
   it("keeps canonical chips, canonicalizes casing, dedups, drops unknown", () => {
     expect(normalizeChips([A, B])).toEqual([A, B]);
@@ -25,7 +23,6 @@ describe("normalizeChips — safe read-side contract", () => {
     expect(normalizeChips({})).toEqual([]);
   });
 });
-
 describe("toggleChip / isChipSelected — explicit structured state", () => {
   it("selecting is idempotent (no duplicates); deselect removes", () => {
     let chips: string[] = [];
@@ -44,7 +41,6 @@ describe("toggleChip / isChipSelected — explicit structured state", () => {
     expect(toggleChip([A], "made up chip")).toEqual([A]);
   });
 });
-
 describe("hydrateLegacyChips — non-destructive per-record migration", () => {
   it("splits a legacy comments string into chips + remaining free-text", () => {
     const { chips, freeText } = hydrateLegacyChips(`${A}, ${B}, client was chatty`);

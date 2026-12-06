@@ -6,11 +6,9 @@ import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL, E2E_WEB_SERVER_ENV } from "@/e2
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "@/tests/db/helpers/harness";
 import { calendarFingerprint } from "@/lib/calendar/change-fingerprint";
 import { calendarLoadRange } from "@/lib/calendar/calendar-load-range";
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const jar = vi.hoisted(() => new Map<string, string>());
 vi.mock("next/headers", () => ({
@@ -21,7 +19,6 @@ vi.mock("next/headers", () => ({
   }),
 }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: vi.fn(async () => {}) }));
-
 type GET = typeof import("@/app/api/calendar/change-fingerprint/route").GET;
 let GET_: GET;
 let A: SeededStudio;
@@ -30,7 +27,6 @@ const users: Record<"ownerA" | "ownerB" | "noPractitioner", { email: string; pas
 const TZ = "America/Toronto";
 const DAY = "2026-11-18";
 let tz = TZ;
-
 async function createAuthUser(label: string) {
   const email = `${label}-${randomUUID().slice(0, 8)}@harness.local`;
   const password = `Pw-${randomUUID()}`;
@@ -43,7 +39,6 @@ async function createAuthUser(label: string) {
   const { id } = (await created.json()) as { id: string };
   return { id, email, password };
 }
-
 async function as(who: keyof typeof users | "anonymous") {
   jar.clear();
   if (who === "anonymous") return;
@@ -64,15 +59,12 @@ async function as(who: keyof typeof users | "anonymous") {
   await writer.auth.setSession({ access_token: s.access_token, refresh_token: s.refresh_token });
   if (jar.size === 0) throw new Error("no auth cookie was written");
 }
-
 async function probe(view = "day", anchor = DAY) {
   const res = await GET_(new NextRequest(`http://localhost/api/calendar/change-fingerprint?view=${view}&anchor=${anchor}`));
   const body = (await res.json()) as { fingerprint?: string; error?: string };
   return { status: res.status, body, cache: res.headers.get("cache-control") };
 }
-
 const at = (hhmm: string) => new Date(`${DAY}T${hhmm}:00-05:00`).toISOString();
-
 async function addAppointment(studio: SeededStudio, startsAt: string) {
   const id = randomUUID();
   const end = new Date(new Date(startsAt).getTime() + 3_600_000).toISOString();
@@ -83,7 +75,6 @@ async function addAppointment(studio: SeededStudio, startsAt: string) {
   );
   return id;
 }
-
 describe("calendar change probe on the real stack", () => {
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
@@ -100,11 +91,9 @@ describe("calendar change probe on the real stack", () => {
     users.noPractitioner = await createAuthUser("nopract");
     GET_ = (await import("@/app/api/calendar/change-fingerprint/route")).GET;
   }, 120_000);
-
   afterAll(async () => {
     await closePool();
   });
-
   it("POSITIVE CONTROL: the owner gets a fingerprint, never cached, and it is stable while nothing changes", async () => {
     await as("ownerA");
     const first = await probe();
@@ -113,7 +102,6 @@ describe("calendar change probe on the real stack", () => {
     expect(first.cache).toBe("no-store, private");
     expect((await probe()).body.fingerprint).toBe(first.body.fingerprint);
   });
-
   it("moves for each kind of change the calendar draws: insert, update (trigger), block edit, blockout", async () => {
     await as("ownerA");
     const seen = [(await probe()).body.fingerprint];
@@ -139,7 +127,6 @@ describe("calendar change probe on the real stack", () => {
     await adminQuery("delete from public.studio_timed_blocks where id = $1", [block]);
     await expectNew("block deleted");
   });
-
   it("a change outside the visible range does not move it (appointments are range-limited)", async () => {
     await as("ownerA");
     const before = (await probe()).body.fingerprint;
@@ -149,7 +136,6 @@ describe("calendar change probe on the real stack", () => {
     await addAppointment(A, new Date("2027-03-04T15:00:00Z").toISOString());
     expect((await probe("month", "2027-03-01")).body.fingerprint).not.toBe(m0);
   });
-
   it("equals the fingerprint the page computes from the same rows (same filters, same hash)", async () => {
     await as("ownerA");
     const { startUtc, endUtc } = calendarLoadRange("day", DAY, tz);
@@ -171,7 +157,6 @@ describe("calendar change probe on the real stack", () => {
     expect(got).toMatch(/^[0-9a-f]{32}$/);
     if (a.rows.length + t.rows.length + b.rows.length + o.rows.length > 0) expect(typeof expected).toBe("string");
   });
-
   it("CROSS-STUDIO: another studio's changes never move this studio's fingerprint, and each owner sees only their own", async () => {
     await as("ownerB");
     const b0 = (await probe()).body.fingerprint;
@@ -186,21 +171,18 @@ describe("calendar change probe on the real stack", () => {
     await as("ownerB");
     expect((await probe()).body.fingerprint, "B moved by its own change (control)").not.toBe(b0);
   });
-
   it("the request has no way to name another studio: extra parameters are ignored, the session decides", async () => {
     await as("ownerB");
     const plain = (await probe()).body.fingerprint;
     const res = await GET_(new NextRequest(`http://localhost/api/calendar/change-fingerprint?view=day&anchor=${DAY}&studio_id=${A.studioId}&studioId=${A.studioId}`));
     expect((await res.json()).fingerprint).toBe(plain);
   });
-
   it("ANONYMOUS: 401 and no fingerprint", async () => {
     await as("anonymous");
     const r = await probe();
     expect(r.status).toBe(401);
     expect(r.body.fingerprint).toBeUndefined();
   });
-
   it("signed in but no practitioner anywhere (how a receptionist or an uninvited account arrives): 403", async () => {
     await as("noPractitioner");
     const r = await probe();

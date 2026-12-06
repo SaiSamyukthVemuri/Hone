@@ -2,10 +2,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SERVICE_ROLE_ALLOWLIST } from "../../security/service-role-allowlist";
-
 const root = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
-
 const ACTIONS_PATH = "app/(app)/calendar/appointment-repair-actions.ts";
 const ACTIONS = read(ACTIONS_PATH);
 const PAGE = read("app/(app)/calendar/[id]/page.tsx");
@@ -13,35 +11,29 @@ const REPAIR_UI = read("app/(app)/calendar/AppointmentOutcomeRepair.tsx");
 const NOTES_UI = read("app/(app)/calendar/AppointmentNotesEditor.tsx");
 const CONTRACT = read("app/(app)/calendar/appointment-repair-contract.ts");
 const MIGRATION = read("supabase/migrations/0173_appointment_repair_commands.sql");
-
 const strip = (s: string) =>
   s
     .split("\n")
     .filter((l) => !l.trimStart().startsWith("//") && !l.trimStart().startsWith("*"))
     .join("\n");
-
 const ACTIONS_CODE = strip(ACTIONS);
-
 describe("B4 actions — the governed RPCs are the only write path", () => {
   it("calls revert_appointment_outcome and set_appointment_notes", () => {
     expect(ACTIONS_CODE).toContain('admin.rpc("revert_appointment_outcome"');
     expect(ACTIONS_CODE).toContain('admin.rpc("set_appointment_notes"');
   });
-
   it("performs NO direct appointments DML of its own", () => {
     expect(ACTIONS_CODE).not.toMatch(/\.update\(/);
     expect(ACTIONS_CODE).not.toMatch(/\.insert\(/);
     expect(ACTIONS_CODE).not.toMatch(/\.upsert\(/);
     expect(ACTIONS_CODE).not.toMatch(/\.delete\(/);
   });
-
   it("touches exactly two tables, both read-only, all via .select()", () => {
     const froms = (ACTIONS_CODE.match(/\.from\(\s*["'](\w+)["']\s*\)/g) ?? []).sort();
     expect(froms).toEqual(['.from("appointment_audit")', '.from("appointments")']);
     expect(ACTIONS_CODE).toContain('.select("created_at")');
     expect(ACTIONS_CODE).toContain('.select("status")');
   });
-
   it("a visit with a live split bill is refused BEFORE the revert command, and the loader explains it (Codex P2 on #1827)", () => {
     const revert = ACTIONS_CODE.slice(ACTIONS_CODE.indexOf("export async function revertAppointmentOutcomeAction"));
     const body = revert.slice(0, revert.indexOf("\nexport "));
@@ -65,13 +57,11 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
     const loader = ACTIONS_CODE.slice(ACTIONS_CODE.indexOf("export async function loadAppointmentRepairStateAction"));
     expect(loader.slice(0, loader.indexOf("\nexport "))).toContain("visitHasSplitMoney(");
   });
-
   it("the repair-state loader is STUDIO-SCOPED before it reads the audit baseline", () => {
     const fn = ACTIONS_CODE.slice(
       ACTIONS_CODE.indexOf("export async function loadAppointmentRepairStateAction"),
     );
     const body = fn.slice(0, fn.indexOf("\nexport "));
-
     const apptRead = body.indexOf('.from("appointments")');
     const auditRead = body.indexOf('.from("appointment_audit")');
     expect(apptRead, "the appointment read must exist").toBeGreaterThan(-1);
@@ -79,12 +69,10 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
     expect(apptRead, "the scoped appointment read must come FIRST").toBeLessThan(
       auditRead,
     );
-
     const scoped = body.slice(apptRead, auditRead);
     expect(scoped).toMatch(/\.eq\("id",\s*appointmentId\)/);
     expect(scoped).toMatch(/\.eq\("studio_id",\s*studioId\)/);
   });
-
   it("the loader derives the status from the DATABASE, never from its caller", () => {
     const sig = ACTIONS_CODE.slice(
       ACTIONS_CODE.indexOf("export async function loadAppointmentRepairStateAction"),
@@ -97,7 +85,6 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
     expect(ACTIONS_CODE).toMatch(/const status = appt\.status as RevertibleStatus/);
   });
 });
-
 describe("B4 actions — actor and studio are resolved server-side", () => {
   it("resolves both through getCurrentPractitionerWithStudio", () => {
     expect(ACTIONS_CODE).toContain("getCurrentPractitionerWithStudio");
@@ -105,7 +92,6 @@ describe("B4 actions — actor and studio are resolved server-side", () => {
       ACTIONS_CODE.match(/await getCurrentPractitionerWithStudio\(\)/g) ?? [];
     expect(calls.length).toBe(3);
   });
-
   it("passes the SERVER-derived studio id and user id to every RPC", () => {
     for (const rpc of ["revert_appointment_outcome", "set_appointment_notes"]) {
       const at = ACTIONS_CODE.indexOf(`admin.rpc("${rpc}"`);
@@ -115,7 +101,6 @@ describe("B4 actions — actor and studio are resolved server-side", () => {
       expect(call).toMatch(/p_actor_user_id:\s*actorUserId/);
     }
   });
-
   it("never accepts a studio id, practitioner id, user id or role from the browser", () => {
     const inputTypes = ACTIONS_CODE.match(/export type \w+Input = \{[^}]*\}/g) ?? [];
     expect(inputTypes.length).toBeGreaterThan(0);
@@ -123,7 +108,6 @@ describe("B4 actions — actor and studio are resolved server-side", () => {
       expect(t).not.toMatch(/studioId|practitionerId|userId|role/);
     }
   });
-
   it("sends the reason and notes RAW — SQL owns the trim", () => {
     expect(ACTIONS_CODE).toMatch(/p_reason:\s*reason\b/);
     expect(ACTIONS_CODE).toMatch(/p_notes:\s*notes\b/);
@@ -131,7 +115,6 @@ describe("B4 actions — actor and studio are resolved server-side", () => {
     expect(ACTIONS_CODE).not.toMatch(/p_notes:\s*[\w.]*\.trim\(\)/);
   });
 });
-
 describe("B4 actions — sentinels are propagated truthfully", () => {
   it("an unrecognised code is a failure, never a silent success", () => {
     const fn = ACTIONS_CODE.slice(ACTIONS_CODE.indexOf("function mapSentinel"));
@@ -140,7 +123,6 @@ describe("B4 actions — sentinels are propagated truthfully", () => {
     expect(body.trimEnd().endsWith("return { ok: false, error: GENERIC_FAILURE };"))
       .toBe(true);
   });
-
   it("every sentinel the migration can return has practitioner-facing copy", () => {
     const fnStart = MIGRATION.indexOf("function public.revert_appointment_outcome");
     const fnEnd = MIGRATION.indexOf(
@@ -162,7 +144,6 @@ describe("B4 actions — sentinels are propagated truthfully", () => {
       codes.add(`blocked_${m[1]}`);
     }
     codes.delete("ok");
-
     for (const code of codes) {
       expect(
         ACTIONS_CODE,
@@ -170,7 +151,6 @@ describe("B4 actions — sentinels are propagated truthfully", () => {
       ).toContain(`${code}:`);
     }
   });
-
   it("the notes sentinels are covered too", () => {
     const fnStart = MIGRATION.indexOf("function public.set_appointment_notes");
     const fnEnd = MIGRATION.indexOf("comment on function public.set_appointment_notes");
@@ -187,7 +167,6 @@ describe("B4 actions — sentinels are propagated truthfully", () => {
     }
   });
 });
-
 describe("B4 actions — constants agree with the migration", () => {
   it("the reason floor matches the SQL constant", () => {
     const sqlMin = MIGRATION.match(
@@ -199,7 +178,6 @@ describe("B4 actions — constants agree with the migration", () => {
     expect(sqlMin).toBeDefined();
     expect(tsMin).toBe(sqlMin);
   });
-
   it("the notes ceiling matches the SQL constant", () => {
     const sqlMax = MIGRATION.match(
       /c_max_notes\s+constant\s+integer\s*:=\s*(\d+)/,
@@ -210,7 +188,6 @@ describe("B4 actions — constants agree with the migration", () => {
     expect(sqlMax).toBeDefined();
     expect(tsMax).toBe(sqlMax);
   });
-
   it("the baseline action map matches the SQL CASE", () => {
     for (const [status, action] of [
       ["completed", "marked_complete"],
@@ -225,37 +202,31 @@ describe("B4 actions — constants agree with the migration", () => {
       );
     }
   });
-
   it("the repair window matches 72 hours", () => {
     expect(MIGRATION).toMatch(/interval\s*'72 hours'/);
     expect(CONTRACT).toMatch(/REPAIR_WINDOW_MS\s*=\s*72\s*\*\s*60\s*\*\s*60\s*\*\s*1000/);
   });
 });
-
 describe("B4 UI — mounting and gating", () => {
   it("the detail page mounts both repair surfaces", () => {
     expect(PAGE).toContain("<AppointmentOutcomeRepair");
     expect(PAGE).toContain("<AppointmentNotesEditor");
   });
-
   it("outcome repair is OWNER-gated and TERMINAL-gated on the page", () => {
     expect(PAGE).toMatch(/isOwner\s*&&\s*isTerminalOutcome/);
     expect(PAGE).toMatch(
       /repairState\s*&&\s*isTerminalOutcome\s*&&\s*\(\s*\n?\s*<AppointmentOutcomeRepair/,
     );
   });
-
   it("the repair state is resolved on the SERVER, not in the client component", () => {
     expect(PAGE).toContain("await loadAppointmentRepairStateAction(");
     expect(strip(REPAIR_UI)).not.toContain("loadAppointmentRepairStateAction");
   });
-
   it("a blocked repair explains itself instead of offering a doomed button", () => {
     const ui = strip(REPAIR_UI);
     expect(ui).toMatch(/!repairState\.repairable\s*\?/);
     expect(ui).toContain("{repairState.reason}");
   });
-
   it("the repair copy is practitioner wording, not developer wording", () => {
     const ui = REPAIR_UI;
     expect(ui).toContain("Correct appointment outcome");
@@ -263,27 +234,23 @@ describe("B4 UI — mounting and gating", () => {
     expect(ui).toContain("Restore to:");
     expect(ui).toContain("Restore appointment");
     expect(ui).toContain("This repair is recorded in the appointment audit history.");
-
     const jsxText = [...strip(ui).matchAll(/>\s*([^<>{}]+?)\s*</g)].map((m) => m[1]);
     const rendered = [...strip(ui).matchAll(/\?\s*"([^"]+)"\s*:\s*"([^"]+)"/g)].flatMap(
       (m) => [m[1], m[2]],
     );
     const visible = [...jsxText, ...rendered].join(" | ").toLowerCase();
     expect(visible.length, "no visible copy extracted").toBeGreaterThan(40);
-
     for (const forbidden of ["revert", "sentinel", "dml", "rpc", "42501", "23p01"]) {
       expect(visible, `visible copy must not say "${forbidden}"`).not.toContain(
         forbidden,
       );
     }
   });
-
   it("the notes editor is not owner-gated (any active member may correct)", () => {
     const at = PAGE.indexOf("<AppointmentNotesEditor");
     const preceding = PAGE.slice(Math.max(0, at - 400), at);
     expect(preceding).not.toMatch(/isOwner\s*&&\s*$/);
   });
-
   it("neither UI component writes to the database directly", () => {
     for (const [name, src] of [
       ["AppointmentOutcomeRepair", REPAIR_UI],
@@ -295,7 +262,6 @@ describe("B4 UI — mounting and gating", () => {
     }
   });
 });
-
 describe("B4 — service-role allowlist", () => {
   it("the repair actions file is registered with a precise scope guard", () => {
     const entry = SERVICE_ROLE_ALLOWLIST.find((e) => e.path === ACTIONS_PATH);

@@ -8,25 +8,20 @@ import { currentProse, ignoreMarkers, matchAll } from "./helpers/canonical-facts
 import { aggregatorSteps, runAggregatorSteps } from "../ci/helpers/aggregator-steps";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { NEW_PRODUCTION_BRANCH, OLD_PRODUCTION_BRANCH } from "../../scripts/lib/production-branch.mjs";
-
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
-
 const CURRENT_STATE = read("docs/production/current-state.md");
 const CAPABILITY_REGISTER = read("docs/production/capability-register.md");
 const KNOWN_LIMITATIONS = read("docs/production/known-limitations.md");
 const RELEASE_CHANGELOG = read("docs/production/release-changelog.md");
 const MIGRATION_LEDGER = read("docs/production/migration-ledger.md");
-
 const CANONICAL_RECORD = JSON.parse(read("docs/production/migration-state.json"));
-
 const DERIVED = JSON.parse(
   execFileSync("node", [path.join(ROOT, "scripts/migration-state.mjs"), "--json"], {
     encoding: "utf8",
     cwd: ROOT,
   }),
 );
-
 function git(...args: string[]): string | null {
   try {
     return execFileSync("git", args, { encoding: "utf8", cwd: ROOT, stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -34,15 +29,12 @@ function git(...args: string[]): string | null {
     return null;
   }
 }
-
 const GIT_AVAILABLE = git("rev-parse", "--git-dir") !== null;
 const SHALLOW = git("rev-parse", "--is-shallow-repository") === "true";
 const GIT_USABLE = GIT_AVAILABLE && !SHALLOW;
-
 const FRESHNESS_RAW = process.env.CANONICAL_FRESHNESS ?? "enforce";
 const FRESHNESS: "enforce" | "measure" = FRESHNESS_RAW === "measure" ? "measure" : "enforce";
 const FRESHNESS_TAG = FRESHNESS === "measure" ? " [MEASURED, non-blocking]" : "";
-
 export function gitPrerequisiteError(rule: string, available: boolean, shallow: boolean): string | null {
   if (available && !shallow) return null;
   return (
@@ -51,22 +43,18 @@ export function gitPrerequisiteError(rule: string, available: boolean, shallow: 
     "Give the job full history (actions/checkout fetch-depth: 0)."
   );
 }
-
 function requireUsableGit(rule: string): void {
   if (GIT_USABLE) return;
   const err = gitPrerequisiteError(rule, GIT_AVAILABLE, SHALLOW);
   if (err) throw new Error(err);
 }
-
 type Git = (...args: string[]) => string | null;
-
 function productionBranch(): string | null {
   return (
     currentProse(CURRENT_STATE).match(/\|\s*\*{0,2}Production branch\*{0,2}\s*\|\s*`([^`]+)`/i)?.[1] ??
     null
   );
 }
-
 export function resolveProductionRef(g: Git, branch: string | null): string | null {
   if (!branch) return null;
   const live = productionBranchAfterRename(g, branch);
@@ -75,16 +63,13 @@ export function resolveProductionRef(g: Git, branch: string | null): string | nu
     g("rev-parse", "--verify", "-q", `refs/heads/${live}^{commit}`)
   );
 }
-
 export function productionBranchAfterRename(g: Git, branch: string): string {
   if (branch !== OLD_PRODUCTION_BRANCH) return branch;
   return g("rev-parse", "--verify", "-q", `refs/remotes/origin/${NEW_PRODUCTION_BRANCH}^{commit}`)
     ? NEW_PRODUCTION_BRANCH
     : branch;
 }
-
 const RECORD_ONLY = /^docs\/production\//;
-
 export function recordOnlySince(
   g: Git,
   recorded: string,
@@ -109,7 +94,6 @@ export function recordOnlySince(
   }
   return { ok: true, commits: commits.length };
 }
-
 export async function runtimeChangedSince(g: Git, pinned: string, target: string): Promise<string[] | null> {
   const out = g("diff", "--name-only", "--no-renames", pinned, target);
   if (out === null) return null;
@@ -119,7 +103,6 @@ export async function runtimeChangedSince(g: Git, pinned: string, target: string
     .filter(Boolean)
     .filter((f) => nonShippingReason(f) === null && !classify([f]).docs_only);
 }
-
 export function freshnessOutcome(
   mode: "enforce" | "measure",
   rule: string,
@@ -132,17 +115,14 @@ export function freshnessOutcome(
   }
   return { kind: "fail", message: `${rule} (enforced): ${detail}` };
 }
-
 export function emitWorkflowCommand(line: string, write: (text: string) => void = (t) => writeSync(1, t)): void {
   write(`\n${line}\n`);
 }
-
 function freshnessVerdict(rule: string, fresh: boolean, detail: string): void {
   const out = freshnessOutcome(FRESHNESS, rule, fresh, detail);
   if (out.kind === "warn") emitWorkflowCommand(out.line);
   if (out.kind === "fail") expect.fail(out.message);
 }
-
 const NON_SHIPPING_ROOTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^tests\//, "unit, DB and migration tests: run in CI, absent from the bundle"],
   [/^e2e[a-z-]*\//, "Playwright specs and their fixtures: run against a build, never part of one"],
@@ -154,29 +134,24 @@ const NON_SHIPPING_ROOTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^openwiki\//, "OpenWiki generated docs, Claim sidecars and run metadata: never built or served"],
   [/^\.openwikiignore$/, "OpenWiki read-boundary configuration: never built or served"],
 ];
-
 function productionBuildScripts(): string[] {
   const pkg = JSON.parse(read("package.json")) as { scripts?: Record<string, string> };
   const build = pkg.scripts?.build ?? "";
   return [...build.matchAll(/\bscripts\/[\w./-]+\.(?:mjs|cjs|js|ts)\b/g)].map((m) => m[0]);
 }
 const PRODUCTION_BUILD_SCRIPTS = productionBuildScripts();
-
 function nonShippingReason(file: string): string | null {
   if (PRODUCTION_BUILD_SCRIPTS.includes(file)) return null;
   for (const [re, why] of NON_SHIPPING_ROOTS) if (re.test(file)) return why;
   return null;
 }
-
 async function loadClassifier(): Promise<(files: string[]) => { docs_only: boolean }> {
   const mod = await import(path.join(ROOT, "scripts/classify-changes.mjs"));
   return (mod as { classify: (f: string[]) => { docs_only: boolean } }).classify;
 }
-
 export const PENDING_RELEASES_DIR = "docs/production/pending-releases";
 export const MAX_COVERED_MERGES = 8;
 export const MAX_COVERED_LAG_SECONDS = 72 * 60 * 60;
-
 export type PendingReceipt = {
   pr: number;
   merge?: string;
@@ -184,12 +159,10 @@ export type PendingReceipt = {
   migrations: string[];
   release_receipt: string;
 };
-
 const RECEIPT_KEYS = new Set(["pr", "merge", "runtime", "migrations", "release_receipt"]);
 const MERGE_SUBJECT = /^Merge pull request #(\d+) from /;
 const GITHUB_COMMITTER = "GitHub <noreply@github.com>";
 const SQUASH_SUBJECT = /^(?!Revert\b).*\(#(\d+)\)\s*$/;
-
 export function parseReceipt(text: string): { ok: true; receipt: PendingReceipt } | { ok: false; reason: string } {
   let v: unknown;
   try {
@@ -214,7 +187,6 @@ export function parseReceipt(text: string): { ok: true; receipt: PendingReceipt 
   }
   return { ok: true, receipt: o as unknown as PendingReceipt };
 }
-
 async function mergeFacts(
   g: Git,
   c: string,
@@ -244,7 +216,6 @@ async function mergeFacts(
     migrations: list.filter((f) => f.startsWith("supabase/migrations/")).sort(),
   };
 }
-
 export async function receiptCoverage(
   g: Git,
   c: string,
@@ -260,7 +231,6 @@ export async function receiptCoverage(
   if (facts.parents === 1 && facts.committer !== GITHUB_COMMITTER) {
     return { ok: false, reason: `${at} is a one-parent commit whose committer is not ${GITHUB_COMMITTER}, so it is not a GitHub squash merge` };
   }
-
   let receipt: PendingReceipt | null = null;
   const named = late.filter((r) => r.merge === c);
   if (named.length > 1) return { ok: false, reason: `${at} is named by ${named.length} late receipts` };
@@ -290,7 +260,6 @@ export async function receiptCoverage(
   }
   return { ok: true, runtime: facts.runtime };
 }
-
 export async function coveredSince(
   g: Git,
   recorded: string,
@@ -314,7 +283,6 @@ export async function coveredSince(
   }
   return { ok: true, commits: commits.length, covered };
 }
-
 export async function runtimeCoveredSince(
   g: Git,
   pinned: string,
@@ -348,7 +316,6 @@ export async function runtimeCoveredSince(
   }
   return { ok: true };
 }
-
 export async function a3Decision(
   g: Git,
   pinned: string,
@@ -362,7 +329,6 @@ export async function a3Decision(
       : await runtimeCoveredSince(g, pinned, recorded, target, late);
   return { fresh: covered.ok, covered };
 }
-
 export function coveredLag(
   g: Git,
   covered: readonly string[],
@@ -381,7 +347,6 @@ export function coveredLag(
   }
   return { ok: true };
 }
-
 function loadLateReceipts(target: string | null): PendingReceipt[] {
   const texts = new Map<string, string>();
   const dir = path.join(ROOT, PENDING_RELEASES_DIR);
@@ -401,7 +366,6 @@ function loadLateReceipts(target: string | null): PendingReceipt[] {
   }
   return collectLateReceipts(texts);
 }
-
 export function collectLateReceipts(texts: ReadonlyMap<string, string>): PendingReceipt[] {
   const seen = new Set<string>();
   const out: PendingReceipt[] = [];
@@ -417,7 +381,6 @@ export function collectLateReceipts(texts: ReadonlyMap<string, string>): Pending
   }
   return out;
 }
-
 const CURRENT_MAX_PATTERNS: readonly RegExp[] = [
   /\b(?:production|hosted|repository|repo)\b[^.\n|]{0,30}\bmax(?:imum)?\b\s*(?:\bis\b|\bare\b|=|:)\s*(?:\bnow\b\s*)?\*{0,2}`?(0\d{3})\b/gi,
   /\|\s*\*{0,2}(?:Hosted|Production|Repo(?:sitory)?)[^|]{0,40}migration\s+max\*{0,2}\s*\|\s*\*{0,2}`?(0\d{3})\b/gi,
@@ -425,7 +388,6 @@ const CURRENT_MAX_PATTERNS: readonly RegExp[] = [
   /\bmax\b[^.\n]{0,40}\bare\s+both\b\s*\*{0,2}`?(0\d{3})\b/gi,
   /\bmax\b\s*=\s*(?:\w+\s+max\s*=\s*)?\*{0,2}`?(0\d{3})\b/gi,
 ];
-
 const POSITION_SUBJECT = String.raw`(?:production|hosted|repo(?:sitory)?|current\s+hosted|current\s+production)`;
 const POSITION_VERB = String.raw`(?:is|are|sits|stands|remains|rests|runs|run|has\s+reached|have\s+reached|reaches)`;
 const CURRENT_POSITION_PATTERNS: readonly RegExp[] = [
@@ -438,24 +400,19 @@ const CURRENT_POSITION_PATTERNS: readonly RegExp[] = [
     "gi",
   ),
 ];
-
 const NEXT_FREE_PATTERNS: readonly RegExp[] = [
   /\bnext\s+(?:free\s+)?migration\s+(?:number\s+)?(?:\bis\b|=|:)\s*\*{0,2}`?(0\d{3})\b/gi,
   /\bnext\s+free\s+(?:migration\s+)?number\s+(?:\bis\b|=|:)\s*\*{0,2}`?(0\d{3})\b/gi,
 ];
-
 export const findCurrentMaxAssertions = (t: string) =>
   matchAll(t, [...CURRENT_MAX_PATTERNS, ...CURRENT_POSITION_PATTERNS]);
 export const findNextFreeAssertions = (t: string) => matchAll(t, NEXT_FREE_PATTERNS);
-
 const STALE_EXERCISE_PATTERNS: readonly RegExp[] = [
   /session_copy_operations`?[^.\n]{0,40}(?:=|holds)\s*\*{0,2}`?0\s*rows/gi,
   /whole-session\s+copy\b[^.\n]{0,120}\b(?:NOT|never)\s+production[\s-]exercis/gi,
   /Production\s+exercise:\s*\*{0,2}none/gi,
 ];
-
 const BARE_UNEXERCISED = /\b(?:NOT|never)\s+production[\s-]exercised\b/gi;
-
 function wholeSessionCopyContext(doc: string): string {
   const lines = doc.split("\n");
   const out: string[] = [];
@@ -466,14 +423,11 @@ function wholeSessionCopyContext(doc: string): string {
   }
   return out.join("\n");
 }
-
 export const findStaleExerciseClaims = (t: string) => [
   ...matchAll(t, STALE_EXERCISE_PATTERNS),
   ...matchAll(wholeSessionCopyContext(t), [BARE_UNEXERCISED]),
 ];
-
 const L2_TITLE = /^##\s+L2\s+—\s+No real production whole-session copy has ever been performed.*$/m;
-
 function tenantRow(slug: string): number[] | null {
   const row = currentProse(CURRENT_STATE)
     .split("\n")
@@ -481,7 +435,6 @@ function tenantRow(slug: string): number[] | null {
   if (!row) return null;
   return [...row.matchAll(/\|\s*\*{0,2}(\d+)\*{0,2}\s*(?=\|)/g)].map((m) => Number(m[1]));
 }
-
 function allTenantTotals(): { clients: number; appointments: number } {
   const row = currentProse(CURRENT_STATE)
     .split("\n")
@@ -494,7 +447,6 @@ function allTenantTotals(): { clients: number; appointments: number } {
   ).toBeGreaterThanOrEqual(2);
   return { clients: nums[0], appointments: nums[1] };
 }
-
 export function findSyntheticAsCustomer(text: string, totals: number[]): string[] {
   const hits: string[] = [];
   for (const line of text.split("\n")) {
@@ -511,7 +463,6 @@ export function findSyntheticAsCustomer(text: string, totals: number[]): string[
   }
   return hits;
 }
-
 function ledgerCurrentBlock(): string {
   const lines = MIGRATION_LEDGER.split("\n");
   const start = lines.findIndex((l) => /^##\s+Current state\b/.test(l));
@@ -520,25 +471,21 @@ function ledgerCurrentBlock(): string {
   const offset = rest.findIndex((l) => l.startsWith("## "));
   return lines.slice(start, offset === -1 ? undefined : start + 1 + offset).join("\n");
 }
-
 const NO_CURRENT_MAX_DOCS = [
   ["docs/production/current-state.md", CURRENT_STATE],
   ["docs/production/capability-register.md", CAPABILITY_REGISTER],
   ["docs/production/known-limitations.md", KNOWN_LIMITATIONS],
 ] as const;
-
 const MIGRATION_POINTER_DOCS = [
   ...NO_CURRENT_MAX_DOCS,
   ["README.md", read("README.md")],
   ["docs/09_DATABASE_AND_RLS.md", read("docs/09_DATABASE_AND_RLS.md")],
   ["docs/10_DEPLOYMENT_AND_ENV.md", read("docs/10_DEPLOYMENT_AND_ENV.md")],
 ] as const;
-
 function changelogPreamble(): string {
   const idx = RELEASE_CHANGELOG.indexOf("\n## ");
   return idx === -1 ? RELEASE_CHANGELOG : RELEASE_CHANGELOG.slice(0, idx);
 }
-
 function declaredUnhostedVersions(declared: unknown): Set<string> {
   const out = new Set<string>();
   if (!Array.isArray(declared)) return out;
@@ -549,7 +496,6 @@ function declaredUnhostedVersions(declared: unknown): Set<string> {
   }
   return out;
 }
-
 function repoHostedShapeViolations(i: {
   repo: number; hosted: number; pending: string[]; versions: string[];
   skipped: number[]; declaredUnhosted: Set<string>;
@@ -578,7 +524,6 @@ function repoHostedShapeViolations(i: {
   if (above[above.length - 1] !== String(i.repo).padStart(4, "0")) out.push("the repo max is not the last pending entry");
   return out;
 }
-
 describe("canonical production docs: no independently hardcoded CURRENT migration state", () => {
   it("current-state, capability-register, known-limitations, README, docs/09 and docs/10 assert no current migration max", () => {
     for (const [name, doc] of MIGRATION_POINTER_DOCS) {
@@ -591,7 +536,6 @@ describe("canonical production docs: no independently hardcoded CURRENT migratio
       ).toEqual([]);
     }
   });
-
   it("none of those docs states a next-free migration number either", () => {
     for (const [name, doc] of MIGRATION_POINTER_DOCS) {
       const hits = findNextFreeAssertions(currentProse(doc));
@@ -602,7 +546,6 @@ describe("canonical production docs: no independently hardcoded CURRENT migratio
       ).toEqual([]);
     }
   });
-
   it("the release-changelog PREAMBLE presents no current migration max or head", () => {
     const preamble = currentProse(changelogPreamble());
     expect(
@@ -617,7 +560,6 @@ describe("canonical production docs: no independently hardcoded CURRENT migratio
         "current state lives in current-state.md",
     ).not.toMatch(/runtime-bearing head is\s*\*{0,2}`?[0-9a-f]{6,}/i);
   });
-
   it("HISTORICAL migration literals remain legal — this guard bans assertions, not numbers", () => {
     expect(RELEASE_CHANGELOG).toMatch(/\*\*0157\*\*/);
     expect(MIGRATION_LEDGER).toMatch(/\|\s*\*\*Hosted \(production\) migration max\*\*\s*\|\s*\*\*0165\*\*/);
@@ -627,10 +569,8 @@ describe("canonical production docs: no independently hardcoded CURRENT migratio
     ).toBeGreaterThan(5);
   });
 });
-
 describe("canonical production docs: the ledger's current block agrees with the canonical record", () => {
   const block = ledgerCurrentBlock();
-
   it("states the hosted max declared in migration-state.json", () => {
     const hosted = block.match(
       /\|\s*\*\*Hosted \(production\) migration max\*\*\s*\|\s*\*\*(\d{4})\*\*/,
@@ -643,13 +583,11 @@ describe("canonical production docs: the ledger's current block agrees with the 
         "of drift accumulated",
     ).toBe(CANONICAL_RECORD.hosted_migration_max);
   });
-
   it("states the repo max derived from filenames", () => {
     const repo = block.match(/\|\s*\*\*Repo migration max\*\*\s*\|\s*\*\*(\d{4})\*\*/);
     expect(repo, "the current block must carry a repo-max row").toBeTruthy();
     expect(repo?.[1]).toBe(DERIVED.repo_migration_max);
   });
-
   it("states the derived next free number, and never claims it", () => {
     const next = block.match(/Next free number is \*\*(\d{4})\*\*/);
     expect(next, "the current block must state the next free number").toBeTruthy();
@@ -660,11 +598,9 @@ describe("canonical production docs: the ledger's current block agrees with the 
         "mistake availability for allocation",
       ).toMatch(/not claimed/i);
   });
-
   it("the canonical record and the derived state agree about HOSTED state", () => {
     expect(DERIVED.hosted_migration_max).toBe(CANONICAL_RECORD.hosted_migration_max);
   });
-
   it("repo/hosted is either PARITY or MIGRATION-FIRST PENDING, never anything else", () => {
     expect(
       repoHostedShapeViolations({
@@ -678,11 +614,9 @@ describe("canonical production docs: the ledger's current block agrees with the 
       }),
     ).toEqual([]);
   });
-
   it("every reserved-unallocated declaration is valid (above hosted, below the repo max, no repo file)", () => {
     expect(DERIVED.invalid_reserved_declarations).toEqual([]);
   });
-
   describe("repo/hosted shape rule (pure)", () => {
     const base = {
       repo: 248, hosted: 248,
@@ -690,7 +624,6 @@ describe("canonical production docs: the ledger's current block agrees with the 
     };
     const shape = (o: Partial<Parameters<typeof repoHostedShapeViolations>[0]>) =>
       repoHostedShapeViolations({ ...base, pending: [], declaredUnhosted: new Set<string>(), ...o });
-
     it("PARITY: nothing pending, repo == hosted", () => {
       expect(shape({})).toEqual([]);
     });
@@ -727,12 +660,10 @@ describe("canonical production docs: the ledger's current block agrees with the 
       expect(shape({ repo: 249, versions: ["0248", "0249"] }).join(" ")).toMatch(/PARITY/);
     });
   });
-
   it("no UNDECLARED gap below the hosted head, and every out-of-order declaration is true", () => {
     expect(DERIVED.undeclared_gaps, "a migration number below the hosted head is missing and undeclared").toEqual([]);
     expect(DERIVED.invalid_out_of_order_declarations).toEqual([]);
   });
-
   it("the ledger's current block never claims parity while something is pending", () => {
     if (DERIVED.pending_migrations.length === 0) return;
     expect(
@@ -747,7 +678,6 @@ describe("canonical production docs: the ledger's current block agrees with the 
       expect(block, `the current block does not name pending migration ${v}`).toContain(v);
     }
   });
-
   const MUTABLE_RELATIONSHIP_CLAIMS: ReadonlyArray<{ label: string; re: RegExp }> = [
     {
       label: "asserts repo and hosted are at parity / reconcile",
@@ -771,21 +701,17 @@ describe("canonical production docs: the ledger's current block agrees with the 
       re: /\b0\d{3}\b[^.]{0,60}\bis\s+(currently\s+)?pending\b/i,
     },
   ];
-
   const flatCurrent = (doc: string) => currentProse(doc).replace(/\s+/g, " ");
-
   const NON_LEDGER_CANONICAL: ReadonlyArray<[string, string]> = [
     ["current-state.md", CURRENT_STATE],
     ["capability-register.md", CAPABILITY_REGISTER],
     ["known-limitations.md", KNOWN_LIMITATIONS],
     ["release-changelog.md (preamble)", changelogPreamble()],
   ];
-
   function relationshipClaims(text: string): string[] {
     const flat = text.replace(/\s+/g, " ");
     return MUTABLE_RELATIONSHIP_CLAIMS.filter((c) => c.re.test(flat)).map((c) => c.label);
   }
-
   it("NO canonical current prose outside the ledger copies the migration relationship", () => {
     for (const [name, doc] of NON_LEDGER_CANONICAL) {
       expect(
@@ -795,7 +721,6 @@ describe("canonical production docs: the ledger's current block agrees with the 
       ).toEqual([]);
     }
   });
-
   it("NEGATIVE CONTROL: each stale shape is caught, in EVERY document collection", () => {
     const shapes = [
       "Repo and hosted migration state are at parity, with nothing pending.",
@@ -815,7 +740,6 @@ describe("canonical production docs: the ledger's current block agrees with the 
       expect(relationshipClaims(poisoned), `${name} would not have been checked`).not.toEqual([]);
     }
   });
-
   it("operand order alone cannot defeat the equality rule", () => {
     for (const [a, b] of [
       ["Migration state: hosted == repo.", "Migration state: repo == hosted."],
@@ -826,7 +750,6 @@ describe("canonical production docs: the ledger's current block agrees with the 
       expect(relationshipClaims(b), `not caught in reversed order: ${b}`).not.toEqual([]);
     }
   });
-
   it("ordinary uses of `pending` and `parity` stay legal", () => {
     for (const benign of [
       "12 pending_invitations all-tenant, 5 of them expired.",
@@ -841,7 +764,6 @@ describe("canonical production docs: the ledger's current block agrees with the 
       expect(relationshipClaims(benign), `false positive: ${benign}`).toEqual([]);
     }
   });
-
   it("historical claims inside an auditable ignore region remain allowed", () => {
     const doc = [
       "# synthetic",
@@ -854,12 +776,10 @@ describe("canonical production docs: the ledger's current block agrees with the 
       .not.toEqual([]);
     expect(relationshipClaims(flatCurrent(doc))).toEqual([]);
   });
-
   it("the ledger keeps its authority to state the current relationship", () => {
     expect(relationshipClaims(block.replace(/\s+/g, " ")).length).toBeGreaterThan(0);
   });
 });
-
 describe("canonical production docs: whole-session copy is exercised, and L2 stays closed", () => {
   it("no CURRENT-state doc still claims whole-session copy is unexercised", () => {
     for (const [name, doc] of NO_CURRENT_MAX_DOCS) {
@@ -872,14 +792,12 @@ describe("canonical production docs: whole-session copy is exercised, and L2 sta
     }
     expect(findStaleExerciseClaims(currentProse(changelogPreamble()))).toEqual([]);
   });
-
   it("the frozen #478 changelog row KEEPS its THEN-state wording", () => {
     expect(
       RELEASE_CHANGELOG,
       "PR #478's row must still say what was true when it shipped",
     ).toMatch(/\*\*#478\*\*[\s\S]{0,200}NOT production-exercised/);
   });
-
   it("L2's heading is preserved verbatim AND marked CLOSED", () => {
     const title = KNOWN_LIMITATIONS.match(L2_TITLE)?.[0];
     expect(title, "L2's historical heading must be preserved, not deleted").toBeTruthy();
@@ -889,7 +807,6 @@ describe("canonical production docs: whole-session copy is exercised, and L2 sta
         "while it is marked CLOSED on the same line — the convention L18 and L23 already use",
     ).toMatch(/\bCLOSED\b/);
   });
-
   it("L1 stays OPEN and keeps exercise separate from acceptance", () => {
     expect(
       KNOWN_LIMITATIONS,
@@ -904,7 +821,6 @@ describe("canonical production docs: whole-session copy is exercised, and L2 sta
       "L1 must not have been quietly marked closed alongside L2",
     ).not.toMatch(/^##\s+L1\s+—[^\n]*\bCLOSED\b/m);
   });
-
   it("no canonical doc claims Chloe has accepted anything", () => {
     for (const [name, doc] of NO_CURRENT_MAX_DOCS) {
       expect(
@@ -914,10 +830,8 @@ describe("canonical production docs: whole-session copy is exercised, and L2 sta
     }
   });
 });
-
 describe("canonical production docs: synthetic rows are never customer activity", () => {
   const totals = allTenantTotals();
-
   function forbiddenCustomerFigures(): number[] {
     const out = [totals.clients, totals.appointments];
     const twin = tenantRow("the synthetic twin");
@@ -926,7 +840,6 @@ describe("canonical production docs: synthetic rows are never customer activity"
     }
     return [...new Set(out)].filter((n) => Number.isFinite(n) && n > 0);
   }
-
   it("current-state §0 classifies every tenant, naming the synthetic one", () => {
     const register = currentProse(CURRENT_STATE);
     expect(register, "the tenant register must exist").toMatch(/^##\s+0\.\s+Tenant register/m);
@@ -944,7 +857,6 @@ describe("canonical production docs: synthetic rows are never customer activity"
         "subtracting the Twin still leaves the controlled test studio",
     ).toMatch(/Non-synthetic is not the same as real-customer/i);
   });
-
   it("the stated real-customer figures are the pilot studio's row, not a subtraction", () => {
     const pilot = tenantRow("the pilot studio");
     expect(pilot, "§0 must carry a pilot studio row with numbers").toBeTruthy();
@@ -960,7 +872,6 @@ describe("canonical production docs: synthetic rows are never customer activity"
     expect(Number(rule?.[1]), "customer clients must equal the pilot studio row").toBe(clients);
     expect(Number(rule?.[2]), "customer appointments must equal the pilot studio row").toBe(appts);
   });
-
   it("no CURRENT-state doc labels an all-tenant total as customer activity", () => {
     for (const [name, doc] of NO_CURRENT_MAX_DOCS) {
       const hits = findSyntheticAsCustomer(currentProse(doc), forbiddenCustomerFigures());
@@ -972,7 +883,6 @@ describe("canonical production docs: synthetic rows are never customer activity"
       ).toEqual([]);
     }
   });
-
   it("the capability register defers tenant classification rather than restating it", () => {
     expect(
       CAPABILITY_REGISTER,
@@ -981,7 +891,6 @@ describe("canonical production docs: synthetic rows are never customer activity"
     ).toMatch(/current-state\.md\)\s*\*\*§0\*\*|§0/);
   });
 });
-
 describe("canonical production docs: WAIT-02B's durable waitlist is recorded as ACTIVATED", () => {
   function durableFlagName(): string {
     const name = read("lib/booking/new-client-waitlist.ts").match(
@@ -990,14 +899,12 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
     expect(name, "the durable-waitlist env var name must be derivable").toBeTruthy();
     return name as string;
   }
-
   const SCANNED_DOCS = [
     ...NO_CURRENT_MAX_DOCS,
     ["docs/roadmap/CANONICAL_ROADMAP.md", read("docs/roadmap/CANONICAL_ROADMAP.md")],
     ["docs/03_SECURITY_AND_PRIVACY.md", read("docs/03_SECURITY_AND_PRIVACY.md")],
     ["docs/10_DEPLOYMENT_AND_ENV.md", read("docs/10_DEPLOYMENT_AND_ENV.md")],
   ] as const;
-
   it("current-state records the durable activation as a DATED BOUND, with a non-zero row count", () => {
     const cs = currentProse(CURRENT_STATE);
     expect(
@@ -1027,7 +934,6 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
         "enforced, restated with the opposite number.",
     ).toMatch(/\b20\d\d-\d\d-\d\d\b/);
   });
-
   it("no canonical doc still calls the durable waitlist dormant, dark or zero-rowed", () => {
     const STALE: RegExp[] = [
       /durable[^.\n]{0,40}waitlist[^.\n]{0,40}\bis\s+(?:dormant|dark)\b/i,
@@ -1042,7 +948,6 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
       /\bNOT ENABLED anywhere\b/i,
       /durable[^.\n]{0,60}\b0 rows\b/i,
     ];
-
     const DISABLED_STATE: RegExp[] = [
       /\bNo studio (?:is|has been|was|had been) enabled\b/i,
       /\b(?:Willow|the pilot studio) is\s+\*{0,2}not\s+enabled\*{0,2}/i,
@@ -1057,7 +962,6 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
       /\ballowlist\s+names\s+(?:none|no studio)\b/i,
       /\ballowlist\s+(?:is|remains)\s+empty\b/i,
     ];
-
     const DATED = /\b(?:as of|as at|20\d\d-\d\d-\d\d)\b/i;
     const sentenceAround = (text: string, at: number): string => {
       const start = Math.max(0, text.lastIndexOf(".", at) + 1, text.lastIndexOf("\n", at) + 1);
@@ -1090,7 +994,6 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
       }
     }
   });
-
   it("no canonical doc presents WAIT-01's email as Willow's commit point", () => {
     for (const [name, doc] of SCANNED_DOCS) {
       const prose = currentProse(doc);
@@ -1107,7 +1010,6 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
       }
     }
   });
-
   it("the durable waitlist is never rounded down to flatly unexercised", () => {
     for (const [name, doc] of SCANNED_DOCS) {
       const prose = currentProse(doc);
@@ -1120,7 +1022,6 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
       ).toBeNull();
     }
   });
-
   it("no canonical doc still instructs enabling durable WAIT for Willow as future work", () => {
     for (const [name, doc] of SCANNED_DOCS) {
       const prose = currentProse(doc);
@@ -1145,7 +1046,6 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
       }
     }
   });
-
   it("no doc presents 0199 as claimable — it is applied and frozen", () => {
     for (const [name, doc] of SCANNED_DOCS) {
       const prose = currentProse(doc);
@@ -1164,7 +1064,6 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
       }
     }
   });
-
   it("no doc infers CURRENT allowlist configuration from persisted rows", () => {
     for (const [name, doc] of SCANNED_DOCS) {
       const prose = currentProse(doc);
@@ -1190,7 +1089,6 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
       }
     }
   });
-
   it("the activation is never recorded as read from the environment variable", () => {
     const cs = currentProse(CURRENT_STATE);
     const durableFlag = read("lib/booking/new-client-waitlist.ts").match(
@@ -1204,18 +1102,14 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
     ).not.toMatch(new RegExp(`${durableFlag}[\\s\\S]{0,80}\\bvalue (?:was |is )?read\\b`, "i"));
   });
 });
-
 const APPLY_HISTORY_ENTRIES = 56;
 const APPLY_HISTORY_DIGEST =
   "5b9a6594789b47d66832fba7fc6e7b07e73baa6d24d0934af409df6d4253a9ea";
-
 describe("canonical production docs: the apply history is append-only", () => {
   const comments = CANONICAL_RECORD["$comment"] as unknown;
-
   it("$comment is an array of dated entries, not a single blob", () => {
     expect(Array.isArray(comments)).toBe(true);
   });
-
   it("no entry is removed", () => {
     expect(
       (comments as string[]).length,
@@ -1224,7 +1118,6 @@ describe("canonical production docs: the apply history is append-only", () => {
         "and entry [11] do",
     ).not.toBeLessThan(APPLY_HISTORY_ENTRIES);
   });
-
   it("an APPEND must advance the pin, so the new entry is immutable immediately", () => {
     expect(
       (comments as string[]).length,
@@ -1234,7 +1127,6 @@ describe("canonical production docs: the apply history is append-only", () => {
         "editable until someone notices",
     ).not.toBeGreaterThan(APPLY_HISTORY_ENTRIES);
   });
-
   it("no existing entry may be rewritten", () => {
     expect(
       createHash("sha256")
@@ -1246,7 +1138,6 @@ describe("canonical production docs: the apply history is append-only", () => {
     ).toBe(APPLY_HISTORY_DIGEST);
   });
 });
-
 describe("canonical production docs: frozen-region markers are explicit and justified", () => {
   const MARKER_VALIDATED_DOCS = [
     ...NO_CURRENT_MAX_DOCS,
@@ -1256,7 +1147,6 @@ describe("canonical production docs: frozen-region markers are explicit and just
     ["docs/03_SECURITY_AND_PRIVACY.md", read("docs/03_SECURITY_AND_PRIVACY.md")],
     ["docs/10_DEPLOYMENT_AND_ENV.md", read("docs/10_DEPLOYMENT_AND_ENV.md")],
   ] as const;
-
   it("every ignore marker declares a reason", () => {
     for (const [name, doc] of MARKER_VALIDATED_DOCS) {
       for (const marker of ignoreMarkers(doc)) {
@@ -1268,7 +1158,6 @@ describe("canonical production docs: frozen-region markers are explicit and just
       }
     }
   });
-
   it("every ignore block is closed", () => {
     for (const [name, doc] of MARKER_VALIDATED_DOCS) {
       const starts = (doc.match(/canonical-facts:ignore-start/g) ?? []).length;
@@ -1277,7 +1166,6 @@ describe("canonical production docs: frozen-region markers are explicit and just
     }
   });
 });
-
 describe("NEGATIVE CONTROLS — the guard actually goes red", () => {
   it("catches a stale current max in every shape that has actually occurred", () => {
     const shapes = [
@@ -1296,7 +1184,6 @@ describe("NEGATIVE CONTROLS — the guard actually goes red", () => {
       ).not.toEqual([]);
     }
   });
-
   it("catches a hardcoded next-free number", () => {
     for (const shape of [
       "The next migration number is **`0164`**.",
@@ -1306,7 +1193,6 @@ describe("NEGATIVE CONTROLS — the guard actually goes red", () => {
       expect(findNextFreeAssertions(shape), `MISSED: ${shape}`).not.toEqual([]);
     }
   });
-
   it("does NOT fire on historical or descriptive uses of the same numbers", () => {
     for (const shape of [
       "0163 (intake INSERT boundary) was APPLIED to production 2026-08-02T17:37Z and is frozen.",
@@ -1323,7 +1209,6 @@ describe("NEGATIVE CONTROLS — the guard actually goes red", () => {
       ).toEqual([]);
     }
   });
-
   it("catches the superseded whole-session-copy claims", () => {
     for (const shape of [
       "**Production exercise: none.** `session_copy_operations` holds **0 rows**.",
@@ -1334,7 +1219,6 @@ describe("NEGATIVE CONTROLS — the guard actually goes red", () => {
       expect(findStaleExerciseClaims(shape), `MISSED: ${shape}`).not.toEqual([]);
     }
   });
-
   it("does NOT fire on the corrected exercise wording", () => {
     for (const shape of [
       "`session_copy_operations` holds **24 rows**, all at Willow.",
@@ -1344,7 +1228,6 @@ describe("NEGATIVE CONTROLS — the guard actually goes red", () => {
       expect(findStaleExerciseClaims(shape), `FALSE POSITIVE: ${shape}`).toEqual([]);
     }
   });
-
   it("leaves 'NOT production exercised' legal for capabilities that really are dormant", () => {
     for (const shape of [
       "## 5b. New-client waitlist\nDB applied · deployed · NOT ENABLED · NOT production exercised.",
@@ -1356,7 +1239,6 @@ describe("NEGATIVE CONTROLS — the guard actually goes red", () => {
       ).toEqual([]);
     }
   });
-
   it("catches an all-tenant total dressed as customer activity", () => {
     for (const shape of [
       "One live studio with real clients: Willow Electrolysis (2 practitioners, 129 clients, 382 appointments).",
@@ -1368,7 +1250,6 @@ describe("NEGATIVE CONTROLS — the guard actually goes red", () => {
       ).not.toEqual([]);
     }
   });
-
   it("does NOT fire when an all-tenant total is honestly labelled", () => {
     for (const shape of [
       "Willow: 215 appointments. All tenants: 382, which includes synthetic rows.",
@@ -1381,7 +1262,6 @@ describe("NEGATIVE CONTROLS — the guard actually goes red", () => {
       ).toEqual([]);
     }
   });
-
   it("strips only explicitly-marked frozen regions, and nothing else", () => {
     const doc = [
       "Production migration max is 0999.",
@@ -1398,37 +1278,31 @@ describe("NEGATIVE CONTROLS — the guard actually goes red", () => {
     ).not.toEqual([]);
   });
 });
-
 export function nonCommitShas(shas: string[]): string[] {
   if (shas.length === 0) return [];
   const out = execFileSync("git", ["cat-file", "--batch-check"], { encoding: "utf8", cwd: ROOT, input: shas.join("\n") + "\n", stdio: ["pipe", "pipe", "ignore"] });
   return nonCommitsIn(shas, out);
 }
-
 export function nonCommitsIn(shas: string[], batchCheckOutput: string): string[] {
   const lines = batchCheckOutput.split("\n").filter((l) => l.length > 0);
   if (lines.length !== shas.length) throw new Error(`git cat-file --batch-check answered ${lines.length} lines for ${shas.length} SHAs`);
   return shas.filter((_, i) => lines[i].split(" ")[1] !== "commit");
 }
-
 export function shasIn(doc: string): string[] {
   return [...new Set(doc.match(/\b[0-9a-f]{40}\b/g) ?? [])];
 }
-
 function pinnedRuntimeSha(): string | null {
   const row = currentProse(CURRENT_STATE)
     .split("\n")
     .find((l) => /Last runtime-bearing application HEAD/i.test(l));
   return row?.match(/\b([0-9a-f]{40})\b/)?.[1] ?? null;
 }
-
 function currentGitHeadSha(): string | null {
   const row = currentProse(CURRENT_STATE)
     .split("\n")
     .find((l) => /Current Git branch HEAD/i.test(l));
   return row?.match(/\b([0-9a-f]{40})\b/)?.[1] ?? null;
 }
-
 describe("RULE A — current-state.md pins a real, current production SHA", () => {
   it("A0: records whether the A-rules could run at all in this environment", () => {
     const mode = !GIT_AVAILABLE ? "no-git" : SHALLOW ? "shallow (A-rules SKIPPED)" : "full history (A-rules ENFORCED)";
@@ -1437,7 +1311,6 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
       `git environment: ${mode}`,
     ).toContain(mode);
   });
-
   it("A1: every SHA written in current-state.md resolves to a real commit", () => {
     requireUsableGit("A1");
     const named = shasIn(CURRENT_STATE);
@@ -1453,7 +1326,6 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
     // 5.0-5.3 s on a loaded host with one `git cat-file` process per SHA and went red under wide runs while passing alone. The lookups are now ONE
     // `git cat-file --batch-check` call; the 30 s is headroom for a loaded host, not a licence to be slow.
   }, 30_000);
-
   it("A1 negative control: a fabricated SHA, a non-commit object and a missing SHA are each reported; a real commit is not", () => {
     requireUsableGit("A1 negative control");
     const head = git("rev-parse", "HEAD") as string;
@@ -1465,7 +1337,6 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
     expect(nonCommitShas([head, fake, tree, head])).toEqual([fake, tree]);
     expect(nonCommitShas([])).toEqual([]);
   });
-
   it("A1 a short or long batch answer THROWS instead of passing", () => {
     const sha = (n: number) => String(n).repeat(40).slice(0, 40);
     const shas = [sha(1), sha(2), sha(3)];
@@ -1476,7 +1347,6 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
     expect(() => nonCommitsIn(shas, shas.map(line).join("\n") + "\n" + line(sha(4)) + "\n")).toThrow(/answered 4 lines for 3 SHAs/);
     expect(nonCommitsIn(shas, [line(shas[0]), `${shas[1]} missing`, line(shas[2])].join("\n"))).toEqual([shas[1]]);
   });
-
   it("A1b: every abbreviated SHA presented as the CURRENT baseline matches the pin", () => {
     const pinned = pinnedRuntimeSha();
     expect(pinned, "current-state.md must pin a runtime-bearing HEAD").toBeTruthy();
@@ -1492,7 +1362,6 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
     ).toEqual([]);
     expect(claims.length, "at least one section should tie itself to the pin").toBeGreaterThan(0);
   });
-
   it("A2: the pinned runtime-bearing SHA exists and is an ancestor of HEAD", () => {
     const pinned = pinnedRuntimeSha();
     expect(pinned, "current-state.md must pin a runtime-bearing application HEAD").toBeTruthy();
@@ -1504,7 +1373,6 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
         "not in this branch's history at all",
     ).toBe("");
   });
-
   it(`A3${FRESHNESS_TAG}: nothing SHIPPED to production after the pinned SHA changes the runtime — via the repo's own classifier`, async () => {
     const pinned = pinnedRuntimeSha();
     expect(pinned, "current-state.md must pin a runtime-bearing application HEAD").toBeTruthy();
@@ -1516,7 +1384,6 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
     }
     const deployed = await runtimeChangedSince(git, pinned as string, target);
     if (deployed === null) throw new Error(`A3 cannot run: git cannot diff ${String(pinned).slice(0, 8)}..${target.slice(0, 8)}`);
-
     const recordedHead = currentGitHeadSha();
     const { fresh, covered } = await a3Decision(git, pinned as string, recordedHead, target, loadLateReceipts(target));
     freshnessVerdict(
@@ -1534,11 +1401,9 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
   // 3955, 4040 and 4141 ms against vitest's 5000 ms default. About 2.7 s is runtimeChangedSince (one git diff plus one classify() per
   // changed path), 1.0 s a3Decision (git calls over the first-parent range) and 0.15 s loadLateReceipts. The assertion is unchanged.
   }, 30_000);
-
   it("A3's deployed decision: runtime paths ship, CI/test/tooling paths do not", async () => {
     const classify = await loadClassifier();
     const deployed = (f: string) => nonShippingReason(f) === null && !classify([f]).docs_only;
-
     for (const f of [
       "app/(app)/dashboard/page.tsx",
       "lib/export/resource-registry.ts",
@@ -1555,7 +1420,6 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
     ]) {
       expect(deployed(f), `${f} must count as deployed runtime`).toBe(true);
     }
-
     expect(
       PRODUCTION_BUILD_SCRIPTS.length,
       "package.json's build command must name at least one script for this rule to have work",
@@ -1563,7 +1427,6 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
     for (const f of PRODUCTION_BUILD_SCRIPTS) {
       expect(deployed(f), `${f} runs in the production build and must count as deployed`).toBe(true);
     }
-
     for (const f of [
       ".github/workflows/ci.yml",
       "scripts/verify-prepush.mjs",
@@ -1584,7 +1447,6 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
       expect(deployed(f), `${f} must NOT count as deployed runtime`).toBe(false);
     }
   });
-
   it("A3 uses the repository's classifier, not a private path list", async () => {
     const classify = await loadClassifier();
     for (const f of [
@@ -1605,9 +1467,7 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
     expect(classify(["docs/production/current-state.md"]).docs_only).toBe(true);
   });
 });
-
 const OPEN_PR_SECTION = "### Open pull requests are not production";
-
 function openPrSection(): string {
   const start = CURRENT_STATE.indexOf(OPEN_PR_SECTION);
   if (start === -1) return "";
@@ -1615,7 +1475,6 @@ function openPrSection(): string {
   const end = rest.search(/\n#{2,3}\s/);
   return end === -1 ? rest : rest.slice(0, end);
 }
-
 export function declaredOpenPrs(): string[] {
   const subjects = openPrSection()
     .split("\n")
@@ -1624,24 +1483,17 @@ export function declaredOpenPrs(): string[] {
     .filter((cell) => !/^\s*PR\s*$/i.test(cell));
   return [...new Set(subjects.flatMap((c) => [...c.matchAll(/#(\d{3,5})\b/g)].map((m) => m[1])))];
 }
-
 const SHIPPED_WORD = /\b(?:deployed|shipped|is live|in production|production[\s-]exercised|merged to production)\b/i;
-
 const PRE_0169_DML =
   /(?:\bstill\s+holds\b[^.\n|]{0,60}\b(?:DML|INSERT)|(?:row\s+)?DML\b[^.\n|]{0,40}\bis\s+NOT\s+revoked\b|\bis\s+NOT\s+revoked\b[^.\n|]{0,40}\bDML\b)/i;
 const CORRECTION_MARKER =
   /\bCORRECTED\b|\bcorrected\b|\bpreviously\s+(?:read|continued|said)\b|\bused\s+to\s+(?:read|carry|say)\b|\bprevious\s+wording\b|\bthis\s+(?:row|passage|clause|bullet|section|entry)\s+(?:previously|used\s+to)\b|\bwithdrawn\s+wording\b/i;
-
 const PREPOSITIVE_BIND =
   /\b(?:this\s+(?:row|passage|clause|bullet|section|entry|parenthetical)\s+(?:previously|used\s+to)\s+(?:read|continued|said|carry|carried|quoted?|stated?)|previously\s+(?:read|continued|said|carried|quoted|stated)|used\s+to\s+(?:read|carry|say|quote)|previous\s+wording|withdrawn\s+wording)\b/gi;
-
 const BINDING_GAP = /^[\s*_:()[\]—–,-]*$/;
-
 const POSTPOSITIVE_MARKER =
   /\b(?:was|were|is|are|has\s+been|have\s+been|had\s+been)\s+(?:corrected|withdrawn|superseded|retracted|amended|replaced)\b/gi;
-
 type MarkerSpan = { start: number; end: number };
-
 function markerSpans(text: string): { pre: MarkerSpan[]; post: MarkerSpan[] } {
   const post: MarkerSpan[] = [...text.matchAll(POSTPOSITIVE_MARKER)].map((m) => ({
     start: m.index ?? 0,
@@ -1656,7 +1508,6 @@ function markerSpans(text: string): { pre: MarkerSpan[]; post: MarkerSpan[] } {
   }
   return { pre, post };
 }
-
 function maskQuotedSpans(text: string): string {
   let out = text;
   const quotes = [...text.matchAll(/"[^"\n]*"|“[^”\n]*”/g)];
@@ -1665,20 +1516,17 @@ function maskQuotedSpans(text: string): string {
     const m = quotes[i];
     const start = m.index ?? 0;
     const end = start + m[0].length;
-
     const lineStart = text.lastIndexOf("\n", start) + 1;
     const cellSep = text.lastIndexOf("|", start);
     const cellStart = Math.max(lineStart, cellSep === -1 ? lineStart : cellSep + 1);
     const previous = i > 0 ? (quotes[i - 1].index ?? 0) + quotes[i - 1][0].length : -1;
     const scanFrom = Math.max(cellStart, previous);
-
     const nl = text.indexOf("\n", end);
     const lineEnd = nl === -1 ? text.length : nl;
     const nextSep = text.indexOf("|", end);
     const cellEnd = Math.min(lineEnd, nextSep === -1 ? lineEnd : nextSep);
     const next = i + 1 < quotes.length ? (quotes[i + 1].index ?? 0) : cellEnd;
     const scanTo = Math.min(cellEnd, next);
-
     const introduced = pre.some(
       (k) => k.start >= scanFrom && k.end <= start && BINDING_GAP.test(text.slice(k.end, start)),
     );
@@ -1690,58 +1538,48 @@ function maskQuotedSpans(text: string): string {
   }
   return out;
 }
-
 describe("a correction marker owns exactly one ADJACENT quotation", () => {
   const live = "authenticated still holds row INSERT/UPDATE/DELETE";
   const old = "row DML is NOT revoked";
   const isLive = (row: string) => maskQuotedSpans(row).includes(live);
   const flags = (row: string) => PRE_0169_DML.test(maskQuotedSpans(row));
-
   it("1. POSTPOSITIVE ADJACENT — the described quote is historical", () => {
     expect(maskQuotedSpans(`| "A harmless statement" was corrected. |`)).not.toContain(
       "A harmless statement",
     );
   });
-
   it("2. POSTPOSITIVE NON-ADJACENT — an unrelated subject's correction does not reach back", () => {
     const row = `| Current posture: "${live}"; an unrelated table was corrected; note: "safe" |`;
     expect(isLive(row), "the DML quotation must stay visible to C2").toBe(true);
     expect(flags(row), "C2 must go red on this row").toBe(true);
   });
-
   it("3. POSTPOSITIVE DIFFERENT SUBJECT — same shape, one clause away", () => {
     const row = `| "${live}"; the previous migration description was corrected. |`;
     expect(isLive(row)).toBe(true);
     expect(flags(row)).toBe(true);
   });
-
   it("4. PREPOSITIVE ADJACENT — the introduced quote is historical", () => {
     expect(maskQuotedSpans(`| Corrected previous wording: "${old}" |`)).not.toContain(old);
   });
-
   it("5. PREPOSITIVE NON-ADJACENT — a marker about another section does not carry forward", () => {
     const row = `| Corrected previous wording in another section; current posture: "${live}" |`;
     expect(isLive(row)).toBe(true);
     expect(flags(row)).toBe(true);
   });
-
   it("6. SAME CELL, TWO QUOTES — only the introduced one is historical", () => {
     const row = `| Corrected previous wording "${old}"; current posture "${live}" |`;
     const masked = maskQuotedSpans(row);
     expect(masked).not.toContain(old);
     expect(masked).toContain(live);
   });
-
   it("7. CROSS CELL — a marker in cell A does not license a quotation in cell B", () => {
     expect(isLive(`| Corrected: previously read "${old}" | "${live}" is current |`)).toBe(true);
   });
-
   it("8. NO MARKER — the document is speaking", () => {
     const row = `| Current posture: "${live}" |`;
     expect(isLive(row)).toBe(true);
     expect(flags(row)).toBe(true);
   });
-
   it("the supported canonical shapes still read as historical", () => {
     for (const row of [
       `| This row previously read *"${old}"* and 0169 revoked it |`,
@@ -1753,7 +1591,6 @@ describe("a correction marker owns exactly one ADJACENT quotation", () => {
     }
   });
 });
-
 describe("RULE C2 — no canonical doc says authenticated still holds clinical row DML", () => {
   it.each(NO_CURRENT_MAX_DOCS)("%s carries no live pre-0169 assertion", (name, doc) => {
     const offenders = currentProse(doc)
@@ -1765,7 +1602,6 @@ describe("RULE C2 — no canonical doc says authenticated still holds clinical r
       // the same convention L2, L18 and L23 already use.
       .filter((l) => !(/^##\s/.test(l) && /\bCLOSED\b/.test(l)))
       .map((l) => l.trim().slice(0, 150));
-
     expect(
       offenders,
       `${name} states as CURRENT fact that authenticated holds clinical row DML. ` +
@@ -1774,35 +1610,26 @@ describe("RULE C2 — no canonical doc says authenticated still holds clinical r
         `remove it. Offending: ${JSON.stringify(offenders)}`,
     ).toEqual([]);
   });
-
   it("C2 controls: the exemption covers the quoted span, and nothing else", () => {
     const live = (line: string) => PRE_0169_DML.test(maskQuotedSpans(line));
-
     expect(live("`authenticated` still holds INSERT/UPDATE/DELETE on the clinical tables")).toBe(true);
-
     expect(live("CORRECTED: authenticated still holds row INSERT/UPDATE/DELETE")).toBe(true);
-
     expect(
       live('Previous wording: "authenticated still held INSERT/UPDATE/DELETE before 0169"'),
     ).toBe(false);
-
     expect(
       live(
         '| Clinical | ⚠️ corrected: this read *"row DML is NOT revoked"* | and row DML on the five app-written tables is NOT revoked |',
       ),
     ).toBe(true);
-
     expect(live('Current posture: "authenticated still holds row INSERT/UPDATE/DELETE"')).toBe(true);
-
     expect(
       live('This row previously read: "authenticated still holds row INSERT/UPDATE/DELETE"'),
     ).toBe(false);
-
     expect(
       live("`0169` revoked insert, update and delete from `authenticated` on all six tables"),
     ).toBe(false);
   });
-
   it("L18 is still recorded as CLOSED, so the correction has something to point at", () => {
     expect(
       KNOWN_LIMITATIONS,
@@ -1810,7 +1637,6 @@ describe("RULE C2 — no canonical doc says authenticated still holds clinical r
     ).toMatch(/^##\s+L18\s+—[^\n]*\bCLOSED\b[^\n]*0169/m);
   });
 });
-
 const CANONICAL_SET = [
   ["docs/production/current-state.md", CURRENT_STATE],
   ["docs/production/capability-register.md", CAPABILITY_REGISTER],
@@ -1818,7 +1644,6 @@ const CANONICAL_SET = [
   ["docs/production/release-changelog.md", RELEASE_CHANGELOG],
   ["docs/production/migration-ledger.md", MIGRATION_LEDGER],
 ] as const;
-
 const UNITS: Readonly<Record<string, number>> = {
   zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7,
   eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13,
@@ -1829,7 +1654,6 @@ const TENS: Readonly<Record<string, number>> = {
   twenty: 20, thirty: 30, forty: 40, fifty: 50,
   sixty: 60, seventy: 70, eighty: 80, ninety: 90,
 };
-
 function parseCount(raw: string): number | null {
   const text = raw.trim().toLowerCase();
   if (/^\d+$/.test(text)) return Number(text);
@@ -1861,15 +1685,12 @@ function parseCount(raw: string): number | null {
   total += current;
   return total;
 }
-
 const isCountWord = (w: string) => parseCount(w) !== null;
-
 const NUM_TOKEN = [...Object.keys(UNITS), ...Object.keys(TENS), "hundred"]
   .sort((a, b) => b.length - a.length)
   .join("|");
 const COUNT_PHRASE =
   `\\b(?:\\d+|(?:${NUM_TOKEN})(?:[\\s-]+(?:and[\\s-]+)?(?:${NUM_TOKEN}))*)\\b`;
-
 function sentenceUnits(doc: string): string[] {
   const units: string[] = [];
   for (const block of doc.split(/\n\s*\n/)) {
@@ -1884,14 +1705,12 @@ function sentenceUnits(doc: string): string[] {
   }
   return units;
 }
-
 describe("RULE X — canonical documents agree with each other", () => {
   it("X1: F-RET-001's severity is stated in L27 and matched wherever else it appears", () => {
     const sectionStart = KNOWN_LIMITATIONS.indexOf("## L27");
     expect(sectionStart, "L27 must exist").toBeGreaterThan(-1);
     const authority = KNOWN_LIMITATIONS.slice(sectionStart).match(/\*\*(P\d) — OPEN\.\*\*/)?.[1];
     expect(authority, "L27 must state a severity in the form **Pn — OPEN.**").toBeTruthy();
-
     const wrong: string[] = [];
     for (const [name, doc] of CANONICAL_SET) {
       for (const line of currentProse(doc).split("\n")) {
@@ -1909,7 +1728,6 @@ describe("RULE X — canonical documents agree with each other", () => {
         `Offending: ${JSON.stringify(wrong)}`,
     ).toEqual([]);
   });
-
   it("X2: only current-state.md names WHICH PR is the current runtime baseline", () => {
     const offenders: string[] = [];
     for (const [name, doc] of CANONICAL_SET) {
@@ -1929,7 +1747,6 @@ describe("RULE X — canonical documents agree with each other", () => {
         `Reference current-state.md instead. Offending: ${JSON.stringify(offenders)}`,
     ).toEqual([]);
   });
-
   it("X3: no canonical document turns a dated measurement into a present-tense one", () => {
     const COUNT = String.raw`(?:\*{0,2}(?:\d+|zero|no)\b)`;
     const STATE_VERB = String.raw`(?:holds?|has|have|contains?|stands?\s+at|is|are|remains?)`;
@@ -1960,7 +1777,6 @@ describe("RULE X — canonical documents agree with each other", () => {
         `it was measured, not that it holds now. Offending: ${JSON.stringify(offenders)}`,
     ).toEqual([]);
   });
-
   it("X4: both documents' merge counts equal the count Git actually reports", async () => {
     const cs = currentProse(CURRENT_STATE).match(
       new RegExp(`full merge ancestry back to \`b9e0003f\` \\((${COUNT_PHRASE}) merges\\)`, "i"),
@@ -1970,17 +1786,14 @@ describe("RULE X — canonical documents agree with each other", () => {
     )?.[1];
     expect(cs, "current-state must state the merge count").toBeTruthy();
     expect(cr, "capability-register must state the merge count").toBeTruthy();
-
     const csN = parseCount(cs as string);
     const crN = parseCount(cr as string);
     expect(csN, `current-state's count is not parseable: ${cs}`).not.toBeNull();
     expect(crN, `capability-register's count is not parseable: ${cr}`).not.toBeNull();
-
     expect(
       crN,
       "the two documents count the same merges since the same baseline and must agree",
     ).toBe(csN);
-
     requireUsableGit("X4's Git derivation");
     const baseline = currentGitHeadSha();
     expect(baseline, "current-state must record a Current Git branch HEAD for X4 to count against").toBeTruthy();
@@ -1999,14 +1812,11 @@ describe("RULE X — canonical documents agree with each other", () => {
         "copy of it, and this is the copy going stale.",
     ).toBe(actual);
   });
-
   it(`A5${FRESHNESS_TAG}: the recorded Current Git branch HEAD is the production ref, or only record-only or receipt-covered merges follow it`, async () => {
     const recorded = currentGitHeadSha();
     expect(recorded, "current-state must record a Current Git branch HEAD").toBeTruthy();
-
     const branch = productionBranch();
     expect(branch, "current-state must name the production branch for this rule to resolve it").toBeTruthy();
-
     requireUsableGit("A5");
     const ref = resolveProductionRef(git, branch);
     if (!ref) {
@@ -2023,7 +1833,6 @@ describe("RULE X — canonical documents agree with each other", () => {
         `or until the merge carries a ${PENDING_RELEASES_DIR}/<PR>.json receipt.`,
     );
   });
-
   it(`A7${FRESHNESS_TAG}: receipt-covered merges after the recorded HEAD stay within the batching bound`, async () => {
     const recorded = currentGitHeadSha();
     expect(recorded, "current-state must record a Current Git branch HEAD").toBeTruthy();
@@ -2040,13 +1849,11 @@ describe("RULE X — canonical documents agree with each other", () => {
         "record PR (narrative, Current Git branch HEAD and runtime pin) before more releases.",
     );
   });
-
   it("X4's endpoint is the production GIT HEAD, not the runtime pin — they are different facts", () => {
     const head = currentGitHeadSha();
     const pin = pinnedRuntimeSha();
     expect(head, "current-state must record a Current Git branch HEAD").toBeTruthy();
     expect(pin, "current-state must pin a runtime-bearing HEAD").toBeTruthy();
-
     const rows = currentProse(CURRENT_STATE).split("\n");
     const headRow = rows.findIndex((l) => /Current Git branch HEAD/i.test(l));
     const pinRow = rows.findIndex((l) => /Last runtime-bearing application HEAD/i.test(l));
@@ -2057,7 +1864,6 @@ describe("RULE X — canonical documents agree with each other", () => {
       "the merge-count authority and the runtime-behaviour authority must be separate rows - " +
         "collapsing them is what makes a docs-only production merge invisible to the count",
     ).not.toBe(pinRow);
-
     requireUsableGit("the endpoint check");
     expect(
       git("merge-base", "--is-ancestor", pin as string, head as string),
@@ -2065,7 +1871,6 @@ describe("RULE X — canonical documents agree with each other", () => {
         `head ${(head as string).slice(0, 8)} - one of the two header rows is stale`,
     ).toBe("");
   });
-
   it("count extraction hands parseCount the WHOLE phrase, at every consumer", () => {
     const cases: ReadonlyArray<readonly [string, number]> = [
       ["27", 27],
@@ -2090,14 +1895,12 @@ describe("RULE X — canonical documents agree with each other", () => {
       expect(parseCount(reg.match(registerRe)?.[1] ?? ""), `register: ${phrase}`).toBe(value);
       expect(parseCount(cap.match(capabilityRe)?.[1] ?? ""), `capability: ${phrase}`).toBe(value);
     }
-
     const bananaReg = "**banana** production merges landed between \`b9e0003f\` and the baseline.";
     const bananaCap = "**banana**\ncarry a capability that belongs in this register.";
     expect(bananaReg.match(registerRe)?.[1], "banana must not match the register grammar").toBeUndefined();
     expect(bananaCap.match(capabilityRe)?.[1], "banana must not match the capability grammar").toBeUndefined();
     expect(parseCount("banana"), "banana is not a count").toBeNull();
   });
-
   it("X6: the changelog covers every production PR that actually merged in its range", () => {
     const rows = new Set(
       [...RELEASE_CHANGELOG.matchAll(/^\|\s*\*{0,2}#(\d{3,4})\*{0,2}\s*\|/gm)]
@@ -2105,20 +1908,17 @@ describe("RULE X — canonical documents agree with each other", () => {
         .filter((n) => n >= 632),
     );
     expect(rows.size, "the changelog must carry rows in the reconciled range").toBeGreaterThan(0);
-
     const claims = [...RELEASE_CHANGELOG.matchAll(/#632[–-]#?(\d{3,4})/g)].map((m) => Number(m[1]));
     expect(
       claims.length,
       "the changelog must state the range it covers, so the claim can be checked",
     ).toBeGreaterThan(0);
-
     const distinct = [...new Set(claims)];
     expect(
       distinct.length,
       `the changelog states more than one coverage upper bound: ${JSON.stringify(distinct)}`,
     ).toBe(1);
     const upper = distinct[0];
-
     requireUsableGit("X6's completeness check");
     const baseline = currentGitHeadSha();
     expect(baseline, "current-state must record a Current Git branch HEAD").toBeTruthy();
@@ -2134,7 +1934,6 @@ describe("RULE X — canonical documents agree with each other", () => {
       merged.size,
       "no merged production PRs were found in the reconciliation span, so this rule would prove nothing",
     ).toBeGreaterThan(0);
-
     const missing = [...merged].filter((pr) => !rows.has(pr)).sort((a, b) => a - b);
     expect(
       missing,
@@ -2142,7 +1941,6 @@ describe("RULE X — canonical documents agree with each other", () => {
         "complete at both ends can still be hollow, and a newly merged tail is invisible if the " +
         `document's own claim is allowed to bound the evidence. Missing: ${JSON.stringify(missing)}`,
     ).toEqual([]);
-
     const highestMerged = Math.max(...merged);
     expect(
       upper,
@@ -2150,30 +1948,25 @@ describe("RULE X — canonical documents agree with each other", () => {
         `actually merged in this span is #${highestMerged}. The claim is checked against Git; ` +
         "Git is never narrowed by the claim.",
     ).toBe(highestMerged);
-
     expect(
       rows.has(upper),
       `the changelog claims coverage through #${upper} but carries no row for it`,
     ).toBe(true);
   });
-
   it("X5: the register's capability section counts what it actually lists, contiguously", () => {
     const start = CAPABILITY_REGISTER.indexOf("## 15. Capabilities added");
     expect(start, "the register must carry its capability section").toBeGreaterThan(-1);
     const rest = CAPABILITY_REGISTER.slice(start);
     const end = rest.indexOf("\n## ", 1);
     const section = end === -1 ? rest : rest.slice(0, end);
-
     const stated = section.match(
       new RegExp(`\\*{0,2}(${COUNT_PHRASE})\\*{0,2}\\s+carry\\s+a\\s+capability`, "i"),
     )?.[1];
     expect(stated, "the section must state how many capabilities it carries").toBeTruthy();
     expect(isCountWord(stated as string), `unexpected count word: ${stated}`).toBe(true);
-
     const lines = section.split("\n");
     const headerIdx = lines.findIndex((l) => /^\|\s*Capability\s*\|/i.test(l));
     expect(headerIdx, "the section must carry a capability table").toBeGreaterThan(-1);
-
     let rows = 0;
     let k = headerIdx + 1;
     for (; k < lines.length; k++) {
@@ -2182,7 +1975,6 @@ describe("RULE X — canonical documents agree with each other", () => {
       if (/^\|\s*-{2,}/.test(l)) continue;
       rows++;
     }
-
     const orphans = lines
       .slice(k)
       .filter((l) => l.trim().startsWith("|"))
@@ -2194,7 +1986,6 @@ describe("RULE X — canonical documents agree with each other", () => {
         "so these render outside it and no count includes them - which is how the #646 row went " +
         `missing. Re-attach them to the table above. Offending: ${JSON.stringify(orphans)}`,
     ).toEqual([]);
-
     expect(
       rows,
       `section 15 says it carries ${stated} capabilities but its table holds ${rows} contiguous ` +
@@ -2203,13 +1994,11 @@ describe("RULE X — canonical documents agree with each other", () => {
     ).toBe(parseCount(stated as string));
   });
 });
-
 describe("RULE A4 — only current-state.md pins the runtime-bearing SHA", () => {
   const SHA_FREE_DOCS = [
     ["docs/production/capability-register.md", CAPABILITY_REGISTER],
     ["docs/production/known-limitations.md", KNOWN_LIMITATIONS],
   ] as const;
-
   it.each(SHA_FREE_DOCS.map(([n, d]) => [n, d] as const))(
     "%s contains no 40-hex commit SHA at all",
     (name, doc) => {
@@ -2222,7 +2011,6 @@ describe("RULE A4 — only current-state.md pins the runtime-bearing SHA", () =>
       ).toEqual([]);
     },
   );
-
   it("both documents actually point at the authority rather than just omitting it", () => {
     for (const [name, doc] of SHA_FREE_DOCS) {
       expect(
@@ -2233,7 +2021,6 @@ describe("RULE A4 — only current-state.md pins the runtime-bearing SHA", () =>
     }
   });
 });
-
 describe("RULE F — open PRs are declared, and never described as shipped", () => {
   it("current-state.md declares its open set explicitly", () => {
     expect(
@@ -2247,7 +2034,6 @@ describe("RULE F — open PRs are declared, and never described as shipped", () 
       "the open-PR section must name at least one PR, or say plainly that the set is empty",
     ).toBeGreaterThan(0);
   });
-
   it("every declared-open PR carries a non-production state word", () => {
     for (const line of openPrSection().split("\n")) {
       if (!/#\d{3,5}\b/.test(line) || !line.trim().startsWith("|")) continue;
@@ -2257,7 +2043,6 @@ describe("RULE F — open PRs are declared, and never described as shipped", () 
       ).toMatch(/\bOPEN\b|\bIN DEVELOPMENT\b|\bnot merged\b|\bno PR merged\b/i);
     }
   });
-
   it("no canonical doc OUTSIDE the declaration describes a declared-open PR as shipped", () => {
     const open = declaredOpenPrs();
     const declaration = openPrSection();
@@ -2275,17 +2060,14 @@ describe("RULE F — open PRs are declared, and never described as shipped", () 
       }
     }
   });
-
   const NEGATOR =
     /\b(?:not|no|nothing|none|never|neither|nor|cannot|can't|isn't|aren't|without|yet to|unmerged|unreleased|unshipped|undeployed|unavailable)\b/i;
-
   it("every open-PR ROW is scanned, and a shipped claim there must be negated", () => {
     const rows = openPrSection()
       .split("\n")
       .filter((l) => l.trim().startsWith("|") && /#\d{3,5}\b|IN DEVELOPMENT/i.test(l))
       .filter((l) => !/^\|\s*-{2,}/.test(l));
     expect(rows.length, "the declaration must contain rows to scan").toBeGreaterThan(0);
-
     for (const row of rows) {
       for (const clause of row.split(/[|.;]/)) {
         if (!SHIPPED_WORD.test(clause)) continue;
@@ -2298,7 +2080,6 @@ describe("RULE F — open PRs are declared, and never described as shipped", () 
       }
     }
   });
-
   it("no DECLARED-OPEN PR has actually merged — the converse, and the gap this closes", () => {
     requireUsableGit("the converse check");
     const merged = git("log", "--merges", "--format=%s", "HEAD") ?? "";
@@ -2312,7 +2093,6 @@ describe("RULE F — open PRs are declared, and never described as shipped", () 
         `and production moving creates it by default. Offending: ${JSON.stringify(landed)}`,
     ).toEqual([]);
   });
-
   it("the changelog carries no row for a declared-open PR", () => {
     for (const pr of declaredOpenPrs()) {
       expect(
@@ -2323,7 +2103,6 @@ describe("RULE F — open PRs are declared, and never described as shipped", () 
     }
   });
 });
-
 describe("RULE G — no canonical doc is evidence for itself", () => {
   it("current-state.md states plainly that it is not self-evidence", () => {
     expect(
@@ -2333,7 +2112,6 @@ describe("RULE G — no canonical doc is evidence for itself", () => {
         "instructions, and a self-consistent document can be entirely wrong",
     ).toMatch(/not evidence for (?:itself|any other document)|is not evidence for itself/i);
   });
-
   it("the re-verify block orders external sources, and puts documentation last", () => {
     const cs = currentProse(CURRENT_STATE);
     expect(cs, "a source-of-truth order must be stated").toMatch(/Source-of-truth order:/i);
@@ -2344,7 +2122,6 @@ describe("RULE G — no canonical doc is evidence for itself", () => {
         "as evidence",
     ).toMatch(/existing documentation \(as claims to verify, never as evidence\)/i);
   });
-
   it("capability-register defers to current-state rather than re-deciding tenancy", () => {
     expect(
       CAPABILITY_REGISTER,
@@ -2352,13 +2129,11 @@ describe("RULE G — no canonical doc is evidence for itself", () => {
     ).toMatch(/neither document is evidence for the other/i);
   });
 });
-
 function ledgerMasked(): string {
   return MIGRATION_LEDGER.replace(IGNORE_BLOCK_G, (m) => " ".repeat(m.length));
 }
 const IGNORE_BLOCK_G =
   /<!--\s*canonical-facts:ignore-start([^>]*)-->[\s\S]*?<!--\s*canonical-facts:ignore-end\s*-->/g;
-
 function ledgerSectionAt(offset: number): string {
   const lines = MIGRATION_LEDGER.split("\n");
   const lineNo = MIGRATION_LEDGER.slice(0, offset).split("\n").length - 1;
@@ -2368,9 +2143,7 @@ function ledgerSectionAt(offset: number): string {
   }
   return heading;
 }
-
 const LEDGER_FROZEN_SECTION = /^##\s+(?:Current state|Previous state|Recent tail)\b/;
-
 describe("RULE H — the ledger states a current maximum only under '## Current state'", () => {
   it("no current-max assertion sits in ledger prose outside a frozen section", () => {
     const masked = ledgerMasked();
@@ -2390,7 +2163,6 @@ describe("RULE H — the ledger states a current maximum only under '## Current 
         "three went stale. Offending: " + JSON.stringify(strays),
     ).toEqual([]);
   });
-
   it("the frozen sections KEEP their literals — this is not a number ban", () => {
     const masked = ledgerMasked();
     let frozenHits = 0;
@@ -2406,20 +2178,16 @@ describe("RULE H — the ledger states a current maximum only under '## Current 
     ).toBeGreaterThan(10);
   });
 });
-
 const MUST_STAY_OPEN = [
   ["L27", /^##\s+L27\s+—\s+`F-RET-001`.*$/m, "retention and deletion commitments with no implementing code"],
   ["L19", /^##\s+L19\s+—\s+`TRUNCATE`.*$/m, "TRUNCATE breadth outside the clinical tables"],
   ["L20", /^##\s+L20\s+—\s+`service_role`.*$/m, "service_role retains TRIGGER on the clinical tables"],
   ["L25", /^##\s+L25\s+—\s+The durable new-client waitlist.*$/m, "durable waitlist activation"],
 ] as const;
-
 const MUST_BE_MARKED_CLOSED = ["L2", "L18", "L23", "L30"] as const;
-
 function limitationIds(doc: string): string[] {
   return [...doc.matchAll(/^##\s+(L\d+)\s+—/gm)].map((m) => m[1]);
 }
-
 describe("RULE D0 — limitation identifiers are unique across the whole document", () => {
   it("no `## Lnn` identifier appears twice", () => {
     const ids = limitationIds(KNOWN_LIMITATIONS);
@@ -2435,7 +2203,6 @@ describe("RULE D0 — limitation identifiers are unique across the whole documen
         `creates this, by merging cleanly. Offending: ${JSON.stringify(duplicated)}`,
     ).toEqual([]);
   });
-
   it("goes RED on the exact collision that escaped, where a first-match lookup stays green", () => {
     const collided = KNOWN_LIMITATIONS.replace(
       /^##\s+L31\s+—/m,
@@ -2445,11 +2212,9 @@ describe("RULE D0 — limitation identifiers are unique across the whole documen
       collided,
       "the fixture must actually differ, or this control proves nothing",
     ).not.toBe(KNOWN_LIMITATIONS);
-
     const ids = limitationIds(collided);
     const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
     expect(dupes, "the reproduced collision must contain a duplicate id").toContain("L25");
-
     const firstMatch = collided.match(/^##\s+L25\s+—\s+The durable new-client waitlist.*$/m)?.[0];
     expect(
       firstMatch,
@@ -2457,7 +2222,6 @@ describe("RULE D0 — limitation identifiers are unique across the whole documen
         "would already have caught this and RULE D0 would be unnecessary",
     ).toBeTruthy();
   });
-
   it("does NOT fire on a document whose identifiers are merely out of order", () => {
     const shuffled = ["L3", "L1", "L2"];
     const seen = new Map<string, number>();
@@ -2465,7 +2229,6 @@ describe("RULE D0 — limitation identifiers are unique across the whole documen
     expect([...seen.values()].filter((n) => n > 1)).toEqual([]);
   });
 });
-
 describe("RULE D+ — open limitations persist, closed ones stay labelled", () => {
   it.each(MUST_STAY_OPEN.map(([id, re, what]) => [id, re, what] as const))(
     "%s is still present and is not marked closed",
@@ -2483,7 +2246,6 @@ describe("RULE D+ — open limitations persist, closed ones stay labelled", () =
       ).not.toMatch(/\bCLOSED\b/);
     },
   );
-
   it("F-RET-001 states a severity, and says it is downgraded rather than closed", () => {
     const start = KNOWN_LIMITATIONS.indexOf("## L27");
     const rest = KNOWN_LIMITATIONS.slice(start);
@@ -2502,7 +2264,6 @@ describe("RULE D+ — open limitations persist, closed ones stay labelled", () =
         "gap is untouched",
     ).toMatch(/downgraded, not closed/i);
   });
-
   it.each(MUST_BE_MARKED_CLOSED)(
     "%s's preserved heading is marked CLOSED on the same line",
     (id) => {
@@ -2516,18 +2277,15 @@ describe("RULE D+ — open limitations persist, closed ones stay labelled", () =
     },
   );
 });
-
 describe("NEGATIVE CONTROLS — rules A, F and G go red on the shapes they target", () => {
   it("shasIn finds every 40-hex SHA, and nothing shorter", () => {
     const doc = "head `6786b07be57a9c01ff4421378f22d7dbca68a5c9`, short `6786b07b`, dpl_5jGQkF";
     expect(shasIn(doc)).toEqual(["6786b07be57a9c01ff4421378f22d7dbca68a5c9"]);
   });
-
   it("shasIn does not treat a deployment id or a checksum sentence as a commit", () => {
     const doc = "dpl_nZ6UBkGhK8vTAs8butVWwqNFXqmb and sha256 " + "a".repeat(64);
     expect(shasIn(doc)).toEqual([]);
   });
-
   it("the shipped-word pattern catches every phrasing that has actually been used", () => {
     for (const shape of [
       "#646 is deployed",
@@ -2540,7 +2298,6 @@ describe("NEGATIVE CONTROLS — rules A, F and G go red on the shapes they targe
       expect(SHIPPED_WORD.test(shape), `MISSED a shipped claim: ${shape}`).toBe(true);
     }
   });
-
   it("the shipped-word pattern does NOT fire on truthful open-PR wording", () => {
     for (const shape of [
       "#646 is OPEN, not draft, mergeable, CI green",
@@ -2556,7 +2313,6 @@ describe("NEGATIVE CONTROLS — rules A, F and G go red on the shapes they targe
       }
     }
   });
-
   it("declaredOpenPrs reads the declared set from the document, not from a literal", () => {
     const open = declaredOpenPrs();
     expect(open.length, "the open set must be derived from current-state.md").toBeGreaterThan(0);
@@ -2566,7 +2322,6 @@ describe("NEGATIVE CONTROLS — rules A, F and G go red on the shapes they targe
     ).toBe(true);
   });
 });
-
 describe("freshness policy controls (#825 6215529089)", () => {
   function throwaway() {
     const dir = mkdtempSync(path.join(tmpdir(), "canon-fresh-"));
@@ -2602,7 +2357,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
     };
     return { dir, g, run, write, head, land };
   }
-
   it("1. an application PR's OWN diff does not violate A3 (production boundary, not PR HEAD)", async () => {
     const r = throwaway();
     const pinned = r.head();
@@ -2619,14 +2373,12 @@ describe("freshness policy controls (#825 6215529089)", () => {
     expect(a3).toMatch(/runtimeChangedSince\(git, pinned as string, target\)/);
     expect(a3).not.toMatch(/"HEAD"/);
   });
-
   it("2. a runtime change SHIPPED after the pin IS caught by A3", async () => {
     const r = throwaway();
     const pinned = r.head();
     const prod = r.land({ "app/page.tsx": "v2 shipped\n" });
     expect(await runtimeChangedSince(r.g, pinned, prod)).toEqual(["app/page.tsx"]);
   });
-
   it("3. record-only merges after the recorded HEAD pass A5", () => {
     const r = throwaway();
     const recorded = r.head();
@@ -2635,7 +2387,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
     expect(recordOnlySince(r.g, recorded, prod)).toEqual({ ok: true, commits: 2 });
     expect(recordOnlySince(r.g, prod, prod)).toEqual({ ok: true, commits: 0 });
   });
-
   it("4. ANY non-record later change IS caught by A5 — application, guide, or mixed", () => {
     const nonRecord: Array<Record<string, string>> = [
       { "app/page.tsx": "v2\n" },
@@ -2652,7 +2403,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
       expect(out.ok, JSON.stringify(files)).toBe(false);
     }
   });
-
   it("5b. the production branch rename: the record resolves before, during and after it, and a wrong name still FAILS", () => {
     const r = throwaway();
     const before = r.head();
@@ -2676,7 +2426,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
     expect(resolveProductionRef(r.g, OLD)).toBeNull();
     expect(resolveProductionRef(r.g, NEW)).toBeNull();
   });
-
   it("5. missing or unusable refs FAIL: no branch, unknown ref, non-ancestor, shallow history", () => {
     const r = throwaway();
     expect(resolveProductionRef(r.g, null)).toBeNull();
@@ -2707,7 +2456,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
     expect(gitPrerequisiteError("A5", false, false)).toMatch(/git is not available/);
     expect(gitPrerequisiteError("A5", true, false)).toBeNull();
   });
-
   it("the STABLE required aggregator carries the record check, failing closed (Codex P1 4296967177)", () => {
     const ci = read(".github/workflows/ci.yml");
     const agg = ci.slice(ci.indexOf("\n  browser-e2e:\n"), ci.indexOf("\n  payment-browser-e2e:"));
@@ -2732,7 +2480,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
     expect(exitOf({ DOCS_ONLY: "false", PRODUCTION_RECORD: "false", RECORD_RESULT: "skipped" })).toBe(0);
     expect(exitOf({ DOCS_ONLY: "false", PRODUCTION_RECORD: "true", RECORD_RESULT: "failure" })).toBe(1);
   });
-
   it("measure mode WARNS distinctly and never reads as clean; enforce FAILS", () => {
     expect(freshnessOutcome("measure", "A5", true, "x")).toEqual({ kind: "fresh" });
     const warn = freshnessOutcome("measure", "A5", false, "stale\nrecord");
@@ -2745,7 +2492,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
     expect(written.startsWith("\n")).toBe(true);
     expect(read("tests/docs/canonical-production-facts.test.ts")).not.toMatch(/console\.log\(out\.line\)/);
   });
-
   function ciChangedFiles(dir: string, base: string, head: string) {
     const ci = read(".github/workflows/ci.yml");
     const diffLine = ci.split("\n").find((l) => /git diff --name-only[^\n]*> changed\.txt/.test(l));
@@ -2773,7 +2519,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
     const flag = (k: string) => new RegExp(`^${k}=true$`, "m").test(classified);
     return { changed, productionRecord, docsOnly: flag("docs_only"), database: flag("database") };
   }
-
   it("R1. moving docs/production/x.md to docs/x.md is a production-record change; the record job runs", () => {
     const r = throwaway();
     r.write("docs/production/x.md", "l1\nl2\nl3\nl4\n");
@@ -2787,7 +2532,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
     expect(ci.productionRecord).toBe(true);
     expect(ci.docsOnly).toBe(true);
   });
-
   it("R2. moving a migration into docs/ is NOT docs-only: the database lane is selected", () => {
     const r = throwaway();
     r.write("supabase/migrations/0300_x.sql", "create table t();\n-- a\n-- b\n");
@@ -2801,7 +2545,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
     expect(ci.docsOnly).toBe(false);
     expect(ci.database).toBe(true);
   });
-
   it("R3. A5: moving an application file INTO docs/production/ is not record-only", () => {
     const r = throwaway();
     const recorded = r.head();
@@ -2812,7 +2555,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
     r.run("merge", "-q", "--no-ff", "mv", "-m", "Merge mv");
     expect(recordOnlySince(r.g, recorded, r.head()).ok).toBe(false);
   });
-
   it("R4. A3: moving a runtime file into docs/ is a shipped runtime change", async () => {
     const r = throwaway();
     const pinned = r.head();
@@ -2823,7 +2565,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
     r.run("merge", "-q", "--no-ff", "mv", "-m", "Merge mv");
     expect(await runtimeChangedSince(r.g, pinned, r.head())).toEqual(["app/page.tsx"]);
   });
-
   it("R5. EVERY changed-file producer sees both rename endpoints — grepped, not pinned", () => {
     for (const wf of [".github/workflows/ci.yml", ".github/workflows/nightly.yml"]) {
       const exec = read(wf).split("\n").filter((l) => !l.trim().startsWith("#"));
@@ -2840,7 +2581,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
     expect(src).toMatch(/g\("diff", "--name-only", "--no-renames", pinned, target\)/);
     expect(src).toMatch(/g\("diff", "--name-only", "--no-renames", parents\[1\], c\)/);
   });
-
   it("6. the strict paths really run: docs-PR job, push/record validate, nightly — all with full history", () => {
     const ci = read(".github/workflows/ci.yml");
     const nightly = read(".github/workflows/nightly.yml");
@@ -2869,7 +2609,6 @@ describe("freshness policy controls (#825 6215529089)", () => {
     expect(nightly).toMatch(/run: \$\{\{ matrix\.command \}\}\n\s*env:\n\s*#[^\n]*\n\s*CANONICAL_FRESHNESS: enforce/);
   });
 });
-
 describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
   function receiptRepo() {
     const dir = mkdtempSync(path.join(tmpdir(), "canon-receipt-"));
@@ -2952,7 +2691,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     if (!p.ok) throw new Error(p.reason);
     return p.receipt;
   };
-
   it("P1. a CI-only merge with a correct runtime:false receipt (the #1048 shape) is covered — and was RED before", async () => {
     const r = receiptRepo();
     const recorded = r.head();
@@ -2961,7 +2699,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     expect(await coveredSince(r.g, recorded, prod, [])).toEqual({ ok: true, commits: 1, covered: [prod] });
     expect(await runtimeChangedSince(r.g, recorded, prod)).toEqual([]);
   });
-
   it("P2. a runtime merge with a correct runtime:true receipt is covered by A5 and A3 — and both were RED before", async () => {
     const r = receiptRepo();
     const pinned = r.head();
@@ -2973,7 +2710,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     expect(since).toEqual({ ok: true, commits: 1, covered: [prod] });
     expect(coveredLag(r.g, (since as { covered: string[] }).covered, prod)).toEqual({ ok: true });
   });
-
   it("N1. THE #1042 SHAPE: a runtime merge (lib/stripe/account.ts) with NO receipt stays red on A3 and A5", async () => {
     const r = receiptRepo();
     const pinned = r.head();
@@ -2988,7 +2724,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     expect((await coveredSince(t.g, tPinned, tProd, [])).ok).toBe(true);
     expect((await runtimeCoveredSince(t.g, tPinned, tPinned, tProd, [])).ok).toBe(true);
   });
-
   it("N2. a receipt that says runtime:false for a merge that ships lib/x.ts is a lie: A3 and A5 red", async () => {
     const r = receiptRepo();
     const pinned = r.head();
@@ -3002,7 +2737,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     const cp = c.land(22, { ".github/workflows/ci.yml": "ci\n", [file(22)]: receipt(22, true) });
     expect((await coveredSince(c.g, cr, cp, [])).ok).toBe(false);
   });
-
   it("N3. a receipt already present before the merge (reused or backdated) does not cover it", async () => {
     const r = receiptRepo();
     const recorded = r.head();
@@ -3016,7 +2750,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     const tp = t.land(31, { "app/page.tsx": "v2\n", [file(31)]: receipt(31, true) });
     expect((await coveredSince(t.g, tr, tp, [])).ok).toBe(true);
   });
-
   it("N4. a direct (single-parent) commit not made by GitHub is never covered, even carrying a receipt and a (#N) subject", async () => {
     const r = receiptRepo();
     const recorded = r.head();
@@ -3039,7 +2772,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     const up = u.squash(99, { "app/page.tsx": "v2\n", [file(99)]: receipt(99, true) }, { committer: { name: "x", email: "x@users.noreply.github.com" } });
     expect((await coveredSince(u.g, ur, up, [])).ok).toBe(false);
   });
-
   it("N5. a receipt for a different PR number than the merge subject does not cover it", async () => {
     const a = receiptRepo();
     const ar = a.head();
@@ -3053,7 +2785,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     expect((out as { reason: string }).reason).toMatch(/merges #50 but its receipt is for #51/);
     expect((await coveredSince(a.g, ar, ap, [late(receipt(51, true, [], ap))])).ok).toBe(false);
   });
-
   it("N6. an undeclared migration (migrations: [] but the merge adds 0251) is refused", async () => {
     const mig = "supabase/migrations/0251_x.sql";
     const r = receiptRepo();
@@ -3067,7 +2798,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     const tp = t.land(60, { [mig]: "select 1;\n", [file(60)]: receipt(60, true, [mig]) });
     expect((await coveredSince(t.g, tr, tp, [])).ok).toBe(true);
   });
-
   it("N7. A7: more than 8 covered merges, or the oldest more than 72h behind the tip, is out of bound", async () => {
     expect(MAX_COVERED_MERGES).toBe(8);
     expect(MAX_COVERED_LAG_SECONDS).toBe(72 * 60 * 60);
@@ -3097,7 +2827,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     expect(coveredLag(u.g, (fresh as { covered: string[] }).covered, up)).toEqual({ ok: true });
   // Three fixture repositories and eleven merges of real git: 2.4 s alone, and it hit the 5 s default under full-suite load.
   }, 20_000);
-
   it("N8. moving app/x.ts INTO docs/production/pending-releases/ is neither record-only nor covered", async () => {
     const r = receiptRepo();
     const recorded = r.head();
@@ -3107,7 +2836,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     expect(out.ok).toBe(false);
     expect((await runtimeChangedSince(r.g, recorded, prod))).toEqual(["app/x.ts"]);
   });
-
   it("S1. a squash with a correct receipt is covered by A5, A3 and A7 — and was RED before", async () => {
     const r = receiptRepo();
     const pinned = r.head();
@@ -3119,7 +2847,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     expect(since).toEqual({ ok: true, commits: 1, covered: [prod] });
     expect(coveredLag(r.g, (since as { covered: string[] }).covered, prod)).toEqual({ ok: true });
   });
-
   it("S2. a squash whose receipt is for another PR does not cover it", async () => {
     const a = receiptRepo();
     const ar = a.head();
@@ -3135,7 +2862,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     const tr = t.head();
     expect((await coveredSince(t.g, tr, t.squash(71, { "app/page.tsx": "v2\n", [file(71)]: receipt(71, true) }), [])).ok).toBe(true);
   });
-
   it("S3. a squash whose receipt already existed before it (reused or backdated) does not cover it", async () => {
     const r = receiptRepo();
     const recorded = r.head();
@@ -3145,7 +2871,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     expect(out.ok).toBe(false);
     expect((out as { reason: string }).reason).toMatch(/already existed before this merge/);
   });
-
   it("S4. a squash whose receipt understates runtime, or omits a migration, is refused", async () => {
     const mig = "supabase/migrations/0251_x.sql";
     const a = receiptRepo();
@@ -3164,7 +2889,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     const tr = t.head();
     expect((await coveredSince(t.g, tr, t.squash(76, { [mig]: "select 1;\n", [file(76)]: receipt(76, true, [mig]) }), [])).ok).toBe(true);
   });
-
   it("S5. a revert subject never covers: Revert \"… (#N)\" is not a squash of #N", async () => {
     const r = receiptRepo();
     const recorded = r.head();
@@ -3178,7 +2902,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
       expect((await coveredSince(x.g, xr, x.squash(77, { "app/page.tsx": "v2\n", [file(77)]: receipt(77, true) }, { subject }), [])).ok).toBe(false);
     }
   });
-
   it("S6. a squash with no receipt is refused; a late receipt naming its exact SHA covers it only when correct", async () => {
     const r = receiptRepo();
     const recorded = r.head();
@@ -3187,7 +2910,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     expect((await coveredSince(r.g, recorded, prod, [late(receipt(78, true, [], prod))])).ok).toBe(true);
     expect((await coveredSince(r.g, recorded, prod, [late(receipt(78, false, [], prod))])).ok).toBe(false);
   });
-
   it("S7. POSITIVE CONTROL on the real squashes #1444 (a7a825b94) and #1447 (2d69bc6a8)", async () => {
     if (!GIT_USABLE) return;
     for (const [sha, pr, runtime] of [
@@ -3202,7 +2924,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
       expect(out, `${pr}: ${JSON.stringify(out)}`).toEqual({ ok: true, runtime });
     }
   });
-
   it("late receipts: an exact-SHA receipt covers a merge that landed without one; one for another SHA does not", async () => {
     const r = receiptRepo();
     const recorded = r.head();
@@ -3213,7 +2934,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     const twice = [late(receipt(95, false, [], prod)), late(receipt(95, false, [], prod))];
     expect((await coveredSince(r.g, recorded, prod, twice)).ok).toBe(false);
   });
-
   it("a malformed receipt is refused, never ignored", () => {
     const good = JSON.parse(receipt(7, false));
     expect(parseReceipt(JSON.stringify(good)).ok).toBe(true);
@@ -3230,7 +2950,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
       expect(parseReceipt(bad).ok, bad).toBe(false);
     }
   });
-
   it("every receipt in this repository parses, and the only README is documentation", () => {
     const dir = path.join(ROOT, PENDING_RELEASES_DIR);
     const names = readdirSync(dir);
@@ -3242,7 +2961,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     }
     expect(names.filter((n) => !n.endsWith(".json") && n !== "README.md")).toEqual([]);
   });
-
   it("A5 and A3 consult receipts only through coveredSince / runtimeCoveredSince (wiring, grepped)", () => {
     const src = read("tests/docs/canonical-production-facts.test.ts");
     const a5 = src.slice(src.indexOf("it(`A5${FRESHNESS_TAG}"), src.indexOf("it(`A7${FRESHNESS_TAG}"));
@@ -3251,7 +2969,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     expect(a3).toMatch(/await a3Decision\(git, pinned as string, recordedHead, target, loadLateReceipts\(target\)\)/);
     expect(a3).toMatch(/freshnessVerdict\(\n\s*"A3",\n\s*fresh,/);
   });
-
   it("F1 (Privacy, #1052 peer review): a refresh that moves the recorded HEAD past a runtime merge but leaves the pin FAILS A3", async () => {
     const r = receiptRepo();
     const P = r.head();
@@ -3269,7 +2986,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     expect((await runtimeCoveredSince(r.g, P, M1, M2, [])).ok).toBe(false);
     expect(await runtimeCoveredSince(r.g, M1, M1, M2, [])).toEqual({ ok: true });
   });
-
   it("F2 (Privacy, #1052 peer review): the same late receipt read from the checkout AND production counts once", async () => {
     const r = receiptRepo();
     const recorded = r.head();
@@ -3286,7 +3002,6 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     expect(out.ok).toBe(false);
     expect((out as { reason: string }).reason).toMatch(/named by 2 late receipts/);
   });
-
   it("Codex P2 4355228345: a covered runtime merge REVERTED by a later covered merge still requires the pin to move", async () => {
     const r = receiptRepo();
     const P = r.head();

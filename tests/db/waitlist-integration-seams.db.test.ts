@@ -2,9 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { readFileSync } from "node:fs";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "@/e2e/helpers/local-env";
-
 type SentMail = { payload: { subject: string; text: string } };
-
 const hoisted = vi.hoisted(() => ({
   sends: [] as SentMail[],
   jar: new Map<string, string>(),
@@ -12,7 +10,6 @@ const hoisted = vi.hoisted(() => ({
   proofGateCalls: [] as Array<{ studioId: string; invitationId: string }>,
   requestHeaders: new Headers({ "x-forwarded-for": "203.0.113.21" }),
 }));
-
 vi.mock("@/lib/email/client", () => ({
   FROM_ADDRESS: "Hone <hello@hone.care>",
   getResendTransport: () => null,
@@ -25,7 +22,6 @@ vi.mock("@/lib/email/client", () => ({
     },
   },
 }));
-
 vi.mock("@/lib/rate-limit/public", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/rate-limit/public")>();
   return {
@@ -45,7 +41,6 @@ vi.mock("@/lib/rate-limit/public", async (importOriginal) => {
     },
   };
 });
-
 vi.mock("@/lib/supabase/queries", async (orig) => ({
   ...((await orig()) as object),
   getCurrentPractitionerWithStudio: async () => ({
@@ -57,7 +52,6 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => ({
   ...((await orig()) as object),
   getNewClientAdmissionMode: async () => ({ ok: true, mode: "waitlist", source: "persisted" }),
 }));
-
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => Array.from(hoisted.jar, ([name, value]) => ({ name, value })),
@@ -70,37 +64,31 @@ vi.mock("next/headers", () => ({
   }),
   headers: async () => hoisted.requestHeaders,
 }));
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const savedEnv = {
   url: process.env.NEXT_PUBLIC_SUPABASE_URL,
   key: process.env.SUPABASE_SERVICE_ROLE_KEY,
   secret: process.env.APPOINTMENT_SIGNING_SECRET,
 };
-
 beforeAll(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
   process.env.APPOINTMENT_SIGNING_SECRET = "wait-integration-seams-secret";
 });
-
 afterAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = savedEnv.url;
   process.env.SUPABASE_SERVICE_ROLE_KEY = savedEnv.key;
   process.env.APPOINTMENT_SIGNING_SECRET = savedEnv.secret;
   await closePool();
 });
-
 beforeEach(() => {
   hoisted.sends.length = 0;
   hoisted.proofGateCalls.length = 0;
   hoisted.jar.clear();
   hoisted.proofGateAllowed.value = true;
 });
-
 type Offer = {
   studio: SeededStudio;
   serviceId: string;
@@ -109,7 +97,6 @@ type Offer = {
   token: string;
   email: string;
 };
-
 async function seedOffer(label: string): Promise<Offer> {
   const studio = await seedStudio(label);
   await adminQuery(
@@ -135,7 +122,6 @@ async function seedOffer(label: string): Promise<Offer> {
     [studio.studioId, studio.userId, 10],
   );
   expect(round.rows[0].result, "the fixture must actually open a round").toBe("opened");
-
   const email = `p-${label}-${studio.studioId.slice(0, 8)}@harness.local`;
   const joined = await adminQuery(
     `select result, entry_id from public.join_new_client_waitlist($1,$2,$3,$4)`,
@@ -163,9 +149,7 @@ async function seedOffer(label: string): Promise<Offer> {
     invitationId: issued.rows[0].invitation_id as string,
   };
 }
-
 const actions = () => import("@/app/invitation/[token]/actions");
-
 function stripComments(src: string): string {
   return src
     .split("\n")
@@ -175,7 +159,6 @@ function stripComments(src: string): string {
     })
     .join("\n");
 }
-
 const challengeHash = async (invitationId: string) =>
   (
     await adminQuery(
@@ -183,31 +166,24 @@ const challengeHash = async (invitationId: string) =>
       [invitationId],
     )
   ).rows[0].proof_challenge_hash;
-
 describe("A — the proof-request limiter is actually in the flow", () => {
   it("a refusal costs NO challenge and NO mail", async () => {
     const offer = await seedOffer("limit-deny");
     const { requestInvitationProofAction } = await actions();
     hoisted.proofGateAllowed.value = false;
-
     const out = await requestInvitationProofAction(offer.token);
-
     expect(hoisted.proofGateCalls).toHaveLength(1);
     expect(hoisted.proofGateCalls[0].invitationId).toBe(offer.invitationId);
     expect(hoisted.proofGateCalls[0].studioId).toBe(offer.studio.studioId);
     expect(hoisted.proofGateCalls[0].invitationId).not.toBe(offer.token);
-
     expect(await challengeHash(offer.invitationId)).toBeNull();
     expect(hoisted.sends).toHaveLength(0);
-
     expect(out.kind).toBe("proof");
   });
-
   it("an allowed request DOES mint and send — so the refusal above is not vacuous", async () => {
     const offer = await seedOffer("limit-allow");
     const { requestInvitationProofAction } = await actions();
     hoisted.proofGateAllowed.value = true;
-
     const out = await requestInvitationProofAction(offer.token);
     expect(hoisted.proofGateCalls).toHaveLength(1);
     expect(await challengeHash(offer.invitationId)).not.toBeNull();
@@ -215,18 +191,15 @@ describe("A — the proof-request limiter is actually in the flow", () => {
     expect(out.kind).toBe("proof");
     if (out.kind === "proof") expect(out.stage.kind).toBe("sent");
   });
-
   it("the limiter is wired at the call site, keyed on the invitation", () => {
     const src = readFileSync("app/invitation/[token]/actions.ts", "utf8");
     expect(src).toContain("limitWaitlistProofRequest");
     expect(src).toContain("invitationId: ctx.resolve.invitation.invitationId");
   });
 });
-
 describe("C — a declined invitation is not a live invitation", () => {
   it("the app predicate matches 0192's index, and the OLD one did not", async () => {
     const offer = await seedOffer("declined");
-
     const begun = await adminQuery(
       `select raw_challenge from public.begin_waitlist_invitation_proof($1, 15)`,
       [offer.token],
@@ -240,7 +213,6 @@ describe("C — a declined invitation is not a live invitation", () => {
       [offer.token, done.rows[0].raw_capability],
     );
     expect(declined.rows[0].result).toBe("declined");
-
     const three = await adminQuery(
       `select entry_id from public.new_client_waitlist_invitations
         where studio_id = $1 and entry_id = $2
@@ -248,7 +220,6 @@ describe("C — a declined invitation is not a live invitation", () => {
       [offer.studio.studioId, offer.entryId],
     );
     expect(three.rows).toHaveLength(1);
-
     const four = await adminQuery(
       `select entry_id from public.new_client_waitlist_invitations
         where studio_id = $1 and entry_id = $2
@@ -257,14 +228,12 @@ describe("C — a declined invitation is not a live invitation", () => {
       [offer.studio.studioId, offer.entryId],
     );
     expect(four.rows).toHaveLength(0);
-
     const idx = await adminQuery(
       `select indexdef from pg_indexes
         where indexname = 'new_client_waitlist_invitations_one_live_per_entry'`,
     );
     expect(idx.rows[0].indexdef).toContain("declined_at IS NULL");
   });
-
   it("the practitioner page asks the four-column question", () => {
     const src = readFileSync("app/(app)/settings/waitlist/page.tsx", "utf8");
     const code = src
@@ -277,7 +246,6 @@ describe("C — a declined invitation is not a live invitation", () => {
     expect(code).toContain('.is("declined_at", null)');
   });
 });
-
 describe("service eligibility: TypeScript and SQL agree", () => {
   const CASES: Array<{ active: boolean | null; modality: string | null; name: string }> = [
     { active: true, modality: "consultation", name: "Plain" },
@@ -292,7 +260,6 @@ describe("service eligibility: TypeScript and SQL agree", () => {
     { active: false, modality: "consultation", name: "Archived" },
     { active: null, modality: "consultation", name: "Unknown state" },
   ];
-
   it("returns the same verdict for every classification edge", async () => {
     const { isBookableByNewClient } = await import("@/lib/booking/consultation");
     for (const c of CASES) {
@@ -313,7 +280,6 @@ describe("service eligibility: TypeScript and SQL agree", () => {
       ).toBe(ts);
     }
   });
-
   it("both sides say YES to something and NO to something", async () => {
     const { isBookableByNewClient } = await import("@/lib/booking/consultation");
     const verdicts = CASES.map((c) =>
@@ -322,7 +288,6 @@ describe("service eligibility: TypeScript and SQL agree", () => {
     expect(verdicts).toContain(true);
     expect(verdicts).toContain(false);
   });
-
   it("admit_ locks the service row and consults the SQL twin", async () => {
     const def = (
       await adminQuery(
@@ -336,7 +301,6 @@ describe("service eligibility: TypeScript and SQL agree", () => {
     expect(def).toContain("invalid_service");
   });
 });
-
 describe("the practitioner binding is a real production consumer", () => {
   it("the waitlist page renders #683's composer bound to the server action", () => {
     const page = stripComments(
@@ -362,7 +326,6 @@ describe("the practitioner binding is a real production consumer", () => {
     expect(page).not.toMatch(/capabilities=\{\s*\{/);
     expect(page).not.toMatch(/from\("services"\)[\s\S]{0,200}eq\("active"/);
   });
-
   it("the action reaches the adapter, and nothing else parses the form", () => {
     const action = stripComments(
       readFileSync("app/(app)/settings/waitlist/invite-actions.ts", "utf8"),
@@ -372,7 +335,6 @@ describe("the practitioner binding is a real production consumer", () => {
     expect(action).not.toMatch(/formData\.(get|getAll)\(/);
     expect(action).not.toMatch(/studio_id|actor_id|round_id|"role"/);
   });
-
   it("malformed submissions fail closed at the server boundary", async () => {
     const { inviteToBookAction } = await import(
       "@/app/(app)/settings/waitlist/invite-actions"
@@ -386,25 +348,21 @@ describe("the practitioner binding is a real production consumer", () => {
       fd.set("expires_in_hours", "72");
       return fd;
     };
-
     const badPreset = base();
     badPreset.set("allowed_days_preset", "mondays-ish");
     expect(await inviteToBookAction(badPreset)).toEqual({
       outcome: null,
       reason: "malformed_submission",
     });
-
     const emptyCustom = base();
     emptyCustom.set("allowed_days_preset", "custom");
     expect(await inviteToBookAction(emptyCustom)).toEqual({
       outcome: null,
       reason: "malformed_submission",
     });
-
     const vanished = base();
     vanished.set("service_id", "");
     expect((await inviteToBookAction(vanished)).outcome).toBeNull();
-
     for (const blank of ["   ", "\t", "\n", " ", " 　 "]) {
       const fd = base();
       fd.set("service_id", blank);
@@ -413,12 +371,10 @@ describe("the practitioner binding is a real production consumer", () => {
         `service_id=${JSON.stringify(blank)} must fail closed`,
       ).toBeNull();
     }
-
     const zwsp = base();
     zwsp.set("service_id", "​");
     const zwspOut = await inviteToBookAction(zwsp);
     expect(zwspOut.outcome?.state).not.toBe("committed");
-
     for (const [field, value] of [
       ["window_days", "0"],
       ["window_days", "999"],
@@ -430,7 +386,6 @@ describe("the practitioner binding is a real production consumer", () => {
         `${field}=${value} must fail closed`,
       ).toBeNull();
     }
-
     for (const value of ["0", "9999", "168"]) {
       const fd = base();
       fd.set("expires_in_hours", value);
@@ -441,12 +396,10 @@ describe("the practitioner binding is a real production consumer", () => {
       ).not.toBeNull();
       expect(out.outcome?.state).not.toBe("committed");
     }
-
     const noEntry = base();
     noEntry.set("entry_id", "");
     expect((await inviteToBookAction(noEntry)).outcome).toBeNull();
   });
-
   it("smuggled authority fields are never consulted", async () => {
     const { inviteToBookAction } = await import(
       "@/app/(app)/settings/waitlist/invite-actions"
@@ -462,12 +415,10 @@ describe("the practitioner binding is a real production consumer", () => {
     fd.set("role", "owner");
     fd.set("round_id", "33333333-3333-3333-3333-333333333333");
     fd.set("allowance", "999");
-
     const out = await inviteToBookAction(fd);
     expect(out.outcome?.state).not.toBe("committed");
   });
 });
-
 describe("initial invitation delivery", () => {
   it("admission and delivery are SEPARATE truths", async () => {
     const { __deliveryStateFromDispositionForTest: mapDisposition } = await import(
@@ -479,10 +430,8 @@ describe("initial invitation delivery", () => {
     expect(mapDisposition(undefined)).toBe("unknown");
     expect(mapDisposition("delivered")).toBe("unknown");
   });
-
   it("a delivery refusal can NEVER become an admission refusal", () => {
     const code = stripComments(readFileSync("lib/waitlist/invite-to-book-adapter.ts", "utf8"));
-
     const committedArm = code.slice(
       code.indexOf("const expiresAt = readString(row"),
       code.indexOf("async cancelInvitation"),
@@ -491,7 +440,6 @@ describe("initial invitation delivery", () => {
     expect(committedArm).not.toContain('state: "refused"');
     expect(committedArm).not.toContain("INDETERMINATE_ADMISSION");
     expect(committedArm).toContain('state: "committed"');
-
     expect(code).toContain("Promise<DeliveryAttempt>");
     const attemptType = code.slice(
       code.indexOf("export type DeliveryAttempt = {"),
@@ -503,10 +451,8 @@ describe("initial invitation delivery", () => {
     expect(attemptType).not.toContain("committed");
     expect(attemptType).not.toContain("indeterminate");
   });
-
   it("the raw token reaches the invitation URL of its two channels and NOTHING else", () => {
     const code = stripComments(readFileSync("lib/waitlist/invite-to-book-adapter.ts", "utf8"));
-
     const committedArm = code.slice(
       code.indexOf("const expiresAt = readString(row"),
       code.indexOf("async cancelInvitation"),
@@ -515,14 +461,12 @@ describe("initial invitation delivery", () => {
     expect(committedArm).toMatch(/\n\s*rawToken,/);
     expect(committedArm).toMatch(/return \{ state: "committed", expiresAt, delivery \};/);
     expect(committedArm).toMatch(/deliverInvitationSms\(\{ studio, invitationId, rawToken \}\)/);
-
     expect(code).toContain('readString(row, "raw_token")');
     const builder = "return `${getRequiredAppOrigin()}/invitation/${rawToken}`;";
     expect(code.split(builder).length - 1).toBe(1);
     expect([...code.matchAll(/invitationUrl: invitationUrlFor\(args\.rawToken\)/g)]).toHaveLength(2);
     const uses = [...code.matchAll(/rawToken/g)].length;
     expect(uses).toBeLessThanOrEqual(10);
-
     expect(code).not.toMatch(/console\.[a-z]+\([^)]*rawToken/);
     expect(code).not.toMatch(/(insert|update|upsert)[^\n]*rawToken/i);
     const returnsOfToken = code
@@ -538,7 +482,6 @@ describe("initial invitation delivery", () => {
     );
     expect(outcome).not.toMatch(/token/i);
   });
-
   it("a LOST RPC answer is indeterminate, never a definite refusal", () => {
     const code = stripComments(readFileSync("lib/waitlist/invite-to-book-adapter.ts", "utf8"));
     const preCommit = code.slice(
@@ -550,10 +493,8 @@ describe("initial invitation delivery", () => {
     const withoutAbsentArm = preCommit.replace('return { state: "refused", code: "not_yet_available" };', "");
     expect(preCommit.match(/state: "refused"/g)?.length ?? 0).toBeLessThanOrEqual(1);
     expect(withoutAbsentArm).not.toContain('state: "refused"');
-
     expect(preCommit).not.toMatch(/one_live_per_entry|\.from\(/);
   });
-
   it("BOTH instants come from the committed row, neither reconstructed", () => {
     const code = stripComments(readFileSync("lib/waitlist/invite-to-book-adapter.ts", "utf8"));
     expect(code).toContain('readString(row, "issued_at")');
@@ -562,7 +503,6 @@ describe("initial invitation delivery", () => {
     expect(code).not.toMatch(/issuedAt:\s*new Date\(\)/);
   });
 });
-
 describe("the CURRENT 0193 admit_ vocabulary is fully mapped", () => {
   const ROOT = process.cwd();
   const SOURCES = [
@@ -571,7 +511,6 @@ describe("the CURRENT 0193 admit_ vocabulary is fully mapped", () => {
     "0192_waitlist_recipient_proof_authority",
     "0193_waitlist_admission_authority",
   ].map((n) => readFileSync(`${ROOT}/supabase/migrations/${n}.sql`, "utf8"));
-
   function functionBody(name: string): string {
     let found = "";
     for (const sql of SOURCES) {
@@ -583,7 +522,6 @@ describe("the CURRENT 0193 admit_ vocabulary is fully mapped", () => {
     if (!found) throw new Error(`no definition found for ${name}`);
     return found;
   }
-
   function resultCodes(name: string): string[] {
     const body = functionBody(name);
     return [
@@ -591,7 +529,6 @@ describe("the CURRENT 0193 admit_ vocabulary is fully mapped", () => {
       ...[...body.matchAll(/'([a-z_]+)'::text/g)].map((m) => m[1]),
     ];
   }
-
   function admitVocabulary(): Set<string> {
     const admitBody = functionBody("admit_new_client_waitlist_entry");
     const sentinels = new Set(
@@ -599,7 +536,6 @@ describe("the CURRENT 0193 admit_ vocabulary is fully mapped", () => {
     );
     expect(sentinels, "admit_ must compare against its delegates' success codes")
       .toEqual(new Set(["ok", "claimed", "issued"]));
-
     const all = new Set([
       ...resultCodes("admit_new_client_waitlist_entry"),
       ...resultCodes("new_client_waitlist_resolve_owner"),
@@ -609,7 +545,6 @@ describe("the CURRENT 0193 admit_ vocabulary is fully mapped", () => {
     for (const s of sentinels) all.delete(s);
     return all;
   }
-
   it("every current result maps to committed or refused — none falls through", async () => {
     const { ADMIT_SERVER_SUCCESS, ADMIT_REFUSAL_PRESENTATION } = await import(
       "@/lib/waitlist/invite-to-book-contract"
@@ -620,7 +555,6 @@ describe("the CURRENT 0193 admit_ vocabulary is fully mapped", () => {
     const vocabulary = admitVocabulary();
     expect(vocabulary.size).toBeGreaterThan(8);
     expect(vocabulary.has(ADMIT_SERVER_SUCCESS)).toBe(true);
-
     const mappedHere = new Set([
       ...Object.keys(ADMIT_REFUSAL_PRESENTATION),
       ...Object.keys(ADMIT_AUTHORITY_REFUSALS),
@@ -630,13 +564,11 @@ describe("the CURRENT 0193 admit_ vocabulary is fully mapped", () => {
       .filter((c) => !mappedHere.has(c))
       .sort();
     expect(unmapped, `unmapped 0193 results: ${unmapped.join(", ")}`).toEqual([]);
-
     expect(Object.keys(ADMIT_AUTHORITY_REFUSALS).sort()).toEqual([
       "not_a_member",
       "not_owner",
     ]);
   });
-
   it("a NEW server result would turn this RED — the control is load-bearing", async () => {
     const { ADMIT_REFUSAL_PRESENTATION } = await import(
       "@/lib/waitlist/invite-to-book-contract"
@@ -654,7 +586,6 @@ describe("the CURRENT 0193 admit_ vocabulary is fully mapped", () => {
       .filter((c) => !(c in presentationKeys));
     expect(unmapped).toContain("synthetic_new_refusal");
   });
-
   it("the adapter routes an unrecognised result to indeterminate, never refused", async () => {
     const { __refusalFromServerForTest } = await import(
       "@/lib/waitlist/invite-to-book-adapter"
@@ -673,7 +604,6 @@ describe("the CURRENT 0193 admit_ vocabulary is fully mapped", () => {
       state: "refused",
       code: "not_a_member",
     });
-
     for (const foreign of ["not_removable", "not_requeueable", "already_active"]) {
       expect(
         __refusalFromServerForTest(foreign).state,
@@ -682,7 +612,6 @@ describe("the CURRENT 0193 admit_ vocabulary is fully mapped", () => {
     }
   });
 });
-
 describe("B — the invite-to-book adapter binds #683's contract to 0193", () => {
   it("advertises only what it implements atomically", async () => {
     const { admissionCommandAdapter } = await import("@/lib/waitlist/invite-to-book-adapter");
@@ -693,7 +622,6 @@ describe("B — the invite-to-book adapter binds #683's contract to 0193", () =>
     expect(caps.canReturnToWaitlist).toBe(false);
     expect(caps.canRemove).toBe(false);
   });
-
   it("exposes no Claim vocabulary to the practitioner surface", () => {
     const src = readFileSync("lib/waitlist/invite-to-book-adapter.ts", "utf8");
     const code = src
@@ -708,7 +636,6 @@ describe("B — the invite-to-book adapter binds #683's contract to 0193", () =>
     expect(code).toContain("getCurrentPractitionerWithStudio");
     expect(code).not.toMatch(/input\.studioId|input\.actorUserId|input\.role/);
   });
-
   it("converts a windowDays duration in the STUDIO's timezone", async () => {
     const { __windowToDatesForTest } = await import("@/lib/waitlist/invite-to-book-adapter");
     const scope = { serviceId: "s", windowDays: 7, allowedWeekdays: null };
@@ -719,10 +646,8 @@ describe("B — the invite-to-book adapter binds #683's contract to 0193", () =>
     expect(utc.start).toBe("2026-09-11");
     expect(utc.end).toBe("2026-09-17");
   });
-
   it("counts CALENDAR days across DST, not 24-hour blocks", async () => {
     const { __windowToDatesForTest } = await import("@/lib/waitlist/invite-to-book-adapter");
-
     const inclusiveDays = (start: string, end: string) => {
       let n = 1;
       let cursor = start;
@@ -734,7 +659,6 @@ describe("B — the invite-to-book adapter binds #683's contract to 0193", () =>
       }
       return n;
     };
-
     const cases: Array<{ label: string; tz: string; at: string; start: string }> = [
       { label: "toronto-spring", tz: "America/Toronto", at: "2026-03-06T04:30:00.000Z", start: "2026-03-05" },
       { label: "toronto-fall", tz: "America/Toronto", at: "2026-10-29T04:30:00.000Z", start: "2026-10-29" },
@@ -743,7 +667,6 @@ describe("B — the invite-to-book adapter binds #683's contract to 0193", () =>
       { label: "kiritimati", tz: "Pacific/Kiritimati", at: "2026-03-04T10:30:00.000Z", start: "2026-03-05" },
       { label: "utc", tz: "UTC", at: "2026-03-05T23:30:00.000Z", start: "2026-03-05" },
     ];
-
     for (const N of [1, 7, 14, 30]) {
       for (const c of cases) {
         const { start, end } = __windowToDatesForTest(
@@ -756,7 +679,6 @@ describe("B — the invite-to-book adapter binds #683's contract to 0193", () =>
       }
     }
   });
-
   it("hands the corrected LOCAL dates to the weekday scope evaluator", async () => {
     const { __windowToDatesForTest } = await import("@/lib/waitlist/invite-to-book-adapter");
     const { start } = __windowToDatesForTest(
@@ -767,13 +689,11 @@ describe("B — the invite-to-book adapter binds #683's contract to 0193", () =>
     expect(start).toBe("2026-03-05");
     expect(new Date(`${start}T12:00:00Z`).getUTCDay()).toBe(4);
   });
-
   it("refuses bad product input — scope, TTL and weekdays — without widening", async () => {
     const { validateInviteInput } = await import("@/lib/waitlist/invite-to-book-adapter");
     const svc = "00000000-0000-0000-0000-000000000002";
     const ok = { serviceId: svc, windowDays: 7, allowedWeekdays: null } as const;
     const entryId = "00000000-0000-0000-0000-000000000001";
-
     const untyped = validateInviteInput as unknown as (i: unknown) => string | null;
     expect(untyped({ entryId, scope: { ...ok, serviceId: null } })).toBe(
       "scope_not_supported",
@@ -801,7 +721,6 @@ describe("B — the invite-to-book adapter binds #683's contract to 0193", () =>
       validateInviteInput({ entryId, scope: { ...ok, allowedWeekdays: [1, 3] } }),
     ).toBeNull();
   });
-
   it("checks AUTHORITY before input, so an unauthenticated caller learns nothing", async () => {
     const { admissionCommandAdapter } = await import("@/lib/waitlist/invite-to-book-adapter");
     const out = await admissionCommandAdapter.inviteToBook({

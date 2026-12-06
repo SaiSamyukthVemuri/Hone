@@ -9,7 +9,6 @@ import {
   type PointOfCareBlock,
   type PointOfCareEntry,
 } from "@/lib/sessions/point-of-care-memory";
-
 function entry(over: Partial<PointOfCareEntry> = {}): PointOfCareEntry {
   return {
     created_at: "2026-01-01T10:00:00Z",
@@ -18,7 +17,6 @@ function entry(over: Partial<PointOfCareEntry> = {}): PointOfCareEntry {
     ...over,
   };
 }
-
 function block(over: Partial<PointOfCareBlock> = {}): PointOfCareBlock {
   return {
     id: "b1",
@@ -26,7 +24,6 @@ function block(over: Partial<PointOfCareBlock> = {}): PointOfCareBlock {
     ...over,
   };
 }
-
 function build(blocks: PointOfCareBlock[], over: Record<string, unknown> = {}) {
   return buildPointOfCareMemory({
     session: {
@@ -38,7 +35,6 @@ function build(blocks: PointOfCareBlock[], over: Record<string, unknown> = {}) {
     ...over,
   });
 }
-
 describe("the memory fields that were missing", () => {
   const full = build([
     block({
@@ -55,29 +51,24 @@ describe("the memory fields that were missing", () => {
       entries: [entry({ mode: "blend", hairs_treated: 40 })],
     }),
   ]);
-
   it("carries the machine frequency", () => {
     expect(full.areas[0].frequency).toBe("13.56 MHz");
   });
-
   it("carries the probe AND its frozen lot snapshot, with the confirmed marker", () => {
     expect(full.areas[0].probeLine).toBe("Ballet F3 · Lot #A12 (confirmed)");
   });
-
   it("marks an unconfirmed lot without the marker", () => {
     const m = build([
       block({ probe_label: "Ballet F3", probe_lot_number: "A12", probe_lot_confirmed: false }),
     ]);
     expect(m.areas[0].probeLine).toBe("Ballet F3 · Lot #A12");
   });
-
   it("falls back to legacy probe type + size when there is no probe label", () => {
     const m = build([
       block({ probe_type: "Insulated", probe_size: "F3", probe_lot_number: "L9" }),
     ]);
     expect(m.areas[0].probeLine).toBe("Insulated · F3 · Lot #L9");
   });
-
   it("carries numbing status, and its note only when numbing was USED", () => {
     expect(full.areas[0].numbing).toEqual({
       label: "Numbing used",
@@ -90,27 +81,22 @@ describe("the memory fields that were missing", () => {
     const notRecorded = build([block({ numbing_status: null })]);
     expect(notRecorded.areas[0].numbing).toBeNull();
   });
-
   it("carries hairs treated", () => {
     expect(full.areas[0].hairs).toBe(40);
     expect(full.totalHairs).toBe(40);
   });
-
   it("carries minutes performed", () => {
     expect(full.areas[0].minutes).toBe(15);
     expect(full.totalMinutes).toBe(15);
   });
-
   it("carries mode and the CANONICAL Apilus modality label", () => {
     expect(full.areas[0].modeLabel).toBe("Blend");
     expect(full.areas[0].modalityLabel).toBe("PicoBlend");
   });
-
   it("carries tolerance in the same format as the compact summary", () => {
     const m = build([block({ tolerance_rating: 3 })]);
     expect(m.areas[0].toleranceLine).toBe("3/5 - Moderate discomfort");
   });
-
   it("carries the unified response across the legacy field AND the live passes", () => {
     const m = build([
       block({
@@ -120,7 +106,6 @@ describe("the memory fields that were missing", () => {
     ]);
     expect(m.areas[0].responseLine).toBe("Mild redness, Swelling");
   });
-
   it("carries the caution as a watch line prefixed with its area", () => {
     const m = build([
       block({
@@ -131,21 +116,18 @@ describe("the memory fields that were missing", () => {
     ]);
     expect(m.watchLines).toEqual(["Chin: Start lower"]);
   });
-
   it("a caution FLAG with no note still produces a watch line", () => {
     const m = build([
       block({ primary_area: "Chin", caution_for_next_session: true }),
     ]);
     expect(m.watchLines).toEqual(["Chin: flagged to watch."]);
   });
-
   it("does NOT truncate a long reaction note (the compact summary drops >140 chars)", () => {
     const long = "x".repeat(400);
     const m = build([block({ reaction_notes: long })]);
     expect(m.areas[0].responseNote).toBe(long);
   });
 });
-
 describe("structured areas and laterality", () => {
   it("shows every treated area with its laterality, never only the first", () => {
     const m = build([
@@ -161,19 +143,16 @@ describe("structured areas and laterality", () => {
     expect(m.areas[0].areaLabel).toBe("Left Cheek · Right Sideburn");
     expect(m.areaHeadline).toBe("Left Cheek · Right Sideburn");
   });
-
   it("falls back to the legacy primary_area + side when there are no structured rows", () => {
     const m = build([block({ primary_area: "Upper lip", side: "center" })]);
     expect(m.areas[0].areaLabel).toBe("Midline Upper lip");
   });
-
   it("falls back to the block name, then to a positional label", () => {
     expect(build([block({ block_name: "Neckline" })]).areas[0].areaLabel).toBe(
       "Neckline",
     );
     expect(build([block({})]).areas[0].areaLabel).toBe("Treatment area 1");
   });
-
   it("dedupes the session headline across blocks that share an area", () => {
     const m = build([
       block({
@@ -193,7 +172,6 @@ describe("structured areas and laterality", () => {
     expect(m.areaHeadline).toBe("Chin · Bilateral Neck");
   });
 });
-
 describe("mode gating — the first read surface in the app to apply it", () => {
   it("a THERMOLYSIS block never shows stale galvanic readings", () => {
     const m = build([
@@ -218,7 +196,6 @@ describe("mode gating — the first read surface in the app to apply it", () => 
     expect(fields).not.toContain("unitsOfLye");
     expect(fields).toContain("thermolysisDurationSeconds");
   });
-
   it("a GALVANIC block shows no thermolysis readings, no energy level and no modality", () => {
     const m = build([
       block({
@@ -245,7 +222,6 @@ describe("mode gating — the first read surface in the app to apply it", () => 
     expect(fields).toContain("unitsOfLye");
     expect(fields).toContain("galvanicMa");
   });
-
   it("a BLEND block shows both groups, in machine order", () => {
     const m = build([
       block({
@@ -274,7 +250,6 @@ describe("mode gating — the first read surface in the app to apply it", () => 
       "pulseCount",
     ]);
   });
-
   it("resolves the mode from the canonical pass when the block has none", () => {
     const m = build([
       block({
@@ -286,7 +261,6 @@ describe("mode gating — the first read surface in the app to apply it", () => 
       "thermolysisIntensityPercent",
     );
   });
-
   it("still shows the BLOCK-level energy level when the mode is unknown", () => {
     const m = build([
       block({ mode: null, energy_level: 14, entries: [entry({ mode: null })] }),
@@ -295,7 +269,6 @@ describe("mode gating — the first read surface in the app to apply it", () => 
     expect(fields).toEqual(["energyLevel"]);
     expect(m.areas[0].readings[0].value).toBe("EL 14");
   });
-
   it("shows no ENTRY readings when the mode is unknown — never a guess", () => {
     const m = build([
       block({ mode: null, entries: [entry({ thermolysis_intensity_percent: 40 })] }),
@@ -303,7 +276,6 @@ describe("mode gating — the first read surface in the app to apply it", () => 
     expect(m.areas[0].readings).toEqual([]);
   });
 });
-
 describe("reading precision and the retired input", () => {
   it("shows the EXACT stored 3-decimal thermolysis duration (PicoBlend 0.733s)", () => {
     const m = build([
@@ -319,7 +291,6 @@ describe("reading precision and the retired input", () => {
     expect(reading?.value).not.toBe("0.73 seconds");
     expect(reading?.value).not.toBe("0 seconds");
   });
-
   it("coerces a PostgREST numeric delivered as a string", () => {
     const m = build([
       block({
@@ -337,7 +308,6 @@ describe("reading precision and the retired input", () => {
     expect(values).toContain("0.733 seconds");
     expect(values).toContain("40%");
   });
-
   it("NEVER surfaces galvanic_intensity_percent — the retired input", () => {
     const m = build([
       block({
@@ -355,7 +325,6 @@ describe("reading precision and the retired input", () => {
     expect(serialized).not.toMatch(/galvanicIntensity/i);
     expect(serialized).not.toMatch(/55/);
   });
-
   it("shows pulse delay only when more than one pulse was charted", () => {
     const single = build([
       block({
@@ -364,7 +333,6 @@ describe("reading precision and the retired input", () => {
       }),
     ]);
     expect(single.areas[0].readings.map((r) => r.field)).not.toContain("pulseDelay");
-
     const multi = build([
       block({
         mode: "thermo",
@@ -375,7 +343,6 @@ describe("reading precision and the retired input", () => {
     expect(delay?.value).toBe("0.50s delay");
   });
 });
-
 describe("multiple passes", () => {
   it("takes block-level setup from the CANONICAL (earliest live) pass, not an arbitrary one", () => {
     const m = build([
@@ -400,7 +367,6 @@ describe("multiple passes", () => {
         ?.value,
     ).toBe("40%");
   });
-
   it("SUMS hairs across every live pass and makes the pass count visible", () => {
     const m = build([
       block({
@@ -413,7 +379,6 @@ describe("multiple passes", () => {
     expect(m.areas[0].hairs).toBe(65);
     expect(m.areas[0].passCount).toBe(2);
   });
-
   it("EXCLUDES a soft-deleted pass from hairs, from the count and from the canonical pick", () => {
     const m = build([
       block({
@@ -442,7 +407,6 @@ describe("multiple passes", () => {
         ?.value,
     ).toBe("40%");
   });
-
   it("does not double-count: minutes are block-level and counted once regardless of pass count", () => {
     const m = build([
       block({
@@ -457,7 +421,6 @@ describe("multiple passes", () => {
     expect(m.areas[0].minutes).toBe(15);
     expect(m.totalMinutes).toBe(15);
   });
-
   it("a soft-deleted pass's reaction chips never resurface in the response", () => {
     const m = build([
       block({
@@ -472,7 +435,6 @@ describe("multiple passes", () => {
     expect(m.areas[0].responseLine).toBeNull();
   });
 });
-
 describe("the plan is never shown twice", () => {
   it("omits its own plan line when the host page already renders that exact text", () => {
     const m = build([block({})], {
@@ -486,7 +448,6 @@ describe("the plan is never shown twice", () => {
     });
     expect(m.plan).toBeNull();
   });
-
   it("keeps its plan line when the page is showing a DIFFERENT note", () => {
     const m = build([block({})], {
       session: {
@@ -499,7 +460,6 @@ describe("the plan is never shown twice", () => {
     });
     expect(m.plan).toBe("Try a lower EL");
   });
-
   it("keeps its plan line when the page is showing nothing", () => {
     const m = build([block({})], {
       session: {
@@ -512,7 +472,6 @@ describe("the plan is never shown twice", () => {
     expect(m.plan).toBe("Try a lower EL");
   });
 });
-
 describe("a charted visit with NO settings blocks (laser / pre-block legacy)", () => {
   const laser = buildPointOfCareMemory({
     session: {
@@ -523,25 +482,21 @@ describe("a charted visit with NO settings blocks (laser / pre-block legacy)", (
     },
     blocks: [],
   });
-
   it("produces no areas and no headline — the card branches on this", () => {
     expect(laser.areas).toEqual([]);
     expect(laser.areaHeadline).toBeNull();
   });
-
   it("still carries the session-level memory that DOES exist", () => {
     expect(laser.modality).toBe("laser");
     expect(laser.sessionId).toBe("s-laser");
     expect(laser.plan).toBe("Recheck the patch test");
   });
-
   it("reports nothing rather than zero for the block-derived totals", () => {
     expect(laser.totalMinutes).toBeNull();
     expect(laser.totalHairs).toBeNull();
     expect(laser.watchLines).toEqual([]);
   });
 });
-
 describe("blockless charted visits get a truthful line, never an empty shell", () => {
   const blockless = (over: Record<string, unknown>) =>
     buildPointOfCareMemory({
@@ -553,7 +508,6 @@ describe("blockless charted visits get a truthful line, never an empty shell", (
       blocks: [],
       ...over,
     });
-
   it("a LASER visit says it was charted as laser passes", () => {
     const m = blockless({
       session: {
@@ -565,7 +519,6 @@ describe("blockless charted visits get a truthful line, never an empty shell", (
     expect(m.blocklessNote).toBe(BLOCKLESS_LASER_COPY);
     expect(m.blocklessNote).toMatch(/charted as laser passes/i);
   });
-
   it("a LEGACY entry-only electrolysis visit says so", () => {
     const m = blockless({ hasLiveElectrolysisEntries: true });
     expect(m.blocklessNote).toBe(BLOCKLESS_LEGACY_ENTRIES_COPY);
@@ -573,20 +526,17 @@ describe("blockless charted visits get a truthful line, never an empty shell", (
       /legacy treatment entries without settings blocks/i,
     );
   });
-
   it("neither line ever claims the area was unrecorded", () => {
     for (const copy of [BLOCKLESS_LASER_COPY, BLOCKLESS_LEGACY_ENTRIES_COPY]) {
       expect(copy).not.toMatch(/not recorded/i);
       expect(copy).toMatch(/Open the full chart to review what was recorded/);
     }
   });
-
   it("a visit WITH blocks never carries the fallback line", () => {
     const m = build([block({ primary_area: "Chin" })]);
     expect(m.blocklessNote).toBeNull();
     expect(m.areas).toHaveLength(1);
   });
-
   it("the plan still surfaces on a blockless visit", () => {
     const m = blockless({
       session: {
@@ -598,7 +548,6 @@ describe("blockless charted visits get a truthful line, never an empty shell", (
     });
     expect(m.plan).toBe("Recheck the patch test");
   });
-
   it("the pure copy helper is the single source both surfaces call", () => {
     expect(
       blocklessTreatmentCopy({ modality: "laser", hasLiveElectrolysisEntries: false }),
@@ -626,18 +575,15 @@ describe("blockless charted visits get a truthful line, never an empty shell", (
     ).toBeNull();
   });
 });
-
 describe("supersededByEmptySession", () => {
   it("is FALSE when the selected treatment IS the newest candidate", () => {
     const m = build([block({})]);
     expect(m.supersededByEmptySession).toBe(false);
   });
-
   it("is TRUE only when the caller says a newer uncharted session exists", () => {
     const m = build([block({})], { supersededByEmptySession: true });
     expect(m.supersededByEmptySession).toBe(true);
   });
-
   it("never invents the flag from a truthy non-boolean", () => {
     const m = build([block({})], {
       supersededByEmptySession: "yes" as unknown as boolean,
@@ -645,7 +591,6 @@ describe("supersededByEmptySession", () => {
     expect(m.supersededByEmptySession).toBe(false);
   });
 });
-
 describe("clinical note context", () => {
   it("returns a short excerpt and reports that more exists — never the whole body", () => {
     const body = "word ".repeat(200).trim();
@@ -655,19 +600,16 @@ describe("clinical note context", () => {
     expect(cut!.excerpt.endsWith("…")).toBe(true);
     expect(cut!.excerpt.length).toBeLessThan(body.length);
   });
-
   it("returns the note whole when it is already short, with no ellipsis", () => {
     expect(noteExcerpt("Short note", 60)).toEqual({
       excerpt: "Short note",
       truncated: false,
     });
   });
-
   it("treats an empty or whitespace-only body as no note", () => {
     expect(noteExcerpt("   \n  ")).toBeNull();
     expect(noteExcerpt(null)).toBeNull();
   });
-
   it("carries both note kinds into the view model", () => {
     const m = build([block({})], {
       consultationNote: {
@@ -686,14 +628,12 @@ describe("clinical note context", () => {
     expect(m.consultationNote?.total).toBe(3);
     expect(m.skinHairNote?.excerpt).toBe("Fitzpatrick III, coarse");
   });
-
   it("renders no note context when there is none", () => {
     const m = build([block({})]);
     expect(m.consultationNote).toBeNull();
     expect(m.skinHairNote).toBeNull();
   });
 });
-
 describe("block ordering and totals", () => {
   it("orders treatment areas by sort_order", () => {
     const m = build([
@@ -702,7 +642,6 @@ describe("block ordering and totals", () => {
     ]);
     expect(m.areas.map((a) => a.areaLabel)).toEqual(["Chin", "Neck"]);
   });
-
   it("totals minutes and hairs across every area", () => {
     const m = build([
       block({
@@ -721,7 +660,6 @@ describe("block ordering and totals", () => {
     expect(m.totalMinutes).toBe(25);
     expect(m.totalHairs).toBe(52);
   });
-
   it("reports nothing rather than 0 when nothing was recorded", () => {
     const m = build([block({})]);
     expect(m.totalMinutes).toBeNull();
@@ -730,7 +668,6 @@ describe("block ordering and totals", () => {
     expect(m.areas[0].hairs).toBeNull();
   });
 });
-
 describe("toClinicalSummaryBlocks adapter", () => {
   it("feeds the compact summary from the SAME rows, with live chips only", () => {
     const [adapted] = toClinicalSummaryBlocks([

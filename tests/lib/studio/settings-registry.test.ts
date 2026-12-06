@@ -8,16 +8,13 @@ import {
   readStudioSettings,
   resolveStudioSetting,
 } from "@/lib/studio/settings";
-
 const ROOT = path.resolve(__dirname, "../../..");
-
 function studioBooleanColumns(): string[] {
   const src = readFileSync(path.join(ROOT, "lib/types/database.ts"), "utf8");
   const m = src.match(/export (?:type|interface) Studio\b[^{]*\{([\s\S]*?)\n\}/);
   expect(m, "Studio type found").not.toBeNull();
   return [...m![1].matchAll(/^\s+([a-z0-9_]+)\??: boolean;/gm)].map((x) => x[1]);
 }
-
 function migrationDefault(column: string): boolean | null {
   const dir = path.join(ROOT, "supabase/migrations");
   for (const f of readdirSync(dir).sort()) {
@@ -27,7 +24,6 @@ function migrationDefault(column: string): boolean | null {
   }
   return null;
 }
-
 describe("registry completeness", () => {
   it("every boolean column on Studio is registered or explicitly not a setting", () => {
     const missing = studioBooleanColumns().filter((c) => !isStudioSettingKey(c) && !NOT_A_SETTING.includes(c));
@@ -38,7 +34,6 @@ describe("registry completeness", () => {
     expect(Object.keys(STUDIO_SETTINGS).filter((k) => !cols.has(k))).toEqual([]);
   });
 });
-
 describe("defaults are the columns' existing defaults", () => {
   it.each(Object.entries(STUDIO_SETTINGS))("%s", (key, def) => {
     const fromMigration = migrationDefault(key);
@@ -49,7 +44,6 @@ describe("defaults are the columns' existing defaults", () => {
     for (const d of Object.values(STUDIO_SETTINGS)) if (d.kind === "retired") expect(d.default).toBe(false);
   });
 });
-
 describe("resolveStudioSetting", () => {
   it("returns the stored value, and the default only when absent or null", () => {
     expect(resolveStudioSetting({ send_confirmation_emails: false }, "send_confirmation_emails")).toBe(false);
@@ -58,7 +52,6 @@ describe("resolveStudioSetting", () => {
     expect(resolveStudioSetting({}, "send_confirmation_sms")).toBe(false);
   });
 });
-
 describe("readStudioSettings", () => {
   function fake(result: { data: unknown; error: unknown }, seen: string[]) {
     return {

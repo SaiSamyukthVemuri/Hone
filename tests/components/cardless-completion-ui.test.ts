@@ -1,15 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => undefined }),
 }));
-
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
   recordAppointmentSettlementAction: async () => ({ ok: true }),
   waiveAppointmentFeeAction: async () => ({ ok: true }),
 }));
-
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { SessionPaymentPrepareCard } =
@@ -18,7 +15,6 @@ const { NO_CARD_ON_FILE_REASON } =
   await import("@/lib/billing/session-payment-types");
 const { COMPLETE_CONFIRM_MESSAGE } =
   await import("@/components/appointment/mark-complete-control");
-
 const REFERENCE = {
   kind: "resolved" as const,
   amountCents: 12_000,
@@ -27,9 +23,7 @@ const REFERENCE = {
   durationMinutes: 60,
   customPricingNote: null,
 };
-
 const noop = async () => ({ ok: false as const, error: "not called" });
-
 function ineligible(blockingReasons: string[]) {
   return {
     eligible: false as const,
@@ -48,7 +42,6 @@ function ineligible(blockingReasons: string[]) {
     existingAttempts: [],
   };
 }
-
 function render(opts: {
   reasons: string[];
   canRecordSettlement?: boolean;
@@ -84,7 +77,6 @@ function render(opts: {
     } as never) as ReactNode,
   );
 }
-
 function text(html: string): string {
   return html
     .replace(/<[^>]+>/g, " ")
@@ -93,7 +85,6 @@ function text(html: string): string {
     .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ");
 }
-
 describe("HON-45: a completed visit for a client with no card on file", () => {
   it("says nothing was charged, calmly, instead of an amber fault", () => {
     const html = render({ reasons: [NO_CARD_ON_FILE_REASON] });
@@ -110,14 +101,12 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
     )![0];
     expect(notice).not.toMatch(/amber/);
   });
-
   it("offers no charge path at all", () => {
     const html = render({ reasons: [NO_CARD_ON_FILE_REASON] });
     expect(html).not.toMatch(/name="final_amount_dollars"/);
     expect(text(html)).not.toMatch(/Run charge|Checkout with Stripe/);
     expect(text(html)).not.toMatch(/saved card will be charged/);
   });
-
   it("claims no payment anywhere on the card", () => {
     const visible = text(render({ reasons: [NO_CARD_ON_FILE_REASON] }));
     const claims = visible
@@ -125,7 +114,6 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
       .replace("Nothing has been charged.", "");
     expect(claims).not.toMatch(/\b(paid|charged)\b/i);
   });
-
   it("keeps external methods available while disabling Stripe for a cardless owner", () => {
     const options = { reasons: [NO_CARD_ON_FILE_REASON], isOwner: true };
     const html = render(options);
@@ -142,7 +130,6 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
     expect(render({ ...options, isOwner: false })).not.toContain('data-testid="settlement-open-waived"');
     expect(render({ ...options, settledMethod: "paid_cash" })).not.toContain('data-testid="settlement-open-');
   });
-
   it("keeps the visit OUTSTANDING with its balance, without recording anything", () => {
     const html = render({ reasons: [NO_CARD_ON_FILE_REASON] });
     expect(html).toContain('data-testid="session-payment-outstanding"');
@@ -155,7 +142,6 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
     expect(html).toContain("appointment-settlement-controls");
     expect(html).not.toContain("appointment-settlement-recorded");
   });
-
   it("never steers an insurance claim to a paid or client-debt record", () => {
     const visible = text(render({ reasons: [NO_CARD_ON_FILE_REASON] }));
     expect(visible).toContain(
@@ -165,7 +151,6 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
       /insurance[^.]*(other external|still owes)/i,
     );
   });
-
   it("an unknown price is still outstanding, with no invented figure", () => {
     const html = render({
       reasons: [NO_CARD_ON_FILE_REASON],
@@ -176,7 +161,6 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
     );
     expect(text(html)).not.toMatch(/\$0\.00/);
   });
-
   it("a recorded 'still owes' is still outstanding", () => {
     const html = render({
       reasons: [NO_CARD_ON_FILE_REASON],
@@ -184,7 +168,6 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
     });
     expect(html).toContain("session-payment-outstanding");
   });
-
   it("only a REAL recorded settlement ends 'outstanding'", () => {
     for (const m of [
       "paid_cash",
@@ -203,7 +186,6 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
       );
     }
   });
-
   it("does not point at a settlement control that is not there", () => {
     const html = render({
       reasons: [NO_CARD_ON_FILE_REASON],
@@ -215,7 +197,6 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
     );
     expect(html).not.toContain('data-testid="settlement-open-');
   });
-
   it("keeps the amber list when anything else is also wrong", () => {
     const html = render({
       reasons: [NO_CARD_ON_FILE_REASON, "Session has not started yet."],
@@ -226,7 +207,6 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
     );
     expect(text(html)).toContain(NO_CARD_ON_FILE_REASON);
   });
-
   it("never presents a failed card read as 'no card'", () => {
     const html = render({
       reasons: [
@@ -237,13 +217,11 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
     expect(text(html)).not.toContain("No card on file");
   });
 });
-
 const FREE = {
   kind: "free" as const,
   serviceName: "Free consultation",
   durationMinutes: 30,
 };
-
 describe("HON-45: the outstanding notice names the right balance, or none", () => {
   it("an authoritatively free visit with no settlement is not presented as debt", () => {
     const html = render({ reasons: [NO_CARD_ON_FILE_REASON], amountResult: FREE, quotedAmountCents: 0 });
@@ -254,12 +232,10 @@ describe("HON-45: the outstanding notice names the right balance, or none", () =
     expect(text(html)).toContain("Free consultation is free · No payment due.");
     expect(text(html)).toContain("Nothing has been charged.");
   });
-
   it("a $0 appointment quote alone (pricing context unavailable) is not debt either", () => {
     const html = render({ reasons: [NO_CARD_ON_FILE_REASON], amountResult: null, quotedAmountCents: 0 });
     expect(html).not.toContain("session-payment-outstanding");
   });
-
   it("a recorded still-owes shows the RECORDED debt, not the quote", () => {
     const html = render({
       reasons: [NO_CARD_ON_FILE_REASON],
@@ -270,7 +246,6 @@ describe("HON-45: the outstanding notice names the right balance, or none", () =
     expect(text(html)).toContain("Balance outstanding: $80.00. No payment has been received.");
     expect(text(html)).not.toContain("$120.00");
   });
-
   it("a recorded still-owes on a free visit is a real record and is still shown", () => {
     const html = render({
       reasons: [NO_CARD_ON_FILE_REASON],
@@ -281,13 +256,11 @@ describe("HON-45: the outstanding notice names the right balance, or none", () =
     });
     expect(text(html)).toContain("Balance outstanding: $50.00. No payment has been received.");
   });
-
   it("an unsettled priced visit still shows the quote (control)", () => {
     const html = render({ reasons: [NO_CARD_ON_FILE_REASON] });
     expect(text(html)).toContain("Balance outstanding: $120.00. No payment has been received.");
   });
 });
-
 describe("HON-45: the completion confirmation", () => {
   it("says no payment is taken and does not promise a charge", () => {
     expect(COMPLETE_CONFIRM_MESSAGE).toContain("No payment is taken.");

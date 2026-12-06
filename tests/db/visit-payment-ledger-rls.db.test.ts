@@ -5,9 +5,7 @@ import { adminQuery, asRole, asUser, closePool, seedMember } from "./helpers/har
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 import { readMoneyForAppointments } from "@/lib/finance/statement-money-read";
 import { buildStatement } from "@/lib/finance/statement";
-
 vi.mock("server-only", () => ({}));
-
 const API = process.env.E2E_SUPABASE_URL ?? "http://127.0.0.1:54321";
 const LOCAL_JWT_SECRET = process.env.HONE_LOCAL_JWT_SECRET ?? "super-secret-jwt-token-with-at-least-32-characters-long";
 function jwt(claims: Record<string, unknown>): string {
@@ -18,13 +16,11 @@ function jwt(claims: Record<string, unknown>): string {
 }
 const restAs = (userId: string): SupabaseClient =>
   createClient(API, jwt({ role: "anon" }), { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: `Bearer ${jwt({ role: "authenticated", sub: userId })}` } } });
-
 const TABLES = ["visit_bills", "visit_external_payments", "payment_refunds"] as const;
 let mine: PaymentScenario;
 let other: PaymentScenario;
 let desk: string;
 let colleague: { userId: string };
-
 beforeAll(async () => {
   mine = await seedQuickCheckoutScenario({ appointmentStatus: "completed", withSession: true, attempt: "none", bookedService: { name: "Synthetic service", priceCents: 22500 } });
   other = await seedQuickCheckoutScenario({ appointmentStatus: "completed", withSession: true, attempt: "none", bookedService: { name: "Other studio service", priceCents: 10000 } });
@@ -36,7 +32,6 @@ beforeAll(async () => {
   await adminQuery("insert into auth.users (id,email) values ($1,$2)", [desk, `${desk}@harness.local`]);
   await adminQuery("insert into public.studio_receptionists (studio_id,user_id,display_name,active) values ($1,$2,'Front desk',true)", [mine.studioId, desk]);
   colleague = await seedMember({ studioId: mine.studioId } as never, "colleague");
-
   for (const s of [mine, other]) {
     await asUser(s.practitionerUserId, (q) => q(`select * from public.ensure_visit_bill($1,$2,null,null,false)`, [s.studioId, s.appointmentId]));
     const pay = await asUser(s.practitionerUserId, (q) => q(`select * from public.record_visit_external_payment($1,$2,'paid_cash',5000,$3,null)`, [s.studioId, s.appointmentId, randomUUID()]));
@@ -53,10 +48,8 @@ afterAll(async () => {
   }
   await closePool();
 });
-
 const count = (userId: string, table: string, studioId?: string) =>
   asUser(userId, (q) => q(`select count(*)::int as n from public.${table}${studioId ? " where studio_id = $1" : ""}`, studioId ? [studioId] : [])).then((r) => r.rows[0].n as number);
-
 describe("0393 read access to the ledger", () => {
   it("the rows exist (seed check)", async () => {
     for (const t of TABLES) expect((await adminQuery(`select count(*)::int n from public.${t} where studio_id = $1`, [mine.studioId])).rows[0].n).toBeGreaterThan(0);
@@ -94,7 +87,6 @@ describe("0393 read access to the ledger", () => {
     const own = await asUser(mine.practitionerUserId, (q) => q(`select * from public.get_visit_payment_position($1,$2)`, [mine.studioId, mine.appointmentId]));
     expect(own.rows).toHaveLength(1);
   });
-
   it("the statement read, through the real REST layer, itemises the owner's visit and reads NOTHING for a receptionist or another studio", async () => {
     const read = (userId: string, studioId: string, ids: string[]) => readMoneyForAppointments(restAs(userId), studioId, ids);
     const ownerRead = await read(mine.practitionerUserId, mine.studioId, [mine.appointmentId]);

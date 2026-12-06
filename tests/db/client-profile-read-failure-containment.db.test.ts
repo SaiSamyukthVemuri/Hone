@@ -7,14 +7,11 @@ import {
   E2E_WEB_SERVER_ENV,
 } from "@/e2e/helpers/local-env";
 import { adminQuery, seedSession, seedStudio } from "@/tests/db/helpers/harness";
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const jar = vi.hoisted(() => new Map<string, string>());
-
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
@@ -22,7 +19,6 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string) => jar.set(name, value),
   }),
 }));
-
 class NotFoundSignal extends Error {}
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -42,7 +38,6 @@ vi.mock("next/navigation", async (importOriginal) => ({
     throw new NotFoundSignal("notFound");
   },
 }));
-
 const svcFault = vi.hoisted(() => ({ target: 0, seen: 0 }));
 vi.mock("@/lib/supabase/server", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -60,7 +55,6 @@ vi.mock("@/lib/supabase/server", async (importOriginal) => {
     },
   };
 });
-
 const notesFault = vi.hoisted(() => ({
   mode: "off" as "off" | "null" | "undefined" | "error",
   seen: 0,
@@ -82,23 +76,18 @@ vi.mock("@/lib/clinical-notes/queries", async (importOriginal) => {
     },
   };
 });
-
 const AREA_TOKEN = "TOKENCONTAINMENTAREA";
-
 const UNAVAILABLE = "could not be loaded";
-
 const CONFIDENT_ABSENCE = [
   "No recorded visits yet.",
   "No charted treatment history yet.",
   "No charted treatments yet.",
 ];
-
 let clientId = "";
 let renderPage: (props: {
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | undefined>>;
 }) => Promise<unknown>;
-
 function visibleText(html: string): string {
   return html
     .replace(/<script[\s\S]*?<\/script>/g, " ")
@@ -113,7 +102,6 @@ function visibleText(html: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
-
 async function renderOverview(): Promise<{
   text: string;
   didThrow: boolean;
@@ -134,7 +122,6 @@ async function renderOverview(): Promise<{
     return { text: "", didThrow: true, thrown: e };
   }
 }
-
 function injectReadError(target: { summary?: boolean; intel?: boolean }): () => void {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -167,13 +154,11 @@ function injectReadError(target: { summary?: boolean; intel?: boolean }): () => 
   }) as typeof fetch;
   return () => void (globalThis.fetch = realFetch);
 }
-
 describe("PERF-02C — one clinical read failing cannot take down the wave", () => {
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
     process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
-
     const seed = await seedStudio(`perf02c-${randomUUID().slice(0, 6)}`);
     clientId = seed.clientId;
     const { blockId } = await seedSession(seed);
@@ -181,7 +166,6 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
       blockId,
       AREA_TOKEN,
     ]);
-
     const email = `perf02c-${randomUUID().slice(0, 8)}@harness.local`;
     const password = `Pw-${randomUUID()}`;
     const created = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
@@ -199,7 +183,6 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
       "update public.practitioners set user_id = $2, email = $3 where id = $1",
       [seed.practitionerId, authUser.id, email],
     );
-
     const token = await fetch(`${E2E_SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: { apikey: ANON, "Content-Type": "application/json" },
@@ -210,7 +193,6 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
       access_token: string;
       refresh_token: string;
     };
-
     const writer = createServerClient(E2E_SUPABASE_URL, ANON, {
       cookies: {
         getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
@@ -223,17 +205,14 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
       refresh_token: session.refresh_token,
     });
     if (jar.size === 0) throw new Error("no auth cookie was written");
-
     renderPage = (await import("@/app/(app)/clients/[id]/page")).default as typeof renderPage;
   }, 120_000);
-
   it("baseline: an undisturbed overview shows its real charted data", async () => {
     const { text, didThrow } = await renderOverview();
     expect(didThrow).toBe(false);
     expect(text).toContain(AREA_TOKEN);
     expect(text.toLowerCase()).not.toContain(UNAVAILABLE);
   });
-
   it("summary read returns an error alone: intelligence still shows real data", async () => {
     const restore = injectReadError({ summary: true });
     let out: Awaited<ReturnType<typeof renderOverview>>;
@@ -247,7 +226,6 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
     expect(out.text).toContain(AREA_TOKEN);
     for (const claim of CONFIDENT_ABSENCE) expect(out.text).not.toContain(claim);
   });
-
   it("intelligence read returns an error alone: last visit still shows real data", async () => {
     const restore = injectReadError({ intel: true });
     let out: Awaited<ReturnType<typeof renderOverview>>;
@@ -261,7 +239,6 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
     expect(out.text).toContain(AREA_TOKEN);
     for (const claim of CONFIDENT_ABSENCE) expect(out.text).not.toContain(claim);
   });
-
   it("both reads return errors: two unavailable states, no confident absence", async () => {
     const restore = injectReadError({ summary: true, intel: true });
     let out: Awaited<ReturnType<typeof renderOverview>>;
@@ -274,7 +251,6 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
     expect(out.text.toLowerCase()).toContain(UNAVAILABLE);
     for (const claim of CONFIDENT_ABSENCE) expect(out.text).not.toContain(claim);
   });
-
   it("summary unit REJECTS: the page still renders and the sibling read survives", async () => {
     svcFault.target = 1;
     svcFault.seen = 0;
@@ -293,7 +269,6 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
     expect(out.text).toContain(AREA_TOKEN);
     for (const claim of CONFIDENT_ABSENCE) expect(out.text).not.toContain(claim);
   });
-
   it("intelligence unit REJECTS: the page still renders and the sibling read survives", async () => {
     svcFault.target = 2;
     svcFault.seen = 0;
@@ -309,7 +284,6 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
     expect(out.text).toContain(AREA_TOKEN);
     for (const claim of CONFIDENT_ABSENCE) expect(out.text).not.toContain(claim);
   });
-
   it("both units REJECT: still contained, and still no confident absence", async () => {
     svcFault.target = -1;
     svcFault.seen = 0;
@@ -324,7 +298,6 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
     expect(out.text.toLowerCase()).toContain(UNAVAILABLE);
     for (const claim of CONFIDENT_ABSENCE) expect(out.text).not.toContain(claim);
   });
-
   for (const [label, mode, expected] of [
     ["null", "null", null],
     ["undefined", "undefined", undefined],
@@ -346,7 +319,6 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
       expect(out.thrown).toBe(expected);
     });
   }
-
   it("notes summary rejects with an ordinary Error: the page still fails loudly", async () => {
     notesFault.mode = "error";
     notesFault.seen = 0;
@@ -360,7 +332,6 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
     expect(out.didThrow).toBe(true);
     expect((out.thrown as Error)?.message).toBe("PERF02C-INJECTED-NOTES-FAILURE");
   });
-
   it("a null notes rejection still fails loudly when a sibling read ALSO failed", async () => {
     notesFault.mode = "null";
     notesFault.seen = 0;
@@ -376,7 +347,6 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
     expect(out.didThrow, "a contained sibling masked the notes rejection").toBe(true);
     expect(out.thrown).toBe(null);
   });
-
   it("the sibling block reads stay independently contained while notes is healthy", async () => {
     svcFault.target = -1;
     svcFault.seen = 0;
@@ -391,7 +361,6 @@ describe("PERF-02C — one clinical read failing cannot take down the wave", () 
     expect(out.text.toLowerCase()).toContain(UNAVAILABLE);
     for (const claim of CONFIDENT_ABSENCE) expect(out.text).not.toContain(claim);
   });
-
   it("recovers: the next render after a contained failure is healthy again", async () => {
     const { text, didThrow } = await renderOverview();
     expect(didThrow).toBe(false);

@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { parsePrKey } from "../../../scripts/eng/v2/contract/pr-key.mjs";
@@ -21,7 +20,6 @@ import { REQUIRED_JOB_TABLE, bindCi, requiredJobs } from "../../../scripts/eng/v
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { classify } from "../../../scripts/classify-changes.mjs";
-
 const F = path.join(__dirname, "fixtures");
 const load = (p: string) => JSON.parse(readFileSync(path.join(F, p), "utf8"));
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -32,7 +30,6 @@ const ok = (r: any) => {
   if (!r.ok) throw new Error(`fixture did not parse: ${r.reason} ${r.detail}`);
   return r.record ?? r.value;
 };
-
 const PROTECTED = ok(parseBranchRules([{ type: "non_fast_forward" }, { type: "deletion" }]));
 const UNPROTECTED = ok(parseBranchRules(load("base/rules-production-unprotected.json")));
 const ACT_REF = `refs/heads/${PROD}`;
@@ -45,7 +42,6 @@ const NO_HISTORY = {
     parseActivity(load("base/activity-branch-creation-initial.json"), { activityType: "branch_creation", ref: ACT_REF }),
   ),
 };
-
 function realCase(n: 800 | 810) {
   const keyFile = n === 800 ? "pr-key/pr-800-open-draft.json" : "pr-key/pr-810-open-draft.json";
   const key = parsePrKey(load(keyFile), { expectedNumber: n }).key;
@@ -71,9 +67,7 @@ function realCase(n: 800 | 810) {
     targetRepoId: REPO,
   };
 }
-
 const outcome = (input: any) => bindCi(input);
-
 describe("parseWorkflowRuns and parseRunJobs (single-response listings)", () => {
   it("reads #810's one pull_request run, without its mutable pull_requests association", () => {
     const r = ok(
@@ -97,7 +91,6 @@ describe("parseWorkflowRuns and parseRunJobs (single-response listings)", () => 
       createdAt: "2026-10-07T20:16:44Z",
     });
   });
-
   it("a listing that cannot prove completeness fails closed", () => {
     const raw = load("ci/runs-810.json");
     const over = clone(raw);
@@ -118,7 +111,6 @@ describe("parseWorkflowRuns and parseRunJobs (single-response listings)", () => 
     dup.total_count = 2;
     expect(parseWorkflowRuns(dup, { workflowId: WORKFLOW })).toMatchObject({ reason: "malformed" });
   });
-
   it("reads #776's jobs, and refuses jobs from another run or an incomplete listing", () => {
     const raw = load("ci/jobs-776.json");
     const runId = raw.jobs[0].run_id;
@@ -128,7 +120,6 @@ describe("parseWorkflowRuns and parseRunJobs (single-response listings)", () => 
     short.total_count = 11;
     expect(parseRunJobs(short, { runId })).toMatchObject({ reason: "ci_candidate_listing_too_large" });
   });
-
   it("any reordering of the same answer normalizes to the same listing (CAP-01 L7)", () => {
     const runsRaw = load("ci/runs-810.json");
     const second = { ...clone(runsRaw.workflow_runs[0]), id: 1, run_number: 1, status: "queued", conclusion: null };
@@ -136,13 +127,11 @@ describe("parseWorkflowRuns and parseRunJobs (single-response listings)", () => 
     const backward = { ...clone(runsRaw), total_count: 2, workflow_runs: [second, runsRaw.workflow_runs[0]] };
     expect(parseWorkflowRuns(backward, {})).toEqual(parseWorkflowRuns(forward, {}));
     expect(ok(parseWorkflowRuns(forward, {})).runs.map((r: any) => r.runNumber)).toEqual([1, 2855]);
-
     const jobsRaw = load("ci/jobs-776.json");
     const runId = jobsRaw.jobs[0].run_id;
     const reversed = { ...clone(jobsRaw), jobs: [...clone(jobsRaw.jobs)].reverse() };
     expect(parseRunJobs(reversed, { runId })).toEqual(parseRunJobs(jobsRaw, { runId }));
   });
-
   it("parseRunJobs needs the run it asked for: a missing or invalid run id is malformed, even for an empty listing", () => {
     const jobs = load("ci/jobs-810.json");
     const runId = jobs.jobs[0].run_id;
@@ -154,7 +143,6 @@ describe("parseWorkflowRuns and parseRunJobs (single-response listings)", () => 
     }
     expect(parseRunJobs(jobs, { runId }).ok).toBe(true);
   });
-
   it("an exotic listing is malformed, never an exception", () => {
     const hostile = new Proxy({}, {
       get() {
@@ -166,7 +154,6 @@ describe("parseWorkflowRuns and parseRunJobs (single-response listings)", () => 
       expect(parse()).toMatchObject({ ok: false, reason: "malformed" });
     }
   });
-
   it("any status string parses; an unknown one is the binder's unrecognized_ci_status, not a parse failure", () => {
     const raw = load("ci/runs-810.json");
     for (const status of ["", "paused", "COMPLETED"]) {
@@ -180,38 +167,31 @@ describe("parseWorkflowRuns and parseRunJobs (single-response listings)", () => 
     expect(parseRunJobs(odd, { runId: jobs.jobs[0].run_id }).ok).toBe(true);
   });
 });
-
 describe("requiredJobs: lanes from production's own classifier", () => {
   it("a docs-only diff requires only path detection and the browser aggregator", () => {
     expect(requiredJobs(classify(["docs/x.md"]))).toEqual(["changed-path detection", "browser e2e (local stack)"]);
   });
-
   it("application code also requires the validate lane", () => {
     expect(requiredJobs(classify(["scripts/eng/v2/contract/pr-key.mjs"]))).toContain(
       "typecheck / lint / build / test / safety gates",
     );
   });
-
   it("the full matrix requires every lane", () => {
     const all = requiredJobs(classify(["package.json"]));
     for (const j of REQUIRED_JOB_TABLE.map((r: any) => r.name)) expect(all).toContain(j);
   });
-
   it("every required job name exists in production's ci.yml, so a rename turns this red", () => {
     const ci = readFileSync(path.join(__dirname, "..", "..", "..", ".github", "workflows", "ci.yml"), "utf8");
     for (const { name } of REQUIRED_JOB_TABLE) expect(ci).toContain(`name: ${name}`);
   });
 });
-
 describe("bindCi: real PRs", () => {
   it("#800 (docs only, one successful run, both required jobs green) is SUCCEEDED once production is protected", () => {
     expect(outcome(realCase(800))).toMatchObject({ ok: true, value: { outcome: "SUCCEEDED" } });
   });
-
   it("#810's real failing run is FAILED", () => {
     expect(outcome(realCase(810))).toMatchObject({ ok: true, value: { outcome: "FAILED" } });
   });
-
   it("today's unprotected production makes every PR base_history_unverified", () => {
     expect(outcome({ ...realCase(800), rules: UNPROTECTED })).toMatchObject({
       ok: false,
@@ -219,7 +199,6 @@ describe("bindCi: real PRs", () => {
     });
   });
 });
-
 describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
   it("NC1 (synthetic): another PR from the same head branch is shared_head", () => {
     const c = realCase(800);
@@ -228,7 +207,6 @@ describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
       reason: "shared_head",
     });
   });
-
   it("NC1 (synthetic): another PR's run from a different branch at the same SHA is ignored", () => {
     const c = realCase(800);
     const other = clone(c.runs.runs[0]);
@@ -238,7 +216,6 @@ describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
     other.conclusion = "failure";
     expect(outcome({ ...c, runs: { runs: [...c.runs.runs, other] } })).toMatchObject({ value: { outcome: "SUCCEEDED" } });
   });
-
   it("NC2 (synthetic): a production force push after the run is base_history_unverified", () => {
     const c = realCase(800);
     const forced = { events: [{ timestamp: "2026-10-07T19:30:00Z", before: "a".repeat(40), after: "b".repeat(40) }], capped: false };
@@ -247,7 +224,6 @@ describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
       reason: "base_history_unverified",
     });
   });
-
   it("A1 (synthetic): a force push BEFORE the run record still blocks — the test merge predates the record", () => {
     const c = realCase(800);
     const created = c.runs.runs[0].createdAt;
@@ -265,13 +241,11 @@ describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
       });
     }
   });
-
   it("A1 (real): production's one creation, in May, precedes every run and does not block", () => {
     const c = realCase(800);
     expect(c.activity.branchCreation.events).toHaveLength(1);
     expect(outcome(c)).toMatchObject({ ok: true, value: { outcome: "SUCCEEDED" } });
   });
-
   it("A1 (synthetic): production (re-)created at or after the earliest run, or a capped creation listing, blocks", () => {
     const c = realCase(800);
     const created = c.runs.runs[0].createdAt;
@@ -290,7 +264,6 @@ describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
       outcome({ ...c, activity: { ...c.activity, branchCreation: { events: [], capped: true } } }),
     ).toMatchObject({ reason: "base_history_unverified" });
   });
-
   it("A1: a history input outside the contract is malformed — never clean history, and checked before any rule", () => {
     const c = realCase(800);
     const withoutCreation: any = { ...c.activity };
@@ -310,7 +283,6 @@ describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
       ).toMatchObject({ ok: false, reason: "malformed" });
     }
   });
-
   it("every bindCi input outside SPEC-05A §3.4's shapes is malformed, whatever the rules would say", () => {
     const c = realCase(800);
     const runId = c.runs.runs[0].id;
@@ -343,7 +315,6 @@ describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
       expect(outcome(input), label).toMatchObject({ ok: false, reason: "malformed" });
     }
   });
-
   it("NC2: a branch deletion after the run, or a capped history, is base_history_unverified", () => {
     const c = realCase(800);
     const deleted = { events: [{ timestamp: "2026-10-07T20:00:00Z", before: "a".repeat(40), after: "0".repeat(40) }], capped: false };
@@ -354,14 +325,12 @@ describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
       reason: "base_history_unverified",
     });
   });
-
   it("NC3 (synthetic pairing of a real run shape): a successful push run at H never counts", () => {
     const c = realCase(800);
     const push = clone(c.runs.runs[0]);
     push.event = "push";
     expect(outcome({ ...c, runs: { runs: [push] } })).toMatchObject({ ok: true, value: { outcome: "NO_RUN" } });
   });
-
   it("NC4 (real: #720 was retargeted from feat/ui-r02-product-polish) is base_ref_changed", () => {
     const c = realCase(800);
     const retargeted = ok(parsePrContext(load("base/pr-context-720.json"), { expectedNumber: 720 }));
@@ -371,7 +340,6 @@ describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
     });
     expect(outcome({ ...c, base: { ...c.base, baseRefChanges: "too_many" } })).toMatchObject({ reason: "base_ref_changed" });
   });
-
   it("NC5 (real job shapes): a required job skipped or missing is INCOMPLETE", () => {
     const c = realCase(800);
     const runId = c.runs.runs[0].id;
@@ -387,11 +355,9 @@ describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
       outcome({ ...c, requiredJobNames: requiredJobs(classify(["scripts/eng/cli.mjs"])) }),
     ).toMatchObject({ value: { outcome: "INCOMPLETE" } });
   });
-
   it("NC5: zero applicable runs is NO_RUN, never success", () => {
     expect(outcome({ ...realCase(800), runs: { runs: [] } })).toMatchObject({ ok: true, value: { outcome: "NO_RUN" } });
   });
-
   it("NC6 (synthetic): unrelated runs at the same SHA — other workflow, fork, other branch — are ignored", () => {
     const c = realCase(800);
     const base = c.runs.runs[0];
@@ -404,19 +370,16 @@ describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
     expect(outcome({ ...c, runs: { runs: unrelated } })).toMatchObject({ value: { outcome: "NO_RUN" } });
   });
 });
-
 describe("bindCi: rule order and the closed run-state table", () => {
   it("a fork head is fork_head before anything else", () => {
     const c = realCase(800);
     expect(outcome({ ...c, key: { ...c.key, headRepoId: 42 } })).toMatchObject({ reason: "fork_head" });
   });
-
   it("an unprovable diff is diff_too_large", () => {
     const c = realCase(800);
     expect(outcome({ ...c, base: { ...c.base, filesCapped: true } })).toMatchObject({ reason: "diff_too_large" });
     expect(outcome({ ...c, base: { ...c.base, changedFiles: 3 } })).toMatchObject({ reason: "diff_too_large" });
   });
-
   it("a PR that changes CI's own definition is ci_definition_changed", () => {
     const c = realCase(800);
     for (const f of [".github/workflows/ci.yml", "scripts/classify-changes.mjs", "scripts/browser-groups.mjs"]) {
@@ -424,42 +387,35 @@ describe("bindCi: rule order and the closed run-state table", () => {
       expect(outcome({ ...c, base: { ...c.base, files } })).toMatchObject({ reason: "ci_definition_changed" });
     }
   });
-
   it("an associated-PR list that is not exactly this PR is shared_head", () => {
     const c = realCase(800);
     expect(outcome({ ...c, base: { ...c.base, associatedPrNumbers: [800, 801] } })).toMatchObject({ reason: "shared_head" });
     expect(outcome({ ...c, base: { ...c.base, associatedPrNumbers: "too_many" } })).toMatchObject({ reason: "shared_head" });
     expect(outcome({ ...c, headBranchPrs: { numbers: [800], capped: true } })).toMatchObject({ reason: "shared_head" });
   });
-
   it("a run older than the 360-day history window is base_history_unverified", () => {
     const c = realCase(800);
     expect(outcome({ ...c, observedAt: "2027-10-07T00:00:00Z" })).toMatchObject({ reason: "base_history_unverified" });
   });
-
   const withRun = (edit: object) => {
     const c = realCase(800);
     return outcome({ ...c, runs: { runs: [{ ...c.runs.runs[0], ...edit }] } });
   };
-
   it.each(["queued", "in_progress", "waiting", "requested", "pending"])("status %s is PENDING", (status) => {
     expect(withRun({ status, conclusion: null })).toMatchObject({ value: { outcome: "PENDING" } });
   });
-
   it.each(["failure", "cancelled", "timed_out", "action_required", "neutral", "skipped", "stale", "startup_failure"])(
     "completed + %s is FAILED",
     (conclusion) => {
       expect(withRun({ conclusion })).toMatchObject({ value: { outcome: "FAILED" } });
     },
   );
-
   it("an unknown status, an unknown conclusion, or a completed run with no conclusion fails closed", () => {
     expect(withRun({ status: "paused" })).toMatchObject({ reason: "unrecognized_ci_status" });
     expect(withRun({ status: "" })).toMatchObject({ reason: "unrecognized_ci_status" });
     expect(withRun({ conclusion: "kinda" })).toMatchObject({ reason: "unrecognized_ci_conclusion" });
     expect(withRun({ conclusion: null })).toMatchObject({ reason: "malformed" });
   });
-
   it("every applicable run counts: one failure among successes is FAILED; one pending is PENDING", () => {
     const c = realCase(800);
     const okRun = c.runs.runs[0];
@@ -469,7 +425,6 @@ describe("bindCi: rule order and the closed run-state table", () => {
     expect(outcome({ ...c, runs: { runs: [okRun, pending] } })).toMatchObject({ value: { outcome: "PENDING" } });
     expect(outcome({ ...c, runs: { runs: [failed, pending] } })).toMatchObject({ value: { outcome: "FAILED" } });
   });
-
   it("a successful run whose jobs listing is missing cannot be proven: ci_candidate_listing_too_large", () => {
     const c = realCase(800);
     expect(outcome({ ...c, jobsByRunId: {} })).toMatchObject({ reason: "ci_candidate_listing_too_large" });

@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 type Row = { id: string; updated_at: string };
 const state = vi.hoisted(() => ({ rows: [] as Array<{ id: string; updated_at: string }>, cap: 2, repeat: false }));
-
 vi.mock("@/lib/supabase/server", () => {
   function builder(table: string) {
     let after: string | null = null;
@@ -29,20 +27,16 @@ vi.mock("@/lib/supabase/server", () => {
   }
   return { createClient: async () => ({ from: (table: string) => builder(table) }) };
 });
-
 import { readCalendarFingerprint } from "@/lib/calendar/change-probe-read";
 import { calendarFingerprint } from "@/lib/calendar/change-fingerprint";
-
 const input = { studioId: "11111111-1111-4111-8111-111111111111", timezone: "America/Toronto", view: "day" as const, anchor: "2026-11-18" };
 const mk = (n: number): Row[] =>
   Array.from({ length: n }, (_, i) => ({ id: `00000000-0000-4000-8000-00000000000${i + 1}`, updated_at: `2026-11-18T10:0${i}:00Z` }));
-
 beforeEach(() => {
   state.rows = mk(5);
   state.cap = 2;
   state.repeat = false;
 });
-
 describe("the probe pages appointments like the page loader", () => {
   it("reads every row when the server returns short pages (cap 2 of a requested 1000)", async () => {
     const got = await readCalendarFingerprint(input);

@@ -5,16 +5,13 @@ import { adminQuery, closePool } from "./helpers/harness";
 import { getAvailableSlots } from "@/lib/booking/slots";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "../../e2e/helpers/local-env";
 import { randomUUID } from "node:crypto";
-
 const supabase = new PostgrestClient(`${E2E_SUPABASE_URL}/rest/v1`, {
   headers: {
     apikey: E2E_SERVICE_ROLE_KEY,
     Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}`,
   },
 }) as unknown as SupabaseClient;
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 type Fixture = {
   studioId: string;
   ownerId: string;
@@ -27,7 +24,6 @@ type Fixture = {
   duration: number;
   capacity: boolean;
 };
-
 async function seed(
   label: string,
   opts: {
@@ -52,7 +48,6 @@ async function seed(
   const buffer = opts.buffer ?? 15;
   const duration = opts.duration ?? 45;
   const capacity = opts.capacity ?? false;
-
   await adminQuery(`insert into auth.users (id, email) values ($1,$2)`, [userId, email]);
   await adminQuery(`insert into auth.users (id, email) values ($1,$2)`, [
     otherUser,
@@ -91,10 +86,8 @@ async function seed(
      select $1, g, true, $2, $3, null from generate_series(0,6) g`,
     [studioId, opts.open ?? "09:00", opts.close ?? "17:00"],
   );
-
   return { studioId, ownerId, otherPractId, clientId, serviceId, originalId, tz, buffer, duration, capacity };
 }
-
 async function appointment(
   f: Fixture,
   id: string,
@@ -111,7 +104,6 @@ async function appointment(
     [id, f.studioId, practitionerId ?? f.ownerId, f.clientId, f.serviceId, startIso, minutes, hash64()],
   );
 }
-
 async function tsCandidates(f: Fixture, localDate: string): Promise<string[]> {
   const slots = await getAvailableSlots(
     supabase,
@@ -129,7 +121,6 @@ async function tsCandidates(f: Fixture, localDate: string): Promise<string[]> {
   );
   return slots.map((s) => new Date(s.start).toISOString()).sort();
 }
-
 async function sqlCandidates(f: Fixture, localDate: string): Promise<string[]> {
   const r = await adminQuery(
     `select c from public.public_reschedule_slot_candidates($1,$2::date,$3,$4,$5) c order by c`,
@@ -137,13 +128,11 @@ async function sqlCandidates(f: Fixture, localDate: string): Promise<string[]> {
   );
   return r.rows.map((row: { c: string }) => new Date(row.c).toISOString()).sort();
 }
-
 async function expectParity(f: Fixture, localDate: string): Promise<string[]> {
   const [ts, sql] = await Promise.all([tsCandidates(f, localDate), sqlCandidates(f, localDate)]);
   expect(sql).toEqual(ts);
   return ts;
 }
-
 function localDay(days: number, tz: string): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + days);
@@ -154,11 +143,9 @@ function localDay(days: number, tz: string): string {
     day: "2-digit",
   }).format(d);
 }
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("0171 reschedule slot parity — empty day", () => {
   it("agrees on the opening anchor + hourly fallback family", async () => {
     const f = await seed("empty");
@@ -167,7 +154,6 @@ describe("0171 reschedule slot parity — empty day", () => {
     expect(set.length).toBe(8);
   });
 });
-
 describe("0171 reschedule slot parity — the ORIGINAL reservation exclusion", () => {
   it("agrees that the original's own interval is offered again", async () => {
     const f = await seed("exclusion");
@@ -178,11 +164,9 @@ describe("0171 reschedule slot parity — the ORIGINAL reservation exclusion", (
     );
     const originalStart = new Date(r.rows[0].t).toISOString();
     await appointment(f, f.originalId, originalStart, f.duration);
-
     const set = await expectParity(f, day);
     expect(set).toContain(originalStart);
   });
-
   it("is observable in the candidate-generation loop (off-grid original)", async () => {
     const f = await seed("offgridexcl", { buffer: 25, duration: 50 });
     const day = localDay(33, f.tz);
@@ -192,9 +176,7 @@ describe("0171 reschedule slot parity — the ORIGINAL reservation exclusion", (
     );
     const originalStart = new Date(r.rows[0].t).toISOString();
     await appointment(f, f.originalId, originalStart, 50);
-
     const set = await expectParity(f, day);
-
     const spuriousForward = new Date(
       new Date(originalStart).getTime() + (50 + 25) * 60_000,
     ).toISOString();
@@ -204,7 +186,6 @@ describe("0171 reschedule slot parity — the ORIGINAL reservation exclusion", (
     expect(set).not.toContain(spuriousForward);
     expect(set).not.toContain(spuriousBackward);
   });
-
   it("agrees that ANOTHER appointment's reservation still blocks", async () => {
     const f = await seed("otherblocks");
     const day = localDay(22, f.tz);
@@ -217,12 +198,10 @@ describe("0171 reschedule slot parity — the ORIGINAL reservation exclusion", (
     const blockerStart = new Date(r.rows[0].u).toISOString();
     await appointment(f, f.originalId, originalStart, f.duration);
     await appointment(f, randomUUID(), blockerStart, f.duration);
-
     const set = await expectParity(f, day);
     expect(set).toContain(originalStart);
     expect(set).not.toContain(blockerStart);
   });
-
   it("agrees on the post-conflict and pre-conflict anchors around a blocker", async () => {
     const f = await seed("anchors", { buffer: 30 });
     const day = localDay(23, f.tz);
@@ -232,7 +211,6 @@ describe("0171 reschedule slot parity — the ORIGINAL reservation exclusion", (
     );
     const blockerStart = new Date(r.rows[0].t).toISOString();
     await appointment(f, randomUUID(), blockerStart, 50);
-
     const set = await expectParity(f, day);
     const forward = new Date(new Date(blockerStart).getTime() + (50 + 30) * 60_000).toISOString();
     const backward = new Date(
@@ -242,7 +220,6 @@ describe("0171 reschedule slot parity — the ORIGINAL reservation exclusion", (
     expect(set).toContain(backward);
   });
 });
-
 describe("0171 reschedule slot parity — capacity ON", () => {
   it("agrees when capacity is ON with practitioner-scoped reservations", async () => {
     const f = await seed("capon", { capacity: true });
@@ -256,12 +233,10 @@ describe("0171 reschedule slot parity — capacity ON", () => {
     const otherStart = new Date(r.rows[0].u).toISOString();
     await appointment(f, f.originalId, originalStart, f.duration, f.ownerId);
     await appointment(f, randomUUID(), otherStart, f.duration, f.otherPractId);
-
     const set = await expectParity(f, day);
     expect(set).toContain(originalStart);
     expect(set).toContain(otherStart);
   });
-
   it("agrees when capacity is ON and the practitioner has a scoped availability window", async () => {
     const f = await seed("capscoped", { capacity: true });
     const day = localDay(25, f.tz);
@@ -274,7 +249,6 @@ describe("0171 reschedule slot parity — capacity ON", () => {
     const set = await expectParity(f, day);
     expect(set.length).toBe(2);
   });
-
   it("agrees that a studio-wide OVERRIDE beats a practitioner-scoped DEFAULT", async () => {
     const f = await seed("overrideprec", { capacity: true });
     const day = localDay(26, f.tz);
@@ -294,7 +268,6 @@ describe("0171 reschedule slot parity — capacity ON", () => {
     expect(set.length).toBe(3);
   });
 });
-
 describe("0171 reschedule slot parity — capacity OFF ignores current roster state", () => {
   it("offers the same slots when the preserved practitioner is INACTIVE, and the validator clears one", async () => {
     const f = await seed("offinactive-parity");
@@ -305,12 +278,9 @@ describe("0171 reschedule slot parity — capacity OFF ignores current roster st
     );
     const originalStart = new Date(r.rows[0].t).toISOString();
     await appointment(f, f.originalId, originalStart, f.duration);
-
     await adminQuery(`update public.practitioners set active = false where id = $1`, [f.ownerId]);
-
     const set = await expectParity(f, day);
     expect(set.length).toBeGreaterThan(0);
-
     const offered = set[0];
     const verdict = await adminQuery(
       `select public.validate_public_reschedule_slot($1,$2,$3,$4::timestamptz,
@@ -319,11 +289,9 @@ describe("0171 reschedule slot parity — capacity OFF ignores current roster st
     );
     expect(verdict.rows[0].v).toBe("ok");
   });
-
   it("offers the same slots when the preserved practitioner is INELIGIBLE for the service", async () => {
     const f = await seed("offineligible-parity");
     const day = localDay(35, f.tz);
-
     await adminQuery(
       `insert into public.service_practitioners (studio_id, service_id, practitioner_id)
        values ($1,$2,$3) on conflict do nothing`,
@@ -333,10 +301,8 @@ describe("0171 reschedule slot parity — capacity OFF ignores current roster st
       `delete from public.service_practitioners where service_id = $1 and practitioner_id = $2`,
       [f.serviceId, f.ownerId],
     );
-
     const set = await expectParity(f, day);
     expect(set.length).toBeGreaterThan(0);
-
     const verdict = await adminQuery(
       `select public.validate_public_reschedule_slot($1,$2,$3,$4::timestamptz,
                 $4::timestamptz + make_interval(mins => $5), $6) as v`,
@@ -344,13 +310,11 @@ describe("0171 reschedule slot parity — capacity OFF ignores current roster st
     );
     expect(verdict.rows[0].v).toBe("ok");
   });
-
   it("capacity ON still refuses the same inactive practitioner (contrast)", async () => {
     const f = await seed("oninactive-parity", { capacity: true });
     const day = localDay(36, f.tz);
     const set = await expectParity(f, day);
     expect(set.length).toBeGreaterThan(0);
-
     await adminQuery(`update public.practitioners set active = false where id = $1`, [f.ownerId]);
     const verdict = await adminQuery(
       `select public.validate_public_reschedule_slot($1,$2,$3,$4::timestamptz,
@@ -360,7 +324,6 @@ describe("0171 reschedule slot parity — capacity OFF ignores current roster st
     expect(verdict.rows[0].v).toBe("invalid_practitioner");
   });
 });
-
 describe("0171 reschedule slot parity — closed days and blockouts", () => {
   it("agrees on a closed weekday (both empty)", async () => {
     const f = await seed("closed");
@@ -373,7 +336,6 @@ describe("0171 reschedule slot parity — closed days and blockouts", () => {
     const set = await expectParity(f, day);
     expect(set).toHaveLength(0);
   });
-
   it("agrees on a full-day blockout (both empty)", async () => {
     const f = await seed("blockout");
     const day = localDay(28, f.tz);
@@ -385,7 +347,6 @@ describe("0171 reschedule slot parity — closed days and blockouts", () => {
     const set = await expectParity(f, day);
     expect(set).toHaveLength(0);
   });
-
   it("agrees that a timed block is protected to its RAW end (no buffer widening)", async () => {
     const f = await seed("timedblock", { buffer: 30 });
     const day = localDay(29, f.tz);
@@ -405,7 +366,6 @@ describe("0171 reschedule slot parity — closed days and blockouts", () => {
     expect(set).toContain(blockEnd);
   });
 });
-
 describe("0171 reschedule slot parity — DST and timezones", () => {
   it.each([
     ["spring forward", "2027-03-14"],
@@ -415,7 +375,6 @@ describe("0171 reschedule slot parity — DST and timezones", () => {
     const f = await seed(`dst-${day}`, { tz: "America/Toronto" });
     await expectParity(f, day);
   });
-
   it.each([
     ["Asia/Kolkata (half-hour offset)", "Asia/Kolkata"],
     ["Australia/Adelaide (half-hour + southern DST)", "Australia/Adelaide"],
@@ -428,7 +387,6 @@ describe("0171 reschedule slot parity — DST and timezones", () => {
     await expectParity(f, day);
   });
 });
-
 describe("0171 reschedule slot parity — window edges", () => {
   it("agrees that the trailing buffer MAY spill past close", async () => {
     const f = await seed("spill", { buffer: 30, duration: 60, open: "09:00", close: "17:00" });
@@ -440,7 +398,6 @@ describe("0171 reschedule slot parity — window edges", () => {
     );
     expect(set).toContain(new Date(r.rows[0].t).toISOString());
   });
-
   it("agrees when the window carries SECONDS on both bounds", async () => {
     const f = await seed("seconds", { open: "09:00:30", close: "17:00:45" });
     const day = localDay(32, f.tz);

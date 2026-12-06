@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 describe("0160 — capability manifest", () => {
   it("the capability manifest reports the corrected hosted max", () => {
     const manifest = JSON.parse(

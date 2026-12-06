@@ -1,17 +1,14 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("@/components/formatted-date-time", () => ({
   FormattedDateTime: ({ iso, format }: { iso: string; format?: string }) => `[date:${format}:${iso}]`,
 }));
 import { FromLastVisitBand } from "@/components/from-last-visit-band";
-
 const PAGE = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8");
 const CARD = readFileSync("components/last-treatment-memory-card.tsx", "utf8");
 const render = (session: { id: string; startedAt: string } | null) =>
   renderToStaticMarkup(FromLastVisitBand({ note: "Plan A for today", session, clientId: "client-1" }));
-
 describe("the band names its own visit", () => {
   it("links to the NOTE's session (not the card's) and shows that session's date", () => {
     const html = render({ id: "note-visit-7", startedAt: "2026-10-01T09:30:00.000Z" });

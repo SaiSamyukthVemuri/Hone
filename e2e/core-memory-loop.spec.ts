@@ -10,13 +10,10 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { bookAppointment, loginAsOwner } from "./helpers/flows";
-
 test.describe.configure({ mode: "serial" });
-
 let seed: E2eSeed;
 let clientId: string;
 let firstAppointmentId: string;
-
 test("core memory loop: booking to next-appointment memory", async ({
   page,
   browser,
@@ -24,7 +21,6 @@ test("core memory loop: booking to next-appointment memory", async ({
   await test.step("seed studio, owner, service, availability", async () => {
     seed = await seedE2eStudio();
   });
-
   await test.step("public booking succeeds", async () => {
     await bookAppointment(page, seed);
     clientId = (await getClientIdByEmail(seed.studioId, seed.clientEmail))!;
@@ -34,7 +30,6 @@ test("core memory loop: booking to next-appointment memory", async ({
     expect(appointments[0].status).toBe("confirmed");
     firstAppointmentId = appointments[0].id;
   });
-
   await test.step("intake completes via the token link", async () => {
     const token = await getIntakeTokenForClient(seed.studioId, seed.clientEmail);
     expect(token).toBeTruthy();
@@ -75,11 +70,9 @@ test("core memory loop: booking to next-appointment memory", async ({
     }
     await expect(page).toHaveURL(/thank-you/, { timeout: 20_000 });
   });
-
   await test.step("practitioner logs in via REAL magic link", async () => {
     await loginAsOwner(page, seed);
   });
-
   await test.step("dashboard renders snapshot + charted-24h card", async () => {
     await expect(page.getByText("Charted within 24h").first()).toBeVisible();
     await expect(
@@ -88,19 +81,16 @@ test("core memory loop: booking to next-appointment memory", async ({
     const body = await page.locator("body").innerText();
     expect(body).not.toMatch(/compliance|ranking|monitoring|\bscore\b/i);
   });
-
   await test.step("client page shows understandable pre-charting states", async () => {
     await page.goto(`/clients/${clientId}`);
     await expect(page.getByText(seed.clientName).first()).toBeVisible();
   });
-
   await test.step("chart the appointment with clinical memory fields", async () => {
     await page.goto(
       `/clients/${clientId}/sessions/new?appointment_id=${firstAppointmentId}`,
     );
     await page.getByRole("button", { name: /electrolysis/i }).click();
     await page.waitForURL(/sessions\//, { timeout: 20_000 });
-
     await page.getByTestId("add-settings-block-cta").click({ timeout: 20_000 });
     await expect(
       page.getByRole("heading", { name: /add settings block/i }),
@@ -118,7 +108,6 @@ test("core memory loop: booking to next-appointment memory", async ({
     await expect(page.getByText(`E2E-LOT-${seed.runId}`).first()).toBeVisible({
       timeout: 20_000,
     });
-
     await page
       .getByPlaceholder(/start lower and check sensitivity/i)
       .fill("E2E caution: shorter intervals next visit");
@@ -126,7 +115,6 @@ test("core memory loop: booking to next-appointment memory", async ({
     await expect(
       page.getByText("E2E caution: shorter intervals next visit").first(),
     ).toBeVisible({ timeout: 20_000 });
-
     await expect(page.getByTestId("finish-appointment")).toBeVisible();
     await expect(
       page.getByRole("button", { name: /Done, back to client/ }),
@@ -138,7 +126,6 @@ test("core memory loop: booking to next-appointment memory", async ({
     expect(firstAppointmentId).toBeTruthy();
     expect(true).toBe(true);
   });
-
   await test.step("dashboard Today row knows the appointment is charted (PR #236)", async () => {
     await page.goto("/dashboard");
     await expect(
@@ -148,7 +135,6 @@ test("core memory loop: booking to next-appointment memory", async ({
       page.getByText("Charted", { exact: true }).first(),
     ).toBeVisible();
   });
-
   await test.step("book a second appointment for the same client", async () => {
     await seedFutureAppointmentAt(
       seed.studioId,
@@ -160,7 +146,6 @@ test("core memory loop: booking to next-appointment memory", async ({
     const appointments = await getAppointmentsForClient(seed.studioId, clientId);
     expect(appointments.length).toBeGreaterThanOrEqual(2);
   });
-
   await test.step("Before Today shows the recorded memory", async () => {
     await page.goto(`/clients/${clientId}`);
     await expect(
@@ -173,7 +158,6 @@ test("core memory loop: booking to next-appointment memory", async ({
     await expect(page.getByText("Tolerance 4/5").first()).toBeVisible();
     await expect(page.getByText("Mild redness").first()).toBeVisible();
   });
-
   await test.step("the Today card surfaces the recorded next-visit memory", async () => {
     await page.goto("/dashboard");
     await expect(
@@ -185,12 +169,10 @@ test("core memory loop: booking to next-appointment memory", async ({
     await expect(
       page.getByRole("heading", { name: "Daily prep brief" }),
     ).toHaveCount(0);
-
     await expect(page.getByRole("heading", { name: "Needs attention" })).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Follow-up assistant" }),
     ).toHaveCount(0);
-
     await expect(
       page.getByRole("heading", { name: "Pilot learning" }),
     ).toHaveCount(0);
@@ -199,13 +181,11 @@ test("core memory loop: booking to next-appointment memory", async ({
       page.getByRole("link", { name: "Know another electrologist?" }),
     ).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Send feedback" })).toHaveCount(0);
-
     await expect(page.getByText("Was this useful?")).toHaveCount(0);
     await expect(
       page.locator('a[href^="mailto:hello@hone.care"]'),
     ).toHaveCount(0);
   });
-
   await test.step("Record Keeping shows the procedure record, filtered print works", async () => {
     await page.goto(`/records?section=procedures&clientId=${clientId}`);
     await expect(
@@ -226,7 +206,6 @@ test("core memory loop: booking to next-appointment memory", async ({
     await row.locator("summary").first().click();
     await expect(row.getByRole("heading", { name: "Client details" })).toBeVisible();
     await expect(lotInItemsUsed).toBeVisible();
-
     await page
       .getByRole("button", { name: /mark risks explained|risks explained/i })
       .first()
@@ -234,7 +213,6 @@ test("core memory loop: booking to next-appointment memory", async ({
     await expect(
       page.getByText(/✓ Risks explained and aftercare provided/).first(),
     ).toBeVisible({ timeout: 20_000 });
-
     await page.getByRole("link", { name: "Print / Export" }).click();
     await expect(page).toHaveURL(new RegExp(`/records/print.*clientId=${clientId}`));
     await expect(page.getByText(seed.studioName).first()).toBeVisible();
@@ -254,7 +232,6 @@ test("core memory loop: booking to next-appointment memory", async ({
     await page.getByRole("link", { name: /← Record Keeping/ }).click();
     await expect(page.getByLabel("Choose a client")).toHaveValue(clientId);
   });
-
   await test.step("anonymous access to Records and print redirects to login", async () => {
     const anonContext = await browser.newContext();
     const anonPage = await anonContext.newPage();

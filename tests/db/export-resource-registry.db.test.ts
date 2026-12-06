@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
-
 import {
   auditColumnCoverage,
   auditRpcSources,
@@ -23,18 +22,15 @@ import {
   deadClaimViolations,
   type ReachabilityGraph,
 } from "@/tests/db/helpers/reachability";
-
 function registryCitedFunctions(liveFunctionNames: readonly string[]): string[] {
   const text = Object.values(EXPORT_RESOURCE_REGISTRY)
     .map((d) => (d.kind === "pending" || d.kind === "excluded" ? d.reason : ""))
     .join("\n");
   return liveFunctionNames.filter((n) => new RegExp(String.raw`\b${n}\b`).test(text)).sort();
 }
-
 let liveTables: string[] = [];
 let liveBuckets: string[] = [];
 let liveColumns: Record<string, string[]> = {};
-
 beforeAll(async () => {
   const tables = await adminQuery(
     `select table_name
@@ -45,12 +41,10 @@ beforeAll(async () => {
     [CUSTOMER_RESOURCE_SCHEMA],
   );
   liveTables = tables.rows.map((r: { table_name: string }) => r.table_name);
-
   const buckets = await adminQuery(`select id from storage.buckets order by id`);
   liveBuckets = buckets.rows.map(
     (r: { id: string }) => `${STORAGE_RESOURCE_PREFIX}${r.id}`,
   );
-
   const columns = await adminQuery(
     `select table_name, column_name
        from information_schema.columns
@@ -66,16 +60,13 @@ beforeAll(async () => {
     (liveColumns[row.table_name] ??= []).push(row.column_name);
   }
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("the customer-resource universe is exactly what the rule says", () => {
   it("the migrated schema really does hold tables in public", () => {
     expect(liveTables.length).toBeGreaterThan(50);
   });
-
   it("every schema the rule excludes is either absent or genuinely platform-owned", async () => {
     const present = await adminQuery(
       `select nspname from pg_namespace where nspname not like 'pg\\_%' order by nspname`,
@@ -86,7 +77,6 @@ describe("the customer-resource universe is exactly what the rule says", () => {
     );
     expect(unaccounted, "a schema exists that the universe rule does not name").toEqual([]);
   });
-
   it("views are outside the universe, so nothing is exported twice", async () => {
     const views = await adminQuery(
       `select table_name from information_schema.views where table_schema = $1`,
@@ -100,7 +90,6 @@ describe("the customer-resource universe is exactly what the rule says", () => {
     }
   });
 });
-
 describe("guard 1: every live resource has exactly one disposition", () => {
   it("no live table or bucket is missing from the registry", () => {
     const audit = auditResourceCoverage([...liveTables, ...liveBuckets]);
@@ -109,7 +98,6 @@ describe("guard 1: every live resource has exactly one disposition", () => {
       "these exist in the database and no one has decided whether a studio gets them",
     ).toEqual([]);
   });
-
   it("no registry entry describes something the database does not have", () => {
     const audit = auditResourceCoverage([...liveTables, ...liveBuckets]);
     expect(
@@ -117,12 +105,10 @@ describe("guard 1: every live resource has exactly one disposition", () => {
       "these are declared in the registry but were renamed or dropped",
     ).toEqual([]);
   });
-
   it("the private treatment-images bucket is one of the resources", () => {
     expect(liveBuckets).toContain("storage:treatment-images");
     expect(EXPORT_RESOURCE_REGISTRY["storage:treatment-images"]).toBeDefined();
   });
-
   it("a disposition is one of exactly three kinds, and every entry has one", () => {
     for (const [resource, disposition] of Object.entries(EXPORT_RESOURCE_REGISTRY)) {
       expect(
@@ -131,7 +117,6 @@ describe("guard 1: every live resource has exactly one disposition", () => {
       ).toContain(disposition.kind);
     }
   });
-
   it("RED when a genuinely new table appears in the database", async () => {
     const { adminTx } = await import("@/tests/db/helpers/harness");
     class Rollback extends Error {}
@@ -150,16 +135,13 @@ describe("guard 1: every live resource has exactly one disposition", () => {
         throw new Rollback();
       }),
     ).rejects.toBeInstanceOf(Rollback);
-
     expect(sawUnregistered).toEqual(["zz_truth01_synthetic_probe"]);
-
     const after = await adminQuery(
       `select 1 from information_schema.tables
         where table_schema = 'public' and table_name = 'zz_truth01_synthetic_probe'`,
     );
     expect(after.rowCount).toBe(0);
   });
-
   it("RED for an unregistered resource, GREEN for the real set (fixture control)", () => {
     const real = [...liveTables, ...liveBuckets];
     expect(auditResourceCoverage(real).ok).toBe(true);
@@ -167,7 +149,6 @@ describe("guard 1: every live resource has exactly one disposition", () => {
     expect(audit.ok).toBe(false);
     expect(audit.unregistered).toEqual(["zz_fixture_unregistered"]);
   });
-
   it("RED for a registry entry the database no longer has (fixture control)", () => {
     const audit = auditResourceCoverage(
       [...liveTables, ...liveBuckets].filter((r) => r !== "clients"),
@@ -176,13 +157,11 @@ describe("guard 1: every live resource has exactly one disposition", () => {
     expect(audit.stale).toEqual(["clients"]);
   });
 });
-
 describe("guard 2: every column of an exported table is accounted for", () => {
   it("included UNION excluded equals the live column set, for every exported table", () => {
     const audit = auditColumnCoverage(liveColumns);
     expect(audit.problems, JSON.stringify(audit.problems, null, 2)).toEqual([]);
   });
-
   it("included and excluded are disjoint", () => {
     for (const { resource, disposition } of exportedResources()) {
       const included = new Set(disposition.includedColumns);
@@ -192,7 +171,6 @@ describe("guard 2: every column of an exported table is accounted for", () => {
       expect(overlap, `${resource} lists a column twice`).toEqual([]);
     }
   });
-
   it("the guard catches a column that exists only in the database", () => {
     const tampered = {
       ...liveColumns,
@@ -207,7 +185,6 @@ describe("guard 2: every column of an exported table is accounted for", () => {
         '"zz_new_clinical_field" exists in the database and is in neither includedColumns nor excludedColumns',
     });
   });
-
   it("the guard catches a real included column vanishing from the database", () => {
     const tampered = {
       ...liveColumns,
@@ -217,14 +194,12 @@ describe("guard 2: every column of an exported table is accounted for", () => {
     expect(audit.ok).toBe(false);
     expect(audit.problems.map((p) => p.kind)).toContain("phantom_column");
   });
-
   it("the guard catches a missing live column list for an exported table", () => {
     const { clients: _dropped, ...withoutClients } = liveColumns;
     const audit = auditColumnCoverage(withoutClients);
     expect(audit.ok).toBe(false);
     expect(audit.problems[0].kind).toBe("phantom_column");
   });
-
   it("an omission is recorded as pending_review, so a real gap stays visible", () => {
     const pendingByTable = new Map<string, string[]>();
     for (const { resource, disposition } of exportedResources()) {
@@ -251,7 +226,6 @@ describe("guard 2: every column of an exported table is accounted for", () => {
     expect(pendingByTable.get("appointments")).toContain("created_by_practitioner_id");
     expect(pendingByTable.get("treatment_goals")).toContain("created_by");
   });
-
   it("every pending_review column says what the studio does not get", () => {
     for (const { resource, disposition } of exportedResources()) {
       for (const column of disposition.excludedColumns) {
@@ -264,7 +238,6 @@ describe("guard 2: every column of an exported table is accounted for", () => {
     }
   });
 });
-
 describe("what is excluded, and on what grounds", () => {
   it("credential-bearing tables are permanently EXCLUDED, never PENDING", () => {
     for (const resource of [
@@ -280,7 +253,6 @@ describe("what is excluded, and on what grounds", () => {
       expect(disposition.kind === "excluded" && disposition.category).toBe("security");
     }
   });
-
   it("no exported table emits a column whose exclusion reason is security_material", () => {
     for (const { resource, disposition } of exportedResources()) {
       const secret = disposition.excludedColumns
@@ -295,7 +267,6 @@ describe("what is excluded, and on what grounds", () => {
       }
     }
   });
-
   async function liveOwnFunctionNames(): Promise<string[]> {
     const res = await adminQuery(
       `select distinct p.proname
@@ -309,7 +280,6 @@ describe("what is excluded, and on what grounds", () => {
     );
     return (res.rows as Array<{ proname: string }>).map((r) => r.proname);
   }
-
   async function buildLiveGraph(): Promise<ReachabilityGraph> {
     const procs = await adminQuery(
       `select p.proname, p.prosrc
@@ -318,7 +288,6 @@ describe("what is excluded, and on what grounds", () => {
     );
     const functions = procs.rows as Array<{ proname: string; prosrc: string }>;
     const fnNames = [...new Set(functions.map((f) => f.proname))];
-
     const tablesRes = await adminQuery(
       `select table_name from information_schema.tables
         where table_schema = 'public' and table_type = 'BASE TABLE'`,
@@ -326,7 +295,6 @@ describe("what is excluded, and on what grounds", () => {
     const tableNames = (tablesRes.rows as Array<{ table_name: string }>).map(
       (r) => r.table_name,
     );
-
     const trg = await adminQuery(
       `select c.relname as table_name, p.proname as fn
          from pg_trigger t
@@ -335,12 +303,10 @@ describe("what is excluded, and on what grounds", () => {
          join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public' and not t.tgisinternal`,
     );
-
     const bodyByFn = new Map<string, string>();
     for (const f of functions) {
       bodyByFn.set(f.proname, (bodyByFn.get(f.proname) ?? "") + " " + f.prosrc);
     }
-
     const functionCalls: Record<string, string[]> = {};
     const functionTables: Record<string, string[]> = {};
     for (const [name, body] of bodyByFn) {
@@ -351,7 +317,6 @@ describe("what is excluded, and on what grounds", () => {
         new RegExp(String.raw`\b${t}\b`).test(body),
       );
     }
-
     const fks = await adminQuery(
       `select parent.relname as parent_table,
               child.relname  as child_table,
@@ -363,14 +328,11 @@ describe("what is excluded, and on what grounds", () => {
         where con.contype = 'f' and n.nspname = 'public'`,
     );
     const tableFkActions = fkActionEdges(fks.rows as FkConstraintRow[]);
-
     const tableTriggers: Record<string, string[]> = {};
     for (const row of trg.rows as Array<{ table_name: string; fn: string }>) {
       (tableTriggers[row.table_name] ??= []).push(row.fn);
     }
-
     const appFunctions = registryCitedFunctions(await liveOwnFunctionNames());
-
     return {
       functionCalls,
       functionTables,
@@ -380,7 +342,6 @@ describe("what is excluded, and on what grounds", () => {
       appTables: [],
     };
   }
-
   it("the live DATABASE graph is real, and the traversal expands over it", async () => {
     const graph = await buildLiveGraph();
     expect(graph.appFunctions.length).toBeGreaterThan(0);
@@ -391,7 +352,6 @@ describe("what is excluded, and on what grounds", () => {
     expect(reach.functions.size).toBeGreaterThan(graph.appFunctions.length);
     expect(reach.tables.size).toBeGreaterThan(0);
   });
-
   it("every RPC a registry reason cites is live, and its live closure reaches the resource whose reason cites it", async () => {
     const graph = await buildLiveGraph();
     let checked = 0;
@@ -406,7 +366,6 @@ describe("what is excluded, and on what grounds", () => {
     }
     expect(checked, "no registry reason cites a live RPC: the check above is vacuous").toBeGreaterThan(0);
   });
-
   it("the committed schema snapshot matches the live catalogue, in BOTH directions", async () => {
     const own = await liveOwnFunctionNames();
     const snapshotFns = new Set(SCHEMA_SNAPSHOT.public.functions);
@@ -415,7 +374,6 @@ describe("what is excluded, and on what grounds", () => {
     expect(own.filter((f) => !snapshotFns.has(f)), "live functions the snapshot lost").toEqual([]);
     expect(registryCitedFunctions(own).filter((f) => !snapshotFns.has(f)), "cited RPCs missing from the snapshot").toEqual([]);
   });
-
   it("the LIVE studios -> pending_booking_payment_sessions cascade is a pg_constraint fact", async () => {
     const graph = await buildLiveGraph();
     expect(graph.tableFkActions["studios"] ?? []).toContain(
@@ -424,7 +382,6 @@ describe("what is excluded, and on what grounds", () => {
     const entry = EXPORT_RESOURCE_REGISTRY["pending_booking_payment_sessions"];
     expect(entry.kind).toBe("pending");
   });
-
   const empty: ReachabilityGraph = {
     functionCalls: {},
     functionTables: {},
@@ -435,14 +392,12 @@ describe("what is excluded, and on what grounds", () => {
   };
   const violations = (g: Partial<ReachabilityGraph>) =>
     deadClaimViolations(["dead_resource"], computeReachability({ ...empty, ...g }));
-
   const fkRow = (confdeltype: string, confupdtype = "a"): FkConstraintRow => ({
     parent_table: "parent_t",
     child_table: "dead_resource",
     confdeltype,
     confupdtype,
   });
-
   it("CONTROL Q — only MUTATING foreign-key actions become edges", () => {
     expect(fkActionEdges([fkRow("c")])).toEqual({ parent_t: ["dead_resource"] });
     expect(fkActionEdges([fkRow("n")])).toEqual({ parent_t: ["dead_resource"] });
@@ -453,7 +408,6 @@ describe("what is excluded, and on what grounds", () => {
     expect(fkActionEdges([fkRow("r", "r")])).toEqual({});
     expect(fkActionEdges([fkRow("r", "a")])).toEqual({});
   });
-
   it("CONTROL Q2 — a RESTRICT-only parent leaves the child unreachable end to end", () => {
     const edges = fkActionEdges([fkRow("r", "a")]);
     expect(
@@ -463,7 +417,6 @@ describe("what is excluded, and on what grounds", () => {
       violations({ appTables: ["parent_t"], tableFkActions: fkActionEdges([fkRow("c")]) }),
     ).toEqual(["dead_resource is reachable: app -> parent_t -> dead_resource"]);
   });
-
   it("CONTROL J — reached parent + ON DELETE CASCADE child is RED", () => {
     expect(
       violations({
@@ -472,7 +425,6 @@ describe("what is excluded, and on what grounds", () => {
       }),
     ).toEqual(["dead_resource is reachable: app -> studios -> dead_resource"]);
   });
-
   it("CONTROL K — a SET NULL child is reachable (same edge, modelled by the builder)", () => {
     expect(
       violations({
@@ -482,7 +434,6 @@ describe("what is excluded, and on what grounds", () => {
       }).length,
     ).toBe(1);
   });
-
   it("CONTROL M — a multi-hop FK chain terminates and reaches the final child", () => {
     const v = violations({
       appTables: ["a_t"],
@@ -492,7 +443,6 @@ describe("what is excluded, and on what grounds", () => {
       "dead_resource is reachable: app -> a_t -> b_t -> c_t -> dead_resource",
     ]);
   });
-
   it("CONTROL N — an FK cycle terminates rather than spinning", () => {
     const v = violations({
       appTables: ["a_t"],
@@ -500,13 +450,11 @@ describe("what is excluded, and on what grounds", () => {
     });
     expect(v.length).toBe(1);
   });
-
   it("CONTROL O — an FK path the application never enters stays GREEN", () => {
     expect(
       violations({ tableFkActions: { orphan_parent: ["dead_resource"] } }),
     ).toEqual([]);
   });
-
   it("CONTROL P — an FK child reached through a TRIGGER's write is RED", () => {
     const v = violations({
       appTables: ["appointments"],
@@ -517,7 +465,6 @@ describe("what is excluded, and on what grounds", () => {
     expect(v.length).toBe(1);
     expect(v[0]).toContain("appointments -> trg_fn -> parent_t -> dead_resource");
   });
-
   it("CONTROL A — app -> RPC -> helper -> resource is RED", () => {
     expect(
       violations({
@@ -527,7 +474,6 @@ describe("what is excluded, and on what grounds", () => {
       }),
     ).toEqual(["dead_resource is reachable: app -> rpc_a -> helper_b -> dead_resource"]);
   });
-
   it("CONTROL B — app -> RPC -> helper -> helper -> resource is RED", () => {
     const v = violations({
       appFunctions: ["rpc_a"],
@@ -537,7 +483,6 @@ describe("what is excluded, and on what grounds", () => {
     expect(v.length).toBe(1);
     expect(v[0]).toContain("rpc_a -> helper_b -> helper_c -> dead_resource");
   });
-
   it("CONTROL C — app write -> trigger -> trigger function -> resource is RED", () => {
     const v = violations({
       appTables: ["appointments"],
@@ -547,7 +492,6 @@ describe("what is excluded, and on what grounds", () => {
     expect(v.length).toBe(1);
     expect(v[0]).toContain("appointments -> trg_fn -> dead_resource");
   });
-
   it("CONTROL D — app -> RPC -> helper -> written table -> trigger fn -> resource is RED", () => {
     const v = violations({
       appFunctions: ["rpc_a"],
@@ -560,13 +504,11 @@ describe("what is excluded, and on what grounds", () => {
       "rpc_a -> helper_b -> sessions -> trg_fn -> deep_fn -> dead_resource",
     );
   });
-
   it("CONTROL E — the application opens the resource directly is RED", () => {
     expect(violations({ appTables: ["dead_resource"] })).toEqual([
       "dead_resource is reachable: app -> dead_resource",
     ]);
   });
-
   it("CONTROL F — app -> live writer function -> resource is RED", () => {
     expect(
       violations({
@@ -575,7 +517,6 @@ describe("what is excluded, and on what grounds", () => {
       }),
     ).toEqual(["dead_resource is reachable: app -> writer_fn -> dead_resource"]);
   });
-
   it("CONTROL G — a helper chain with NO application entrypoint is GREEN", () => {
     expect(
       violations({
@@ -584,7 +525,6 @@ describe("what is excluded, and on what grounds", () => {
       }),
     ).toEqual([]);
   });
-
   it("CONTROL H — a cycle with no application entrypoint is GREEN and terminates", () => {
     const started = Date.now();
     expect(
@@ -595,7 +535,6 @@ describe("what is excluded, and on what grounds", () => {
     ).toEqual([]);
     expect(Date.now() - started).toBeLessThan(2000);
   });
-
   it("CONTROL I — a cycle reachable from the app that touches the resource is RED and terminates", () => {
     const started = Date.now();
     const v = violations({
@@ -607,7 +546,6 @@ describe("what is excluded, and on what grounds", () => {
     expect(v[0]).toContain("dead_resource");
     expect(Date.now() - started).toBeLessThan(2000);
   });
-
   it("no resource is classified `dead`, because nothing here can prove it", () => {
     const dead = Object.entries(EXPORT_RESOURCE_REGISTRY)
       .filter(([, d]) => d.kind === "excluded" && d.category === "dead")
@@ -617,7 +555,6 @@ describe("what is excluded, and on what grounds", () => {
       "classified dead, but TRUTH-01A holds no unreachability evidence — use pending/TRUTH-01B",
     ).toEqual([]);
   });
-
   it("the INDEPENDENT exclusion grounds are preserved, not bulk-converted", () => {
     const counts: Record<string, number> = {};
     for (const disposition of Object.values(EXPORT_RESOURCE_REGISTRY)) {
@@ -630,7 +567,6 @@ describe("what is excluded, and on what grounds", () => {
     expect(counts.deliberate_privacy ?? 0).toBeGreaterThan(0);
     expect(counts.dead ?? 0).toBe(0);
   });
-
   const APPROVED_CONSERVATIVE_REASONS: Readonly<Record<string, string>> = {
     payment_consents:
       "Introduced by migration 0032. NOT included in this CSV export yet. This export makes NO FINDING about which code paths reach this table, so this record neither claims nor denies that anything uses it. It is pending a field review of the payment-consent decisions and the metadata recorded with them.",
@@ -647,7 +583,6 @@ describe("what is excluded, and on what grounds", () => {
     pending_booking_payment_sessions:
       "Introduced by migration 0032. NOT included in this CSV export yet. This export makes NO FINDING about which code paths reach this table, so this record neither claims nor denies that anything uses it. What IS established comes from the database rather than from reading application code: studio_id carries ON DELETE CASCADE from studios, read from pg_constraint, so PostgreSQL removes these rows when a studio row is deleted. It is pending a field review of the public-booking payment session state and provider identifiers it carries.",
   };
-
   it("DESCOPE CONTROL A — each of the seven carries its EXACT approved conservative reason", () => {
     for (const [resource, approved] of Object.entries(APPROVED_CONSERVATIVE_REASONS)) {
       const disposition = EXPORT_RESOURCE_REGISTRY[resource];
@@ -658,7 +593,6 @@ describe("what is excluded, and on what grounds", () => {
       ).toBe(approved);
     }
   });
-
   it("DESCOPE CONTROL B — the six withdrawn-dead resources stay pending/TRUTH-01B/tier 2/field review", () => {
     for (const resource of ["payment_consents","stripe_charge_attempts","stripe_disputes","stripe_payment_audit","stripe_refund_attempts","stripe_refunds"]) {
       const d = EXPORT_RESOURCE_REGISTRY[resource];
@@ -668,14 +602,12 @@ describe("what is excluded, and on what grounds", () => {
       expect(d.kind === "pending" && d.fieldReviewRequired, resource).toBe(true);
     }
   });
-
   it("DESCOPE CONTROL C — the dead category is still empty", () => {
     const dead = Object.entries(EXPORT_RESOURCE_REGISTRY)
       .filter(([, d]) => d.kind === "excluded" && d.category === "dead")
       .map(([r]) => r);
     expect(dead).toEqual([]);
   });
-
   it("DESCOPE CONTROL D — the independent exclusion grounds are unchanged, exactly", () => {
     const counts: Record<string, number> = {};
     for (const d of Object.values(EXPORT_RESOURCE_REGISTRY)) {
@@ -689,14 +621,12 @@ describe("what is excluded, and on what grounds", () => {
       deliberate_privacy: 3,
     });
   });
-
   it("DESCOPE CONTROL E — no application-source reachability analyser has returned", () => {
     expect(
       existsSync("tests/db/helpers/app-tables.ts"),
       "the application-source AST resolver is back",
     ).toBe(false);
   });
-
   const UNREACHABILITY_ASSERTIONS: readonly RegExp[] = [
     /\bno runtime code\b/i,
     /\bno module opens\b/i,
@@ -708,7 +638,6 @@ describe("what is excluded, and on what grounds", () => {
     /\bno (?:application |runtime |app )?(?:code|module)\b[^.]{0,40}\b(?:writes|reads|opens|touches)\b/i,
     /\bnever (?:read|written|opened) by\b/i,
   ];
-
   it("NO reason anywhere asserts that code does not reach a table", () => {
     const offenders: string[] = [];
     for (const [resource, disposition] of Object.entries(EXPORT_RESOURCE_REGISTRY)) {
@@ -724,7 +653,6 @@ describe("what is excluded, and on what grounds", () => {
       "a reason asserts unreachability, which nothing in TRUTH-01A can prove since the application-source analyser was withdrawn",
     ).toEqual([]);
   });
-
   it("the six withdrawn dead claims are pending, ticketed, and field-reviewed", () => {
     for (const resource of [
       "payment_consents",
@@ -751,7 +679,6 @@ describe("what is excluded, and on what grounds", () => {
       // registry-wide guard above, which covers this reason too.
     }
   });
-
   it("appointment_payments is pending with field review, not dead", () => {
     const disposition = EXPORT_RESOURCE_REGISTRY.appointment_payments;
     expect(disposition.kind).toBe("pending");
@@ -760,7 +687,6 @@ describe("what is excluded, and on what grounds", () => {
       /reschedule_appointment_v2/,
     );
   });
-
   it("the two Stripe provisioning ledgers Codex found are pending, not dead", () => {
     for (const resource of [
       "stripe_account_provisioning_attempts",
@@ -774,7 +700,6 @@ describe("what is excluded, and on what grounds", () => {
       ).toBe(true);
     }
   });
-
   it("no owner-facing reason claims zero readers or zero writers", () => {
     for (const [resource, disposition] of Object.entries(EXPORT_RESOURCE_REGISTRY)) {
       const reason =
@@ -783,7 +708,6 @@ describe("what is excluded, and on what grounds", () => {
       expect(reason, `${resource}`).not.toMatch(/no readers/i);
     }
   });
-
   it("every excluded resource carries a substantive reason", () => {
     for (const [resource, disposition] of Object.entries(EXPORT_RESOURCE_REGISTRY)) {
       if (disposition.kind !== "excluded") continue;
@@ -793,7 +717,6 @@ describe("what is excluded, and on what grounds", () => {
       ).toBeGreaterThan(40);
     }
   });
-
   it("every pending resource carries a ticket, a tier and a reason", () => {
     for (const { resource, disposition } of pendingResources()) {
       expect(disposition.ticket, `${resource}`).toMatch(/^TRUTH-01[A-Z]$/);
@@ -801,7 +724,6 @@ describe("what is excluded, and on what grounds", () => {
       expect(disposition.reason.trim().length, `${resource}`).toBeGreaterThan(40);
     }
   });
-
   it("the money, audit and provider tables are flagged for field review, not queued for a raw dump", () => {
     for (const resource of [
       "payment_charge_attempts",
@@ -819,7 +741,6 @@ describe("what is excluded, and on what grounds", () => {
     }
   });
 });
-
 describe("0193 waitlist admission resources are classified deliberately", () => {
   it("preferences are tier 1 studio-owned content, needing no field review", () => {
     const d = EXPORT_RESOURCE_REGISTRY["new_client_waitlist_entry_preferences"];
@@ -829,7 +750,6 @@ describe("0193 waitlist admission resources are classified deliberately", () => 
     expect(d.tier).toBe(1);
     expect(d.fieldReviewRequired ?? false).toBe(false);
   });
-
   it("preference grants carry a live credential, so they are tier 2 AND field-reviewed", () => {
     const d = EXPORT_RESOURCE_REGISTRY["new_client_waitlist_preference_grants"];
     expect(d.kind).toBe("pending");
@@ -841,7 +761,6 @@ describe("0193 waitlist admission resources are classified deliberately", () => 
       "token_hash is security material: this resource must never be queued for a raw dump",
     ).toBe(true);
   });
-
   it("matches the invitation precedent it deliberately mirrors", () => {
     const grants = EXPORT_RESOURCE_REGISTRY["new_client_waitlist_preference_grants"];
     const invitations = EXPORT_RESOURCE_REGISTRY["new_client_waitlist_invitations"];
@@ -851,7 +770,6 @@ describe("0193 waitlist admission resources are classified deliberately", () => 
     expect(grants.tier).toBe(invitations.tier);
     expect(grants.fieldReviewRequired).toBe(invitations.fieldReviewRequired);
   });
-
   it("admission policy is tier 1 standing configuration, like availability defaults", () => {
     const policy = EXPORT_RESOURCE_REGISTRY["studio_waitlist_admission_policy"];
     expect(policy.kind).toBe("pending");
@@ -859,7 +777,6 @@ describe("0193 waitlist admission resources are classified deliberately", () => 
     expect(policy.ticket).toBe("TRUTH-01B");
     expect(policy.tier).toBe(1);
     expect(policy.fieldReviewRequired ?? false).toBe(false);
-
     for (const sibling of ["studio_availability_default", "studio_recurring_break_rules"]) {
       const d = EXPORT_RESOURCE_REGISTRY[sibling];
       expect(d.kind).toBe("pending");
@@ -867,7 +784,6 @@ describe("0193 waitlist admission resources are classified deliberately", () => 
       expect(d.tier, `${sibling} anchors the standing-configuration tier`).toBe(1);
     }
   });
-
   it("is NOT lumped in with the transient per-round allowance", () => {
     const rounds = EXPORT_RESOURCE_REGISTRY["studio_waitlist_admission_rounds"];
     const policy = EXPORT_RESOURCE_REGISTRY["studio_waitlist_admission_policy"];
@@ -877,7 +793,6 @@ describe("0193 waitlist admission resources are classified deliberately", () => 
     expect(rounds.tier).toBe(2);
     expect(policy.tier).toBe(1);
   });
-
   it("adds no export payload: all three are pending, none is exported", () => {
     for (const resource of [
       "new_client_waitlist_entry_preferences",
@@ -891,10 +806,8 @@ describe("0193 waitlist admission resources are classified deliberately", () => 
     }
   });
 });
-
 describe("rpc-sourced exports return exactly the columns the registry declares", () => {
   const rpcResources = () => exportedResources().filter((e) => e.disposition.rpcSource);
-
   async function liveReturns(): Promise<Record<string, string[]>> {
     const fns = rpcResources().map((e) => e.disposition.rpcSource!.fn);
     const res = await adminQuery(
@@ -908,18 +821,15 @@ describe("rpc-sourced exports return exactly the columns the registry declares",
     );
     return Object.fromEntries((res.rows as Array<{ fn: string; cols: string[] }>).map((r) => [r.fn, r.cols]));
   }
-
   it("the live return columns equal the declared ones, in both directions", async () => {
     expect(rpcResources().length).toBeGreaterThan(0);
     expect(auditRpcSources(await liveReturns())).toEqual({ ok: true, problems: [] });
   });
-
   it("RED when the live function returns a column the registry does not declare (fixture control)", async () => {
     const live = await liveReturns();
     const fn = rpcResources()[0].disposition.rpcSource!.fn;
     expect(auditRpcSources({ ...live, [fn]: [...live[fn], "client_email"] }).ok).toBe(false);
   });
-
   it("the function is service_role-only: no browser role may execute it", async () => {
     for (const { disposition } of rpcResources()) {
       const res = await adminQuery(

@@ -1,12 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 import { readMoneyForAppointments } from "@/lib/finance/statement-money-read";
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const A = "22222222-2222-4222-8222-222222222222";
 const ATT = "33333333-3333-4333-8333-333333333333";
-
 function fake(tables: Record<string, unknown[]>, failing: string | null = null) {
   return { from(t: string) {
     const q: Record<string, unknown> = {};
@@ -23,7 +20,6 @@ const tables = (cardExtra: Record<string, unknown>, refunds: unknown[], reviews:
   payment_refunds: refunds, payment_refund_reviews: reviews, payment_charge_attempts: [card(cardExtra)], appointment_settlements: [], manual_fee_charge_attempts: [],
 });
 const moneyOf = (r: Awaited<ReturnType<typeof readMoneyForAppointments>>) => (r.ok ? r.settlementRows.filter((s) => s.method === "partial_refund" || s.method === "refund_in_flight").map((s) => [s.method, s.amountCents]) : null);
-
 describe("the statement read of a billed card payment refunded in two places", () => {
   it("$40 here, then the owner refunds the rest in the dashboard (attempt succeeded/100): a second line for the $60, so returned is $100 not $40", async () => {
     const r = await readMoneyForAppointments(fake(tables({ refund_status: "succeeded", refund_amount_cents: 10000 }, [{ appointment_id: A, attempt_id: ATT, amount_cents: 4000, currency: "cad", status: "succeeded", legacy: false }])), STUDIO, [A]);

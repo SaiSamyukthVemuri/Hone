@@ -1,12 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { isValidElement } from "react";
-
 const refresh = vi.fn();
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push, replace: push }) }));
-
 const { RefreshRetryButton } = await import("@/app/(app)/records/refresh-retry-button");
-
 describe("RefreshRetryButton", () => {
   it("is a button whose click calls router.refresh() and navigates nowhere", () => {
     const el = RefreshRetryButton({});

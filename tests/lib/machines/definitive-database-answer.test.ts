@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-
 import { isDefinitiveDatabaseAnswer } from "@/lib/machines/save-attempt";
-
 describe("a definitive database answer carries a code", () => {
   const DEFINITIVE: Array<[string, string]> = [
     ["23505", "unique_violation — the duplicate-key refusal"],
@@ -12,14 +10,12 @@ describe("a definitive database answer carries a code", () => {
     ["PGRST116", "PostgREST answered: no rows"],
     ["PGRST301", "PostgREST answered: JWT problem"],
   ];
-
   for (const [code, why] of DEFINITIVE) {
     it(`${code} is definitive (${why})`, () => {
       expect(isDefinitiveDatabaseAnswer({ code })).toBe(true);
     });
   }
 });
-
 describe("anything else means the outcome is UNKNOWN", () => {
   const UNKNOWN: Array<[unknown, string]> = [
     [
@@ -36,7 +32,6 @@ describe("anything else means the outcome is UNKNOWN", () => {
     [null, "no error object"],
     [undefined, "nothing at all"],
   ];
-
   for (const [error, why] of UNKNOWN) {
     it(`treated as unknown: ${why}`, () => {
       expect(
@@ -44,7 +39,6 @@ describe("anything else means the outcome is UNKNOWN", () => {
       ).toBe(false);
     });
   }
-
   it("a lowercase five-character code is NOT assumed to be a SQLSTATE", () => {
     expect(isDefinitiveDatabaseAnswer({ code: "abcde" })).toBe(false);
   });

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
 import { adminQuery, closePool, seedStudio } from "./helpers/harness";
@@ -8,16 +7,13 @@ import { admitBatchItem, claimItems, createBatch, previewSelection, replaceInvit
 import { runBatchChunk, type DeliveryState, type WorkerDeps } from "@/lib/waitlist/over-invite-worker";
 import { retryDeliveries } from "@/lib/waitlist/over-invite-retry";
 import { runRounds } from "@/lib/waitlist/over-invite-run";
-
 const LIM = { perStudio: 5, total: 5, leaseSeconds: 120 };
 const scopedClaim = (batchId: string, actorUserId: string) => claimItems(db, { ...LIM, claim: { mode: "scoped", batchId, actorUserId } });
 const bgClaim = () => claimItems(db, { ...LIM, claim: { mode: "background" } });
-
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> => (await adminQuery(text, params)).rows as T[];
 afterAll(async () => {
   await closePool();
 });
-
 const db = {
   async rpc(name: string, args: Record<string, unknown>) {
     const vals = Object.values(args);
@@ -34,7 +30,6 @@ const db = {
     }
   },
 } as never;
-
 async function drainQueue() {
   await q(`update public.waitlist_invitation_batch_items set state='skipped', reason_class='test_cleanup' where state in ('pending','claimed') and invitation_id is null`);
 }
@@ -80,7 +75,6 @@ const batch = (f: F, ids: string[], o: { key?: string; fit?: number; shown?: num
     shownLiveCount: o.shown ?? 0,
     confirmed: true,
   });
-
 function deps(deliver: (entryId: string) => DeliveryState, log: string[] = []): WorkerDeps {
   return {
     claim: (l, claim) => claimItems(db, { ...l, claim }),
@@ -101,7 +95,6 @@ async function drain(d: WorkerDeps) {
   }
   return out;
 }
-
 describe("over-invite worker against the real batch commands", () => {
   it("10 beyond zero capacity are all sent: a confirmed batch is governed by its own confirmation", async () => {
     const f = await seed("a");
@@ -110,7 +103,6 @@ describe("over-invite worker against the real batch commands", () => {
     const out = await drain(deps(() => "accepted"));
     expect(out.filter((o) => o.status === "sent")).toHaveLength(10);
   });
-
   it("60 confirmed are processed in full across rounds, each exactly once", async () => {
     const f = await seed("b");
     const ids = await entries(f, 60);
@@ -121,7 +113,6 @@ describe("over-invite worker against the real batch commands", () => {
     expect(new Set(log).size).toBe(60);
     expect(log).toHaveLength(60);
   });
-
   it("a duplicate submit (same key and payload) is one batch; the same key with another payload is refused", async () => {
     const f = await seed("c");
     const ids = await entries(f, 3);
@@ -131,7 +122,6 @@ describe("over-invite worker against the real batch commands", () => {
     expect(await batch(f, ids.slice(0, 2), { key })).toMatchObject({ result: "key_reused" });
     expect(await drain(deps(() => "accepted"))).toHaveLength(3);
   });
-
   it("two workers at once never admit or deliver a recipient twice", async () => {
     const f = await seed("d");
     const ids = await entries(f, 30);
@@ -141,7 +131,6 @@ describe("over-invite worker against the real batch commands", () => {
     expect(new Set(log).size).toBe(log.length);
     expect(log).toHaveLength(30);
   });
-
   it("a refused delivery is retried through replace and never admitted again; the live count is unchanged", async () => {
     const f = await seed("e");
     const ids = await entries(f, 3);
@@ -171,7 +160,6 @@ describe("over-invite worker against the real batch commands", () => {
     );
     expect(live[0].c).toBe(3);
   });
-
   it("every retry outcome is recorded by the real commands: sent, refused again and unknown again, from both retry kinds", async () => {
     const f = await seed("rr");
     const ids = await entries(f, 4);
@@ -203,7 +191,6 @@ describe("over-invite worker against the real batch commands", () => {
     expect((await retry("unknown", ids[3], "unknown"))[0]).toMatchObject({ status: "failed", reason: "delivery_unknown" });
     expect(await state(ids[3])).toEqual({ state: "failed", reason_class: "delivery_unknown" });
   });
-
   it("a studio's owner cannot batch another studio's entries (isolation)", async () => {
     const a = await seed("f1");
     const b = await seed("f2");
@@ -212,7 +199,6 @@ describe("over-invite worker against the real batch commands", () => {
     expect(r.ok && r.result).not.toBe("created");
     expect(await q(`select count(*)::int c from public.waitlist_invitation_batch_items where studio_id=$1`, [a.studioId])).toEqual([{ c: 0 }]);
   });
-
   it("a scoped confirm-time claim leases only its own batch for its owner; a foreign item stays claimable by an unscoped, cron-style call", async () => {
     const a = await seed("n1a");
     const b = await seed("n1b");
@@ -231,7 +217,6 @@ describe("over-invite worker against the real batch commands", () => {
     const cron = await bgClaim();
     expect(cron.ok && cron.items.map((i) => i.batchId)).toEqual([bBatch, bBatch, bBatch]);
   });
-
   describe("a scoped (confirm-time) claim never leases anything of another studio", () => {
     const snapshot = (studioId: string) => q(`select * from public.waitlist_invitation_batch_items where studio_id=$1 order by id`, [studioId]);
     async function twoStudios() {
@@ -287,7 +272,6 @@ describe("over-invite worker against the real batch commands", () => {
       expect(await snapshot(b.studioId)).toEqual(before);
     });
   });
-
   it("a late 'sent' for the OLD invitation after a replace is refused (state_changed) and the replacement stays issued; the NEW id settles", async () => {
     const f = await seed("g3");
     const ids = await entries(f, 1);
@@ -308,7 +292,6 @@ describe("over-invite worker against the real batch commands", () => {
     expect(await settleItem(db, target, "sent", null, null, newId)).toEqual({ ok: true, result: "settled" });
     expect(await q(`select state from public.waitlist_invitation_batch_items where id=$1`, [item.itemId])).toEqual([{ state: "sent" }]);
   });
-
   it("settle refuses an item named with another studio's id or another entry's id: not_found, and nothing changes", async () => {
     const f = await seed("h1");
     const other = await seed("h2");
@@ -327,7 +310,6 @@ describe("over-invite worker against the real batch commands", () => {
     expect(await settleItem(db, a, "skipped", "test_reason")).toEqual({ ok: true, result: "settled" });
     expect(await stateOf(a.itemId)).toBe("skipped");
   });
-
   it("stop moves the pending items to skipped owner_stopped, nothing more is sent, and a second stop has nothing to stop", async () => {
     const f = await seed("s");
     const ids = await entries(f, 12);
@@ -341,7 +323,6 @@ describe("over-invite worker against the real batch commands", () => {
     expect(states).toEqual([{ state: "skipped", reason_class: "owner_stopped", c: 12 }]);
     expect(await stopBatch(db, { studioId: f.studioId, actorUserId: f.userId, batchId, leaseSeconds: 120 })).toMatchObject({ ok: true, result: "nothing_pending" });
   });
-
   it("an unknown delivery settles to the unknown state; claim never returns it and nothing retries it", async () => {
     const f = await seed("u");
     const ids = await entries(f, 3);
@@ -355,7 +336,6 @@ describe("over-invite worker against the real batch commands", () => {
     expect(again).toHaveLength(0);
     expect(log.filter((e) => e === ids[0])).toHaveLength(1);
   });
-
   it("preview counts what can be invited, and an entry with no live invitation cannot be replaced", async () => {
     const f = await seed("g");
     const ids = await entries(f, 2);
@@ -372,7 +352,6 @@ describe("over-invite worker against the real batch commands", () => {
     expect(r.ok && r.result).toBe("no_live_invitation");
   });
 });
-
 async function swapInInvitation(f: F, entryId: string, itemId: string, o: { expiresInSeconds?: number; stamp?: "expired_at" | "released_at" | "declined_at" } = {}): Promise<string> {
   expect((await q(`select public.release_new_client_waitlist_entry($1,$2,$3) r`, [f.studioId, entryId, f.userId]))[0].r).toBe("released");
   expect((await q(`select public.requeue_new_client_waitlist_entry($1,$2,$3) r`, [f.studioId, entryId, f.userId]))[0].r).toBe("requeued");
@@ -389,7 +368,6 @@ async function swapInInvitation(f: F, entryId: string, itemId: string, o: { expi
   await q(`update public.waitlist_invitation_batch_items set invitation_id=$1 where id=$2`, [inv[0].id, itemId]);
   return inv[0].id;
 }
-
 describe("replace refuses an ended invitation and starts a new attempt", () => {
   async function refusedItem(label: string) {
     const f = await seed(label);
@@ -403,7 +381,6 @@ describe("replace refuses an ended invitation and starts a new attempt", () => {
   const row = async (itemId: string) =>
     (await q(`select state, reason_class, invitation_id, attempts, settled_at, issued_at from public.waitlist_invitation_batch_items where id=$1`, [itemId]))[0];
   const invitations = async (entryId: string) => (await q(`select count(*)::int n from public.new_client_waitlist_invitations where entry_id=$1`, [entryId]))[0].n as number;
-
   it("a replaced failed item starts a new attempt: issued, the old outcome cleared, attempts + 1, the new invitation", async () => {
     const { f, item } = await refusedItem("rpla");
     const before = await row(item.itemId);
@@ -418,7 +395,6 @@ describe("replace refuses an ended invitation and starts a new attempt", () => {
     expect(settled.ok && settled.result).toBe("settled");
     expect(await row(item.itemId)).toMatchObject({ state: "unknown", reason_class: "delivery_unknown" });
   });
-
   it("an invitation whose time has run out is refused as invitation_expired: nothing is replaced and the item is untouched", async () => {
     const { f, item } = await refusedItem("rplb");
     const inv = await swapInInvitation(f, item.entryId, item.itemId, { expiresInSeconds: 2 });
@@ -431,7 +407,6 @@ describe("replace refuses an ended invitation and starts a new attempt", () => {
     expect(await invitations(item.entryId)).toBe(count);
     expect((await q(`select status from public.new_client_waitlist_entries where id=$1`, [item.entryId]))[0].status).toBe("invited");
   }, 30_000);
-
   for (const stamp of ["expired_at", "released_at", "declined_at"] as const) {
     it(`an invitation carrying ${stamp} while the person is still invited is refused as invitation_ended: nothing is replaced`, async () => {
       const { f, item } = await refusedItem(`rpl-${stamp.slice(0, 3)}`);
@@ -444,7 +419,6 @@ describe("replace refuses an ended invitation and starts a new attempt", () => {
       expect(await invitations(item.entryId)).toBe(count);
     });
   }
-
   it("a REAL release of the person ends the invitation through the command: replace then answers no_live_invitation and changes nothing", async () => {
     const { f, item } = await refusedItem("rplr");
     const before = await row(item.itemId);
@@ -453,7 +427,6 @@ describe("replace refuses an ended invitation and starts a new attempt", () => {
     expect(rep.ok && rep.result).toBe("no_live_invitation");
     expect(await row(item.itemId)).toMatchObject({ state: "failed", invitation_id: before.invitation_id, attempts: before.attempts });
   });
-
   it("the owner's retry of an ended invitation delivers nothing, the item is recorded under invitation_ended, and no later retry selects it", async () => {
     const { f, item } = await refusedItem("rpld");
     await swapInInvitation(f, item.entryId, item.itemId, { stamp: "expired_at" });
@@ -486,12 +459,10 @@ describe("replace refuses an ended invitation and starts a new attempt", () => {
     expect(await row(item.itemId)).toMatchObject({ state: "failed", reason_class: "invitation_ended" });
   });
 });
-
 describe("a studio with no open admission round", () => {
   const rounds = async (studioId: string) =>
     (await q(`select count(*)::int total, count(*) filter (where closed_at is null)::int open from public.studio_waitlist_admission_rounds where studio_id=$1`, [studioId]))[0] as { total: number; open: number };
   const liveInvitations = async (entryId: string) => (await q(`select count(*)::int n from public.new_client_waitlist_invitations where entry_id=$1`, [entryId]))[0].n as number;
-
   it("a first batch is processed in full: every recipient is admitted, issued and settled sent, none skipped, and exactly one round is opened", async () => {
     const f = await seed("nr1", { openRound: false });
     expect(await rounds(f.studioId)).toEqual({ total: 0, open: 0 });
@@ -508,7 +479,6 @@ describe("a studio with no open admission round", () => {
     expect(items.every((i) => i.state === "sent")).toBe(true);
     for (const id of ids) expect(await liveInvitations(id)).toBe(1);
   });
-
   it("two first batches processed at the same moment open exactly ONE round, both proceed, and nobody is invited or mailed twice", async () => {
     const f = await seed("nr2", { openRound: false });
     const idsA = await entries(f, 5);
@@ -525,7 +495,6 @@ describe("a studio with no open admission round", () => {
     expect(await rounds(f.studioId)).toEqual({ total: 1, open: 1 });
     for (const id of [...idsA, ...idsB]) expect(await liveInvitations(id)).toBe(1);
   });
-
   it("the open command itself, called twice at once for a studio with no round, answers opened once and round_already_open for the other", async () => {
     const f = await seed("nr3", { openRound: false });
     const open = async () => (await q(`select result from public.open_new_client_waitlist_admission_round($1,$2,100)`, [f.studioId, f.userId]))[0].result as string;
@@ -533,7 +502,6 @@ describe("a studio with no open admission round", () => {
     expect(answers).toEqual(["opened", "round_already_open"]);
     expect(await rounds(f.studioId)).toEqual({ total: 1, open: 1 });
   });
-
   const withOpenFault = (answer: () => unknown) =>
     ({
       rpc: (name: string, args: Record<string, unknown>) => (name === "open_new_client_waitlist_admission_round" ? Promise.resolve(answer()) : (db as { rpc: (n: string, a: Record<string, unknown>) => Promise<unknown> }).rpc(name, args)),
@@ -549,7 +517,6 @@ describe("a studio with no open admission round", () => {
     }
     return out;
   }
-
   it("(a) a definitive refusal to open the round skips each recipient under the closed reason no_round_open; the entries stay waiting and nothing is mailed", async () => {
     const f = await seed("nr5", { openRound: false });
     const ids = await entries(f, 3);
@@ -564,7 +531,6 @@ describe("a studio with no open admission round", () => {
     expect(st.every((e) => e.status === "waiting")).toBe(true);
     expect(await rounds(f.studioId)).toEqual({ total: 0, open: 0 });
   });
-
   it("(b) a temporary failure while opening the round leaves every recipient CLAIMED; after the lease a recovery round invites and mails each EXACTLY ONCE", async () => {
     const f = await seed("nr6", { openRound: false });
     const ids = await entries(f, 3);
@@ -590,7 +556,6 @@ describe("a studio with no open admission round", () => {
     expect(log).toHaveLength(3);
   }, 40_000);
 });
-
 describe("the background round shares its slots across studios", () => {
   it("TWO studios pending: both get items in the FIRST background round, the older one first, and everything is later sent exactly once", async () => {
     const a = await seed("fa", {});
@@ -613,7 +578,6 @@ describe("the background round shares its slots across studios", () => {
     expect(new Set(log).size).toBe(24);
     expect(log).toHaveLength(24);
   });
-
   it("one studio alone still fills the whole round (5 items) and the whole batch is sent", async () => {
     const a = await seed("fc", {});
     const ids = await entries(a, 12);

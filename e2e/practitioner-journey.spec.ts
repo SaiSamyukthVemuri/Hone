@@ -13,16 +13,13 @@ import {
   T, asAuthenticated, authUserId, chartOneBlock, fillManualBooking, inviteViaTeamPage, ledgerFor, openColumnDrawer,
   paymentFootprint, practitionerByEmail, sendPostcareViaDialog, signInAnywhere,
 } from "./practitioner-journey-support/journey";
-
 test.skip(process.env.MULTI_PRACTITIONER_JOURNEY_E2E !== "1", "opt-in practitioner journey; set MULTI_PRACTITIONER_JOURNEY_E2E=1");
 test.describe.configure({ mode: "serial" });
-
 const run = randomUUID().slice(0, 8);
 const INVITEE_EMAIL = `success+j-prac-${run}@harness.local`;
 const INVITEE_NAME = `Journey Practitioner ${run}`;
 const SECOND_INVITEE = `success+j-late-${run}@harness.local`;
 const LOT = `J-LOT-${run}`;
-
 let seed: E2eSeed;
 let serviceId: string;
 let ownerPage: Page;
@@ -36,7 +33,6 @@ let appointmentId: string;
 let sessionId: string;
 let day: string;
 let studioB: E2eSeed;
-
 test.beforeAll(async ({ browser }) => {
   seed = await seedE2eStudio();
   await setStudioTimezone(seed.studioId, TZ);
@@ -59,7 +55,6 @@ test.afterAll(async () => {
   await ownerCtx?.close();
   await inviteeCtx?.close();
 });
-
 test.describe("A. invite and accept", () => {
   test("J1 the owner invites a practitioner: a pending invitation exists and the product says so", async () => {
     await inviteViaTeamPage(ownerPage, INVITEE_EMAIL, INVITEE_NAME);
@@ -68,14 +63,12 @@ test.describe("A. invite and accept", () => {
     expect(pending).toEqual([{ status: "pending", role: "practitioner" }]);
     await expect(ownerPage.getByText(INVITEE_EMAIL.toLowerCase()).first()).toBeVisible();
   });
-
   test("J1b the invitation email is recorded by the captured transport, exactly once", async () => {
     const mark = markResendLedger();
     const email = `success+j-cap-${run}@harness.local`;
     await inviteViaTeamPage(ownerPage, email, `Journey Captured ${run}`);
     expect(await ledgerFor(mark, email)).toHaveLength(1);
   });
-
   test("J2 the invitee signs in, cannot enter before accepting, accepts, and lands in the studio", async () => {
     await signInAnywhere(inviteePage, INVITEE_EMAIL);
     await inviteePage.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
@@ -96,7 +89,6 @@ test.describe("A. invite and accept", () => {
     for (let wd = 0; wd <= 6; wd++) await seedPractitionerDefault(seed.studioId, invitee.practitionerId, wd, true, "06:00", "22:00");
   });
 });
-
 test.describe("B. staff books, the practitioner charts", () => {
   test("J3 staff books a client by hand, assigned to the new practitioner: one row, one reservation", async () => {
     const { clientId } = await seedE2eClient(seed);
@@ -115,7 +107,6 @@ test.describe("B. staff books, the practitioner charts", () => {
     expect(await reservationCount(appointmentId)).toBe(1);
     await sql("update public.appointments set starts_at = now() - interval '3 hours', ends_at = now() - interval '2 hours' where id=$1 and studio_id=$2", [appointmentId, seed.studioId]);
   });
-
   test("J4 the assigned practitioner charts the appointment: it stays CONFIRMED, is surfaced as not finished, and nothing is paid", async () => {
     await inviteePage.goto(`/calendar/${appointmentId}`);
     await expect(inviteePage.getByText(client.name).first()).toBeVisible({ timeout: T });
@@ -167,7 +158,6 @@ test.describe("B. staff books, the practitioner charts", () => {
     expect(new Set([...page1, ...page2]).size).toBe(total);
     await expect(ownerPage.getByTestId("unfinished-next")).toHaveCount(0);
   });
-
   test("J5 Finish completes once, sends no postcare and takes no payment; reload changes nothing", async () => {
     const mark = markResendLedger();
     const note = inviteePage.getByTestId("finish-auto-postcare-note");
@@ -209,7 +199,6 @@ test.describe("B. staff books, the practitioner charts", () => {
     expect(await paymentFootprint(seed.studioId, appointmentId, sessionId)).toEqual({ appointmentPaymentRows: 0, chargeAttempts: 0, pricePaidCents: null });
     await expect(inviteePage.getByRole("button", { name: "Send postcare", exact: true })).toBeVisible({ timeout: T });
   });
-
   test("J6 postcare goes through the captured transport once; completion does not depend on it", async () => {
     const mark = markResendLedger();
     await sendPostcareViaDialog(inviteePage);
@@ -221,7 +210,6 @@ test.describe("B. staff books, the practitioner charts", () => {
     expect(await paymentFootprint(seed.studioId, appointmentId, sessionId)).toEqual({ appointmentPaymentRows: 0, chargeAttempts: 0, pricePaidCents: null });
   });
 });
-
 test.describe("C. removal and revocation", () => {
   test("J7 the owner revokes a pending invitation and removes the practitioner", async () => {
     await inviteViaTeamPage(ownerPage, SECOND_INVITEE, `Journey Late ${run}`);
@@ -234,14 +222,12 @@ test.describe("C. removal and revocation", () => {
     await ownerPage.getByTestId("confirm-dialog-confirm").click();
     await expect.poll(async () => (await practitionerByEmail(seed.studioId, INVITEE_EMAIL))?.active, { timeout: T }).toBe(false);
   });
-
   test("J8a the removed user's EXISTING session reaches no studio page", async () => {
     for (const path of ["/dashboard", "/calendar", `/calendar/${appointmentId}`, `/clients/${client.clientId}`]) {
       await inviteePage.goto(path);
       await expect(inviteePage, `${path} is refused for a removed user`).toHaveURL(/\/no-access/);
     }
   });
-
   test("J8b a direct database read as the removed user returns nothing (row-level security, not a hidden button)", async () => {
     const ownerId = await authUserId(seed.ownerEmail);
     for (const table of ["appointments", "clients", "sessions"]) {
@@ -251,7 +237,6 @@ test.describe("C. removal and revocation", () => {
       expect(got[0].n, `${table} visible to the removed user`).toBe(0);
     }
   });
-
   test("J8c the REVOKED invitation cannot restore access: sign-in lands on no-access, accepting is refused", async ({ browser }) => {
     await createLocalAuthUser(SECOND_INVITEE).catch(() => undefined);
     const ctx = await browser.newContext();
@@ -267,7 +252,6 @@ test.describe("C. removal and revocation", () => {
       await ctx.close();
     }
   });
-
   test("J8d record continuity: the removed practitioner's appointment, chart and postcare history are intact for the owner", async () => {
     const appt = await sql<{ status: string; practitioner_id: string }>("select status, practitioner_id from public.appointments where id=$1", [appointmentId]);
     expect(appt).toEqual([{ status: "completed", practitioner_id: invitee.practitionerId }]);
@@ -277,7 +261,6 @@ test.describe("C. removal and revocation", () => {
     await expect(ownerPage.getByText(LOT).first()).toBeVisible({ timeout: T });
   });
 });
-
 test.describe("D. isolation", () => {
   test("J9a another studio's owner cannot read this studio's records, by page or by direct read", async ({ browser }) => {
     const ctx = await browser.newContext();
@@ -297,7 +280,6 @@ test.describe("D. isolation", () => {
       await ctx.close();
     }
   });
-
   test("J9b a user active in TWO studios is asked to choose, never auto-selected", async ({ browser }) => {
     const email = `j-two-${run}@harness.local`;
     const userId = await createLocalAuthUser(email);
@@ -314,7 +296,6 @@ test.describe("D. isolation", () => {
     }
   });
 });
-
 test.describe("E. failure and retry", () => {
   test("J10 a failed postcare send is shown as failed, a retry sends once, completion never changes", async () => {
     const failOnce = `failonce+j-retry-${run}@harness.local`;
@@ -324,7 +305,6 @@ test.describe("E. failure and retry", () => {
     await ownerPage.getByTestId("mark-appointment-complete").click();
     await ownerPage.getByTestId("confirm-dialog-confirm").click();
     await expect.poll(async () => (await getAppointmentPostcareState(s.appointmentId)).status, { timeout: T }).toBe("completed");
-
     const mark = markResendLedger();
     await sendPostcareViaDialog(ownerPage);
     await expect.poll(async () => (await getAppointmentPostcareState(s.appointmentId)).attempts, { timeout: T }).toBe(1);
@@ -332,7 +312,6 @@ test.describe("E. failure and retry", () => {
     expect(state.sentAt, "the first attempt failed: nothing is marked sent").toBeNull();
     expect(state.status, "a failed postcare send never undoes completion").toBe("completed");
     await expect(ownerPage.getByText(/send failed|try again/i).first(), "the failure is shown to the practitioner").toBeVisible({ timeout: T });
-
     await ownerPage.reload();
     await sendPostcareViaDialog(ownerPage);
     await expect.poll(async () => (await getAppointmentPostcareState(s.appointmentId)).sentAt, { timeout: T }).not.toBeNull();
@@ -345,7 +324,6 @@ test.describe("E. failure and retry", () => {
     await expect(ownerPage.getByRole("button", { name: "Resend postcare", exact: true })).toHaveCount(1);
     expect(await paymentFootprint(seed.studioId, s.appointmentId, s.sessionId)).toEqual({ appointmentPaymentRows: 0, chargeAttempts: 0, pricePaidCents: null });
   });
-
   test("J10b an invitation email that the provider refuses leaves a pending, shareable invitation (no silent loss)", async () => {
     const refused = `reject+j-refused-${run}@harness.local`;
     await inviteViaTeamPage(ownerPage, refused, "Refused Invitee");
@@ -354,7 +332,6 @@ test.describe("E. failure and retry", () => {
     await expect(ownerPage.getByRole("button", { name: "Copy message" })).toBeVisible();
   });
 });
-
 test.fixme("J11 staff-managed booking with the client portal OFF (blocked: no portal switch on this schema yet)", async ({ browser }) => {
   await sql("update public.studios set client_portal_enabled=false where id=$1", [seed.studioId]);
   const ctx = await browser.newContext();

@@ -1,22 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { adminQuery, purgeAppointmentAudit, type SeededStudio } from "./harness";
-
 const SYNTH_EMAIL_DOMAIN = "@synth.local";
-
 export type SynthPractitioner = {
   userId: string;
   practitionerId: string;
   role: "owner" | "practitioner";
   email: string;
 };
-
 export type SynthStudio = SeededStudio & {
   label: "A" | "B" | "C";
   name: string;
   ownerEmail: string;
   practitioners: SynthPractitioner[];
 };
-
 export type SynthFailureMode =
   | "provisioning"
   | "payment"
@@ -28,7 +24,6 @@ export type SynthFailureMode =
   | "purge"
   | "stale_worker_claim"
   | "retry_dead_letter";
-
 async function seedAuthUser(email: string): Promise<string> {
   const userId = randomUUID();
   await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [
@@ -37,7 +32,6 @@ async function seedAuthUser(email: string): Promise<string> {
   ]);
   return userId;
 }
-
 async function seedPractitioner(
   studioId: string,
   label: string,
@@ -55,7 +49,6 @@ async function seedPractitioner(
   );
   return { userId, practitionerId, role, email };
 }
-
 async function seedStudioShell(
   label: "A" | "B" | "C",
   practitionerCount: number,
@@ -97,22 +90,18 @@ async function seedStudioShell(
     practitioners,
   };
 }
-
 export function seedSynthStudioA(): Promise<SynthStudio> {
   return seedStudioShell("A", 1);
 }
-
 export function seedSynthStudioB(): Promise<SynthStudio> {
   return seedStudioShell("B", 3);
 }
-
 export async function seedSynthStudioC(
   failureMode: SynthFailureMode = "provisioning",
 ): Promise<SynthStudio & { failureMode: SynthFailureMode }> {
   const studio = await seedStudioShell("C", 1);
   return { ...studio, failureMode };
 }
-
 export async function seedStudioWideOpenAllWeek(
   studioId: string,
   open = "00:00",
@@ -129,7 +118,6 @@ export async function seedStudioWideOpenAllWeek(
     );
   }
 }
-
 export async function dropSynthStudio(studio: SynthStudio): Promise<void> {
   await purgeAppointmentAudit(studio.studioId);
   await adminQuery(`delete from public.studios where id = $1`, [studio.studioId]);

@@ -1,9 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- raw GitHub answers are untyped JSON on purpose */
-
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { clone } from "./deep";
-
 export const PRODUCTION_REF = "claude/build-hone-saas-hOex7";
 export const PROD_REF_FULL = `refs/heads/${PRODUCTION_REF}`;
 export const TARGET_REPO_ID = 1240764106;
@@ -24,14 +22,12 @@ export const FAILED_CONCLUSIONS = [
   "startup_failure",
 ] as const;
 export const PENDING_STATUSES = ["queued", "in_progress", "waiting", "requested", "pending"] as const;
-
 export const H810 = "958b9d536e055e746499262cdc1a740e13501bf2";
 export const P0 = "6cdd830b0bcc5e3532016bc612bd0298db3533fb";
 export const HEAD_REF_810 = "feat/eng-loop-v1-05a";
 export const RUN_810 = 37680787947;
 export const RUN_810_CREATED = "2026-10-07T20:16:44Z";
 export const PUSH_RUN_6CDD = 37672136569;
-
 export const JOB = {
   changes: "changed-path detection",
   validate: "typecheck / lint / build / test / safety gates",
@@ -41,20 +37,17 @@ export const JOB = {
   mobile: "mobile completion e2e (chromium iphone-profile)",
   google: "google browser e2e (fake google)",
 } as const;
-
 const BASE_FIXTURES = path.join(__dirname, "..", "..", "fixtures", "base");
 const PR_KEY_FIXTURES = path.join(__dirname, "..", "..", "fixtures", "pr-key");
 const VERIFY_FIXTURES = path.join(__dirname, "..", "fixtures", "real");
 const BUILDER_FIXTURES = path.join(__dirname, "..", "fixtures", "builder-real");
 const load = (dir: string, f: string) => JSON.parse(readFileSync(path.join(dir, f), "utf8"));
-
 export const REAL = {
   base: (f: string) => load(BASE_FIXTURES, f),
   prKey: (f: string) => load(PR_KEY_FIXTURES, f),
   verify: (f: string) => load(VERIFY_FIXTURES, f),
   builder: (f: string) => load(BUILDER_FIXTURES, f),
 };
-
 export interface RunSpec {
   id: number;
   runNumber: number;
@@ -122,9 +115,7 @@ export interface World {
   classification: Record<string, boolean>;
   observedAt: string;
 }
-
 export const REAL_810_FILES: string[] = REAL.base("compare-810.json").files.map((f: any) => f.filename);
-
 export const APPLICATION_ONLY: Record<string, boolean> = {
   docs_only: false,
   application: true,
@@ -137,7 +128,6 @@ export const APPLICATION_ONLY: Record<string, boolean> = {
   ci_workflows: false,
   full_matrix_required: false,
 };
-
 export function allGreenJobs(): JobSpec[] {
   return REAL.verify("jobs-810-run-latest.json").jobs.map((j: any) => ({
     name: j.name,
@@ -152,11 +142,9 @@ export function realJobs(): JobSpec[] {
     conclusion: j.conclusion,
   }));
 }
-
 export function realCreation(): ActivityEvent[] {
   return REAL.verify("activity-branch-creation-year.json").map((e: any) => ({ timestamp: e.timestamp, before: e.before, after: e.after }));
 }
-
 export function ownRun(over: Partial<RunSpec> = {}): RunSpec {
   return {
     id: RUN_810,
@@ -174,7 +162,6 @@ export function ownRun(over: Partial<RunSpec> = {}): RunSpec {
     ...over,
   };
 }
-
 export function golden(): World {
   return {
     pr: {
@@ -206,9 +193,7 @@ export function golden(): World {
     observedAt: "2026-10-07T21:00:00Z",
   };
 }
-
 const hexFrom = (n: number) => n.toString(16).padStart(40, "0").slice(-40);
-
 export function rawKeyFor(w: World): any {
   return {
     data: {
@@ -228,7 +213,6 @@ export function rawKeyFor(w: World): any {
     },
   };
 }
-
 export function rawCompareFor(w: World): any {
   const t = REAL.base("compare-810.json");
   const byName = new Map<string, any>(t.files.map((f: any) => [f.filename, f]));
@@ -251,7 +235,6 @@ export function rawCompareFor(w: World): any {
   });
   return t;
 }
-
 export function rawPrContextFor(w: World): any {
   return {
     data: {
@@ -279,7 +262,6 @@ export function rawPrContextFor(w: World): any {
     },
   };
 }
-
 export function rawHeadBranchPrsFor(w: World): any {
   const template = REAL.base("head-branch-prs-810.json")[0];
   return w.headBranchPrs.map((p) => {
@@ -291,7 +273,6 @@ export function rawHeadBranchPrsFor(w: World): any {
     return e;
   });
 }
-
 export function rawRulesFor(types: string[]): any {
   return types.map((type, i) => ({
     type,
@@ -300,7 +281,6 @@ export function rawRulesFor(types: string[]): any {
     ruleset_id: 9000 + i,
   }));
 }
-
 export function rawActivityFor(type: string, events: ActivityEvent[]): any {
   const template = REAL.verify("activity-pr-merge-week.json")[0];
   return events.map((e, i) => {
@@ -315,7 +295,6 @@ export function rawActivityFor(type: string, events: ActivityEvent[]): any {
     return a;
   });
 }
-
 export function rawRunsFor(w: World): any {
   const prTemplate = REAL.verify("runs-810-pull-request.json").workflow_runs[0];
   const pushTemplate = REAL.verify("runs-6cdd830b-push.json").workflow_runs[0];
@@ -336,7 +315,6 @@ export function rawRunsFor(w: World): any {
   });
   return { total_count: w.runsTotalCount ?? workflow_runs.length, workflow_runs };
 }
-
 export function rawJobsFor(runId: number, spec: JobsSpec): any {
   const real = REAL.verify("jobs-810-run-latest.json").jobs;
   const byName = new Map<string, any>(real.map((j: any) => [j.name, j]));
@@ -355,7 +333,6 @@ export function rawJobsFor(runId: number, spec: JobsSpec): any {
   });
   return { total_count: jobs.length, jobs };
 }
-
 export const hoursAfter = (iso: string, h: number) => new Date(Date.parse(iso) + h * 3_600_000).toISOString().replace(".000Z", "Z");
 export const secondsAfter = (iso: string, s: number) => new Date(Date.parse(iso) + s * 1000).toISOString().replace(".000Z", "Z");
 export const daysBefore = (iso: string, d: number) => new Date(Date.parse(iso) - d * 86_400_000).toISOString().replace(".000Z", "Z");

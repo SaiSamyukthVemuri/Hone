@@ -10,13 +10,10 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 let a: SeededStudio;
 let b: SeededStudio;
 let aMember: { userId: string; practitionerId: string };
-
 const email = (label: string) => `wait02-${label}-${randomUUID().slice(0, 8)}@harness.local`;
-
 async function join(
   studioId: string,
   name: string,
@@ -29,7 +26,6 @@ async function join(
   );
   return res.rows[0] as { result: string; entry_id: string | null };
 }
-
 async function remove(
   studioId: string,
   entryId: string,
@@ -41,7 +37,6 @@ async function remove(
   );
   return res.rows[0].outcome as string;
 }
-
 async function waitingCount(studioId: string, addr: string): Promise<number> {
   const res = await adminQuery(
     `select count(*)::int as n from public.new_client_waitlist_entries
@@ -50,17 +45,14 @@ async function waitingCount(studioId: string, addr: string): Promise<number> {
   );
   return res.rows[0].n as number;
 }
-
 beforeAll(async () => {
   a = await seedStudio("wait02-a");
   b = await seedStudio("wait02-b");
   aMember = await seedMember(a, "wait02-a-member");
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("0185: tenancy", () => {
   it("studio A's OWNER reads A's entries and NOT B's", async () => {
     const shared = email("cross");
@@ -68,7 +60,6 @@ describe("0185: tenancy", () => {
     const inB = await join(b.studioId, "Person B", shared);
     expect(inA.result).toBe("created");
     expect(inB.result).toBe("created");
-
     const seen = await asUser(a.userId, (q) =>
       q("select id, studio_id from public.new_client_waitlist_entries where id = any($1)", [
         [inA.entry_id, inB.entry_id],
@@ -76,7 +67,6 @@ describe("0185: tenancy", () => {
     );
     expect(seen.rows.map((r) => r.id)).toEqual([inA.entry_id]);
   });
-
   it("studio B's owner cannot see A's entry even when asked for it by id", async () => {
     const created = await join(a.studioId, "Only A", email("only-a"));
     const seen = await asUser(b.userId, (q) =>
@@ -84,7 +74,6 @@ describe("0185: tenancy", () => {
     );
     expect(seen.rows).toHaveLength(0);
   });
-
   it("a NON-OWNER member of the SAME studio sees nothing", async () => {
     const created = await join(a.studioId, "Owner Only", email("owner-only"));
     const seen = await asUser(aMember.userId, (q) =>
@@ -92,7 +81,6 @@ describe("0185: tenancy", () => {
     );
     expect(seen.rows).toHaveLength(0);
   });
-
   it("anon holds NO privilege on the table and cannot enumerate it", async () => {
     await asRole("anon", async (q) => {
       const priv = await q(
@@ -105,7 +93,6 @@ describe("0185: tenancy", () => {
       ).rejects.toThrow(/permission denied/i);
     });
   });
-
   it("service_role holds NO privilege on the table either — only on the commands", async () => {
     for (const priv of ["select", "insert", "update", "delete"]) {
       const res = await adminQuery(
@@ -115,7 +102,6 @@ describe("0185: tenancy", () => {
       expect(res.rows[0].ok, `service_role must not hold ${priv}`).toBe(false);
     }
   });
-
   it("`authenticated` holds SELECT and nothing else", async () => {
     const res = await adminQuery(
       `select
@@ -126,7 +112,6 @@ describe("0185: tenancy", () => {
     );
     expect(res.rows[0]).toEqual({ sel: true, ins: false, upd: false, del: false });
   });
-
   it("neither anon nor authenticated may EXECUTE either command", async () => {
     for (const role of ["anon", "authenticated"] as const) {
       const res = await adminQuery(
@@ -139,14 +124,12 @@ describe("0185: tenancy", () => {
     }
   });
 });
-
 describe("0185: join", () => {
   it("a first eligible submission creates EXACTLY ONE row", async () => {
     const addr = email("first");
     const res = await join(a.studioId, "First Person", addr, " 555 0101 ");
     expect(res.result).toBe("created");
     expect(await waitingCount(a.studioId, addr)).toBe(1);
-
     const row = await adminQuery(
       "select * from public.new_client_waitlist_entries where id = $1",
       [res.entry_id],
@@ -157,23 +140,19 @@ describe("0185: join", () => {
     expect(row.rows[0].removed_at).toBeNull();
     expect(row.rows[0].removed_by_practitioner_id).toBeNull();
   });
-
   it("NORMALIZATION IS THE DATABASE'S: case and whitespace collide", async () => {
     const addr = `Wait02.Mixed.${randomUUID().slice(0, 8)}@Harness.Local`;
     const first = await join(a.studioId, "Mixed Case", `  ${addr}  `);
     expect(first.result).toBe("created");
-
     const again = await join(a.studioId, "Mixed Case", addr.toLowerCase());
     expect(again.result).toBe("already_waiting");
     expect(again.entry_id).toBe(first.entry_id);
-
     const stored = await adminQuery(
       "select email, email_normalized from public.new_client_waitlist_entries where id = $1",
       [first.entry_id],
     );
     expect(stored.rows[0].email_normalized).toBe(addr.toLowerCase());
   });
-
   it("a duplicate submission is ALREADY_WAITING and adds no row", async () => {
     const addr = email("dupe");
     await join(a.studioId, "Dupe", addr);
@@ -181,7 +160,6 @@ describe("0185: join", () => {
     expect(second.result).toBe("already_waiting");
     expect(await waitingCount(a.studioId, addr)).toBe(1);
   });
-
   it("THE SAME PERSON MAY WAIT AT TWO DIFFERENT STUDIOS", async () => {
     const addr = email("two-studios");
     expect((await join(a.studioId, "Dual", addr)).result).toBe("created");
@@ -189,7 +167,6 @@ describe("0185: join", () => {
     expect(await waitingCount(a.studioId, addr)).toBe(1);
     expect(await waitingCount(b.studioId, addr)).toBe(1);
   });
-
   it("removal frees the slot: the same person can rejoin later", async () => {
     const addr = email("rejoin");
     const first = await join(a.studioId, "Rejoiner", addr);
@@ -204,7 +181,6 @@ describe("0185: join", () => {
     );
     expect(rows.rows.map((r) => r.status)).toEqual(["removed", "waiting"]);
   });
-
   it("malformed input is refused, and nothing is written", async () => {
     for (const [name, addr] of [
       ["No At Sign", "not-an-email"],
@@ -222,13 +198,11 @@ describe("0185: join", () => {
     const overLongPhone = await join(a.studioId, "Phoney", email("long-phone"), "9".repeat(41));
     expect(overLongPhone.result).toBe("invalid_input");
   });
-
   it("an unknown studio is refused as a closed code, not an exception", async () => {
     const res = await join(randomUUID(), "Ghost", email("ghost"));
     expect(res.result).toBe("studio_not_found");
     expect(res.entry_id).toBeNull();
   });
-
   it("a caller-supplied joined_at cannot jump the queue", async () => {
     const res = await adminQuery(
       `insert into public.new_client_waitlist_entries (studio_id, name, email, joined_at)
@@ -238,20 +212,17 @@ describe("0185: join", () => {
     expect(new Date(res.rows[0].joined_at).getUTCFullYear()).toBeGreaterThan(2001);
   });
 });
-
 describe("0185: concurrent joins", () => {
   it("a DETERMINISTIC interleaving yields one row and one already_waiting", async () => {
     const addr = email("race");
     let second!: Promise<{ result: string; entry_id: string | null }>;
     let stillPendingWhileUncommitted = false;
-
     await adminTx(async (q) => {
       const first = await q(
         "select result, entry_id from public.join_new_client_waitlist($1, $2, $3, null)",
         [a.studioId, "Racer One", addr],
       );
       expect(first.rows[0].result).toBe("created");
-
       second = join(a.studioId, "Racer Two", addr);
       const settled = second.then(
         () => "settled" as const,
@@ -263,16 +234,13 @@ describe("0185: concurrent joins", () => {
       ]);
       stillPendingWhileUncommitted = raced === "pending";
     });
-
     expect(
       stillPendingWhileUncommitted,
       "the second caller must BLOCK on the uncommitted insert, not read past it",
     ).toBe(true);
-
     expect((await second).result).toBe("already_waiting");
     expect(await waitingCount(a.studioId, addr)).toBe(1);
   });
-
   it("four simultaneous identical submissions produce exactly one waiting entry", async () => {
     const addr = email("stampede");
     const results = await Promise.all(
@@ -285,7 +253,6 @@ describe("0185: concurrent joins", () => {
     expect(await waitingCount(a.studioId, addr)).toBe(1);
   });
 });
-
 describe("0185: joining creates no business state", () => {
   it("0 clients, 0 appointments, 0 sessions, 0 intakes", async () => {
     const before = await businessCounts(a.studioId);
@@ -294,7 +261,6 @@ describe("0185: joining creates no business state", () => {
     const after = await businessCounts(a.studioId);
     expect(after).toEqual(before);
   });
-
   it("nothing reaches the MARKETING waitlist table", async () => {
     const addr = email("marketing");
     await join(a.studioId, "Not Marketing", addr);
@@ -305,7 +271,6 @@ describe("0185: joining creates no business state", () => {
     expect(res.rows[0].n).toBe(0);
   });
 });
-
 async function businessCounts(studioId: string) {
   const res = await adminQuery(
     `select
@@ -318,7 +283,6 @@ async function businessCounts(studioId: string) {
   );
   return res.rows[0];
 }
-
 describe("0185: queue order", () => {
   it("is oldest-first, with id resolving an identical joined_at deterministically", async () => {
     const scoped = await seedStudio("wait02-order");
@@ -333,13 +297,11 @@ describe("0185: queue order", () => {
       }
       return out;
     });
-
     const stamps = await adminQuery(
       "select count(distinct joined_at)::int as n from public.new_client_waitlist_entries where studio_id = $1",
       [scoped.studioId],
     );
     expect(stamps.rows[0].n, "the tie-break must actually be exercised").toBe(1);
-
     const ordered = await adminQuery(
       `select id from public.new_client_waitlist_entries
         where studio_id = $1 and status = 'waiting'
@@ -347,7 +309,6 @@ describe("0185: queue order", () => {
       [scoped.studioId],
     );
     expect(ordered.rows.map((r) => r.id)).toEqual([...ids].sort());
-
     const again = await adminQuery(
       `select id from public.new_client_waitlist_entries
         where studio_id = $1 and status = 'waiting'
@@ -356,7 +317,6 @@ describe("0185: queue order", () => {
     );
     expect(again.rows.map((r) => r.id)).toEqual(ordered.rows.map((r) => r.id));
   });
-
   it("an older entry sorts ahead of a newer one", async () => {
     const scoped = await seedStudio("wait02-order-2");
     const first = await join(scoped.studioId, "Earlier", email("earlier"));
@@ -369,12 +329,10 @@ describe("0185: queue order", () => {
     expect(ordered.rows.map((r) => r.id)).toEqual([first.entry_id, second.entry_id]);
   });
 });
-
 describe("0185: removal", () => {
   it("waiting -> removed, recording who and when, WITHOUT deleting the row", async () => {
     const created = await join(a.studioId, "To Remove", email("to-remove"));
     expect(await remove(a.studioId, created.entry_id!, a.userId)).toBe("removed");
-
     const row = await adminQuery(
       "select status, removed_at, removed_by_practitioner_id from public.new_client_waitlist_entries where id = $1",
       [created.entry_id],
@@ -384,38 +342,32 @@ describe("0185: removal", () => {
     expect(row.rows[0].removed_at).not.toBeNull();
     expect(row.rows[0].removed_by_practitioner_id).toBe(a.practitionerId);
   });
-
   it("a removed entry leaves the active queue", async () => {
     const scoped = await seedStudio("wait02-removal");
     const kept = await join(scoped.studioId, "Kept", email("kept"));
     const gone = await join(scoped.studioId, "Gone", email("gone"));
     await remove(scoped.studioId, gone.entry_id!, scoped.userId);
-
     const active = await adminQuery(
       "select id from public.new_client_waitlist_entries where studio_id = $1 and status = 'waiting'",
       [scoped.studioId],
     );
     expect(active.rows.map((r) => r.id)).toEqual([kept.entry_id]);
   });
-
   it("a NON-OWNER member of the studio is refused", async () => {
     const created = await join(a.studioId, "Member Cannot", email("member-cannot"));
     expect(await remove(a.studioId, created.entry_id!, aMember.userId)).toBe("not_owner");
     expect(await statusOf(created.entry_id!)).toBe("waiting");
   });
-
   it("ANOTHER studio's owner is refused before the entry is even looked at", async () => {
     const created = await join(a.studioId, "Cross Studio", email("cross-remove"));
     expect(await remove(a.studioId, created.entry_id!, b.userId)).toBe("not_a_member");
     expect(await statusOf(created.entry_id!)).toBe("waiting");
   });
-
   it("a cross-studio entry id under your OWN studio is simply not found", async () => {
     const created = await join(a.studioId, "Not Yours", email("not-yours"));
     expect(await remove(b.studioId, created.entry_id!, b.userId)).toBe("not_found");
     expect(await statusOf(created.entry_id!)).toBe("waiting");
   });
-
   it("an INACTIVE owner is refused", async () => {
     const scoped = await seedStudio("wait02-inactive");
     const created = await join(scoped.studioId, "Inactive Owner", email("inactive"));
@@ -424,13 +376,11 @@ describe("0185: removal", () => {
     ]);
     expect(await remove(scoped.studioId, created.entry_id!, scoped.userId)).toBe("not_a_member");
   });
-
   it("removing twice is idempotent and reported honestly", async () => {
     const created = await join(a.studioId, "Twice", email("twice"));
     expect(await remove(a.studioId, created.entry_id!, a.userId)).toBe("removed");
     expect(await remove(a.studioId, created.entry_id!, a.userId)).toBe("already_removed");
   });
-
   it("refuses null arguments rather than guessing", async () => {
     expect(await remove(a.studioId, randomUUID(), a.userId)).toBe("not_found");
     const res = await adminQuery(
@@ -440,7 +390,6 @@ describe("0185: removal", () => {
     expect(res.rows[0].outcome).toBe("invalid_input");
   });
 });
-
 async function statusOf(entryId: string): Promise<string> {
   const res = await adminQuery(
     "select status from public.new_client_waitlist_entries where id = $1",
@@ -448,7 +397,6 @@ async function statusOf(entryId: string): Promise<string> {
   );
   return res.rows[0].status as string;
 }
-
 describe("0185: nothing can convert, move or rewrite an entry", () => {
   it("waiting -> converted is refused, even as the table owner", async () => {
     const created = await join(a.studioId, "No Conversion", email("no-conversion"));
@@ -463,7 +411,6 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
       // converted even by the table owner.
     ).rejects.toThrow(/illegal lifecycle transition waiting -> converted/);
   });
-
   it("removed -> waiting is refused: history is not resurrected", async () => {
     const created = await join(a.studioId, "No Undo", email("no-undo"));
     await remove(a.studioId, created.entry_id!, a.userId);
@@ -476,7 +423,6 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
       ),
     ).rejects.toThrow(/illegal lifecycle transition removed -> waiting/);
   });
-
   it("a row cannot be moved to another studio", async () => {
     const created = await join(a.studioId, "Stay Put", email("stay-put"));
     await expect(
@@ -486,10 +432,8 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
       ),
     ).rejects.toThrow(/immutable/);
   });
-
   it("name and email are frozen, and the mobile is ONE-WAY", async () => {
     const created = await join(a.studioId, "Frozen", email("frozen"));
-
     for (const [column, value] of [
       ["name", "Someone Else"],
       ["email", "someone.else@harness.local"],
@@ -502,12 +446,10 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
         `${column} must be immutable`,
       ).rejects.toThrow(/name and email are immutable/);
     }
-
     await adminQuery(
       `update public.new_client_waitlist_entries set phone = '555 0000' where id = $1`,
       [created.entry_id],
     );
-
     await expect(
       adminQuery(
         `update public.new_client_waitlist_entries set phone = '555 1111' where id = $1`,
@@ -515,7 +457,6 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
       ),
       "a stored mobile may not be REPLACED",
     ).rejects.toThrow(/may not be replaced or cleared/);
-
     await expect(
       adminQuery(
         `update public.new_client_waitlist_entries set phone = null where id = $1`,
@@ -524,7 +465,6 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
       "a stored mobile may not be CLEARED",
     ).rejects.toThrow(/may not be replaced or cleared/);
   });
-
   it("removal evidence cannot be forged onto a waiting row", async () => {
     const created = await join(a.studioId, "No Fake Evidence", email("fake-evidence"));
     await expect(
@@ -541,11 +481,9 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
       /lifecycle evidence changes only in the statement that performs a legal transition|removal_evidence_check/,
     );
   });
-
   it("REMOVAL EVIDENCE IS WRITE-ONCE — it cannot be rewritten afterwards", async () => {
     const created = await join(a.studioId, "Durable Attribution", email("durable-attr"));
     expect(await remove(a.studioId, created.entry_id!, a.userId)).toBe("removed");
-
     for (const [label, sql, params] of [
       [
         "a different remover in the same studio",
@@ -570,14 +508,12 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
         /lifecycle evidence changes only in the statement that performs a legal transition|removal_evidence_check/,
       );
     }
-
     const row = await adminQuery(
       "select removed_by_practitioner_id from public.new_client_waitlist_entries where id = $1",
       [created.entry_id],
     );
     expect(row.rows[0].removed_by_practitioner_id).toBe(a.practitionerId);
   });
-
   it("but the transition ITSELF still records evidence — the guard is not a block", async () => {
     const created = await join(a.studioId, "Legal Removal", email("legal-removal"));
     expect(await remove(a.studioId, created.entry_id!, a.userId)).toBe("removed");
@@ -588,7 +524,6 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
     expect(row.rows[0].removed_at).not.toBeNull();
     expect(row.rows[0].removed_by_practitioner_id).toBe(a.practitionerId);
   });
-
   it("an unrelated UPDATE on a removed row is still allowed", async () => {
     const created = await join(a.studioId, "Touch Removed", email("touch-removed"));
     await remove(a.studioId, created.entry_id!, a.userId);
@@ -599,7 +534,6 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
       ),
     ).resolves.toBeDefined();
   });
-
   it("an actor from ANOTHER studio cannot be recorded as the remover", async () => {
     const created = await join(a.studioId, "Wrong Actor", email("wrong-actor"));
     await expect(
@@ -612,15 +546,12 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
     ).rejects.toThrow(/removed_by_same_studio_fk|foreign key/i);
   });
 });
-
 describe("0185: negative control", () => {
   it("the OLD status-only guard really did let removal evidence be rewritten", async () => {
     const created = await join(a.studioId, "Sensitivity", email("sensitivity"));
     expect(await remove(a.studioId, created.entry_id!, a.userId)).toBe("removed");
-
     const sentinel = new Error("intentional rollback");
     let rewriteSucceededUnderOldGuard = false;
-
     await expect(
       adminTx(async (q) => {
         await q(`
@@ -649,7 +580,6 @@ describe("0185: negative control", () => {
           end;
           $old$;
         `);
-
         const res = await q(
           `update public.new_client_waitlist_entries
               set removed_by_practitioner_id = $2, removed_at = now() - interval '10 days'
@@ -660,16 +590,13 @@ describe("0185: negative control", () => {
         rewriteSucceededUnderOldGuard =
           res.rows.length === 1 &&
           res.rows[0].removed_by_practitioner_id === aMember.practitionerId;
-
         throw sentinel;
       }),
     ).rejects.toBe(sentinel);
-
     expect(
       rewriteSucceededUnderOldGuard,
       "the old guard must actually permit the rewrite — otherwise the write-once test proves nothing",
     ).toBe(true);
-
     await expect(
       adminQuery(
         "update public.new_client_waitlist_entries set removed_by_practitioner_id = $2 where id = $1",
@@ -678,19 +605,16 @@ describe("0185: negative control", () => {
     ).rejects.toThrow(
       /lifecycle evidence changes only in the statement that performs a legal transition/,
     );
-
     const row = await adminQuery(
       "select removed_by_practitioner_id from public.new_client_waitlist_entries where id = $1",
       [created.entry_id],
     );
     expect(row.rows[0].removed_by_practitioner_id).toBe(a.practitionerId);
   });
-
   it("uniqueness WITHOUT studio scope breaks a legitimate cross-studio join", async () => {
     const addr = email("negative-control");
     const sentinel = new Error("intentional rollback");
     let crossStudioJoinFailed = false;
-
     await expect(
       adminTx(async (q) => {
         expect(addr).toMatch(/^wait02-negative-control-[0-9a-f]{8}@harness\.local$/);
@@ -699,13 +623,11 @@ describe("0185: negative control", () => {
              on public.new_client_waitlist_entries (email_normalized)
              where status = 'waiting' and email_normalized = '${addr}'`,
         );
-
         const first = await q(
           "select result from public.join_new_client_waitlist($1, 'Control A', $2, null)",
           [a.studioId, addr],
         );
         expect(first.rows[0].result).toBe("created");
-
         try {
           await q(
             "select result from public.join_new_client_waitlist($1, 'Control B', $2, null)",
@@ -719,12 +641,10 @@ describe("0185: negative control", () => {
         throw sentinel;
       }),
     ).rejects.toBe(sentinel);
-
     expect(
       crossStudioJoinFailed,
       "with studio scope removed, studio B's independent join must fail — if it did not, the positive cross-studio test proves nothing",
     ).toBe(true);
-
     const restored = await adminQuery(
       `select indexdef from pg_indexes
         where tablename = 'new_client_waitlist_entries'
@@ -737,7 +657,6 @@ describe("0185: negative control", () => {
           and indexname = 'new_client_waitlist_entries_studio_blind_mutation'`,
     );
     expect(mutation.rows[0].n, "the mutation must not have survived").toBe(0);
-
     const fresh = email("negative-control-after");
     expect((await join(a.studioId, "After A", fresh)).result).toBe("created");
     expect((await join(b.studioId, "After B", fresh)).result).toBe("created");

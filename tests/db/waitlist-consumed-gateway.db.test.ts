@@ -1,11 +1,9 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl, seedStudio } from "./helpers/harness";
-
 afterAll(async () => {
   await closePool();
 });
-
 async function asRole<T>(role: string, fn: (q: (sql: string, params?: unknown[]) => Promise<Record<string, unknown>[]>) => Promise<T>): Promise<T> {
   const client = new Client({ connectionString: resolveLocalDbUrl() });
   await client.connect();
@@ -17,7 +15,6 @@ async function asRole<T>(role: string, fn: (q: (sql: string, params?: unknown[])
     await client.end();
   }
 }
-
 async function openRound(studio: { studioId: string; userId: string }, allowance: number) {
   const r = await adminQuery(
     `select * from public.open_new_client_waitlist_admission_round($1,$2,$3)`,
@@ -26,7 +23,6 @@ async function openRound(studio: { studioId: string; userId: string }, allowance
   expect(r.rows[0].result).toBe("opened");
   return r.rows[0].round_id as string;
 }
-
 describe("the privilege path the application actually uses", () => {
   it("service_role still has NO direct SELECT on the invitation table", async () => {
     const denied = await asRole("service_role", async (q) => {
@@ -39,7 +35,6 @@ describe("the privilege path the application actually uses", () => {
     });
     expect(denied, "service_role must not be able to read the table").toBe("42501");
   });
-
   it("service_role also has no direct SELECT on the rounds table", async () => {
     const denied = await asRole("service_role", async (q) => {
       try {
@@ -51,7 +46,6 @@ describe("the privilege path the application actually uses", () => {
     });
     expect(denied).toBe("42501");
   });
-
   it("THE DEFECT: calling 0192's canonical function directly as service_role is DENIED", async () => {
     const studio = await seedStudio("gw-canonical");
     const round = await openRound(studio, 3);
@@ -65,7 +59,6 @@ describe("the privilege path the application actually uses", () => {
     });
     expect(code, "this is the 42501 that made capacity read as unknown").toBe("42501");
   });
-
   it("and the SAME call as postgres succeeds — which is why the old suites were green", async () => {
     const studio = await seedStudio("gw-admin-contrast");
     const round = await openRound(studio, 3);
@@ -76,7 +69,6 @@ describe("the privilege path the application actually uses", () => {
     expect(Number(admin.rows[0].n)).toBe(0);
   });
 });
-
 describe("the 0197 gateway, called as service_role", () => {
   it("returns the count for a valid studio/round pair", async () => {
     const studio = await seedStudio("gw-valid");
@@ -90,7 +82,6 @@ describe("the 0197 gateway, called as service_role", () => {
     });
     expect(Number(n)).toBe(0);
   });
-
   it("leaks nothing for ANOTHER studio's round", async () => {
     const owner = await seedStudio("gw-owner");
     const other = await seedStudio("gw-other");
@@ -104,7 +95,6 @@ describe("the 0197 gateway, called as service_role", () => {
     });
     expect(n, "a mismatched pair must answer NULL, never a number").toBeNull();
   });
-
   it("leaks nothing for a round that does not exist", async () => {
     const studio = await seedStudio("gw-unknown");
     await openRound(studio, 5);
@@ -117,7 +107,6 @@ describe("the 0197 gateway, called as service_role", () => {
     });
     expect(n).toBeNull();
   });
-
   it("answers NULL for a null id on either side", async () => {
     const studio = await seedStudio("gw-nulls");
     const round = await openRound(studio, 5);
@@ -128,7 +117,6 @@ describe("the 0197 gateway, called as service_role", () => {
     expect(a).toBeNull();
     expect(b).toBeNull();
   });
-
   it("NULL means no answer — it is never confused with a real zero", async () => {
     const studio = await seedStudio("gw-zero-vs-null");
     const round = await openRound(studio, 5);
@@ -140,7 +128,6 @@ describe("the 0197 gateway, called as service_role", () => {
     expect(nul).toBeNull();
   });
 });
-
 describe("the browser cannot reach the gateway", () => {
   it.each(["anon", "authenticated"])("%s holds no EXECUTE", async (role) => {
     const has = await adminQuery(
@@ -149,7 +136,6 @@ describe("the browser cannot reach the gateway", () => {
     );
     expect(has.rows[0].ok).toBe(false);
   });
-
   it("PUBLIC holds no EXECUTE, and the ACL is explicit", async () => {
     const acl = await adminQuery(
       `select coalesce(array_to_string(p.proacl,','),'(default)') as acl, p.prosecdef, p.proconfig
@@ -165,7 +151,6 @@ describe("the browser cannot reach the gateway", () => {
     expect(row.prosecdef, "the gateway must be SECURITY DEFINER").toBe(true);
     expect(String(row.proconfig)).toContain("search_path=pg_catalog, pg_temp");
   });
-
   it("an authenticated session cannot call it even holding a real round id", async () => {
     const studio = await seedStudio("gw-authed");
     const round = await openRound(studio, 5);
@@ -180,7 +165,6 @@ describe("the browser cannot reach the gateway", () => {
     expect(code).toBe("42501");
   });
 });
-
 describe("the gateway's count IS the canonical count", () => {
   async function bothReadings(studioId: string, round: string) {
     const viaGateway = await asRole("service_role", async (q) => {
@@ -196,7 +180,6 @@ describe("the gateway's count IS the canonical count", () => {
     );
     return { viaGateway, viaCanonical };
   }
-
   it("agrees at zero, with a live seat, and after a release", async () => {
     const studio = await seedStudio("gw-parity");
     const round = await openRound(studio, 5);
@@ -209,11 +192,9 @@ describe("the gateway's count IS the canonical count", () => {
       `select * from public.create_practitioner_waitlist_entry($1,$2,'P',$3,null,null)`,
       [studio.studioId, studio.userId, `gw-${Date.now()}@harness.local`],
     );
-
     let r = await bothReadings(studio.studioId, round);
     expect(r.viaGateway).toBe(0);
     expect(r.viaGateway, "delegation means these can never disagree").toBe(r.viaCanonical);
-
     const admitted = await adminQuery(
       `select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,'2026-10-01','2026-10-31',null,72,1000)`,
       [studio.studioId, studio.userId, entry.rows[0].entry_id, service.rows[0].id],
@@ -222,7 +203,6 @@ describe("the gateway's count IS the canonical count", () => {
     r = await bothReadings(studio.studioId, round);
     expect(r.viaGateway).toBe(1);
     expect(r.viaGateway).toBe(r.viaCanonical);
-
     const released = await adminQuery(
       `select public.release_new_client_waitlist_entry($1,$2,$3) as result`,
       [studio.studioId, entry.rows[0].entry_id, studio.userId],

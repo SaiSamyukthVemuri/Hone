@@ -5,18 +5,14 @@ import { runCalendarSyncCronBatch } from "@/lib/google-calendar/sync/adapters";
 import { handleCalendarSyncJob } from "@/lib/google-calendar/sync/handler";
 import type { ClaimedJob, JobResult } from "@/lib/google-calendar/sync/job-result";
 import type { ConnectionAuthRow, ConnectionStore, TokenManager } from "@/lib/google-calendar/sync/token-manager";
-
 const OWNED_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned";
-
 afterAll(async () => {
   await closePool();
 });
-
 beforeEach(async () => {
   await adminQuery("delete from public.calendar_sync_outbox");
   await adminQuery("update public.calendar_sync_control set worker_enabled = true");
 });
-
 function mapRow(r: Record<string, unknown>): ClaimedJob {
   return {
     id: r.id as string,
@@ -34,7 +30,6 @@ function mapRow(r: Record<string, unknown>): ClaimedJob {
     priority: Number(r.priority),
   };
 }
-
 function pgStore(): ConnectionStore {
   return {
     async loadConnection(id, studioId) {
@@ -62,7 +57,6 @@ function pgStore(): ConnectionStore {
     markReconnectRequired: async () => {},
   };
 }
-
 async function seedEligibleConnection(
   studio: SeededStudio,
   enableFlag = true,
@@ -81,7 +75,6 @@ async function seedEligibleConnection(
   }
   return connId;
 }
-
 async function insertOutboxJob(studio: SeededStudio, connId: string): Promise<{ id: string; entityId: string }> {
   const id = randomUUID();
   const entityId = randomUUID();
@@ -93,17 +86,14 @@ async function insertOutboxJob(studio: SeededStudio, connId: string): Promise<{ 
   );
   return { id, entityId };
 }
-
 describe("cron adapter claim -> handle -> record", () => {
   it("targets a LOCAL database only (environment pin)", () => {
     expect(resolveLocalDbUrl()).toMatch(/127\.0\.0\.1|localhost/);
   });
-
   it("claims a synthetic outbox row, handles it, and records the result via the RPCs", async () => {
     const studio = await seedStudio("gcalAdapter");
     const connId = await seedEligibleConnection(studio);
     const job = await insertOutboxJob(studio, connId);
-
     const store = pgStore();
     const tokenManager: TokenManager = {
       async ensureAccessToken(id, s) {
@@ -118,7 +108,6 @@ describe("cron adapter claim -> handle -> record", () => {
         isStudioOutboundEnabled: async () => true,
         operations: { "event.create": async () => ({ code: "ok" }) },
       });
-
     const summary = await runCalendarSyncCronBatch({
       batchSize: 25,
       claim: async (n) => {
@@ -138,16 +127,13 @@ describe("cron adapter claim -> handle -> record", () => {
       },
       handle,
     });
-
     expect(summary.claimed).toBe(1);
     expect(summary.done).toBe(1);
     expect(summary.byCode.ok).toBe(1);
-
     const row = await adminQuery("select status, processed_at from public.calendar_sync_outbox where id=$1", [job.id]);
     expect(row.rows[0].status).toBe("done");
     expect(row.rows[0].processed_at).not.toBeNull();
   });
-
   it("an ineligible connection (outbound flag off) is HELD at claim time, not claimed", async () => {
     const studio = await seedStudio("gcalAdapterOff");
     const connId = await seedEligibleConnection(studio, /* enableFlag */ false);

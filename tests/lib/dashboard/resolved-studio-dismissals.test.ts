@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { RESOLVED_CLEAR_CAP, resolvedStudioDismissalKeys } from "@/lib/dashboard/needs-attention-visibility";
 import type { NeedsAttention } from "@/lib/dashboard/needs-attention-model";
-
 const needs = (over: Partial<NeedsAttention> = {}, studioIds: string[] = []): NeedsAttention =>
   ({
     clients: [],
@@ -17,7 +16,6 @@ const needs = (over: Partial<NeedsAttention> = {}, studioIds: string[] = []): Ne
     ...over,
   }) as unknown as NeedsAttention;
 const d = (itemKey: string, instanceToken = "x") => ({ itemKey, instanceToken });
-
 describe("resolvedStudioDismissalKeys", () => {
   it("a dismissed studio reminder that is no longer live is cleared", () => {
     expect(resolvedStudioDismissalKeys(needs(), [d("payment_setup:studio", "no_connect")])).toEqual(["payment_setup:studio"]);
@@ -57,7 +55,6 @@ describe("resolvedStudioDismissalKeys", () => {
     expect(out).toEqual([...out].sort());
   });
 });
-
 describe("the clear path is wired, owner-and-gate scoped, and touches nothing else", () => {
   const STACK = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
   const STORE = readFileSync("lib/dashboard/attention-dismissal-store.ts", "utf8");
@@ -78,7 +75,6 @@ describe("the clear path is wired, owner-and-gate scoped, and touches nothing el
     expect(fn).not.toMatch(/\.from\(|payment|balance|charge|settlement|studios|memberships/i);
   });
 });
-
 describe("0298 header and registry wording (Privacy ET-1, ET-4)", () => {
   it("the migration header no longer calls the columns opaque", () => {
     expect(readFileSync("supabase/migrations/0298_dashboard_attention_dismissals.sql", "utf8")).not.toContain("opaque");

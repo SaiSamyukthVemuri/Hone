@@ -1,32 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
 }
-
 const SCRIPT = read("scripts/check-db-types.mjs");
 const CI = read(".github/workflows/ci.yml");
 const PKG = read("package.json");
 const TYPES = read("lib/types/database.ts");
-
 describe("drift check script exists and is wired", () => {
   it("npm script check:db-types runs the script", () => {
     expect(PKG).toMatch(/"check:db-types": "node scripts\/check-db-types\.mjs"/);
   });
-
   it("ci db-integration job runs the drift check after the DB tests", () => {
     const job = CI.slice(CI.indexOf("db-integration:"));
     expect(job).toMatch(/npm run test:db[\s\S]*npm run check:db-types/);
   });
-
   it("the fast lane does not gain a DB dependency", () => {
     const ciScript = JSON.parse(PKG).scripts.ci as string;
     expect(ciScript).not.toMatch(/check:db-types/);
   });
 });
-
 describe("drift check is local-only by construction", () => {
   it("generation is hardcoded to --local with no linked/ref/token path", () => {
     expect(SCRIPT).toMatch(
@@ -39,13 +33,11 @@ describe("drift check is local-only by construction", () => {
     expect(executable).not.toMatch(/--project-id/);
     expect(executable).not.toMatch(/SUPABASE_ACCESS_TOKEN/);
   });
-
   it("refuses hosted or non-localhost env URLs", () => {
     expect(SCRIPT).toMatch(/supabase\\\.co\|supabase\\\.com/);
     expect(SCRIPT).toMatch(/is not localhost/);
     expect(SCRIPT).toMatch(/hosted-database host pattern/);
   });
-
   it("reads no production credentials", () => {
     expect(SCRIPT).not.toMatch(/process\.env\.SUPABASE_SERVICE_ROLE_KEY/);
     expect(SCRIPT).not.toMatch(/process\.env\.NEXT_PUBLIC_SUPABASE_URL/);
@@ -55,7 +47,6 @@ describe("drift check is local-only by construction", () => {
     expect(SCRIPT).toMatch(/\["SUPABASE_DB_URL", "HONE_LOCAL_DB_URL"\]/);
   });
 });
-
 describe("curated coverage", () => {
   const CURATED = [
     "studios",
@@ -74,13 +65,11 @@ describe("curated coverage", () => {
     "record_keeping_exposure_incidents",
     "record_keeping_audit_events",
   ];
-
   it("every curated table (incl. Record Keeping) is exact-matched", () => {
     for (const table of CURATED) {
       expect(SCRIPT).toMatch(new RegExp(`^  ${table}: "`, "m"));
     }
   });
-
   it("payment and webhook tables are covered DB-side", () => {
     for (const table of [
       "payment_charge_attempts",
@@ -92,7 +81,6 @@ describe("curated coverage", () => {
     }
     expect(SCRIPT).toMatch(/"stripe_livemode"/);
   });
-
   it("the recent critical columns are pinned in the script", () => {
     for (const col of [
       "default_machine_frequency",
@@ -114,7 +102,6 @@ describe("curated coverage", () => {
     }
   });
 });
-
 describe("app types declare the columns the drift check protects", () => {
   it("recent critical columns exist in lib/types/database.ts", () => {
     for (const col of [
@@ -135,7 +122,6 @@ describe("app types declare the columns the drift check protects", () => {
       expect(TYPES).toMatch(new RegExp(`^  ${col}\\??:`, "m"));
     }
   });
-
   it("the PR #221 drift fixes stay declared", () => {
     for (const col of [
       "calendar_feed_token_hash",

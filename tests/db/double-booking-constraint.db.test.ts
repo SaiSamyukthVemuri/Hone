@@ -6,20 +6,16 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let s: SeededStudio;
-
 beforeAll(async () => {
   s = await seedStudio("overlap");
   await adminQuery(`update public.studios set buffer_minutes = 0 where id = $1`, [
     s.studioId,
   ]);
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 function insertAppointment(input: {
   studioId: string;
   clientId: string;
@@ -42,13 +38,11 @@ function insertAppointment(input: {
     ],
   );
 }
-
 describe("E: overlapping confirmed appointments are structurally impossible", () => {
   const T10 = "2030-01-15T10:00:00Z";
   const T11 = "2030-01-15T11:00:00Z";
   const T1030 = "2030-01-15T10:30:00Z";
   const T1130 = "2030-01-15T11:30:00Z";
-
   it("first confirmed insert succeeds; overlapping second fails with exclusion error 23P01", async () => {
     const first = await insertAppointment({
       studioId: s.studioId,
@@ -57,7 +51,6 @@ describe("E: overlapping confirmed appointments are structurally impossible", ()
       endsAt: T11,
     });
     expect(first.rowCount).toBe(1);
-
     await expect(
       insertAppointment({
         studioId: s.studioId,
@@ -67,7 +60,6 @@ describe("E: overlapping confirmed appointments are structurally impossible", ()
       }),
     ).rejects.toMatchObject({ code: "23P01" });
   });
-
   it("a back-to-back appointment (touching, not overlapping) is allowed", async () => {
     const second = await insertAppointment({
       studioId: s.studioId,
@@ -77,7 +69,6 @@ describe("E: overlapping confirmed appointments are structurally impossible", ()
     });
     expect(second.rowCount).toBe(1);
   });
-
   it("the studio buffer extends the blocked range (trigger-snapshotted)", async () => {
     const buffered = await seedStudio("overlap-buffered");
     await adminQuery(
@@ -100,7 +91,6 @@ describe("E: overlapping confirmed appointments are structurally impossible", ()
       }),
     ).rejects.toMatchObject({ code: "HB001" });
   });
-
   it("a cancelled appointment does not block the slot", async () => {
     const other = await seedStudio("overlap-cancelled");
     const cancelled = await insertAppointment({

@@ -8,7 +8,6 @@ function splitmix32(seed: number): () => number {
     return (z ^ (z >>> 16)) >>> 0;
   };
 }
-
 export interface Rng {
   next(): number;
   int(n: number): number;
@@ -17,7 +16,6 @@ export interface Rng {
   shuffle<T>(xs: readonly T[]): T[];
   hex(len: number): string;
 }
-
 export function rng(seed: number): Rng {
   const sm = splitmix32(seed);
   const s = [sm(), sm(), sm(), sm()];

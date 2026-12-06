@@ -1,13 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio, sql } from "./helpers/seed";
-
 const T = 20_000;
 const SETTLE = 400;
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
 const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).color);
-
 async function threeStates(page: Page, row: Locator, label: string, measure: (l: Locator) => Promise<string>) {
   await page.mouse.move(1, 1);
   await page.waitForTimeout(SETTLE);
@@ -25,7 +23,6 @@ async function threeStates(page: Page, row: Locator, label: string, measure: (l:
   await page.mouse.move(1, 1);
   return { rest, hover, pressed };
 }
-
 async function focusRing(page: Page, row: Locator, label: string) {
   await row.evaluate((e) => (e as HTMLElement).blur());
   const rest = await ring(row);
@@ -35,7 +32,6 @@ async function focusRing(page: Page, row: Locator, label: string) {
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
-
 async function check(page: Page, touch: boolean) {
   const seed = await seedE2eStudio();
   const [{ id }] = await sql<{ id: string }>(
@@ -46,7 +42,6 @@ async function check(page: Page, touch: boolean) {
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${id}/edit`);
   await expect(page.getByRole("heading", { name: "Edit client" })).toBeVisible({ timeout: T });
-
   const controls: Array<[string, Locator, (l: Locator) => Promise<string>, boolean]> = [
     ["Save changes", page.getByRole("button", { name: "Save changes" }), bg, true],
     ["Cancel", page.getByRole("link", { name: "Cancel", exact: true }), bg, true],
@@ -65,20 +60,16 @@ async function check(page: Page, touch: boolean) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, "no horizontal scroll").toBeLessThanOrEqual(0);
 }
-
 test("desktop: the client form's buttons and links show hover, pressed and focus", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await check(page, false);
 });
-
 test("390 px: the client form's buttons and links show hover, pressed and focus and are 44px tall", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await check(page, true);
 });
-
 test.describe("on a touch device", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-
   test("the allergy chips and the form's buttons are at least 44px tall where the pointer is coarse", async ({ page }) => {
     const seed = await seedE2eStudio();
     const [{ id }] = await sql<{ id: string }>(

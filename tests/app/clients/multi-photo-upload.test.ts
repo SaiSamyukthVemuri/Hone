@@ -2,14 +2,12 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { validateTreatmentImageUpload } from "@/lib/images/treatment-images";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 const MGR = read("app/(app)/clients/[id]/images/TreatmentImagesManager.tsx");
 const ACTION =
   read("app/(app)/clients/[id]/images/actions.ts") + "\n" + read("app/(app)/clients/[id]/images/sign-treatment-image.ts");
-
 describe("per-file validation (same rules on client + server)", () => {
   it("accepts jpeg/png/webp within the 15MB limit", () => {
     for (const ct of ["image/jpeg", "image/png", "image/webp"]) {
@@ -25,7 +23,6 @@ describe("per-file validation (same rules on client + server)", () => {
     expect(validateTreatmentImageUpload({ contentType: "image/jpeg", sizeBytes: 0 }).ok).toBe(false);
   });
 });
-
 describe("UI: multi-select + per-file processing (no all-or-nothing, no silent loss)", () => {
   it("the file input allows multiple", () => {
     expect(MGR).toMatch(/type="file"[\s\S]*?multiple/);
@@ -55,7 +52,6 @@ describe("UI: multi-select + per-file processing (no all-or-nothing, no silent l
     expect(MGR).toMatch(/selectedFiles\.length === 0/);
   });
 });
-
 describe("security invariants preserved (server action UNCHANGED)", () => {
   it("the upload action still validates + EXIF-strips + studio/client scopes each file", () => {
     expect(ACTION).toMatch(/validateTreatmentImageUpload/);

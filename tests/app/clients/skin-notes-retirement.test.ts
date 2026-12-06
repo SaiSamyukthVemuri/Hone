@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 vi.setConfig({ testTimeout: 30_000 });
 import { exportSpec } from "@/lib/export/resource-registry";
 import {
@@ -9,10 +8,8 @@ import {
   supabaseWriteSites,
   writesToColumn,
 } from "../../security/helpers/supabase-write-census";
-
 const ROOT = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
-
 function code(src: string): string {
   return src
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -20,7 +17,6 @@ function code(src: string): string {
     .filter((l) => !l.trim().startsWith("//") && !l.trim().startsWith("*"))
     .join("\n");
 }
-
 const FORM = read("components/client-form.tsx");
 const NEW_ACTION = read("app/(app)/clients/new/actions.ts");
 const EDIT_ACTION = read("app/(app)/clients/[id]/actions.ts");
@@ -28,35 +24,28 @@ const EDIT_PAGE = read("app/(app)/clients/[id]/edit/page.tsx");
 const PROFILE = read("app/(app)/clients/[id]/page.tsx");
 const APPT = read("app/(app)/calendar/[id]/page.tsx");
 const EXPORT = read("app/(app)/settings/data/actions.ts");
-
 describe("client form no longer edits legacy skin notes", () => {
   const src = code(FORM);
-
   it("renders no editable skin_notes control", () => {
     expect(src).not.toMatch(/update\(\s*"skin_notes"/);
     expect(src).not.toMatch(/values\.skin_notes/);
   });
-
   it("drops skin_notes from the form value contract entirely", () => {
     expect(src).not.toMatch(/skin_notes:\s*string/);
     expect(src).not.toMatch(/skin_notes:\s*""/);
   });
-
   it("no longer offers the skin-condition quick chips", () => {
     expect(src).not.toContain("COMMON_SKIN_CONDITIONS");
   });
-
   it("still edits the OTHER profile fields (this is a targeted retirement)", () => {
     for (const field of ["allergies", "fitzpatrick_type", "pronouns", "email"]) {
       expect(src, `${field} must remain editable`).toContain(field);
     }
   });
-
   it("the edit page no longer seeds a skin_notes value into the form", () => {
     expect(code(EDIT_PAGE)).not.toContain("skin_notes");
   });
 });
-
 describe("no runtime writer persists clients.skin_notes", () => {
   it.each([
     ["new-client action", NEW_ACTION],
@@ -67,7 +56,6 @@ describe("no runtime writer persists clients.skin_notes", () => {
     expect(c).not.toMatch(/skin_notes:\s*formData\.get/);
     expect(c).not.toMatch(/skin_notes\s*:/);
   });
-
   it("the runtime tree contains ZERO writers of clients.skin_notes", () => {
     const { definite } = writesToColumn("clients", "skin_notes");
     expect(
@@ -75,7 +63,6 @@ describe("no runtime writer persists clients.skin_notes", () => {
       `clients.skin_notes is written at:\n${describeSites(definite)}`,
     ).toEqual([]);
   });
-
   it("no UNRESOLVABLE write could be hiding one", () => {
     const { unresolved } = writesToColumn("clients", "skin_notes");
     expect(
@@ -84,7 +71,6 @@ describe("no runtime writer persists clients.skin_notes", () => {
         `clients.skin_notes is unwritten:\n${describeSites(unresolved)}`,
     ).toEqual([]);
   });
-
   it("ANTI-VACUITY: the census really does see writers in this tree", () => {
     const all = supabaseWriteSites();
     expect(all.length).toBeGreaterThan(20);
@@ -99,22 +85,18 @@ describe("no runtime writer persists clients.skin_notes", () => {
     expect(columns.has("skin_notes")).toBe(false);
   });
 });
-
 describe("legacy data is preserved and clearly labelled", () => {
   it("the profile still RENDERS historical legacy text", () => {
     const c = code(PROFILE);
     expect(c).toContain("client.skin_notes");
   });
-
   it("the profile labels it 'Legacy skin notes', not 'Skin notes'", () => {
     expect(PROFILE).toContain("Legacy skin notes");
   });
-
   it("the profile explains it is historical and has no author or date", () => {
     expect(PROFILE).toMatch(/Historical profile text/i);
     expect(PROFILE).toMatch(/no author\s*\n?\s*or date|no author or date/i);
   });
-
   it("does NOT imply the legacy text has append-only provenance", () => {
     const idx = PROFILE.indexOf("Legacy skin notes");
     const block = PROFILE.slice(idx, idx + 1200);
@@ -127,7 +109,6 @@ describe("legacy data is preserved and clearly labelled", () => {
       ).toMatch(/clinical record/i);
     }
   });
-
   it("the helper copy points at where the canonical form ACTUALLY is", () => {
     const idx = PROFILE.indexOf("Legacy skin notes");
     const block = PROFILE.slice(idx, idx + 1200);
@@ -141,16 +122,13 @@ describe("legacy data is preserved and clearly labelled", () => {
       'the canonical form is not on this tab, so "below" is untrue',
     ).not.toMatch(/\bbelow\b/i);
   });
-
   it("the appointment-prep surface labels it legacy too", () => {
     expect(APPT).toContain("Legacy skin notes:");
     expect(APPT).not.toMatch(/>Skin notes:</);
   });
-
   it("the data export still retains the historical column", () => {
     expect(exportSpec("clients").includedColumns).toContain("skin_notes");
   });
-
   it("nothing copies legacy text into the append-only clinical record", () => {
     for (const src of [NEW_ACTION, EDIT_ACTION, PROFILE, FORM]) {
       const c = code(src);
@@ -159,18 +137,15 @@ describe("legacy data is preserved and clearly labelled", () => {
     }
   });
 });
-
 describe("the canonical action outranks the legacy display", () => {
   it("offers 'Add skin & hair analysis' on the profile", () => {
     expect(PROFILE).toMatch(/Add skin &amp; hair analysis/);
   });
-
   it("that action points at the append-only clinical-notes surface", () => {
     const idx = PROFILE.indexOf("Add skin &amp; hair analysis");
     const block = PROFILE.slice(Math.max(0, idx - 400), idx);
     expect(block).toMatch(/tab=treatment/);
   });
-
   it("the canonical action renders BEFORE the legacy text", () => {
     const action = PROFILE.indexOf("Add skin &amp; hair analysis");
     const legacy = PROFILE.indexOf("Legacy skin notes");
@@ -181,7 +156,6 @@ describe("the canonical action outranks the legacy display", () => {
       "the canonical action must outrank the retired legacy block",
     ).toBeLessThan(legacy);
   });
-
   it("the canonical record is still the append-only clinical-notes flow", () => {
     expect(PROFILE).toContain("<ClinicalNotesSection");
     expect(PROFILE).toContain("addClinicalNoteAction");

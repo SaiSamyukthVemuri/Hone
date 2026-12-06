@@ -1,25 +1,20 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const FILE = "app/book/[slug]/actions.ts";
 const strip = (s: string) => s.split("\n").map((l) => l.replace(/\/\/.*$/, "")).join("\n");
-
 export function violations(src: string): string[] {
   const code = strip(src);
   const out: string[] = [];
   const rpc = code.indexOf('invitedCommand\n    ? await admin.rpc("redeem_and_book_waitlist_invitation"');
   const rpcAlt = rpc >= 0 ? rpc : code.search(/invitedCommand\s*\?\s*await admin\.rpc\("redeem_and_book_waitlist_invitation"/);
   if (rpcAlt < 0) return ["command call not found"];
-
   const calls = [...code.matchAll(/stampPublicBookingConsent\(admin/g)].map((m) => m.index!);
   if (calls.length !== 1) out.push(`stampPublicBookingConsent called ${calls.length} times`);
   const closureStart = code.search(/const stampExistingClientConsent = async \(\)/);
   if (closureStart < 0 || calls.length !== 1 || calls[0] < closureStart) out.push("stamp is not inside the deferrable closure");
-
   if (!/if \(invitedCommand\) deferredConsentStamp = stampExistingClientConsent;\s*else await stampExistingClientConsent\(\);/.test(code)) {
     out.push("the closure can run before the command on the command path");
   }
-
   const deferredRun = code.search(/if \(deferredConsentStamp && existingClient && committedClientId === existingClient\.id\) \{\s*await deferredConsentStamp\(\);\s*\}/);
   const createdGuard = code.lastIndexOf("if (rpcErr || !createdId)");
   if (!/if \(deferredConsentStamp && existingClient && committedClientId === existingClient\.id\)/.test(code)) {
@@ -27,7 +22,6 @@ export function violations(src: string): string[] {
   }
   if (deferredRun < 0) out.push("the deferred stamp is never run");
   else if (deferredRun < rpcAlt || deferredRun < createdGuard) out.push("the deferred stamp runs before the booking is known committed");
-
   const adminAt = code.search(/const admin = createAdminClient\(\);/);
   let region = code.slice(adminAt, rpcAlt);
   if (closureStart >= adminAt && closureStart < rpcAlt) {
@@ -41,14 +35,11 @@ export function violations(src: string): string[] {
   if (rpcs.length) out.push(`${rpcs.length} rpc call(s) before the command`);
   return out;
 }
-
 describe("0313 command path: no write precedes the capability proof", () => {
   const src = readFileSync(FILE, "utf8");
-
   it("the shipped source is sound", () => {
     expect(violations(src)).toEqual([]);
   });
-
   it("fails when the stamp is moved back before the command (runs unconditionally)", () => {
     const mutated = src.replace(
       /if \(invitedCommand\) deferredConsentStamp = stampExistingClientConsent;\s*else await stampExistingClientConsent\(\);/,
@@ -57,7 +48,6 @@ describe("0313 command path: no write precedes the capability proof", () => {
     expect(mutated).not.toBe(src);
     expect(violations(mutated).length).toBeGreaterThan(0);
   });
-
   it("fails when the deferred stamp is run before the not-created guard", () => {
     const runRe = /if \(deferredConsentStamp && existingClient && committedClientId === existingClient\.id\) \{\s*await deferredConsentStamp\(\);\s*\}/;
     const run = src.match(runRe)![0];
@@ -67,13 +57,11 @@ describe("0313 command path: no write precedes the capability proof", () => {
     expect(early).not.toBe(without);
     expect(violations(early).length).toBeGreaterThan(0);
   });
-
   it("fails when the deferred stamp is no longer bound to the committed client (H1)", () => {
     const mutated = src.replace(" && existingClient && committedClientId === existingClient.id", "");
     expect(mutated).not.toBe(src);
     expect(violations(mutated).join(" ")).toContain("committed client");
   });
-
   it("fails when some other write is added before the command", () => {
     const mutated = src.replace(
       "const appointmentToken = generateAppointmentToken();",

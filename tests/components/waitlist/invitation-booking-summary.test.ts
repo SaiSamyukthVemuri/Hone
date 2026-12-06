@@ -3,14 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { InvitationBookingSummary } from "@/components/waitlist/invitation-booking-summary";
 import { buildInvitationBookingSummary, type CommandCounts, type OutcomeCounts } from "@/lib/waitlist/invitation-booking-summary";
-
 const START = "2026-10-23T12:00:00.000Z";
 const outcomes = (over: Partial<OutcomeCounts> = {}): OutcomeCounts => ({ total: 20, declined: 3, linkUsed: 8, expiredRecorded: 2, released: 1, open: 4, deadlinePassed: 2, ...over });
 const command = (over: Partial<CommandCounts> = {}): CommandCounts => ({ invitationsTotal: 20, peopleInvited: 17, bookedLinkedLive: 5, bookedThenCancelled: 1, convertedUnlinked: 1, ...over });
 const render = (c: CommandCounts | null = command(), o: OutcomeCounts = outcomes()) =>
   renderToStaticMarkup(createElement(InvitationBookingSummary, { summary: buildInvitationBookingSummary({ periodStartIso: START, command: c, outcomes: o }), timeZone: "America/Toronto" }));
 const value = (html: string, key: string) => html.match(new RegExp(`data-row="${key}"[\\s\\S]*?data-value="([^"]*)"`))?.[1];
-
 describe("the summary on the page", () => {
   it("states the period and says every figure counts those invitations, out of the same number", () => {
     const html = render();

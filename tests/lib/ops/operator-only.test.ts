@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { isMemberSensitiveAlert, routeOperatorOnly } from "@/lib/ops/operator-only";
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const CLIENT = "33333333-3333-4333-8333-333333333333";
-
 describe("routeOperatorOnly", () => {
   it("routes a studio-scoped alert that names a client", () => {
     const r = routeOperatorOnly({ studioId: STUDIO, clientId: CLIENT, safeDetails: { reason: "x" } });
     expect(r).toEqual({ studioId: null, clientId: null, safeDetails: { reason: "x", studio_id: STUDIO, client_id: CLIENT } });
   });
-
   it.each([
     ["a Stripe event id", { stripeEventId: "evt_1" }],
     ["a payment intent id", { stripePaymentIntentId: "pi_1" }],
@@ -17,7 +14,6 @@ describe("routeOperatorOnly", () => {
   ])("routes an alert carrying %s", (_n, extra) => {
     expect(routeOperatorOnly({ studioId: STUDIO, ...extra }).studioId).toBeNull();
   });
-
   it.each([
     "amount", "amount_cents", "amount_refunded", "currency", "stripe_charge_id", "stripeChargeId", "stripe_refund_id",
     "refund_idempotency_key", "attempt_id", "attemptId", "payment_intent_id", "setupIntentId", "stripe_customer_id",
@@ -29,11 +25,9 @@ describe("routeOperatorOnly", () => {
     expect(r.studioId, key).toBeNull();
     expect(r.safeDetails).toMatchObject({ studio_id: STUDIO });
   });
-
   it("looks inside nested details", () => {
     expect(routeOperatorOnly({ studioId: STUDIO, safeDetails: { outer: { amount_cents: 5 } } }).studioId).toBeNull();
   });
-
   it.each(["error", "provider_error", "error_safe", "err_message", "errorMessage", "error_message"])(
     "routes an alert whose details hold provider free text (%s), which can echo a phone number",
     (key) => {
@@ -42,7 +36,6 @@ describe("routeOperatorOnly", () => {
       expect(r.safeDetails).toMatchObject({ studio_id: STUDIO });
     },
   );
-
   it.each([
     "attempt_count", "attempt_number", "reason", "sms_message_id", "purpose", "imageId", "provider_error_code", "reminder_type", "failure_class", "dead_count", "checked_at", "studio_id", "event_type", "code", "channel", "retryable",
   ])("leaves a delivery/ops detail (%s) studio-scoped", (key) => {
@@ -50,17 +43,14 @@ describe("routeOperatorOnly", () => {
     expect(isMemberSensitiveAlert(input)).toBe(false);
     expect(routeOperatorOnly(input)).toEqual({ studioId: STUDIO, clientId: null, safeDetails: { [key]: "v" } });
   });
-
   it("an alert with no studio is unchanged (already operator-only)", () => {
     const r = routeOperatorOnly({ studioId: null, clientId: CLIENT, stripePaymentIntentId: "pi_1", safeDetails: { amount: 1 } });
     expect(r).toEqual({ studioId: null, clientId: CLIENT, safeDetails: { amount: 1 } });
   });
-
   it("never overwrites a studio_id or client_id the caller already put in the details", () => {
     const r = routeOperatorOnly({ studioId: STUDIO, clientId: CLIENT, safeDetails: { studio_id: "kept", client_id: "kept2" } });
     expect(r.safeDetails).toEqual({ studio_id: "kept", client_id: "kept2" });
   });
-
   it("does not mutate the caller's details", () => {
     const details = { amount: 1 };
     routeOperatorOnly({ studioId: STUDIO, safeDetails: details });

@@ -6,10 +6,8 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 let a: SeededStudio;
 let b: SeededStudio;
-
 async function insertEvent(
   studio: SeededStudio,
   eventType: string,
@@ -22,18 +20,15 @@ async function insertEvent(
     [studio.studioId, studio.clientId, eventType, channel],
   );
 }
-
 beforeAll(async () => {
   a = await seedStudio("cpae-a");
   b = await seedStudio("cpae-b");
   await insertEvent(a, "portal_link_sent", "email");
   await insertEvent(a, "portal_magic_link_consumed", null);
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("client_portal_access_events — RLS + tenant isolation + append-only", () => {
   it("service-role insert persisted studio A's events", async () => {
     const { rows } = await adminQuery(
@@ -46,21 +41,18 @@ describe("client_portal_access_events — RLS + tenant isolation + append-only",
       "portal_magic_link_consumed",
     ]);
   });
-
   it("is studio-scoped: another studio's member sees NONE of studio A's events (RLS)", async () => {
     const res = await asUser(b.userId, (q) =>
       q(`select * from public.client_portal_access_events where studio_id = $1`, [a.studioId]),
     );
     expect(res.rowCount).toBe(0);
   });
-
   it("a studio's own member CAN read its events (RLS select policy)", async () => {
     const res = await asUser(a.userId, (q) =>
       q(`select id from public.client_portal_access_events where studio_id = $1`, [a.studioId]),
     );
     expect(res.rowCount).toBe(2);
   });
-
   it("is append-only: an authenticated user cannot INSERT (no write policy/grant)", async () => {
     await expect(
       asUser(a.userId, (q) =>
@@ -72,7 +64,6 @@ describe("client_portal_access_events — RLS + tenant isolation + append-only",
       ),
     ).rejects.toThrow();
   });
-
   it("same-studio composite FK blocks a cross-tenant row even via service-role", async () => {
     await expect(
       adminQuery(
@@ -82,7 +73,6 @@ describe("client_portal_access_events — RLS + tenant isolation + append-only",
       ),
     ).rejects.toThrow();
   });
-
   it("has NO column for any secret/PII (token, url, ip, email, clinical, payment)", async () => {
     const { rows } = await adminQuery(
       `select column_name from information_schema.columns

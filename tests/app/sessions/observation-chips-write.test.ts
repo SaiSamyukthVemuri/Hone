@@ -1,9 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
-
 describe("addElectrolysisEntryAction persists + verifies structured chips", () => {
   const src = read("app/(app)/clients/[id]/sessions/[sessionId]/actions.ts");
   it("parses the chip payload via the strict contract (malformed → invalid_input, no insert)", () => {
@@ -22,7 +20,6 @@ describe("addElectrolysisEntryAction persists + verifies structured chips", () =
     expect(src).toMatch(/code: "unverified", entryId/);
   });
 });
-
 describe("SimplifiedEntryForm uses STRUCTURED chips, not legacy append-to-comments", () => {
   const src = read("app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form.tsx");
   it("toggles structured chips (selectable + deselectable) instead of appendComment", () => {
@@ -42,7 +39,6 @@ describe("SimplifiedEntryForm uses STRUCTURED chips, not legacy append-to-commen
     expect(src).toMatch(/if \(recovery\) return Promise\.resolve\(\{ status: "held"/);
   });
 });
-
 describe("block-setup-form preloads legacy chips as SELECTED controls (Chloe's edit surface)", () => {
   const src = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
   it("seeds observationChips via the shared resolveDisplayChips contract (structured OR legacy-from-comments), folding a legacy reaction in", () => {
@@ -57,7 +53,6 @@ describe("block-setup-form preloads legacy chips as SELECTED controls (Chloe's e
     expect(src).toMatch(/observationChips: draft\.observationChips/);
   });
 });
-
 describe("entry-row renders chips from structured OR legacy comments (display fix)", () => {
   const src = read("components/entry-row.tsx");
   it("resolves display chips via resolveDisplayChips (hydrates legacy rows)", () => {

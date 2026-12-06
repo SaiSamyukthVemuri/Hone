@@ -4,27 +4,21 @@ import {
   STALE_CONSENT_FORM_MESSAGE,
 } from "@/lib/consent/sign-consent-form";
 import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
-
 type Row = Record<string, unknown>;
-
 const STUDIO_ID = "11111111-1111-4111-8111-111111111111";
 const CLIENT_ID = "22222222-2222-4222-8222-222222222222";
 const TEMPLATE_ID = "33333333-3333-4333-8333-333333333333";
-
 const TITLE = "Card on file authorization";
 const BODY = "The studio's own card authorization text.";
-
 const db: {
   clients: Row[];
   consent_form_templates: Row[];
   client_consent_signatures: Row[];
 } = { clients: [], consent_form_templates: [], client_consent_signatures: [] };
-
 function makeBuilder(table: keyof typeof db) {
   const filters: Array<(r: Row) => boolean> = [];
   let op: "select" | "insert" = "select";
   let inserted: Row | null = null;
-
   function run() {
     if (op === "insert") {
       const row = { id: `sig-${db[table].length + 1}`, ...inserted };
@@ -36,7 +30,6 @@ function makeBuilder(table: keyof typeof db) {
       error: null,
     };
   }
-
   const builder: Record<string, unknown> = {
     select: () => builder,
     insert: (p: Row) => {
@@ -63,11 +56,9 @@ function makeBuilder(table: keyof typeof db) {
   };
   return builder;
 }
-
 const admin = {
   from: (t: string) => makeBuilder(t as keyof typeof db),
 } as unknown as Parameters<typeof recordConsentSignature>[0]["admin"];
-
 function seed(formType: string) {
   db.consent_form_templates.push({
     id: TEMPLATE_ID,
@@ -80,11 +71,9 @@ function seed(formType: string) {
     form_type: formType,
   });
 }
-
 const goodHash = () =>
   buildConsentTemplateSnapshot({ title: TITLE, body: BODY, version: 1 })
     .templateHash;
-
 function call(over: Record<string, unknown> = {}) {
   const { interaction: interactionOver, ...rest } = over;
   return recordConsentSignature({
@@ -104,13 +93,11 @@ function call(over: Record<string, unknown> = {}) {
     },
   } as Parameters<typeof recordConsentSignature>[0]);
 }
-
 beforeEach(() => {
   db.clients = [{ id: CLIENT_ID, studio_id: STUDIO_ID, archived_at: null }];
   db.consent_form_templates = [];
   db.client_consent_signatures = [];
 });
-
 describe("allowedFormTypes: omitted preserves the portal's behaviour", () => {
   it("signs a card_authorization template when unrestricted", async () => {
     seed("card_authorization");
@@ -119,7 +106,6 @@ describe("allowedFormTypes: omitted preserves the portal's behaviour", () => {
     expect(res.ok === true && res.formType).toBe("card_authorization");
     expect(db.client_consent_signatures).toHaveLength(1);
   });
-
   it("signs a treatment_consent template when unrestricted", async () => {
     seed("treatment_consent");
     const res = await call();
@@ -127,10 +113,8 @@ describe("allowedFormTypes: omitted preserves the portal's behaviour", () => {
     expect(db.client_consent_signatures).toHaveLength(1);
   });
 });
-
 describe("allowedFormTypes: a restricted caller cannot reach other types", () => {
   const INTAKE_SCOPE = ["treatment_consent", "photo_consent"] as const;
-
   it("REJECTS a live card_authorization template for a restricted caller", async () => {
     seed("card_authorization");
     const res = await call({ allowedFormTypes: INTAKE_SCOPE });
@@ -138,28 +122,24 @@ describe("allowedFormTypes: a restricted caller cannot reach other types", () =>
     expect(res.ok === false && res.reason).toBe("form_type_not_allowed");
     expect(db.client_consent_signatures).toHaveLength(0);
   });
-
   it("REJECTS a 'general' template for a restricted caller", async () => {
     seed("general");
     const res = await call({ allowedFormTypes: INTAKE_SCOPE });
     expect(res.ok).toBe(false);
     expect(db.client_consent_signatures).toHaveLength(0);
   });
-
   it("REJECTS a 'policy_acknowledgement' template for a restricted caller", async () => {
     seed("policy_acknowledgement");
     const res = await call({ allowedFormTypes: INTAKE_SCOPE });
     expect(res.ok).toBe(false);
     expect(db.client_consent_signatures).toHaveLength(0);
   });
-
   it("ALLOWS an in-scope treatment_consent template", async () => {
     seed("treatment_consent");
     const res = await call({ allowedFormTypes: INTAKE_SCOPE });
     expect(res.ok).toBe(true);
     expect(db.client_consent_signatures).toHaveLength(1);
   });
-
   it("gives the restricted caller the same opaque refusal as a missing template", async () => {
     seed("card_authorization");
     const restricted = await call({ allowedFormTypes: INTAKE_SCOPE });
@@ -171,7 +151,6 @@ describe("allowedFormTypes: a restricted caller cannot reach other types", () =>
       missing.ok === false && missing.error,
     );
   });
-
   it("narrows AFTER the studio-scoped lookup, never instead of it", async () => {
     seed("treatment_consent");
     db.consent_form_templates[0].studio_id = "99999999-9999-4999-8999-999999999999";
@@ -180,7 +159,6 @@ describe("allowedFormTypes: a restricted caller cannot reach other types", () =>
     expect(res.ok === false && res.reason).toBe("template_unavailable");
     expect(db.client_consent_signatures).toHaveLength(0);
   });
-
   it("does not let a restricted caller bypass the stale check", async () => {
     seed("treatment_consent");
     db.consent_form_templates[0].version = 2;
@@ -190,7 +168,6 @@ describe("allowedFormTypes: a restricted caller cannot reach other types", () =>
     expect(db.client_consent_signatures).toHaveLength(0);
   });
 });
-
 describe("the core returns typed reasons the caller can branch on", () => {
   it("stale_template carries the approved product copy", async () => {
     seed("treatment_consent");
@@ -199,7 +176,6 @@ describe("the core returns typed reasons the caller can branch on", () => {
     expect(res.ok === false && res.reason).toBe("stale_template");
     expect(res.ok === false && res.error).toBe(STALE_CONSENT_FORM_MESSAGE);
   });
-
   it("a missing comparand is treated as stale, not as a shape error", async () => {
     seed("treatment_consent");
     const res = await call({ interaction: { renderedTemplateHash: "" } });
@@ -207,7 +183,6 @@ describe("the core returns typed reasons the caller can branch on", () => {
     expect(res.ok === false && res.error).toBe(STALE_CONSENT_FORM_MESSAGE);
     expect(db.client_consent_signatures).toHaveLength(0);
   });
-
   it("reports the resolved template version on success", async () => {
     seed("treatment_consent");
     const res = await call();

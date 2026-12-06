@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -12,7 +11,6 @@ const RL = read("lib/rate-limit/public.ts");
 const INTAKE = read("app/(app)/clients/[id]/intake/actions.ts");
 const MESSAGES = read("app/(app)/clients/[id]/portal-messages-actions.ts");
 const PUBLIC_LOGIN = read("app/portal/login/actions.ts");
-
 describe("issuance reuses the secure primitives (hashed, studio-scoped, no raw token log)", () => {
   it("token is HASHED at rest — only token_hash is inserted", () => {
     expect(ISSUE).toMatch(/const tokenHash = hashToken\(rawToken\)/);
@@ -34,7 +32,6 @@ describe("issuance reuses the secure primitives (hashed, studio-scoped, no raw t
     }
   });
 });
-
 describe("practitioner send action: studio-scoped + rate-limited + reuses issuance", () => {
   it("loads the client scoped to the practitioner's studio (no cross-studio send)", () => {
     expect(ACTION).toMatch(/\.eq\("id", clientId\)\s*\n\s*\.eq\("studio_id", studio\.id\)/);
@@ -52,7 +49,6 @@ describe("practitioner send action: studio-scoped + rate-limited + reuses issuan
     expect(ACTION).toMatch(/no email on file/);
   });
 });
-
 describe("Copy login URL copies a NON-token studio portal address", () => {
   it("copies the /portal/login?studio=... URL, never a token", () => {
     expect(CARD).toMatch(/copyText\(portalLoginUrl\)/);
@@ -60,7 +56,6 @@ describe("Copy login URL copies a NON-token studio portal address", () => {
     expect(CARD).not.toMatch(/verify\/|rawToken|token_hash/);
   });
 });
-
 describe("resend rate limiting added; limiter is 3/hour per practitioner+client", () => {
   it("the limiter is a 3-per-hour sliding window keyed per action+practitioner+client", () => {
     expect(RL).toMatch(/export async function limitPractitionerClientEmail/);
@@ -73,7 +68,6 @@ describe("resend rate limiting added; limiter is 3/hour per practitioner+client"
     expect(MESSAGES).toMatch(/limitPractitionerClientEmail\(\{\s*action: "portal_message"/);
   });
 });
-
 describe("public login enumeration safety + flow are UNCHANGED", () => {
   it("the public self-request action still returns a generic (enumeration-safe) success", () => {
     expect(PUBLIC_LOGIN).toMatch(/GENERIC_SUCCESS/);
@@ -86,7 +80,6 @@ describe("public login enumeration safety + flow are UNCHANGED", () => {
     }
   });
 });
-
 const portal = vi.hoisted(() => ({
   identity: vi.fn(), limit: vi.fn(), lookup: vi.fn(), from: vi.fn(), send: vi.fn(), write: vi.fn(),
   filters: [] as Array<[string, unknown]>,
@@ -101,7 +94,6 @@ vi.mock("@/lib/email/templates/portal-message-notification", () => ({ buildPorta
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.example.test" }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 import { createPortalMessageAction } from "@/app/(app)/clients/[id]/portal-messages-actions";
-
 const PORTAL_STUDIO = "11111111-2222-4333-8444-555555555555";
 const PORTAL_CLIENT = "22222222-3333-4444-8555-666666666666";
 const PORTAL_ACTOR = "33333333-4444-4555-8666-777777777777";

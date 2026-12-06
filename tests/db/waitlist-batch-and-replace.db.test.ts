@@ -2,10 +2,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl, seedMember, seedStudio } from "./helpers/harness";
-
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> => (await adminQuery(text, params)).rows as T[];
 afterAll(async () => { await closePool(); });
-
 async function drainQueue() {
   await q(`update public.waitlist_invitation_batch_items set state='skipped', reason_class='test_cleanup' where state in ('pending','claimed') and invitation_id is null`);
 }
@@ -35,7 +33,6 @@ const claim = (per = 100, total = 1000, lease = 600) => q(`select * from public.
 const admitItem = (f: F, itemId: string, entryId: string) =>
   q(`select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,$5,$6,null,72,null,$7)`, [f.studioId, f.userId, entryId, f.serviceId, day(1), day(30), itemId]);
 const items = (batchId: string) => q(`select * from public.waitlist_invitation_batch_items where batch_id=$1`, [batchId]);
-
 describe("zero capacity: a confirmed batch is governed by its confirmation, not the estimate", () => {
   it("fit 0 with a confirmed batch of 10 issues exactly 10 (even with invitations already outstanding)", async () => {
     const f = await seed("z"); const pre = await entries(f, 3);
@@ -78,7 +75,6 @@ describe("zero capacity: a confirmed batch is governed by its confirmation, not 
     expect(await q(`select public.settle_waitlist_batch_item($1,$2,$3,'skipped','pending_owner_review') r`, [cb.item_id, f.studioId, b2]).then((r) => r[0].r)).toBe("settled");
   });
 });
-
 describe("create: confirmation, idempotency, material change, isolation", () => {
   it("needs explicit confirmation, explicit ids, and is owner-only", async () => {
     const f = await seed("c"); const ids = await entries(f, 2); const m = await seedMember(f.studio, "practitioner");
@@ -131,7 +127,6 @@ describe("create: confirmation, idempotency, material change, isolation", () => 
     expect((await create(f, theirs, {}))[0].result).toBe("invalid_entries");
   });
 });
-
 describe("claim fairness, settle, retry", () => {
   it("one studio cannot take the whole pass: per-studio cap, oldest studio first", async () => {
     const f1 = await seed("f1"); const f2 = await seed("f2");
@@ -180,7 +175,6 @@ describe("claim fairness, settle, retry", () => {
     expect(again.map((r: any) => r.item_id)).toEqual([cs[1].item_id]);
   });
 });
-
 describe("replace", () => {
   it("keeps the live count and queue priority, needs no override, returns a new token once; the old invitation is released", async () => {
     const f = await seed("r"); const [e] = await entries(f, 1);
@@ -206,7 +200,6 @@ describe("replace", () => {
     void e2;
   });
 });
-
 describe("replace, the studio lock and what a claimed item authorises", () => {
   async function liveInvite(f: F, e: string) {
     await create(f, [e], { fit: 0, shown: (await q(`select count(*)::int n from public.new_client_waitlist_invitations where studio_id=$1 and redeemed_at is null and expired_at is null and released_at is null`, [f.studioId]))[0].n });
@@ -503,7 +496,6 @@ describe("replace, the studio lock and what a claimed item authorises", () => {
     expect(await call(0, f.serviceId, day(1), day(30), null, 72)).toBe("admitted");
   });
 });
-
 describe("grants, rollback shape, one admit overload", () => {
   it("every new function is service_role only; the tables allow owner SELECT only; exactly one admit overload exists", async () => {
     for (const fn of ["create_waitlist_invitation_batch(uuid,uuid,uuid,uuid[],uuid,date,date,smallint[],integer,integer,integer,boolean)", "preview_waitlist_over_invite(uuid,uuid,uuid[],date,date,smallint[])", "claim_waitlist_batch_items(integer,integer,integer,uuid,uuid)", "settle_waitlist_batch_item(uuid,uuid,uuid,text,text,text,uuid)", "replace_waitlist_invitation(uuid,uuid,uuid,uuid)"]) {

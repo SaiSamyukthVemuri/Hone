@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool, seedSession, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
-
 const INSUFFICIENT_PRIVILEGE = "42501";
-
 const TABLES = [
   "sessions",
   "session_blocks",
@@ -11,9 +9,7 @@ const TABLES = [
   "laser_entries",
   "treatment_images",
 ] as const;
-
 let A: SeededStudio;
-
 beforeAll(async () => {
   A = await seedStudio("l18-final");
   await seedSession(A);
@@ -21,7 +17,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 async function codeFor(sql: string): Promise<string | null> {
   try {
     await asRole("authenticated", (q) => q(sql));
@@ -30,7 +25,6 @@ async function codeFor(sql: string): Promise<string | null> {
     return (e as { code?: string }).code ?? "unknown";
   }
 }
-
 describe("0169 — authenticated SELECT is retained on every table", () => {
   for (const t of TABLES) {
     it(`${t}: SELECT still allowed`, async () => {
@@ -42,7 +36,6 @@ describe("0169 — authenticated SELECT is retained on every table", () => {
     });
   }
 });
-
 describe("0169 — authenticated INSERT/UPDATE/DELETE are denied by PRIVILEGE", () => {
   for (const t of TABLES) {
     it(`${t}: privilege flags are false for all three writes`, async () => {
@@ -55,28 +48,24 @@ describe("0169 — authenticated INSERT/UPDATE/DELETE are denied by PRIVILEGE", 
       expect(r.rows[0].u, `${t} UPDATE`).toBe(false);
       expect(r.rows[0].d, `${t} DELETE`).toBe(false);
     });
-
     it(`${t}: a no-row UPDATE is refused with 42501, not a silent zero-row success`, async () => {
       const code = await codeFor(
         `update public.${t} set id = id where id = '00000000-0000-0000-0000-000000000000'`,
       );
       expect(code).toBe(INSUFFICIENT_PRIVILEGE);
     });
-
     it(`${t}: a no-row DELETE is refused with 42501`, async () => {
       const code = await codeFor(
         `delete from public.${t} where id = '00000000-0000-0000-0000-000000000000'`,
       );
       expect(code).toBe(INSUFFICIENT_PRIVILEGE);
     });
-
     it(`${t}: an INSERT is refused with 42501`, async () => {
       const code = await codeFor(`insert into public.${t} default values`);
       expect(code).toBe(INSUFFICIENT_PRIVILEGE);
     });
   }
 });
-
 describe("0169 — anon and PUBLIC hold no direct write privilege", () => {
   for (const t of TABLES) {
     it(`${t}: anon has no INSERT/UPDATE/DELETE`, async () => {
@@ -89,7 +78,6 @@ describe("0169 — anon and PUBLIC hold no direct write privilege", () => {
       expect(r.rows[0].u).toBe(false);
       expect(r.rows[0].d).toBe(false);
     });
-
     it(`${t}: PUBLIC holds no grant of any kind`, async () => {
       const r = await adminQuery(
         `select coalesce((select count(*) from pg_class c
@@ -102,7 +90,6 @@ describe("0169 — anon and PUBLIC hold no direct write privilege", () => {
     });
   }
 });
-
 describe("0169 — service_role is unchanged from the pre-0169 baseline", () => {
   for (const t of TABLES) {
     it(`${t}: service_role retains SELECT, INSERT, UPDATE, DELETE`, async () => {
@@ -119,7 +106,6 @@ describe("0169 — service_role is unchanged from the pre-0169 baseline", () => 
     });
   }
 });
-
 describe("0169 — TRUNCATE remains denied to the client roles", () => {
   for (const t of TABLES) {
     it(`${t}: neither authenticated nor anon may TRUNCATE`, async () => {
@@ -132,7 +118,6 @@ describe("0169 — TRUNCATE remains denied to the client roles", () => {
     });
   }
 });
-
 describe("0169 — the command surface is untouched", () => {
   const COMMANDS = [
     "create_laser_entry",
@@ -152,7 +137,6 @@ describe("0169 — the command surface is untouched", () => {
     "set_treatment_image_note",
     "archive_treatment_image",
   ];
-
   it("all sixteen commands still exist and EVERY signature is authenticated-EXECUTE only", async () => {
     const r = await adminQuery(
       `select p.proname,
@@ -171,7 +155,6 @@ describe("0169 — the command surface is untouched", () => {
       expect(row.sv, `${row.proname} service_role`).toBe(false);
     }
   });
-
   it("every command function is SECURITY DEFINER with an empty search_path", async () => {
     const r = await adminQuery(
       `select p.proname, p.prosecdef, array_to_string(p.proconfig, ',') cfg
@@ -186,7 +169,6 @@ describe("0169 — the command surface is untouched", () => {
       expect(row.cfg, `${row.proname} search_path`).toBe('search_path=""');
     }
   });
-
   it("the clinical triggers that enforce lineage and retirement are all intact", async () => {
     const r = await adminQuery(
       `select c.relname t, count(*)::int n
@@ -214,7 +196,6 @@ describe("0169 — the command surface is untouched", () => {
       expect(byTable[t], `${t} triggers`).toBeGreaterThan(0);
     }
   });
-
   it("a command still writes successfully after the revocation", async () => {
     const r = await userQuery(
       A.userId,
@@ -222,7 +203,6 @@ describe("0169 — the command surface is untouched", () => {
       [A.clientId, "electrolysis", null, 90],
     );
     expect(r.rows[0].session_id).toBeTruthy();
-
     expect(
       await codeFor(
         `update public.sessions set id = id where id = '00000000-0000-0000-0000-000000000000'`,

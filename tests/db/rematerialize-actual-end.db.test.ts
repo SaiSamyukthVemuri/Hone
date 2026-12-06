@@ -7,15 +7,12 @@ import { join } from "node:path";
 import { adminQuery, closePool } from "./helpers/harness";
 import { getAvailableSlots } from "@/lib/booking/slots";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "../../e2e/helpers/local-env";
-
 const supabase = new PostgrestClient(`${E2E_SUPABASE_URL}/rest/v1`, {
   headers: { apikey: E2E_SERVICE_ROLE_KEY, Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}` },
 }) as unknown as SupabaseClient;
-
 const TZ = "America/Toronto";
 const BUFFER = 20;
 const DURATION = 60;
-
 type Fx = {
   studioId: string;
   ownerId: string;
@@ -25,12 +22,10 @@ type Fx = {
   day: string;
   endMs: number;
 };
-
 async function utc(day: string, hhmm: string): Promise<number> {
   const r = await adminQuery(`select (($1::date + $2::time) at time zone $3) as t`, [day, hhmm, TZ]);
   return new Date(r.rows[0].t).getTime();
 }
-
 async function seed(label: string, opts: { secondPractitionerFirst?: boolean } = {}): Promise<Fx> {
   const studioId = randomUUID();
   const ownerUser = randomUUID();
@@ -42,7 +37,6 @@ async function seed(label: string, opts: { secondPractitionerFirst?: boolean } =
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + 21);
   const day = d.toISOString().slice(0, 10);
-
   await adminQuery(`insert into auth.users (id, email) values ($1,$2)`, [ownerUser, email]);
   await adminQuery(
     `insert into public.studios (id,name,owner_email,timezone,buffer_minutes,slug,public_booking_horizon_months)
@@ -85,7 +79,6 @@ async function seed(label: string, opts: { secondPractitionerFirst?: boolean } =
   );
   return { studioId, ownerId, serviceId, apptId, otherId, day, endMs: end };
 }
-
 async function addPractitioner(f: Fx, role = "practitioner"): Promise<string> {
   const id = randomUUID();
   const userId = randomUUID();
@@ -97,7 +90,6 @@ async function addPractitioner(f: Fx, role = "practitioner"): Promise<string> {
   );
   return id;
 }
-
 async function reservationEndMs(f: Fx): Promise<number[]> {
   const r = await adminQuery(
     `select ends_at from public.studio_calendar_reservations where studio_id = $1 and source_kind = 'appointment' and source_id = $2 order by ends_at`,
@@ -105,7 +97,6 @@ async function reservationEndMs(f: Fx): Promise<number[]> {
   );
   return r.rows.map((x) => new Date(x.ends_at).getTime());
 }
-
 async function tsOffered(f: Fx): Promise<number[]> {
   const slots = await getAvailableSlots(
     supabase,
@@ -123,7 +114,6 @@ async function tsOffered(f: Fx): Promise<number[]> {
   );
   return slots.map((s) => new Date(s.start).getTime()).sort((a, b) => a - b);
 }
-
 async function sqlOffered(f: Fx): Promise<number[]> {
   const r = await adminQuery(
     `select c from public.public_booking_slot_candidates_for_practitioner($1,$2::date,$3,$4) c order by c`,
@@ -131,10 +121,8 @@ async function sqlOffered(f: Fx): Promise<number[]> {
   );
   return r.rows.map((x) => new Date(x.c).getTime()).sort((a, b) => a - b);
 }
-
 const iso = (ms: number[]) => ms.map((m) => new Date(m).toISOString());
 const MIN = 60_000;
-
 async function assertOpeningsIntact(f: Fx) {
   expect.soft(iso(await reservationEndMs(f)), "the appointment's reservation must end at its real end, not real end + buffer").toEqual(iso([f.endMs]));
   const firstOpen = f.endMs + BUFFER * MIN;
@@ -145,7 +133,6 @@ async function assertOpeningsIntact(f: Fx) {
     expect(iso(inGap), `${name}: no start inside the ${BUFFER}-minute gap or overlapping the visit may be offered`).toEqual([]);
   }
 }
-
 async function assertBookable(f: Fx) {
   const hash = () => randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
   const gapClient = randomUUID();
@@ -161,25 +148,21 @@ async function assertBookable(f: Fx) {
   const r = await adminQuery(`select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`, [f.studioId, openClient, f.serviceId, open, hash()]);
   expect(r.rows[0].result, `the opening exactly ${BUFFER} minutes after the visit (${open}) must be bookable`).toBe("created");
 }
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("a staff change leaves the openings after existing visits intact", () => {
   it("control: a fresh studio already offers the opening (the checks are not vacuous)", async () => {
     const f = await seed("fresh");
     await assertOpeningsIntact(f);
     await assertBookable(f);
   });
-
   it("adding a practitioner (refan on INSERT)", async () => {
     const f = await seed("add");
     await addPractitioner(f);
     await assertOpeningsIntact(f);
     await assertBookable(f);
   });
-
   it("removing a practitioner (refan on DELETE)", async () => {
     const f = await seed("delete");
     const other = await addPractitioner(f);
@@ -187,7 +170,6 @@ describe("a staff change leaves the openings after existing visits intact", () =
     await assertOpeningsIntact(f);
     await assertBookable(f);
   });
-
   it("deactivating a practitioner (active=false is not a refan caller: reservations stay as they were)", async () => {
     const f = await seed("deactivate", { secondPractitionerFirst: true });
     const before = iso(await reservationEndMs(f));
@@ -196,7 +178,6 @@ describe("a staff change leaves the openings after existing visits intact", () =
     await assertOpeningsIntact(f);
     await assertBookable(f);
   });
-
   it("toggling per-practitioner capacity off and on (the capacity-flag trigger is a second caller)", async () => {
     const f = await seed("flag");
     await adminQuery(`update public.studios set practitioner_capacity_enabled = false where id = $1`, [f.studioId]);
@@ -204,7 +185,6 @@ describe("a staff change leaves the openings after existing visits intact", () =
     await assertOpeningsIntact(f);
     await assertBookable(f);
   });
-
   it("the rematerialize body stores the appointment's ends_at, never blocked_ends_at (a source pin on the live function)", async () => {
     const r = await adminQuery(`select pg_get_functiondef('public.rematerialize_studio_reservations(uuid)'::regprocedure) as def`);
     const def = String(r.rows[0].def);
@@ -212,13 +192,11 @@ describe("a staff change leaves the openings after existing visits intact", () =
     expect(def).not.toMatch(/a\.starts_at,\s*a\.blocked_ends_at/);
   });
 });
-
 describe("0384 preamble: the function being replaced must be the expected body", () => {
   const up = readFileSync(join(process.cwd(), "supabase/migrations/0384_rematerialize_reservations_actual_end.sql"), "utf8");
   const down = readFileSync(join(process.cwd(), "supabase/rollbacks/0384_rematerialize_reservations_actual_end.down.sql"), "utf8");
   const md5 = async () =>
     String((await adminQuery(`select md5(prosrc) as m from pg_proc where oid = 'public.rematerialize_studio_reservations(uuid)'::regprocedure`)).rows[0].m);
-
   it("rolls back to the 0137 body, refuses a second rollback, re-applies, and refuses a second apply", async () => {
     expect(await md5()).toBe("11b009af1cd228c32fe64578081e6ae9");
     await expect(adminQuery(up)).rejects.toThrow(/not the expected 0137 body/);
@@ -231,7 +209,6 @@ describe("0384 preamble: the function being replaced must be the expected body",
     }
     expect(await md5()).toBe("11b009af1cd228c32fe64578081e6ae9");
   });
-
   it("refuses over a drifted body, in both directions, and leaves that body untouched", async () => {
     const orig = String((await adminQuery(`select pg_get_functiondef('public.rematerialize_studio_reservations(uuid)'::regprocedure) as d`)).rows[0].d);
     const drifted = orig.replace("'appointment', a.id,", "-- drift\n         'appointment', a.id,");

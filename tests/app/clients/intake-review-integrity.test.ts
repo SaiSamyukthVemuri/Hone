@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ISSUED_QUESTIONNAIRE } from "@/lib/intake/questionnaire";
-
 type Row = Record<string, unknown>;
-
 type TableState = {
   rows: Row[];
   readFailure?: { message: string; code?: string } | null;
@@ -10,11 +8,9 @@ type TableState = {
   failWith?: { message: string; code?: string } | null;
   updates: Array<{ patch: Row; matched: number }>;
 };
-
 function makeFakeSupabase(state: TableState) {
   function builder(patch: Row) {
     const predicates: Array<(r: Row) => boolean> = [];
-
     const chain = {
       eq(col: string, val: unknown) {
         predicates.push((r) => r[col] === val);
@@ -66,7 +62,6 @@ function makeFakeSupabase(state: TableState) {
     };
     return chain;
   }
-
   return {
     from(table: string) {
       if (table !== "client_intake_forms") {
@@ -108,7 +103,6 @@ function makeFakeSupabase(state: TableState) {
     },
   };
 }
-
 const STUDIO = "studio-1";
 const OTHER_STUDIO = "studio-2";
 const PRACTITIONER = "prac-1";
@@ -116,16 +110,13 @@ const CLIENT = "client-1";
 const OTHER_CLIENT = "client-2";
 const INTAKE = "intake-1";
 const OTHER_INTAKE = "intake-2";
-
 const state: TableState = { rows: [], failWith: null, updates: [] };
-
 const { createClientSpy, getCurrentPractitionerWithStudio, revalidatePath } =
   vi.hoisted(() => ({
     createClientSpy: vi.fn(),
     getCurrentPractitionerWithStudio: vi.fn(),
     revalidatePath: vi.fn(),
   }));
-
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: createClientSpy }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -137,12 +128,10 @@ vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio,
   getPractitionersForStudio: vi.fn(),
 }));
-
 import {
   markIntakeReviewedAction,
   saveIntakeNotesAction,
 } from "@/app/(app)/clients/[id]/intake/actions";
-
 function submittedRow(over: Partial<Row> = {}): Row {
   return {
     id: INTAKE,
@@ -158,7 +147,6 @@ function submittedRow(over: Partial<Row> = {}): Row {
     ...over,
   };
 }
-
 function fd(over: Record<string, string> = {}): FormData {
   const f = new FormData();
   f.set("intake_id", INTAKE);
@@ -167,11 +155,9 @@ function fd(over: Record<string, string> = {}): FormData {
   for (const [k, v] of Object.entries(over)) f.set(k, v);
   return f;
 }
-
 function row(id = INTAKE): Row {
   return state.rows.find((r) => r.id === id)!;
 }
-
 beforeEach(() => {
   state.rows = [];
   state.failWith = null;
@@ -187,17 +173,14 @@ beforeEach(() => {
     studio: { id: STUDIO },
   });
 });
-
 const GENERIC =
   "This intake can only be reviewed after this client submits it. Refresh and check the current intake status.";
-
 describe("F-CLIN-004 / 1. the happy path still works", () => {
   it("submitted + same client + same studio + submitted_at present → reviewed", async () => {
     state.rows = [submittedRow()];
     const before = Date.now();
     const res = await markIntakeReviewedAction(fd());
     const after = Date.now();
-
     expect(res).toEqual({ ok: true });
     const r = row();
     expect(r.status).toBe("reviewed");
@@ -209,7 +192,6 @@ describe("F-CLIN-004 / 1. the happy path still works", () => {
     expect(state.updates).toHaveLength(1);
     expect(state.updates[0].matched).toBe(1);
   });
-
   it("revalidates the client's own routes using the RETURNED client_id", async () => {
     state.rows = [submittedRow()];
     await markIntakeReviewedAction(fd());
@@ -217,14 +199,12 @@ describe("F-CLIN-004 / 1. the happy path still works", () => {
     expect(revalidatePath).toHaveBeenCalledWith(`/clients/${CLIENT}/intake`);
   });
 });
-
 describe("F-CLIN-004 / 2. in-progress is blocked", () => {
   it("an in_progress intake cannot be marked reviewed and keeps every field", async () => {
     state.rows = [
       submittedRow({ status: "in_progress", submitted_at: null }),
     ];
     const res = await markIntakeReviewedAction(fd());
-
     expect(res).toEqual({ ok: false, error: GENERIC });
     const r = row();
     expect(r.status).toBe("in_progress");
@@ -234,13 +214,11 @@ describe("F-CLIN-004 / 2. in-progress is blocked", () => {
     expect(r.practitioner_notes).toBeNull();
     expect(state.updates.reduce((total, update) => total + update.matched, 0)).toBe(0);
   });
-
   it("does not revalidate anything when nothing transitioned", async () => {
     state.rows = [submittedRow({ status: "in_progress", submitted_at: null })];
     await markIntakeReviewedAction(fd());
     expect(revalidatePath).not.toHaveBeenCalled();
   });
-
   it("an in_progress row that nonetheless carries a submitted_at is still blocked", async () => {
     state.rows = [
       submittedRow({
@@ -256,7 +234,6 @@ describe("F-CLIN-004 / 2. in-progress is blocked", () => {
     expect(r.reviewed_by).toBeNull();
     expect(state.updates.reduce((total, update) => total + update.matched, 0)).toBe(0);
   });
-
   it("a reviewed row with a submitted_at is blocked by the status predicate alone", async () => {
     state.rows = [
       submittedRow({
@@ -271,7 +248,6 @@ describe("F-CLIN-004 / 2. in-progress is blocked", () => {
     expect(state.updates.reduce((total, update) => total + update.matched, 0)).toBe(0);
   });
 });
-
 describe("F-CLIN-004 / 3. submitted with a NULL submitted_at is blocked", () => {
   it("status says submitted but submitted_at is missing → refused", async () => {
     state.rows = [submittedRow({ submitted_at: null })];
@@ -283,7 +259,6 @@ describe("F-CLIN-004 / 3. submitted with a NULL submitted_at is blocked", () => 
     expect(r.reviewed_by).toBeNull();
   });
 });
-
 describe("F-CLIN-004 / 4. an already-reviewed intake is blocked", () => {
   it("re-reviewing preserves the ORIGINAL attribution", async () => {
     state.rows = [
@@ -300,23 +275,19 @@ describe("F-CLIN-004 / 4. an already-reviewed intake is blocked", () => {
     expect(r.reviewed_by).toBe("prac-original");
   });
 });
-
 describe("F-CLIN-004 / 5. same studio, different client is blocked", () => {
   it("a forged client_id cannot review another client's intake; BOTH rows unchanged", async () => {
     const target = submittedRow({ id: OTHER_INTAKE, client_id: OTHER_CLIENT });
     const displayed = submittedRow();
     state.rows = [displayed, target];
-
     const f = fd({ intake_id: OTHER_INTAKE, client_id: CLIENT });
     const res = await markIntakeReviewedAction(f);
-
     expect(res).toEqual({ ok: false, error: GENERIC });
     expect(row(OTHER_INTAKE).status).toBe("submitted");
     expect(row(OTHER_INTAKE).reviewed_by).toBeNull();
     expect(row(INTAKE).status).toBe("submitted");
     expect(row(INTAKE).reviewed_by).toBeNull();
   });
-
   it("the reverse forge (real intake id, wrong route client) is also blocked", async () => {
     state.rows = [submittedRow()];
     const res = await markIntakeReviewedAction(fd({ client_id: OTHER_CLIENT }));
@@ -326,7 +297,6 @@ describe("F-CLIN-004 / 5. same studio, different client is blocked", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
-
 describe("F-CLIN-004 / 6. a different studio is blocked", () => {
   it("an intake in another studio cannot be reviewed", async () => {
     state.rows = [submittedRow({ studio_id: OTHER_STUDIO })];
@@ -335,7 +305,6 @@ describe("F-CLIN-004 / 6. a different studio is blocked", () => {
     expect(row().status).toBe("submitted");
     expect(row().reviewed_by).toBeNull();
   });
-
   it("the studio is taken from the session, never from FormData", async () => {
     state.rows = [submittedRow({ studio_id: OTHER_STUDIO })];
     const f = fd();
@@ -345,7 +314,6 @@ describe("F-CLIN-004 / 6. a different studio is blocked", () => {
     expect(row().status).toBe("submitted");
   });
 });
-
 describe("F-CLIN-004 / 7. a deleted intake is blocked", () => {
   it("a soft-deleted row is not reviewable", async () => {
     state.rows = [submittedRow({ deleted_at: "2026-07-05T00:00:00.000Z" })];
@@ -355,7 +323,6 @@ describe("F-CLIN-004 / 7. a deleted intake is blocked", () => {
     expect(row().reviewed_by).toBeNull();
   });
 });
-
 describe("F-CLIN-004 / 8. a missing / nonexistent intake is blocked", () => {
   it("an unknown intake id reports the same generic failure", async () => {
     state.rows = [submittedRow()];
@@ -363,14 +330,12 @@ describe("F-CLIN-004 / 8. a missing / nonexistent intake is blocked", () => {
     expect(res).toEqual({ ok: false, error: GENERIC });
     expect(row().status).toBe("submitted");
   });
-
   it("an empty table reports the same generic failure (no existence oracle)", async () => {
     state.rows = [];
     const res = await markIntakeReviewedAction(fd());
     expect(res).toEqual({ ok: false, error: GENERIC });
   });
 });
-
 describe("F-CLIN-004 / 9. an inactive practitioner is blocked", () => {
   it("refuses before touching the database", async () => {
     getCurrentPractitionerWithStudio.mockResolvedValue({
@@ -385,7 +350,6 @@ describe("F-CLIN-004 / 9. an inactive practitioner is blocked", () => {
     expect(createClientSpy).not.toHaveBeenCalled();
   });
 });
-
 describe("F-CLIN-004 / 10-11. missing identifiers", () => {
   it("10. a missing intake_id is refused with no DB call", async () => {
     const f = fd();
@@ -394,7 +358,6 @@ describe("F-CLIN-004 / 10-11. missing identifiers", () => {
     expect(res).toEqual({ ok: false, error: "Missing intake id." });
     expect(createClientSpy).not.toHaveBeenCalled();
   });
-
   it("11. a missing client_id is refused with no DB call", async () => {
     const f = fd();
     f.delete("client_id");
@@ -402,7 +365,6 @@ describe("F-CLIN-004 / 10-11. missing identifiers", () => {
     expect(res).toEqual({ ok: false, error: "Missing client id." });
     expect(createClientSpy).not.toHaveBeenCalled();
   });
-
   it("an empty-string client_id is refused (not treated as a wildcard)", async () => {
     state.rows = [submittedRow()];
     const res = await markIntakeReviewedAction(fd({ client_id: "" }));
@@ -410,7 +372,6 @@ describe("F-CLIN-004 / 10-11. missing identifiers", () => {
     expect(row().status).toBe("submitted");
   });
 });
-
 describe("F-CLIN-004 / 12. zero returned rows never reports success", () => {
   it("every blocked case returns ok:false AND matched exactly 0 rows", async () => {
     const cases: Array<[string, Row]> = [
@@ -429,7 +390,6 @@ describe("F-CLIN-004 / 12. zero returned rows never reports success", () => {
       expect(state.updates.reduce((total, update) => total + update.matched, 0), label).toBe(0);
     }
   });
-
   it("all six blocked reasons are byte-identical — no existence/ownership oracle", async () => {
     const messages = new Set<string>();
     const cases = [
@@ -448,12 +408,10 @@ describe("F-CLIN-004 / 12. zero returned rows never reports success", () => {
     state.rows = [];
     const missing = await markIntakeReviewedAction(fd());
     if (!missing.ok) messages.add(missing.error);
-
     expect(messages.size).toBe(1);
     expect([...messages][0]).toBe(GENERIC);
   });
 });
-
 describe("F-CLIN-004 / 13. database errors are sanitized", () => {
   it("returns curated copy and never the raw provider message", async () => {
     state.rows = [submittedRow()];
@@ -465,7 +423,6 @@ describe("F-CLIN-004 / 13. database errors are sanitized", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const res = await markIntakeReviewedAction(fd());
     spy.mockRestore();
-
     expect(res.ok).toBe(false);
     if (!res.ok) {
       expect(res.error).toBe(
@@ -478,7 +435,6 @@ describe("F-CLIN-004 / 13. database errors are sanitized", () => {
     }
     expect(row().status).toBe("submitted");
   });
-
   it("omits review UPDATE diagnostic free text while preserving the fixed failure contract", async () => {
     state.rows = [submittedRow()];
     const diagnostic = "synthetic-patient@example.test private-intake-answer synthetic-token 604-555-0184";
@@ -488,7 +444,6 @@ describe("F-CLIN-004 / 13. database errors are sanitized", () => {
     const calls = [...spy.mock.calls];
     const logged = calls.map((c) => String(c[0])).join("\n");
     spy.mockRestore();
-
     expect(result).toEqual({ ok: false, error: "Could not mark this intake reviewed. Please try again." });
     expect(row().status).toBe("submitted");
     expect(state.updates).toEqual([]);
@@ -504,7 +459,6 @@ describe("F-CLIN-004 / 13. database errors are sanitized", () => {
     expect(logged).not.toContain("looks fine");
   });
 });
-
 describe("F-CLIN-004 / 14. concurrency — exactly one transition", () => {
   it("two concurrent requests produce one success and one safe failure", async () => {
     state.rows = [submittedRow()];
@@ -512,37 +466,31 @@ describe("F-CLIN-004 / 14. concurrency — exactly one transition", () => {
       markIntakeReviewedAction(fd()),
       markIntakeReviewedAction(fd()),
     ]);
-
     const oks = [a, b].filter((r) => r.ok);
     const fails = [a, b].filter((r) => !r.ok);
     expect(oks).toHaveLength(1);
     expect(fails).toHaveLength(1);
     expect(fails[0]).toEqual({ ok: false, error: GENERIC });
-
     expect(row().status).toBe("reviewed");
     const matchedCounts = state.updates.map((u) => u.matched).sort();
     expect(matchedCounts).toEqual([0, 1]);
   });
-
   it("the second request does not rewrite the first request's attribution", async () => {
     state.rows = [submittedRow()];
     await markIntakeReviewedAction(fd());
     const firstAt = row().reviewed_at;
     const firstBy = row().reviewed_by;
-
     getCurrentPractitionerWithStudio.mockResolvedValue({
       practitioner: { id: "prac-second", active: true },
       studio: { id: STUDIO },
     });
     const res = await markIntakeReviewedAction(fd());
-
     expect(res).toEqual({ ok: false, error: GENERIC });
     expect(row().reviewed_at).toBe(firstAt);
     expect(row().reviewed_by).toBe(firstBy);
     expect(row().reviewed_by).not.toBe("prac-second");
   });
 });
-
 describe("F-CLIN-004 / 15. a stale submitted page settles safely", () => {
   it("a page rendered as submitted, reviewed elsewhere, fails safely without rewriting", async () => {
     state.rows = [submittedRow()];
@@ -550,9 +498,7 @@ describe("F-CLIN-004 / 15. a stale submitted page settles safely", () => {
     const attributedAt = row().reviewed_at;
     const attributedBy = row().reviewed_by;
     revalidatePath.mockClear();
-
     const res = await markIntakeReviewedAction(fd());
-
     expect(res).toEqual({ ok: false, error: GENERIC });
     expect(row().reviewed_at).toBe(attributedAt);
     expect(row().reviewed_by).toBe(attributedBy);
@@ -560,7 +506,6 @@ describe("F-CLIN-004 / 15. a stale submitted page settles safely", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
-
 describe("F-CLIN-004 / 16. browser-supplied review fields are ignored", () => {
   it("reviewed_by / reviewed_at / status / studio_id from FormData are never used", async () => {
     state.rows = [submittedRow()];
@@ -569,10 +514,8 @@ describe("F-CLIN-004 / 16. browser-supplied review fields are ignored", () => {
     f.set("reviewed_at", "1999-01-01T00:00:00.000Z");
     f.set("status", "reviewed");
     f.set("studio_id", OTHER_STUDIO);
-
     const res = await markIntakeReviewedAction(f);
     expect(res).toEqual({ ok: true });
-
     const r = row();
     expect(r.reviewed_by).toBe(PRACTITIONER);
     expect(r.reviewed_by).not.toBe("attacker-practitioner");
@@ -581,7 +524,6 @@ describe("F-CLIN-004 / 16. browser-supplied review fields are ignored", () => {
       2020,
     );
     expect(r.studio_id).toBe(STUDIO);
-
     expect(Object.keys(state.updates[0].patch).sort()).toEqual([
       "practitioner_notes",
       "reviewed_at",
@@ -589,24 +531,20 @@ describe("F-CLIN-004 / 16. browser-supplied review fields are ignored", () => {
       "status",
     ]);
   });
-
   it("the update never writes responses or submitted_at", async () => {
     state.rows = [submittedRow()];
     const f = fd();
     f.set("responses", JSON.stringify({ has_allergies: "no" }));
     f.set("submitted_at", "1999-01-01T00:00:00.000Z");
     await markIntakeReviewedAction(f);
-
     const patch = state.updates[0].patch;
     expect(patch).not.toHaveProperty("responses");
     expect(patch).not.toHaveProperty("submitted_at");
     expect(row().submitted_at).toBe("2026-07-01T10:00:00.000Z");
   });
 });
-
 const NOTES_GENERIC =
   "Could not save these notes. Refresh and check the current intake status.";
-
 describe("F-CLIN-004 / notes action hardening", () => {
   it("saves for the exact same-client row (in_progress)", async () => {
     state.rows = [submittedRow({ status: "in_progress", submitted_at: null })];
@@ -615,7 +553,6 @@ describe("F-CLIN-004 / notes action hardening", () => {
     expect(row().practitioner_notes).toBe("looks fine");
     expect(row().status).toBe("in_progress");
   });
-
   it("saves for submitted and for reviewed rows too", async () => {
     for (const status of ["submitted", "reviewed"] as const) {
       state.rows = [submittedRow({ status })];
@@ -625,7 +562,6 @@ describe("F-CLIN-004 / notes action hardening", () => {
       expect(row().status, status).toBe(status);
     }
   });
-
   it("a wrong client fails and writes nothing", async () => {
     state.rows = [submittedRow({ client_id: OTHER_CLIENT })];
     const res = await saveIntakeNotesAction(fd());
@@ -633,52 +569,44 @@ describe("F-CLIN-004 / notes action hardening", () => {
     expect(row().practitioner_notes).toBeNull();
     expect(revalidatePath).not.toHaveBeenCalled();
   });
-
   it("a wrong studio fails and writes nothing", async () => {
     state.rows = [submittedRow({ studio_id: OTHER_STUDIO })];
     const res = await saveIntakeNotesAction(fd());
     expect(res).toEqual({ ok: false, error: NOTES_GENERIC });
     expect(row().practitioner_notes).toBeNull();
   });
-
   it("a deleted row fails and writes nothing", async () => {
     state.rows = [submittedRow({ deleted_at: "2026-07-05T00:00:00.000Z" })];
     const res = await saveIntakeNotesAction(fd());
     expect(res).toEqual({ ok: false, error: NOTES_GENERIC });
     expect(row().practitioner_notes).toBeNull();
   });
-
   it("a nonexistent row fails", async () => {
     state.rows = [];
     const res = await saveIntakeNotesAction(fd());
     expect(res).toEqual({ ok: false, error: NOTES_GENERIC });
   });
-
   it("zero returned rows is never reported as success", async () => {
     state.rows = [submittedRow({ client_id: OTHER_CLIENT })];
     const res = await saveIntakeNotesAction(fd());
     expect(res.ok).toBe(false);
     expect(state.updates[0].matched).toBe(0);
   });
-
   it("blank notes become NULL", async () => {
     state.rows = [submittedRow({ practitioner_notes: "old" })];
     await saveIntakeNotesAction(fd({ practitioner_notes: "" }));
     expect(row().practitioner_notes).toBeNull();
   });
-
   it("whitespace-only notes become NULL", async () => {
     state.rows = [submittedRow({ practitioner_notes: "old" })];
     await saveIntakeNotesAction(fd({ practitioner_notes: "   \n\t  " }));
     expect(row().practitioner_notes).toBeNull();
   });
-
   it("a non-empty value is trimmed", async () => {
     state.rows = [submittedRow()];
     await saveIntakeNotesAction(fd({ practitioner_notes: "  keep me  " }));
     expect(row().practitioner_notes).toBe("keep me");
   });
-
   it("status and every review field remain unchanged", async () => {
     state.rows = [
       submittedRow({
@@ -695,7 +623,6 @@ describe("F-CLIN-004 / notes action hardening", () => {
     expect(r.reviewed_by).toBe("prac-original");
     expect(Object.keys(state.updates[0].patch)).toEqual(["practitioner_notes"]);
   });
-
   it("browser-supplied status / review fields are ignored", async () => {
     state.rows = [submittedRow({ status: "in_progress", submitted_at: null })];
     const f = fd();
@@ -708,7 +635,6 @@ describe("F-CLIN-004 / notes action hardening", () => {
     expect(r.reviewed_by).toBeNull();
     expect(r.reviewed_at).toBeNull();
   });
-
   it("notes UPDATE errors omit raw diagnostic text from response and log", async () => {
     state.rows = [submittedRow()];
     const before = { ...row() };
@@ -718,7 +644,6 @@ describe("F-CLIN-004 / notes action hardening", () => {
     const res = await saveIntakeNotesAction(fd());
     const calls = [...spy.mock.calls];
     spy.mockRestore();
-
     expect(row()).toEqual(before);
     expect(state.updates).toEqual([]);
     expect(revalidatePath).not.toHaveBeenCalled();
@@ -726,7 +651,6 @@ describe("F-CLIN-004 / notes action hardening", () => {
     expect(JSON.parse(String(calls[0][0]))).toEqual({ event: "intake_notes_update_failed", code: "42P01", message: null, timestamp: expect.any(String) });
     for (const text of [diagnostic, "synthetic-patient", "private-notes-sentinel", "synthetic-token", "604-555-0184"])
       expect(JSON.stringify({ res, calls })).not.toContain(text);
-
     expect(res.ok).toBe(false);
     if (!res.ok) {
       expect(res.error).toBe("Could not save these notes. Please try again.");
@@ -734,7 +658,6 @@ describe("F-CLIN-004 / notes action hardening", () => {
       expect(res.error).not.toMatch(/42P01/);
     }
   });
-
   it("missing identifiers are refused before any DB call", async () => {
     const noIntake = fd();
     noIntake.delete("intake_id");
@@ -742,17 +665,14 @@ describe("F-CLIN-004 / notes action hardening", () => {
       ok: false,
       error: "Missing intake id.",
     });
-
     const noClient = fd();
     noClient.delete("client_id");
     expect(await saveIntakeNotesAction(noClient)).toEqual({
       ok: false,
       error: "Missing client id.",
     });
-
     expect(createClientSpy).not.toHaveBeenCalled();
   });
-
   it("an inactive practitioner cannot save notes", async () => {
     getCurrentPractitionerWithStudio.mockResolvedValue({
       practitioner: { id: PRACTITIONER, active: false },
@@ -766,7 +686,6 @@ describe("F-CLIN-004 / notes action hardening", () => {
     expect(createClientSpy).not.toHaveBeenCalled();
   });
 });
-
 describe("0246 review transition respects saved questionnaire authority", () => {
   const altered = structuredClone(ISSUED_QUESTIONNAIRE);
   altered.catalogue.steps[0].questions[0].label = "PRIVATE altered issue wording";
@@ -779,7 +698,6 @@ describe("0246 review transition respects saved questionnaire authority", () => 
     ["altered issue-time label", altered],
     ["forged digest", { ...ISSUED_QUESTIONNAIRE, content_digest: "PRIVATE forged digest" }],
   ];
-
   it.each(invalid)("holds the reviewed transition for %s before any update", async (_name, snapshot) => {
     state.rows = [submittedRow({ questionnaire_snapshot: snapshot })];
     const before = structuredClone(state.rows);
@@ -793,7 +711,6 @@ describe("0246 review transition respects saved questionnaire authority", () => 
     expect(state.updates).toEqual([]);
     expect(revalidatePath).not.toHaveBeenCalled();
   });
-
   it.each([
     ["approved issue-time document", structuredClone(ISSUED_QUESTIONNAIRE)],
     ["explicit NULL legacy", null],
@@ -807,7 +724,6 @@ describe("0246 review transition respects saved questionnaire authority", () => 
     expect(state.updates[0].matched).toBe(1);
     expect(revalidatePath).toHaveBeenCalledWith(`/clients/${CLIENT}/intake`);
   });
-
   it("an unreadable catalogue is not treated as NULL legacy and writes nothing", async () => {
     state.rows = [submittedRow({ questionnaire_snapshot: structuredClone(ISSUED_QUESTIONNAIRE) })];
     state.readFailure = { code: "XX000", message: "PRIVATE catalogue read failed" };
@@ -820,7 +736,6 @@ describe("0246 review transition respects saved questionnaire authority", () => 
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
-
 describe("0246 pre-read cannot replace the atomic review UPDATE guards", () => {
   it.each([
     ["client changes", { client_id: OTHER_CLIENT }],

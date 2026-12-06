@@ -1,28 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import { captureConsole, expectMinimumNecessary } from "../sms/helpers/log-capture";
-
 const PHONE = "+1 555 010 0199";
 const EMAIL = "leak.probe@example.test";
 const HOSTILE = `Invalid \`to\` field: ${EMAIL} / ${PHONE} https://provider.example.test/r/${EMAIL}`;
-
 type SendReply = { data: { id?: string } | null; error: { statusCode?: number; name?: string; message?: string } | null } | undefined;
 const transport = vi.hoisted(() => ({ send: (async () => undefined) as (payload: unknown) => Promise<unknown> }));
-
 vi.mock("@/lib/email/client", () => ({
   FROM_ADDRESS: "Hone <noreply@hone.test>",
   getResendTransport: () => ({ emails: { send: (payload: unknown) => transport.send(payload) } }),
 }));
-
 import * as sendModule from "@/lib/email/send-appointment";
 import { logEmailFailure, sendEmailSafely } from "@/lib/email/send-appointment";
-
 const BASE = { subject: "s", html: "<p>h</p>", text: "t" };
-
 function reply(r: SendReply) {
   transport.send = async () => r;
 }
-
 function expectClean(value: unknown) {
   const text = JSON.stringify(value);
   expect(text).not.toContain(EMAIL);
@@ -30,14 +22,12 @@ function expectClean(value: unknown) {
   expect(text.replace(/\D/g, "")).not.toContain("5550100199");
   expect(text).not.toMatch(/https?:\/\//);
 }
-
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
 const CASES: ReadonlyArray<readonly [string, () => void, string, boolean, string]> = [
   ["a provider refusal (422 validation_error) quoting the recipient", () => reply({ data: null, error: { statusCode: 422, name: "validation_error", message: HOSTILE } }), "provider_rejected", false, EMAIL],
   ["a provider outage (503) quoting the recipient", () => reply({ data: null, error: { statusCode: 503, name: "internal_server_error", message: HOSTILE } }), "provider_unavailable", true, EMAIL],
@@ -47,7 +37,6 @@ const CASES: ReadonlyArray<readonly [string, () => void, string, boolean, string
   ["an empty provider reply", () => reply(undefined), "unknown", true, EMAIL],
   ["a phone number typed into the email field (no '@')", () => reply({ data: { id: "never" }, error: null }), "invalid_recipient", false, PHONE],
 ];
-
 describe("MSG-LOG-RAW-ERROR: sendEmailSafely never returns the destination or the provider's text", () => {
   it.each(CASES)("%s", async (_name, arrange, category, retryable, to) => {
     arrange();
@@ -55,7 +44,6 @@ describe("MSG-LOG-RAW-ERROR: sendEmailSafely never returns the destination or th
     expect(result).toEqual({ ok: false, error: category, retryable });
     expectClean(result);
   });
-
   it("every category is in the closed set", async () => {
     const closed: readonly string[] = sendModule.EMAIL_SEND_FAILURES;
     expect([...closed].sort()).toEqual(
@@ -66,7 +54,6 @@ describe("MSG-LOG-RAW-ERROR: sendEmailSafely never returns the destination or th
       expect(closed).toContain(category);
     }
   });
-
   it("an empty recipient is no_recipient, without calling the provider", async () => {
     const send = vi.fn(async () => ({ data: { id: "x" }, error: null }));
     transport.send = send;
@@ -74,7 +61,6 @@ describe("MSG-LOG-RAW-ERROR: sendEmailSafely never returns the destination or th
     expect(send).not.toHaveBeenCalled();
   });
 });
-
 describe("MSG-LOG-RAW-ERROR: no log line carries them, including the caller's", () => {
   it.each(CASES)("%s", async (_name, arrange, _category, _retryable, to) => {
     vi.restoreAllMocks();

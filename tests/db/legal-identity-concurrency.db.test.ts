@@ -1,18 +1,14 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
-
 afterAll(closePool);
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Parts = { given: string | null; middle: string | null; family: string | null };
-
 const seedRow = (s: SeededStudio, p: Parts) =>
   adminQuery(
     `insert into public.client_legal_identities (client_id, studio_id, legal_given_name, legal_middle_name, legal_family_name, source)
      values ($1,$2,$3,$4,$5,'staff_entry')`,
     [s.clientId, s.studioId, p.given, p.middle, p.family],
   );
-
 const conditionalUpdate = (s: SeededStudio, next: Parts, baseline: Parts, updatedBy: string | null = null) =>
   asUser(s.userId, async (q) =>
     (
@@ -28,7 +24,6 @@ const conditionalUpdate = (s: SeededStudio, next: Parts, baseline: Parts, update
       )
     ).rows.length,
   );
-
 const insertRow = (s: SeededStudio, p: Parts) =>
   asUser(s.userId, async (q) => {
     await q(
@@ -38,14 +33,11 @@ const insertRow = (s: SeededStudio, p: Parts) =>
     );
     return "inserted";
   }).catch((e: { code?: string }) => e.code ?? "error");
-
 const stored = async (clientId: string) =>
   (await adminQuery(`select legal_given_name g, legal_middle_name m, legal_family_name f, revision from public.client_legal_identities where client_id = $1`, [clientId])).rows;
 const auditCount = async (clientId: string) =>
   Number((await adminQuery(`select count(*)::int n from public.client_identity_audit where client_id = $1 and concept = 'legal_name'`, [clientId])).rows[0].n);
-
 const BASE: Parts = { given: "Given", middle: null, family: "Family" };
-
 describe("legal identity save: concurrency", () => {
   it("applies from an unchanged baseline with the real practitioner as updated_by: revision and audit move once, the audit actor is that practitioner", async () => {
     const s = await seedStudio("legal-ok");
@@ -59,7 +51,6 @@ describe("legal identity save: concurrency", () => {
     const actor = (await adminQuery(`select changed_by from public.client_identity_audit where client_id = $1 and concept = 'legal_name' order by revision desc limit 1`, [s.clientId])).rows[0].changed_by;
     expect(actor, "the audit actor is the signed-in practitioner").toBe(s.practitionerId);
   });
-
   it("deterministic: a save that waits on a concurrent committed change re-checks, changes nothing and writes no audit row", async () => {
     const s = await seedStudio("legal-wait");
     await seedRow(s, BASE);
@@ -105,7 +96,6 @@ describe("legal identity save: concurrency", () => {
     expect((await stored(s.clientId))[0]).toMatchObject({ g: "Given", f: "Changed", revision: 2 });
     expect(auditAfterA, "only the committed change is audited; the refused save added nothing").toBe(audit0 + 1);
   });
-
   it("randomised: two saves from the SAME baseline at once: exactly one applies, never both", async () => {
     for (let i = 0; i < 12; i += 1) {
       const s = await seedStudio(`legal-pair-${i}`);
@@ -122,7 +112,6 @@ describe("legal identity save: concurrency", () => {
       expect(await auditCount(s.clientId), `round ${i}`).toBe(audit0 + 1);
     }
   });
-
   it("insert against insert: exactly one row is created, the other gets 23505 and writes nothing", async () => {
     const control = await seedStudio("legal-ins-control");
     await seedRow(control, BASE);
@@ -140,7 +129,6 @@ describe("legal identity save: concurrency", () => {
       expect(await auditCount(s.clientId), `round ${i}: audit of the winner only`).toBe(oneInsertAudit);
     }
   });
-
   it("deterministic insert: an insert that waits on an uncommitted insert is refused with 23505 once it commits", async () => {
     const s = await seedStudio("legal-ins-wait");
     let bPid: number | null = null;
@@ -186,7 +174,6 @@ describe("legal identity save: concurrency", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].g).toBe("First");
   });
-
   it("a refused (stale) save writes nothing: values, revision and audit are exactly as before", async () => {
     const s = await seedStudio("legal-refused");
     await seedRow(s, BASE);
@@ -195,7 +182,6 @@ describe("legal identity save: concurrency", () => {
     expect(await conditionalUpdate(s, { given: "Mine", middle: "M", family: "Mine" }, BASE)).toBe(0);
     expect({ rows: await stored(s.clientId), audit: await auditCount(s.clientId) }).toEqual(before);
   });
-
   it("an insert refused because a row already exists writes nothing and adds no audit row", async () => {
     const s = await seedStudio("legal-ins-refused");
     await seedRow(s, BASE);
@@ -203,7 +189,6 @@ describe("legal identity save: concurrency", () => {
     expect(await insertRow(s, { given: "Mine", middle: null, family: "Mine" })).toBe("23505");
     expect({ rows: await stored(s.clientId), audit: await auditCount(s.clientId) }).toEqual(before);
   });
-
   it("KNOWN LIMIT: the compare is by value, so A -> B -> A before the save is not detected", async () => {
     const s = await seedStudio("legal-aba");
     await seedRow(s, BASE);

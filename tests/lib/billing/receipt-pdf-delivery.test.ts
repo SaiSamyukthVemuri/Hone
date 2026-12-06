@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractPdfText } from "./helpers/pdf-text";
-
 type Stmt = {
   key: string;
   table: string;
@@ -8,7 +7,6 @@ type Stmt = {
   payload?: Record<string, unknown>;
   filters: Array<[string, unknown]>;
 };
-
 const h = vi.hoisted(() => ({
   livemode: true,
   responses: {} as Record<string, { data: unknown; error: unknown }>,
@@ -23,24 +21,20 @@ const h = vi.hoisted(() => ({
   sends: [] as Array<Record<string, unknown>>,
   sendResult: { ok: true } as Record<string, unknown>,
 }));
-
 vi.mock("@/lib/stripe/server", () => ({
   inferStripeLivemode: () => h.livemode,
 }));
-
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: async (a: Record<string, unknown>) => {
     h.alerts.push(a);
   },
 }));
-
 vi.mock("@/lib/email/send-appointment", () => ({
   sendEmailSafely: async (opts: Record<string, unknown>) => {
     h.sends.push(opts);
     return h.sendResult;
   },
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -102,13 +96,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 import { sendPaymentChargeReceipt } from "@/lib/billing/payment-receipt";
-
 const ATTEMPT = "att-1";
 const STUDIO = "studio-1";
 const CLIENT = "client-1";
-
 function succeededAttempt(receiptStatus: string | null) {
   return {
     id: ATTEMPT,
@@ -128,7 +119,6 @@ function succeededAttempt(receiptStatus: string | null) {
     receipt_email_to: null,
   };
 }
-
 function baseline(receiptStatus: string | null = null) {
   h.livemode = true;
   h.stmts = [];
@@ -147,17 +137,14 @@ function baseline(receiptStatus: string | null = null) {
     "payment_charge_attempts:update:failed": { data: [{ id: ATTEMPT }], error: null },
   };
 }
-
 type Sent = {
   subject: string;
   html: string;
   text: string;
   attachments?: Array<{ filename: string; content: Buffer }>;
 };
-
 beforeEach(() => baseline());
 afterEach(() => vi.restoreAllMocks());
-
 describe("a successful receipt is ONE email carrying ONE PDF", () => {
   it("sends exactly one email with exactly one attachment", async () => {
     const res = await sendPaymentChargeReceipt({
@@ -168,7 +155,6 @@ describe("a successful receipt is ONE email carrying ONE PDF", () => {
     const sent = h.sends[0] as unknown as Sent;
     expect(sent.attachments).toHaveLength(1);
   });
-
   it("the attachment is a real PDF, named deterministically", async () => {
     await sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p" });
     const att = (h.sends[0] as unknown as Sent).attachments![0]!;
@@ -177,12 +163,10 @@ describe("a successful receipt is ONE email carrying ONE PDF", () => {
     expect(att.content.subarray(0, 5).toString()).toBe("%PDF-");
     expect(att.content.toString("latin1")).toContain("%%EOF");
   });
-
   it("THE ATTACHED BYTES agree with the email body they arrive with", async () => {
     await sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p" });
     const sent = h.sends[0] as unknown as Sent;
     const pdfText = await extractPdfText(sent.attachments![0]!.content);
-
     const amount = /\$\d+\.\d\d CAD/.exec(sent.text)?.[0];
     const date = /\d{4}-\d\d-\d\d \d\d:\d\d UTC/.exec(sent.text)?.[0];
     expect(amount).toBe("$60.00 CAD");
@@ -193,7 +177,6 @@ describe("a successful receipt is ONE email carrying ONE PDF", () => {
     expect(pdfText).toContain("not the treatment provider or merchant of record");
     expect(pdfText).not.toContain("pi_live_1");
   });
-
   it("the row is still marked sent — payment truth is untouched", async () => {
     await sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p" });
     const keys = h.stmts.map((s) => s.key);
@@ -201,7 +184,6 @@ describe("a successful receipt is ONE email carrying ONE PDF", () => {
     expect(keys).toContain("payment_charge_attempts:update:sent");
   });
 });
-
 describe("a PDF failure sends NOTHING, and never strands the row", () => {
   it("submits no partial email, releases the claim, and says try again", async () => {
     vi.doMock("@/lib/billing/receipt-pdf", () => ({
@@ -212,17 +194,13 @@ describe("a PDF failure sends NOTHING, and never strands the row", () => {
     }));
     vi.resetModules();
     const { sendPaymentChargeReceipt: fresh } = await import("@/lib/billing/payment-receipt");
-
     const res = await fresh({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p" });
-
     expect(h.sends).toHaveLength(0);
     expect(res).toMatchObject({ ok: false, reason: "receipt_pdf_unavailable" });
-
     const keys = h.stmts.map((s) => s.key);
     expect(keys).toContain("payment_charge_attempts:update:sending");
     expect(keys).toContain("payment_charge_attempts:update:null");
     expect(keys).not.toContain("payment_charge_attempts:update:sent");
-
     expect(h.alerts).toHaveLength(1);
     expect(h.alerts[0]).toMatchObject({
       severity: "warning",
@@ -230,7 +208,6 @@ describe("a PDF failure sends NOTHING, and never strands the row", () => {
     });
     vi.doUnmock("@/lib/billing/receipt-pdf");
   });
-
   it("if the release ALSO fails, it escalates and still sends nothing", async () => {
     baseline();
     h.responses["payment_charge_attempts:update:null"] = {
@@ -245,9 +222,7 @@ describe("a PDF failure sends NOTHING, and never strands the row", () => {
     }));
     vi.resetModules();
     const { sendPaymentChargeReceipt: fresh } = await import("@/lib/billing/payment-receipt");
-
     const res = await fresh({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p" });
-
     expect(h.sends).toHaveLength(0);
     expect(res).toMatchObject({ ok: false, reason: "send_failed_state_not_recorded" });
     const alert = h.alerts.at(-1) as Record<string, unknown>;
@@ -255,7 +230,6 @@ describe("a PDF failure sends NOTHING, and never strands the row", () => {
     expect(String(alert.message)).toContain("No client email went out");
     vi.doUnmock("@/lib/billing/receipt-pdf");
   });
-
   it("ANTI-VACUITY: with the real renderer the same fixture DOES send", async () => {
     baseline();
     vi.resetModules();
@@ -265,7 +239,6 @@ describe("a PDF failure sends NOTHING, and never strands the row", () => {
     expect(h.sends).toHaveLength(1);
   });
 });
-
 describe("the automatic/manual claim protection is unchanged", () => {
   it("a row already sent is refused before any PDF work", async () => {
     baseline();
@@ -278,7 +251,6 @@ describe("the automatic/manual claim protection is unchanged", () => {
     expect(res).toMatchObject({ ok: false, reason: "already_sent" });
     expect(h.sends).toHaveLength(0);
   });
-
   it("a send already in flight is refused before any PDF work", async () => {
     baseline();
     h.responses["payment_charge_attempts:update:sending"] = { data: [], error: null };
@@ -291,7 +263,6 @@ describe("the automatic/manual claim protection is unchanged", () => {
     expect(h.sends).toHaveLength(0);
   });
 });
-
 describe("an unsupported name fails preparation — zero emails, honest advice", () => {
   it("a name outside font coverage sends NOTHING and releases the claim", async () => {
     baseline();
@@ -302,18 +273,14 @@ describe("an unsupported name fails preparation — zero emails, honest advice",
     const res = await sendPaymentChargeReceipt({
       attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p",
     });
-
     expect(h.sends).toHaveLength(0);
     expect(res).toMatchObject({ ok: false, reason: "receipt_pdf_unavailable" });
-
     const keys = h.stmts.map((s) => s.key);
     expect(keys).toContain("payment_charge_attempts:update:null");
     expect(keys).not.toContain("payment_charge_attempts:update:sent");
-
     expect(String((res as { message: string }).message)).not.toContain("Try sending the receipt again");
     expect(String((res as { message: string }).message)).toContain("cannot render");
   });
-
   it("a TRANSIENT failure still says try again — the two are told apart", async () => {
     baseline();
     vi.doMock("@/lib/billing/receipt-pdf", () => ({
@@ -328,7 +295,6 @@ describe("an unsupported name fails preparation — zero emails, honest advice",
     expect(String((res as { message: string }).message)).toContain("Try sending the receipt again");
     vi.doUnmock("@/lib/billing/receipt-pdf");
   });
-
   it("a SUPPORTED non-Latin name sends normally, with the name intact", async () => {
     baseline();
     h.responses["studios:select"] = {
@@ -349,7 +315,6 @@ describe("an unsupported name fails preparation — zero emails, honest advice",
     expect(text).toContain("Ωμέγα Φυσιοθεραπεία");
     expect(text).toContain("Дарья Ковалёва");
   });
-
   it("the attachment stays small enough for any mail provider", async () => {
     baseline();
     await sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p" });
@@ -357,7 +322,6 @@ describe("an unsupported name fails preparation — zero emails, honest advice",
     expect(att.content.byteLength).toBeLessThan(200_000);
   });
 });
-
 describe("recorded USD reaches the receipt sender's email and attached PDF", () => {
   it.each([false, true])("uses the attempt currency in both outputs (live=%s)", async (livemode) => {
     h.livemode = livemode;

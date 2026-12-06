@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({
   rollout: true,
   rpc: vi.fn(),
@@ -38,9 +37,7 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 const A = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions");
-
 const base = { clientId: "c1", sessionId: "s1", areas: [{ area: "Upper lip", laterality: "midline" }] };
 const create = (o: Record<string, unknown>, readings: Record<string, unknown> = {}) =>
   A.createTreatmentAreaWithEntryAction({ ...base, mode: "thermo", ...o, readings } as never);
@@ -53,7 +50,6 @@ beforeEach(() => {
   h.stored.entry = null;
   h.stored.entries = undefined;
 });
-
 const BAD: Array<[string, Record<string, unknown>, Record<string, unknown>, string]> = [
   ["negative energy level", { energyLevel: -1 }, {}, "Energy level must be 0 or more"],
   ["minutes over 1440", { minutesPerformed: 1441 }, {}, "Minutes must be between 0 and 1440"],

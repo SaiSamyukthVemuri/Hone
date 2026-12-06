@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
-
 function read(rel: string): string {
   const full = path.join(ROOT, rel);
   return existsSync(full) ? readFileSync(full, "utf8") : "";
@@ -13,12 +11,10 @@ function code(rel: string): string {
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
-
 const ACTIONS = "app/(app)/calendar/move-appointment-actions.ts";
 const NOTIFY = "lib/email/notify-appointment-moved.ts";
 const DIALOG = "app/(app)/calendar/MoveAppointmentDialog.tsx";
 const BUTTON = "app/(app)/calendar/MoveAppointmentButton.tsx";
-
 describe("move actions: atomic same-record move via the one RPC", () => {
   const c = code(ACTIONS);
   it("routes the move through move_or_reassign_appointment and nothing else", () => {
@@ -31,7 +27,6 @@ describe("move actions: atomic same-record move via the one RPC", () => {
     expect(c).not.toMatch(/\.update\(\s*{/);
   });
 });
-
 describe("move actions: server-resolved tenant, never browser-supplied", () => {
   const c = code(ACTIONS);
   it("resolves studio + practitioner via getCurrentPractitionerWithStudio", () => {
@@ -45,7 +40,6 @@ describe("move actions: server-resolved tenant, never browser-supplied", () => {
     expect(c).toMatch(/p_studio_id:\s*studio\.id/);
   });
 });
-
 describe("move actions: closed outcome mapping, no raw error leak", () => {
   const c = code(ACTIONS);
   it("maps a 23P01 exclusion violation to safe conflict copy", () => {
@@ -74,7 +68,6 @@ describe("move actions: closed outcome mapping, no raw error leak", () => {
     expect(c).not.toMatch(/String\(\s*error\s*\)/);
   });
 });
-
 describe("move actions: origin-before-mutation, notify-after-commit ordering", () => {
   const c = code(ACTIONS);
   const idxOrigin = c.indexOf("getRequiredAppOrigin(");
@@ -96,7 +89,6 @@ describe("move actions: origin-before-mutation, notify-after-commit ordering", (
     expect(c).toMatch(/revalidatePath\(`\/clients\/\$\{appt\.client_id\}`\)/);
   });
 });
-
 describe("move notification: best-effort, PHI-free, no confirmation-claim reuse", () => {
   const c = code(NOTIFY);
   it("is fail-open (wrapped in try/catch, returns degraded on failure)", () => {
@@ -117,7 +109,6 @@ describe("move notification: best-effort, PHI-free, no confirmation-claim reuse"
     expect(safe).not.toMatch(/clientName|\bemail:|\.email\b/);
   });
 });
-
 describe("move UI: client boundary holds no service-role / admin / server-only code", () => {
   for (const rel of [DIALOG, BUTTON]) {
     it(`${path.basename(rel)} is a client component with no admin/service-role import`, () => {
@@ -133,7 +124,6 @@ describe("move UI: client boundary holds no service-role / admin / server-only c
     expect(raw).toMatch(/moveAppointmentAction/);
   });
 });
-
 describe("move feature: no Google Calendar / Stripe entanglement", () => {
   it("neither the action nor the notification touches Google sync or Stripe state", () => {
     for (const rel of [ACTIONS, NOTIFY]) {
@@ -143,7 +133,6 @@ describe("move feature: no Google Calendar / Stripe entanglement", () => {
     }
   });
 });
-
 describe("move: closed mode contract + owner-only custom time", () => {
   const c = code(ACTIONS);
   it("mode is a CLOSED set (available_slot | custom_time) and an unknown mode is rejected", () => {
@@ -181,7 +170,6 @@ describe("move: closed mode contract + owner-only custom time", () => {
     expect(dialog).toMatch(/ackOverride/);
   });
 });
-
 describe("move follow-up leaves the PR #433 cancellation-email actor work intact", () => {
   it("cancellation-email actor code is still present", () => {
     const tpl = read("lib/email/templates/appointment.ts");
@@ -193,7 +181,6 @@ describe("move follow-up leaves the PR #433 cancellation-email actor work intact
     expect(existsSync(path.join(ROOT, "tests/lib/email/cancellation-actor.test.ts"))).toBe(true);
   });
 });
-
 describe("move dialog: footer stays painted + submit locks synchronously", () => {
   const raw = read(DIALOG);
   it("the action footer is NOT position:sticky (flex-shell, not sticky-in-overflow)", () => {
@@ -216,7 +203,6 @@ describe("move dialog: footer stays painted + submit locks synchronously", () =>
     expect(raw).toMatch(/aria-busy=\{submitting\}/);
   });
 });
-
 describe("move dialog: the disabled Move button explains itself", () => {
   const raw = read(DIALOG);
   const gate = read("app/(app)/calendar/move-confirm-state.ts");
@@ -243,18 +229,15 @@ describe("move dialog: the disabled Move button explains itself", () => {
     expect(gate).toMatch(/if \(!timeChanged && !isReassign\) return blocked\(MOVE_REASON\.noChange\)/);
   });
 });
-
 describe("move dialog: instants are compared as instants, in one place", () => {
   const raw = read(DIALOG);
   const gate = read("app/(app)/calendar/move-confirm-state.ts");
-
   it("the dialog compares no timestamps of its own", () => {
     expect(raw).not.toMatch(/selected\.start !== appointment\.startsAt/);
     expect(raw).not.toMatch(/const timeChanged =/);
     expect(raw).toMatch(/currentStartsAt: appointment\.startsAt/);
     expect(raw).toMatch(/proposedStartsAt,/);
   });
-
   it("the gate parses both sides exactly once, and fails closed", () => {
     expect(gate).toMatch(/export function isDifferentInstant/);
     expect(gate).toMatch(/const c = new Date\(current\)\.getTime\(\)/);
@@ -263,7 +246,6 @@ describe("move dialog: instants are compared as instants, in one place", () => {
     expect(gate).toMatch(/const timeChanged = isDifferentInstant\(currentStartsAt, proposedStartsAt\)/);
     expect((gate.match(/isDifferentInstant\(/g) ?? []).length).toBe(2);
   });
-
   it("never normalises the TEXT instead of parsing it", () => {
     for (const forbidden of [/\.replace\(\/Z\//, /endsWith\("Z"\)/, /"\+00:00"/, /slice\(0, *19\)/]) {
       expect(gate).not.toMatch(forbidden);

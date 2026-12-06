@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 type Stmt = {
   isReread?: boolean;
   key: string;
@@ -8,7 +7,6 @@ type Stmt = {
   payload?: Record<string, unknown>;
   filters: Array<[string, unknown]>;
 };
-
 const h = vi.hoisted(() => ({
   livemode: true,
   responses: {} as Record<string, { data: unknown; error: unknown }>,
@@ -23,24 +21,20 @@ const h = vi.hoisted(() => ({
   sends: [] as Array<Record<string, unknown>>,
   sendResult: { ok: true } as Record<string, unknown>,
 }));
-
 vi.mock("@/lib/stripe/server", () => ({
   inferStripeLivemode: () => h.livemode,
 }));
-
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: async (a: Record<string, unknown>) => {
     h.alerts.push(a);
   },
 }));
-
 vi.mock("@/lib/email/send-appointment", () => ({
   sendEmailSafely: async (opts: Record<string, unknown>) => {
     h.sends.push(opts);
     return h.sendResult;
   },
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -92,13 +86,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 import { sendPaymentChargeReceipt } from "@/lib/billing/payment-receipt";
-
 const ATTEMPT = "att-1";
 const STUDIO = "studio-1";
 const CLIENT = "client-1";
-
 function succeededAttempt(receiptStatus: string | null) {
   return {
     id: ATTEMPT,
@@ -118,7 +109,6 @@ function succeededAttempt(receiptStatus: string | null) {
     receipt_email_to: null,
   };
 }
-
 function baseline(receiptStatus: string | null = null) {
   h.livemode = true;
   h.stmts = [];
@@ -137,10 +127,8 @@ function baseline(receiptStatus: string | null = null) {
     "payment_charge_attempts:update:failed": { data: [{ id: ATTEMPT }], error: null },
   };
 }
-
 const run = () =>
   sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p-1" });
-
 const runAutomatic = () =>
   sendPaymentChargeReceipt({
     attemptId: ATTEMPT,
@@ -148,14 +136,11 @@ const runAutomatic = () =>
     practitionerId: "p-1",
     claimPolicy: "automatic",
   });
-
 const keys = () => h.stmts.map((s) => s.key);
 const settlementWrites = () =>
   h.stmts.filter((s) => s.op === "update" && s.key !== "payment_charge_attempts:update:sending");
-
 beforeEach(() => baseline());
 afterEach(() => vi.clearAllMocks());
-
 describe("claim boundary", () => {
   it("C1 claim write failure -> database_error, no email attempted", async () => {
     h.responses["payment_charge_attempts:update:sending"] = {
@@ -167,14 +152,12 @@ describe("claim boundary", () => {
     expect(r).toMatchObject({ reason: "database_error" });
     expect(h.sends).toHaveLength(0);
   });
-
   it("C2 already 'sent' is refused before any send", async () => {
     baseline("sent");
     const r = await run();
     expect(r).toMatchObject({ ok: false, reason: "already_sent" });
     expect(h.sends).toHaveLength(0);
   });
-
   it("C3 in-flight 'sending' is refused before any send (concurrency protection)", async () => {
     baseline("sending");
     const r = await run();
@@ -182,14 +165,12 @@ describe("claim boundary", () => {
     expect(h.sends).toHaveLength(0);
     expect(settlementWrites()).toHaveLength(0);
   });
-
   it("C4 deployment mode mismatch is denied before any send", async () => {
     h.livemode = false;
     const r = await run();
     expect(r).toMatchObject({ ok: false, reason: "not_authorized" });
     expect(h.sends).toHaveLength(0);
   });
-
   it("C5 the claim stays studio-scoped and status-gated", async () => {
     await run();
     const claim = h.stmts.find((s) => s.key === "payment_charge_attempts:update:sending");
@@ -200,7 +181,6 @@ describe("claim boundary", () => {
     expect(cols).toContain("status");
   });
 });
-
 describe("the DB-level second layer the mock does not evaluate", () => {
   it("C6 the claim only admits receipt_status null or failed", async () => {
     await run();
@@ -211,14 +191,12 @@ describe("the DB-level second layer the mock does not evaluate", () => {
     expect(String(or?.[1])).toContain("receipt_status.eq.failed");
   });
 });
-
 describe("provider SUCCESS", () => {
   it("P1 send ok + sent-write ok -> sent", async () => {
     const r = await run();
     expect(r).toMatchObject({ ok: true, status: "sent" });
     expect(h.sends).toHaveLength(1);
   });
-
   it("P2 send ok + sent-write FAILURE -> distinct sent_but_record_update_failed", async () => {
     h.responses["payment_charge_attempts:update:sent"] = {
       data: null,
@@ -231,7 +209,6 @@ describe("provider SUCCESS", () => {
     expect(h.alerts.some((a) => a.severity === "critical")).toBe(true);
     if (!r.ok) expect(r.message).not.toMatch(/try again/i);
   });
-
   it("P3 ambiguous success does NOT resend: the row stays 'sending' and a second call refuses", async () => {
     h.responses["payment_charge_attempts:update:sent"] = {
       data: null,
@@ -240,19 +217,16 @@ describe("provider SUCCESS", () => {
     const first = await run();
     expect(first).toMatchObject({ reason: "sent_but_record_update_failed" });
     expect(h.sends).toHaveLength(1);
-
     baseline("sending");
     const second = await run();
     expect(second).toMatchObject({ ok: false, reason: "in_flight" });
     expect(h.sends).toHaveLength(0);
   });
 });
-
 describe("provider RETRYABLE failure — delivery UNKNOWN, claim HELD", () => {
   beforeEach(() => {
     h.sendResult = { ok: false, retryable: true, error: "Resend timeout after 10000ms" };
   });
-
   it("R1 the claim is HELD: no release write is attempted at all", async () => {
     const r = await run();
     expect(r).toMatchObject({
@@ -264,14 +238,12 @@ describe("provider RETRYABLE failure — delivery UNKNOWN, claim HELD", () => {
       "an ambiguous delivery must not write receipt_status back to null",
     ).not.toContain("payment_charge_attempts:update:null");
   });
-
   it("R2 it never reports a plain retryable outcome", async () => {
     const r = await run();
     expect(r).not.toMatchObject({ reason: "send_failed_retryable" });
     expect(r).not.toMatchObject({ reason: "send_failed_state_not_recorded" });
     if (!r.ok) expect(r.message).not.toMatch(/try again in a moment/i);
   });
-
   it("R2b the message must NOT claim the receipt did not send", async () => {
     const r = await run();
     expect(r.ok).toBe(false);
@@ -281,7 +253,6 @@ describe("provider RETRYABLE failure — delivery UNKNOWN, claim HELD", () => {
     expect(r.message).toMatch(/could not confirm|unknown|may already/i);
     expect(r.message).toMatch(/provider/i);
   });
-
   it("R2c the alert records the held claim and unknown delivery, at CRITICAL", async () => {
     await run();
     const alert = h.alerts.find(
@@ -293,7 +264,6 @@ describe("provider RETRYABLE failure — delivery UNKNOWN, claim HELD", () => {
     expect(d?.delivery_unknown).toBe(true);
     expect(d?.claim_released).toBe(false);
   });
-
   it("R3 the alert tells the operator to reconcile BEFORE clearing or resending", async () => {
     await run();
     const alert = h.alerts.find(
@@ -302,12 +272,10 @@ describe("provider RETRYABLE failure — delivery UNKNOWN, claim HELD", () => {
     expect(String(alert?.message)).toMatch(/RECONCILE WITH THE EMAIL PROVIDER/i);
     expect(String(alert?.message)).toMatch(/before clearing/i);
   });
-
   it("R4 exactly one email left Hone", async () => {
     await run();
     expect(h.sends).toHaveLength(1);
   });
-
   it("R5 a second automatic caller cannot claim the held row", async () => {
     await run();
     expect(keys()).not.toContain("payment_charge_attempts:update:null");
@@ -315,18 +283,15 @@ describe("provider RETRYABLE failure — delivery UNKNOWN, claim HELD", () => {
     expect(claimWrites.length).toBeLessThanOrEqual(1);
   });
 });
-
 describe("provider TERMINAL failure", () => {
   beforeEach(() => {
     h.sendResult = { ok: false, retryable: false, error: "Invalid recipient" };
   });
-
   it("T1 failed-write ok -> send_failed_terminal, row parked as failed", async () => {
     const r = await run();
     expect(r).toMatchObject({ ok: false, reason: "send_failed_terminal" });
     expect(keys()).toContain("payment_charge_attempts:update:failed");
   });
-
   it("T2 failed-write FAILURE -> send_failed_state_not_recorded, not terminal", async () => {
     h.responses["payment_charge_attempts:update:failed"] = {
       data: null,
@@ -337,7 +302,6 @@ describe("provider TERMINAL failure", () => {
     expect(r).not.toMatchObject({ reason: "send_failed_terminal" });
     expect(r).not.toMatchObject({ reason: "send_ambiguous_state_not_recorded" });
   });
-
   it("T2b the terminal alert records delivery as not_delivered", async () => {
     h.responses["payment_charge_attempts:update:failed"] = {
       data: null,
@@ -351,7 +315,6 @@ describe("provider TERMINAL failure", () => {
       "not_delivered",
     );
   });
-
   it("T3 a failed terminal write raises the persistence failure to the operator", async () => {
     h.responses["payment_charge_attempts:update:failed"] = {
       data: null,
@@ -364,7 +327,6 @@ describe("provider TERMINAL failure", () => {
     expect(alert).toBeTruthy();
     expect(alert?.severity).toBe("critical");
   });
-
   it("T4 a failed terminal write sends no second email", async () => {
     h.responses["payment_charge_attempts:update:failed"] = {
       data: null,
@@ -374,7 +336,6 @@ describe("provider TERMINAL failure", () => {
     expect(h.sends).toHaveLength(1);
   });
 });
-
 describe("the two persistence-failure families stay distinct", () => {
   it("D1 provider-success/DB-failure and provider-failure/DB-failure are different outcomes", async () => {
     h.responses["payment_charge_attempts:update:sent"] = {
@@ -382,7 +343,6 @@ describe("the two persistence-failure families stay distinct", () => {
       error: { code: "08006", message: "x" },
     };
     const success = await run();
-
     baseline();
     h.sendResult = { ok: false, retryable: true, error: "timeout" };
     h.responses["payment_charge_attempts:update:null"] = {
@@ -390,14 +350,12 @@ describe("the two persistence-failure families stay distinct", () => {
       error: { code: "08006", message: "x" },
     };
     const failure = await run();
-
     expect(success).toMatchObject({ reason: "sent_but_record_update_failed" });
     expect(failure).toMatchObject({ reason: "send_ambiguous_state_not_recorded" });
     expect((success as { reason: string }).reason).not.toBe(
       (failure as { reason: string }).reason,
     );
   });
-
   it("D3 ambiguous and definitive settlement failures are different outcomes", async () => {
     h.sendResult = { ok: false, retryable: true, error: "Resend timeout" };
     h.responses["payment_charge_attempts:update:null"] = {
@@ -405,7 +363,6 @@ describe("the two persistence-failure families stay distinct", () => {
       error: { code: "08006", message: "x" },
     };
     const ambiguous = await run();
-
     baseline();
     h.sendResult = { ok: false, retryable: false, error: "Invalid recipient" };
     h.responses["payment_charge_attempts:update:failed"] = {
@@ -413,7 +370,6 @@ describe("the two persistence-failure families stay distinct", () => {
       error: { code: "08006", message: "x" },
     };
     const definitive = await run();
-
     expect((ambiguous as { reason: string }).reason).toBe(
       "send_ambiguous_state_not_recorded",
     );
@@ -427,7 +383,6 @@ describe("the two persistence-failure families stay distinct", () => {
       (definitive as { message: string }).message,
     );
   });
-
   it("D2 no settlement path ever writes receipt_status='sent' on a provider failure", async () => {
     h.sendResult = { ok: false, retryable: true, error: "timeout" };
     h.responses["payment_charge_attempts:update:null"] = {
@@ -438,7 +393,6 @@ describe("the two persistence-failure families stay distinct", () => {
     expect(keys()).not.toContain("payment_charge_attempts:update:sent");
   });
 });
-
 describe("claim policy", () => {
   it("P1 AUTOMATIC claims NULL only — a 'failed' receipt is not auto-retried", async () => {
     baseline("failed");
@@ -449,14 +403,12 @@ describe("claim policy", () => {
       "an automatic caller must never resurrect a failed receipt",
     ).toHaveLength(0);
   });
-
   it("P2 MANUAL may still claim 'failed' — the authorised recovery path", async () => {
     baseline("failed");
     const r = await run();
     expect(r.ok).toBe(true);
     expect(h.sends).toHaveLength(1);
   });
-
   it("P3 neither policy may claim 'sending'", async () => {
     baseline("sending");
     expect((await runAutomatic()).ok).toBe(false);
@@ -464,7 +416,6 @@ describe("claim policy", () => {
     expect((await run()).ok).toBe(false);
     expect(h.sends).toHaveLength(0);
   });
-
   it("P4 neither policy may claim 'sent'", async () => {
     baseline("sent");
     expect((await runAutomatic()).ok).toBe(false);
@@ -472,7 +423,6 @@ describe("claim policy", () => {
     expect((await run()).ok).toBe(false);
     expect(h.sends).toHaveLength(0);
   });
-
   it("P5 both policies claim NULL, and exactly one send leaves Hone per claim", async () => {
     baseline(null);
     expect((await runAutomatic()).ok).toBe(true);
@@ -481,7 +431,6 @@ describe("claim policy", () => {
     expect((await run()).ok).toBe(true);
     expect(h.sends).toHaveLength(1);
   });
-
   it("P6 THE RACE: the claim UPDATE matching zero rows is the loser, and it sends nothing", async () => {
     baseline(null);
     h.responses["payment_charge_attempts:update:sending"] = { data: [], error: null };
@@ -494,7 +443,6 @@ describe("claim policy", () => {
     expect(r).toMatchObject({ reason: "in_flight" });
     expect(h.sends, "the claim loser must send nothing").toHaveLength(0);
   });
-
   it("P7 the loser is told already_sent when the winner finished", async () => {
     baseline(null);
     h.responses["payment_charge_attempts:update:sending"] = { data: [], error: null };
@@ -506,9 +454,7 @@ describe("claim policy", () => {
     expect(r).toMatchObject({ ok: false, reason: "already_sent" });
     expect(h.sends).toHaveLength(0);
   });
-
 });
-
 describe("the claim POLICY itself, not just its observable outcome", () => {
   const claimFilters = () => {
     const claim = h.stmts.find(
@@ -516,7 +462,6 @@ describe("the claim POLICY itself, not just its observable outcome", () => {
     );
     return (claim?.filters ?? []).map(([c, v]) => `${c}=${String(v)}`);
   };
-
   it("AUTOMATIC claims with receipt_status IS NULL and no OR", async () => {
     baseline(null);
     await runAutomatic();
@@ -529,7 +474,6 @@ describe("the claim POLICY itself, not just its observable outcome", () => {
       "automatic must not widen the claim with an OR",
     ).toBe(false);
   });
-
   it("MANUAL claims with the NULL-or-failed OR, preserving recovery", async () => {
     baseline(null);
     await run();
@@ -539,7 +483,6 @@ describe("the claim POLICY itself, not just its observable outcome", () => {
     expect(or).toMatch(/receipt_status\.is\.null/);
     expect(or).toMatch(/receipt_status\.eq\.failed/);
   });
-
   it("neither policy claims a row that is already 'sending' or 'sent'", async () => {
     baseline(null);
     await runAutomatic();
@@ -548,16 +491,13 @@ describe("the claim POLICY itself, not just its observable outcome", () => {
     expect(f).not.toMatch(/eq\.sent/);
   });
 });
-
 describe("the refund predicate survives to the CLAIM, not just the classifier", () => {
-
   const claimFilters = () => {
     const claim = h.stmts.find(
       (x) => x.key === "payment_charge_attempts:update:sending",
     );
     return (claim?.filters ?? []).map(([c, v]) => `${c}=${String(v)}`);
   };
-
   it("AUTOMATIC claims require refund_status IS NULL", async () => {
     baseline(null);
     await runAutomatic();
@@ -566,7 +506,6 @@ describe("the refund predicate survives to the CLAIM, not just the classifier", 
       "the automatic claim must carry the refund predicate",
     ).toContain("refund_status=__is_null__");
   });
-
   it("a refund that starts AFTER classification cannot be receipted", async () => {
     baseline(null);
     h.responses["payment_charge_attempts:update:sending"] = { data: [], error: null };
@@ -578,7 +517,6 @@ describe("the refund predicate survives to the CLAIM, not just the classifier", 
     expect(r.ok).toBe(false);
     expect(h.sends, "no receipt for a charge being refunded").toHaveLength(0);
   });
-
   it("MANUAL keeps its own decision and is NOT refund-gated", async () => {
     baseline(null);
     await run();

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { buildOnboardingModel, type OnboardingPersisted, type OnboardingSignals } from "@/lib/onboarding/steps";
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined, push: () => undefined }) }));
 vi.mock("@/app/(app)/dashboard/onboarding-actions", () => ({
   acknowledgeWelcomeAction: async () => ({ ok: true }),
@@ -9,12 +8,9 @@ vi.mock("@/app/(app)/dashboard/onboarding-actions", () => ({
   setOnboardingStepAction: async () => ({ ok: true }),
   skipPaymentsAction: async () => ({ ok: true }),
 }));
-
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { OnboardingWizard } = await import("@/app/(app)/dashboard/onboarding/OnboardingWizard");
-
 const URL_ = "https://example.test/book/studio-x";
-
 function signals(over: Partial<OnboardingSignals>): OnboardingSignals {
   return {
     studioName: "Studio X",
@@ -28,7 +24,6 @@ function signals(over: Partial<OnboardingSignals>): OnboardingSignals {
     ...over,
   };
 }
-
 function renderStep(over: Partial<OnboardingSignals>, step: "booking" | "done"): string {
   const persisted: OnboardingPersisted = {
     currentStep: "booking",
@@ -44,9 +39,7 @@ function renderStep(over: Partial<OnboardingSignals>, step: "booking" | "done"):
     createElement(OnboardingWizard, { model, open: true, onDismiss: () => undefined, onComplete: () => undefined }),
   );
 }
-
 const renderBooking = (over: Partial<OnboardingSignals>) => renderStep(over, "booking");
-
 describe("the wizard's booking step offers the page link only when it is done", () => {
   it("done: the link and the copy control are offered", () => {
     const html = renderBooking({});
@@ -69,12 +62,10 @@ describe("the wizard's booking step offers the page link only when it is done", 
     expect(html).not.toContain(URL_);
   });
 });
-
 describe("the final step offers the page link only when the studio is really ready", () => {
   const BLOCKED = {
     bookingReadiness: { state: "blocked", next: { label: "Add a treatment consent form", href: "/settings/consent" } },
   } as Partial<OnboardingSignals>;
-
   it("ready: the copy control is offered", () => {
     const html = renderStep({}, "done");
     expect(html).toContain("Go to dashboard");

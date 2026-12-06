@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const MOVE = readFileSync(
   join(process.cwd(), "app/(app)/calendar/move-appointment-actions.ts"),
   "utf8",
 );
-
 describe("move slots are practitioner-aware", () => {
   it("studioRow carries practitioner_capacity_enabled into getAvailableSlots", () => {
     expect(MOVE).toMatch(/practitioner_capacity_enabled\?: boolean/);

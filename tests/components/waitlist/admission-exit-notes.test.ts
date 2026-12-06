@@ -3,11 +3,9 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AdmissionActions } from "@/components/waitlist/admission-row";
 import { CANCEL_CAN_BE_RETURNED, RETURN_TO_WAITLIST_NOTE, type AdapterCapabilities } from "@/lib/waitlist/invite-to-book-contract";
-
 const CONNECTED: AdapterCapabilities = { enforcesScope: true, canResend: true, canCancel: true, canReturnToWaitlist: true, canRemove: true };
 const html = (status: "released" | "expired" | "invited") =>
   renderToStaticMarkup(AdmissionActions({ entryId: "e1", entryName: "Sarah Jones", status, context: { invitationElapsed: false, invitationRedeemed: false }, capabilities: CONNECTED }) as never);
-
 describe("exit wording", () => {
   it("pins the two sentences", () => {
     expect(RETURN_TO_WAITLIST_NOTE).toBe("Puts them back in the waiting queue with the date they first joined.");

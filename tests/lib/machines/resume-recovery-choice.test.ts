@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
-
 import { describe, expect, it } from "vitest";
-
 import {
   RESUME_CHOICE_NEW,
   RESUME_CHOICE_PROMPT,
@@ -10,10 +8,8 @@ import {
   RESUME_RECONSTRUCT_CONFIRM,
   RESUME_RECONSTRUCT_NOTICE,
 } from "@/lib/machines/pending-setup";
-
 const read = (rel: string) =>
   readFileSync(nodePath.resolve(__dirname, "../../..", rel), "utf8");
-
 const FORM = read(
   "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx",
 );
@@ -23,7 +19,6 @@ const ACTIONS = read(
 const MIGRATION = read(
   "supabase/migrations/0223_machine_inventory_and_setup_readings.sql",
 );
-
 describe("1 · a RESUMED save that already committed is ABSORBED", () => {
   it("re-uses the RETAINED key rather than minting a fresh one", () => {
     expect(FORM).toMatch(
@@ -36,7 +31,6 @@ describe("1 · a RESUMED save that already committed is ABSORBED", () => {
       /const key = pendingSaveKey \?\? crypto\.randomUUID\(\)/,
     );
   });
-
   it("and the command returns the ORIGINAL ids rather than creating again", () => {
     expect(MIGRATION).toContain("v_claim.payload_digest <> v_digest");
     expect(MIGRATION).toContain(
@@ -44,14 +38,12 @@ describe("1 · a RESUMED save that already committed is ABSORBED", () => {
     );
   });
 });
-
 describe("2 · a RESUMED save that never committed creates ONCE", () => {
   it("goes through the claiming command, because it carries settings", () => {
     expect(ACTIONS).toMatch(
       /const withSetup\s*=\s*\n?\s*input\.initialSetup != null && input\.initialSetup\.groups\.length > 0;/,
     );
   });
-
   it("and a SETTINGS-FREE resume cannot reach the action at all", () => {
     expect(ACTIONS, "the claim-only arm is back").not.toMatch(
       /const withClaim/,
@@ -67,7 +59,6 @@ describe("2 · a RESUMED save that never committed creates ONCE", () => {
     expect(FORM).toMatch(/resumedUnconfirmed/);
   });
 });
-
 describe("3 · a RESUMED save whose reconstruction DIFFERS is refused, and says so", () => {
   it("the command refuses a reused key with a different payload", () => {
     expect(MIGRATION).toContain(
@@ -76,14 +67,12 @@ describe("3 · a RESUMED save whose reconstruction DIFFERS is refused, and says 
     expect(MIGRATION).toContain("errcode = 'unique_violation'");
   });
 });
-
 describe("4 · START NEW creates a SECOND, identical area", () => {
   it("releases the key, so nothing can absorb the new save", () => {
     expect(FORM).toMatch(
       /const chooseStartNew = \(\) => \{\s*\n\s*setResumeChoice\("new"\);\s*\n\s*setPendingSaveKey\(null\);/,
     );
   });
-
   it("and NOTHING asks her to change a clinical value to get it", () => {
     for (const copy of [
       RESUME_CHOICE_PROMPT,
@@ -95,16 +84,13 @@ describe("4 · START NEW creates a SECOND, identical area", () => {
     expect(RESUME_CHOICE_PROMPT).toContain("may still be finishing");
     expect(RESUME_CHOICE_PROMPT.toLowerCase()).not.toMatch(/failed|succeeded/);
   });
-
   it("and the choice is OFFERED, not inferred", () => {
     expect(FORM).toMatch(/data-testid="initial-save-resume-choice-new"/);
     expect(FORM).toMatch(/onClick=\{chooseStartNew\}/);
     expect(FORM).toMatch(/resumeChoicePending \|\|/);
   });
 });
-
 describe("6 · a RESUME saves nothing she did not re-enter", () => {
-
   it("SAVE STAYS HELD on a resume with only a machine group re-entered", () => {
     expect(FORM).toMatch(
       /const resumedUnconfirmed =\s*\n\s*resumeUnsettled && resumeChoice === "resume" && !resumedReconstructed;/,
@@ -119,7 +105,6 @@ describe("6 · a RESUME saves nothing she did not re-enter", () => {
     ).toContain("resumedUnconfirmed");
     expect(disabled).toContain("resumedNeedsSettings");
   });
-
   it("she is TOLD what was lost, not just blocked", () => {
     expect(FORM).toMatch(/RESUME_RECONSTRUCT_NOTICE/);
     expect(FORM).toMatch(/data-testid="initial-save-resume-reconstruct"/);
@@ -127,13 +112,11 @@ describe("6 · a RESUME saves nothing she did not re-enter", () => {
     expect(RESUME_RECONSTRUCT_NOTICE).toContain("not just the machine settings");
     expect(RESUME_RECONSTRUCT_NOTICE).toContain("Only what is on screen");
   });
-
   it("and the copy never asks her to CHANGE a value", () => {
     for (const copy of [RESUME_RECONSTRUCT_NOTICE, RESUME_RECONSTRUCT_CONFIRM]) {
       expect(copy.toLowerCase()).not.toMatch(/different|change|alter|adjust/);
     }
   });
-
   it("CONTROL: an ordinary create is NOT held by any of this", () => {
     expect(FORM).toMatch(/resumeUnsettled && resumeChoice === "resume" &&/);
     const unconfirmed = FORM.slice(
@@ -146,19 +129,16 @@ describe("6 · a RESUME saves nothing she did not re-enter", () => {
     ).toContain('resumeChoice === "resume"');
   });
 });
-
 describe("7 · START NEW ends the resumed operation's claim on the key", () => {
   it("ownership stops, not just the key value", () => {
     expect(FORM).toMatch(/resumeChoice !== "new";/);
   });
-
   it("CONTROL: ownership still holds while the answer is unsettled and unchosen", () => {
     expect(FORM).toMatch(
       /const resumeOwnsKey =\s*\n\s*resume\.state !== "idle" &&\s*\n\s*resume\.state !== "saved" &&/,
     );
   });
 });
-
 describe("5 · a SETTLED close clears only its own key", () => {
   it("clears its owned key on settled close and retains keys while unsettled or editing", () => {
     const close =
@@ -172,7 +152,6 @@ describe("5 · a SETTLED close clears only its own key", () => {
     expect(close![0]).toContain("onCancel()");
     expect(close![0]).not.toContain("syncAreaOperationParam(null)");
   });
-
   it("and the ownership rule is defined ONCE, with both paths deferring to it", () => {
     expect(FORM).toMatch(
       /const resumeOwnsKey =\s*\n\s*resume\.state !== "idle" &&\s*\n\s*resume\.state !== "saved" &&/,
@@ -185,10 +164,8 @@ describe("5 · a SETTLED close clears only its own key", () => {
     ).toBeGreaterThanOrEqual(3);
   });
 });
-
 describe("submit() enforces the recovery gates for every caller", () => {
   const gates = FORM.slice(FORM.indexOf("const saveBlocked ="), FORM.indexOf("function runSave()"));
-
   it("one named predicate holds every gate the Save button had", () => {
     for (const g of [
       "pending",
@@ -203,12 +180,10 @@ describe("submit() enforces the recovery gates for every caller", () => {
       expect(gates, g).toContain(g);
     }
   });
-
   it("submit() returns before anything else when the predicate holds, so no create (and no unkeyed create) can start", () => {
     expect(FORM).toMatch(/function runSave\(\): Promise<SaveOutcome> \{\s*if \(saveBlocked\) return Promise\.resolve\(\{ status: "held"[^\n]*\n(?:[^\n]*\n)*?\s*setError\(null\);/);
     expect(FORM).toMatch(/function submit\(\) \{\s*startTransition\(async \(\) => \{\s*await runSave\(\);/);
   });
-
   it("the Save button lists the same flags, and Try again is withheld by the predicate", () => {
     const btn = FORM.slice(FORM.indexOf('data-testid="save-treatment-area"') - 3000, FORM.indexOf('data-testid="save-treatment-area"'));
     for (const g of ["pending", 'resume.state === "checking"', 'resume.state === "saved"', "resumeChoicePending", "resumedNeedsSettings", "resumedUnconfirmed", "revisionUnresolved", "identityWritePending"]) {
@@ -216,7 +191,6 @@ describe("submit() enforces the recovery gates for every caller", () => {
     }
     expect(FORM).toContain("onRetry={saveBlocked ? undefined : () => submit()}");
   });
-
   it("the keyed create path is unchanged: the attached setup is still computed once per attempt", () => {
     expect(FORM).toContain("const attachedSetup = machineSetupForSave();");
   });

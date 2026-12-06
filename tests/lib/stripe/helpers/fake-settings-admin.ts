@@ -1,8 +1,6 @@
 export type SettingsRow = { studio_id: string; stripe_livemode: boolean | null; stripe_account_id: string | null; stripe_platform?: unknown };
 export type FakeSettings = { rows: SettingsRow[]; error: boolean; queries: Array<{ table: string; eq: Array<[string, unknown]>; notNull: string[] }> };
-
 export const newFakeSettings = (): FakeSettings => ({ rows: [], error: false, queries: [] });
-
 export function fakeSettingsAdmin(state: FakeSettings) {
   return {
     from(table: string) {

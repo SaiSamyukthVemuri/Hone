@@ -14,21 +14,18 @@ import {
   previewWindow,
   simulatedPreview,
 } from "./helpers/email-preview";
-
 const STUDIO_NAMES = ["Q", "Synthetic Studio", "Synthetic Studio of the Northern Riverside Wellness Collective"];
 const CLIENT = "Zephyrine Synthetic-Client";
 const CLIENT_EMAIL = "zephyrine@synthetic.invalid";
 const CLIENT_PHONE = "+1 555 0142 777";
 const TOKEN = "tokSYNTHsecret9QX";
 const CODE = "K7Q2M9XD";
-
 type Case = [
   label: string,
   build: () => { subject: string; html: string; text: string },
   preheader: string,
   extra: RegExp[],
 ];
-
 const casesFor = (STUDIO: string): Case[] => [
   [
     "waitlist invitation",
@@ -67,18 +64,15 @@ const casesFor = (STUDIO: string): Case[] => [
     [/synthetic\.invalid/, /555 0142/],
   ],
 ];
-
 const leaks = (subject: string, preview: string, extra: RegExp[]) => [
   ...previewLeaks(subject, preview),
   ...extra.filter((re) => re.test(preview)).map(String),
 ];
-
 function afterPreheader(preview: string, preheader: string): string | null {
   if (preheader.startsWith(preview)) return "";
   if (preview.startsWith(preheader)) return preview.slice(preheader.length);
   return null;
 }
-
 describe.each(STUDIO_NAMES)("waitlist family, studio %j: the preview is the neutral preheader only", (studioName) => {
   it.each(casesFor(studioName))("%s", (label, build, expected, extra) => {
     const { html, subject } = build();
@@ -96,7 +90,6 @@ describe.each(STUDIO_NAMES)("waitlist family, studio %j: the preview is the neut
     for (const re of [...FORBIDDEN, ...extra]) expect(expected).not.toMatch(re);
   });
 });
-
 describe.each(STUDIO_NAMES)("waitlist family, studio %j: a plain-text client's preview leaks nothing", (studioName) => {
   it.each(casesFor(studioName))("%s", (label, build, _expected, extra) => {
     const { text, subject } = build();
@@ -104,7 +97,6 @@ describe.each(STUDIO_NAMES)("waitlist family, studio %j: a plain-text client's p
     expect(leaks(subject, preview, extra), `text-part preview of ${label}: ${preview}`).toEqual([]);
   });
 });
-
 describe("waitlist family: the credential and the details are still delivered", () => {
   it.each(casesFor("Synthetic Studio"))("%s", (_label, build, _expected, extra) => {
     const { html, text } = build();

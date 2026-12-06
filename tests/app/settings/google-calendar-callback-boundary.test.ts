@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const SRC = readFileSync(
   join(process.cwd(), "app/api/google-calendar/oauth/callback/route.ts"),
   "utf8",
 );
-
 const PERSIST_CALL = SRC.indexOf("await persistConnectedFromCallback(");
-
 describe("callback boundary — state consumed before persist", () => {
   it("consumes the single-use OAuth state", () => {
     expect(SRC).toMatch(/consumeOAuthState\(\{ state, nonce, userId: user\.id \}\)/);
@@ -23,14 +20,12 @@ describe("callback boundary — state consumed before persist", () => {
     expect(SRC.indexOf("consumeOAuthState(")).toBeLessThan(PERSIST_CALL);
   });
 });
-
 describe("callback boundary — uses the exact destination-scope helpers", () => {
   it("normalizes the granted scopes from the token response (primary) with a tokeninfo fallback", () => {
     expect(SRC).toMatch(/grantedScopes = normalizeGrantedScopes\(token\.grantedScopes\)/);
     expect(SRC).toMatch(/grantedScopes\.length === 0[\s\S]{0,120}fetchTokenInfoScopes/);
   });
 });
-
 describe("callback boundary — boundMode / destination_changed gate", () => {
   it("has a boundMode branch returning destination_changed when the mode differs", () => {
     expect(SRC).toMatch(/const boundMode = consumed\.destinationMode/);
@@ -43,7 +38,6 @@ describe("callback boundary — boundMode / destination_changed gate", () => {
     expect(idx).toBeLessThan(PERSIST_CALL);
   });
 });
-
 describe("callback boundary — partial/wrong-scope grant is pre-replacement", () => {
   it("returns event_scope_not_granted when the exact destination scope is missing", () => {
     expect(SRC).toMatch(/!hasRequiredEventScopes\(boundMode, grantedScopes\)/);
@@ -55,7 +49,6 @@ describe("callback boundary — partial/wrong-scope grant is pre-replacement", (
     expect(idx).toBeLessThan(PERSIST_CALL);
   });
 });
-
 describe("callback boundary — account-switch protection", () => {
   it("rejects a returned identity that differs from the stored account => account_mismatch", () => {
     expect(SRC).toMatch(/existingAccountId !== null && existingAccountId !== info\.sub/);
@@ -67,7 +60,6 @@ describe("callback boundary — account-switch protection", () => {
     expect(idx).toBeLessThan(PERSIST_CALL);
   });
 });
-
 describe("callback boundary — no event I/O", () => {
   it("does NOT enqueue, sync, or write any Google event (setup only)", () => {
     expect(SRC).not.toMatch(/calendar_sync_outbox|calendar_event_links|events\.(insert|patch|delete)/);

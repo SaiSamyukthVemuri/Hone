@@ -3,11 +3,9 @@ import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario } from "./helpers/payment-seed";
-
 const UP = readFileSync("supabase/migrations/0402_studio_payment_settings_stripe_platform.sql", "utf8");
 const BACKFILL = UP.replace(/--[^\n]*/g, "").match(/update public\.studio_payment_settings[\s\S]*?;/)?.[0] ?? "";
 const created: string[] = [];
-
 async function studioWithAccount() {
   const s = await seedQuickCheckoutScenario({ attempt: "none" });
   created.push(s.studioId);
@@ -15,12 +13,10 @@ async function studioWithAccount() {
 }
 const platformOf = async (studioId: string) =>
   (await adminQuery(`select stripe_platform from public.studio_payment_settings where studio_id = $1`, [studioId])).rows.map((r) => r.stripe_platform as string | null);
-
 afterAll(async () => {
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
   await closePool();
 });
-
 describe("0402: the column", () => {
   it("is a nullable text column with NO default", async () => {
     const r = await adminQuery(
@@ -47,7 +43,6 @@ describe("0402: the column", () => {
     await expect(adminQuery(`update public.studio_payment_settings set stripe_account_id = null, stripe_platform = 'CA' where studio_id = $1`, [s.studioId])).rejects.toThrow();
   });
 });
-
 describe("0402: the backfill statement", () => {
   it("is the migration's own statement", () => {
     expect(BACKFILL).toMatch(/set stripe_platform = 'CA'/);
@@ -67,7 +62,6 @@ describe("0402: the backfill statement", () => {
     expect(await platformOf(a.studioId)).toEqual(["CA"]);
   });
 });
-
 describe("0402: ownership is per (studio, mode, account), and the keys the resolvers rely on hold", () => {
   const ins = (studio: string, acct: string | null, live: boolean | null, platform: string | null) =>
     adminQuery(
@@ -109,7 +103,6 @@ describe("0402: ownership is per (studio, mode, account), and the keys the resol
     await expect(ins(b.studioId, null, null, "CA")).rejects.toThrow(/studio_payment_settings_stripe_platform_account_check/);
   });
 });
-
 describe("0402: privileges match the neighbouring columns", () => {
   it.each(["anon", "authenticated", "service_role"])("%s has exactly the same select and update privilege on stripe_platform as on stripe_account_country", async (role) => {
     const q = (col: string, priv: string) =>

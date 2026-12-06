@@ -4,7 +4,6 @@ import {
   idDisposition, awaitFromAnswer, SUCCESS_CODES, RELEASE_ANY_CODES, KEEP_CODES, awaitRefund, bindAttempt, releaseCardAttempt, releaseRefund, settleFromLedger, cardReduce, chargeFingerprint, reconcileRefundSelection, refundFingerprint, refundSendable, settleSubmission, submissionFor,
   type CardEvent, type CardPhase, type Submissions,
 } from "@/lib/billing/visit-payments-core";
-
 const A = "attempt-a";
 const B = "attempt-b";
 const idle: CardPhase = { phase: "idle" };
@@ -14,7 +13,6 @@ const unknown: CardPhase = { phase: "unknown", attemptId: A };
 const succeeded: CardPhase = { phase: "succeeded", attemptId: A };
 const failed: CardPhase = { phase: "failed", attemptId: A, message: "m" };
 const failedNoAttempt: CardPhase = { phase: "failed", attemptId: null, message: "m" };
-
 const events: Record<string, CardEvent> = {
   submit: { type: "submit" },
   prepared: { type: "prepared", attemptId: A },
@@ -29,7 +27,6 @@ const events: Record<string, CardEvent> = {
   settled_failed_same: { type: "ledger_settled", attemptId: A, status: "failed" },
   settled_other: { type: "ledger_settled", attemptId: B, status: "succeeded" },
 };
-
 const TABLE: Array<[string, CardPhase, string, CardPhase]> = [
   ["idle", idle, "submit", preparing], ["failed", failed, "submit", preparing], ["succeeded", succeeded, "submit", preparing],
   ["preparing", preparing, "submit", preparing], ["charging", charging, "submit", charging], ["unknown", unknown, "submit", unknown],
@@ -49,7 +46,6 @@ const TABLE: Array<[string, CardPhase, string, CardPhase]> = [
   ["unknown", unknown, "settled_ok_same", succeeded], ["unknown", unknown, "settled_failed_same", { phase: "failed", attemptId: A, message: "The card was not charged." }],
   ["unknown", unknown, "settled_other", unknown], ["charging", charging, "settled_ok_same", charging], ["idle", idle, "settled_ok_same", idle], ["succeeded", succeeded, "settled_failed_same", succeeded],
 ];
-
 describe("cardReduce transition table", () => {
   it.each(TABLE)("%s + %s", (_n, from, ev, to) => {
     expect(cardReduce(from, events[ev])).toEqual(to);
@@ -63,7 +59,6 @@ describe("cardReduce transition table", () => {
     }
   });
 });
-
 describe("one submission id per intent", () => {
   const mint = (() => { let n = 0; return () => `id-${++n}`; })();
   it("the same intent reuses its id across a lost answer; a different intent gets its own", () => {
@@ -91,7 +86,6 @@ describe("one submission id per intent", () => {
     expect(settleSubmission(after, "never")).toBe(after);
   });
 });
-
 describe("the refund selection follows the ledger", () => {
   const opts = [{ id: "c1", cents: 4000 }, { id: "c2", cents: 2500 }];
   it("keeps a still-refundable choice", () => expect(reconcileRefundSelection("c2", opts)).toBe("c2"));
@@ -113,13 +107,11 @@ describe("the refund selection follows the ledger", () => {
     expect(refundSendable(undefined, 100, "r")).toBe(false);
   });
 });
-
 describe("the id mechanism: one rule for every path (Insurance F2, Codex P2)", () => {
   const mint = () => { let n = 0; return () => `id-${++n}`; };
   const card50 = chargeFingerprint({ tender: "card", cents: 5000, currency: "cad" });
   const card30 = chargeFingerprint({ tender: "card", cents: 3000, currency: "cad" });
   const cash50 = chargeFingerprint({ tender: "paid_cash", cents: 5000, currency: "cad" });
-
   it("the disposition table: every code against its disposition", () => {
     for (const code of SUCCESS_CODES) {
       expect(idDisposition({ ok: true, code }), code).toBe("release");
@@ -147,13 +139,11 @@ describe("the id mechanism: one rule for every path (Insurance F2, Codex P2)", (
       const second = submissionFor(released.subs, card50, m);
       expect(second.id).not.toBe(first.id);
     });
-
   it("a lost answer (not definite) keeps the id: the retry of the same charge is the same command", () => {
     const m = mint();
     const first = submissionFor({}, card50, m);
     expect(submissionFor(first.next, card50, m).id).toBe(first.id);
   });
-
   it("a definite outcome releases the attempt's id AND any card id bound to no open attempt (a prepare whose answer was lost), but never cash/transfer or an id bound to ANOTHER open attempt", () => {
     const m = mint();
     let subs: Submissions = {};
@@ -167,7 +157,6 @@ describe("the id mechanism: one rule for every path (Insurance F2, Codex P2)", (
     expect(r.subs).toEqual({ [card30]: b.id, [cash50]: c.id });
     expect(r.bound).toEqual({ "att-2": card30 });
   });
-
   const fpR = refundFingerprint({ paymentId: "p1", cents: 4000, kind: "payment_reversal", reason: "late" });
   const fpS = refundFingerprint({ paymentId: "p2", cents: 1000, kind: "payment_reversal", reason: "other" });
   it("refund first answer: a definite answer settles its own intent only (answerSettles + settleSubmission)", () => {
@@ -200,7 +189,6 @@ describe("the id mechanism: one rule for every path (Insurance F2, Codex P2)", (
     expect(settleFromLedger(a.next, awaiting, []).subs).toEqual({});
   });
 });
-
 describe("the charge intent is fixed at the start (Insurance P3a)", () => {
   it("an amount edited mid-check does not change which id the answer settles", () => {
     let n = 0; const mint = () => `id-${++n}`;
@@ -213,7 +201,6 @@ describe("the charge intent is fixed at the start (Insurance P3a)", () => {
     expect(after).toEqual({ [edited]: both.id });
   });
 });
-
 describe("every code the screen words is classified", () => {
   it("each case in commandNote is on exactly one list, so none falls to the off-union default by accident", () => {
     const src = readFileSync("lib/billing/visit-payments-core.ts", "utf8");
@@ -225,7 +212,6 @@ describe("every code the screen words is classified", () => {
     expect(SUCCESS_CODES.filter((c) => (KEEP_CODES as readonly string[]).includes(c))).toEqual([]);
   });
 });
-
 describe("only a checking card refund waits for the ledger (Insurance P3)", () => {
   it("a plain keep is never registered; a checking answer with its row is", () => {
     expect(awaitFromAnswer([], "fp", { checking: false })).toEqual([]);
@@ -234,7 +220,6 @@ describe("only a checking card refund waits for the ledger (Insurance P3)", () =
     expect(awaitFromAnswer([], "fp", { checking: true, refundId: "rf-1" })).toEqual([{ fp: "fp", refundId: "rf-1" }]);
   });
 });
-
 describe("a result for a DIFFERENT attempt is ignored (sleeping poll loop)", () => {
   const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -251,7 +236,6 @@ describe("a result for a DIFFERENT attempt is ignored (sleeping poll loop)", () 
     expect(cardReduce(checkingB, { type: "result", outcome: "succeeded", attemptId: B })).toEqual({ phase: "succeeded", attemptId: B });
   });
 });
-
 describe("the poll loop is invalidated by generation, once per runCard", () => {
   const src = readFileSync("components/split-visit-payments.tsx", "utf8");
   const run = src.slice(src.indexOf("const runCard = useCallback"), src.indexOf("// A reload (or a second device)"));

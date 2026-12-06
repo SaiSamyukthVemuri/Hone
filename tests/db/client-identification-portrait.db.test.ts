@@ -1,12 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, closePool, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
-
 const INSUFFICIENT_PRIVILEGE = "42501";
 const RETIRED = "P0375";
-
 let A: SeededStudio;
-
 async function refusal(p: Promise<unknown>): Promise<{ code?: string; message: string }> {
   try {
     await p;
@@ -16,7 +13,6 @@ async function refusal(p: Promise<unknown>): Promise<{ code?: string; message: s
   }
   throw new Error("expected a refusal, but the call succeeded");
 }
-
 async function image(): Promise<string> {
   const id = randomUUID();
   await userQuery(A.userId, `select public.create_treatment_image_metadata($1,$2,null,null,$3,$4,$5,$6,$7)`, [
@@ -24,17 +20,14 @@ async function image(): Promise<string> {
   ]);
   return id;
 }
-
 const pointer = async () =>
   (await adminQuery(`select portrait_image_id from public.clients where id = $1`, [A.clientId])).rows[0].portrait_image_id as string | null;
-
 beforeAll(async () => {
   A = await seedStudio("portrait-retired");
 });
 afterAll(async () => {
   await closePool();
 });
-
 describe("0231 portrait setter: retired by 0375", () => {
   it("no API role can call set_client_portrait, with or without a valid photo", async () => {
     const img = await image();
@@ -46,7 +39,6 @@ describe("0231 portrait setter: retired by 0375", () => {
     expect(owner.code).toBe(INSUFFICIENT_PRIVILEGE);
     expect(await pointer()).toBeNull();
   });
-
   it("the pointer cannot be set by a direct write, even to a valid client-scoped photo", async () => {
     const img = await image();
     const signedIn = await refusal(
@@ -57,12 +49,10 @@ describe("0231 portrait setter: retired by 0375", () => {
     expect(admin.code).toBe(RETIRED);
     expect(await pointer()).toBeNull();
   });
-
   it("clearing the pointer to null stays possible", async () => {
     const r = await adminQuery(`update public.clients set portrait_image_id = null where id = $1`, [A.clientId]);
     expect(r.rowCount).toBe(1);
   });
-
   it("archiving a treatment photo still works and leaves no pointer", async () => {
     const img = await image();
     await userQuery(A.userId, `select public.archive_treatment_image($1,$2)`, [img, A.clientId]);

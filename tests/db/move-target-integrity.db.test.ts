@@ -2,14 +2,12 @@ import { afterAll, beforeEach, afterEach, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
 const owner = () => B.practitioners.find((p) => p.role === "owner")!;
 const T = (hhmm: string) => `2031-09-15T${hhmm}:00.000Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -31,7 +29,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 async function seedAppt(practitionerId: string, start: string, durMin = 30) {
   const end = new Date(new Date(start).getTime() + durMin * 60_000).toISOString();
   const r = await adminQuery(
@@ -63,7 +60,6 @@ const apptPract = (id: string) =>
 const deactivate = (pid: string) => adminQuery(`update public.practitioners set active=false where id=$1`, [pid]);
 const removeElig = (pid: string) =>
   adminQuery(`delete from public.service_practitioners where service_id=$1 and practitioner_id=$2`, [serviceId, pid]);
-
 describe("0144 Item 1 — final-target integrity on EVERY move", () => {
   it("time-only move retaining an INACTIVE current practitioner -> practitioner_reassignment_required", async () => {
     const a = await seedAppt(P(1), T("10:00"));
@@ -72,7 +68,6 @@ describe("0144 Item 1 — final-target integrity on EVERY move", () => {
     expect(r).toMatchObject({ result: "practitioner_reassignment_required" });
     expect((await apptPract(a.id)).s).toContain("10:00:00");
   });
-
   it("time-only move retaining a now-INELIGIBLE current practitioner -> practitioner_reassignment_required", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     await removeElig(P(1));
@@ -80,7 +75,6 @@ describe("0144 Item 1 — final-target integrity on EVERY move", () => {
       result: "practitioner_reassignment_required",
     });
   });
-
   it("owner resolves an inactive current by moving AND reassigning to an active eligible target atomically", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     await deactivate(P(1));
@@ -90,7 +84,6 @@ describe("0144 Item 1 — final-target integrity on EVERY move", () => {
     expect(row.practitioner_id).toBe(P(2));
     expect(row.s).toContain("11:00:00");
   });
-
   it("owner resolves an ineligible current by reassigning to an eligible target", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     await removeElig(P(1));
@@ -99,13 +92,11 @@ describe("0144 Item 1 — final-target integrity on EVERY move", () => {
     });
     expect((await apptPract(a.id)).practitioner_id).toBe(P(2));
   });
-
   it("a member whose own membership went inactive can no longer move their appointment", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     await deactivate(P(1));
     expect(await move(a.id, P(1), P(1), a.exp, a.expEnd, T("11:00"))).toMatchObject({ result: "not_authorized" });
   });
-
   it("a valid time-only move (active, eligible current) still succeeds", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     expect(await move(a.id, owner().practitionerId, P(1), a.exp, a.expEnd, T("11:00"))).toMatchObject({
@@ -113,7 +104,6 @@ describe("0144 Item 1 — final-target integrity on EVERY move", () => {
     });
   });
 });
-
 describe("time-only move inherits the full target-integrity contract", () => {
   it("moves a valid time-only appointment", async () => {
     const a = await seedAppt(P(1), T("10:00"));
@@ -121,7 +111,6 @@ describe("time-only move inherits the full target-integrity contract", () => {
     expect(r).toMatchObject({ ok: true, result: "moved" });
     expect((await apptPract(a.id)).s).toContain("11:00:00");
   });
-
   it("cannot bypass booking pause", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     await adminQuery(`update public.studios set practitioner_capacity_booking_enabled=false where id=$1`, [B.studioId]);
@@ -129,7 +118,6 @@ describe("time-only move inherits the full target-integrity contract", () => {
       result: "booking_paused",
     });
   });
-
   it("cannot move an appointment whose current practitioner is inactive (inherits final-target integrity)", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     await deactivate(P(1));
@@ -137,7 +125,6 @@ describe("time-only move inherits the full target-integrity contract", () => {
       result: "practitioner_reassignment_required",
     });
   });
-
   it("uses the same collision authority (23P01 on overlap)", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     await seedAppt(P(1), T("12:00"));
@@ -146,7 +133,6 @@ describe("time-only move inherits the full target-integrity contract", () => {
       code: "23P01",
     });
   });
-
   it("remains service_role only — anon + authenticated denied (42501)", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     const call = (q: (t: string, p?: unknown[]) => Promise<unknown>) =>

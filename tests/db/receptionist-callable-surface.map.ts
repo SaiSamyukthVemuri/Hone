@@ -238,12 +238,10 @@ export const INSERT_UNPROVEN: Record<string, string> = {
   "stripe_account_provisioning_attempts": "No row in this table to template an insert from on a fresh stack, so the insert is stopped by a trigger or constraint before the policy is reached. No insert succeeded; the policy itself is not shown by this test.",
   "treatment_plan_stages": "No row in this table to template an insert from on a fresh stack, so the insert is stopped by a trigger or constraint before the policy is reached. No insert succeeded; the policy itself is not shown by this test.",
 };
-
 export const GLOBAL_REFERENCE: Record<string, string> = {
   machine_profile_field_contract: "Machine-profile reference catalog (fields, units, choices): the same for every studio, no studio data.",
   machine_profile_mode_contract: "Machine-profile reference catalog (modes, channels): the same for every studio, no studio data.",
 };
-
 export const NO_ROW: Record<string, string> = {
   payment_refund_reviews: "No row here: a review needs a settled card payment with its consent and card rows. Owner-only RLS is proven with a real review in tests/db/payment-refund-reviews.db.test.ts (receptionist, colleague, stranger and anon read zero rows).",
   admin_action_events: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",

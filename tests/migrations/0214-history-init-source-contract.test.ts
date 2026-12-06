@@ -1,7 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
 const ROOT = path.resolve(__dirname, "../..");
 const MIGRATIONS = path.join(ROOT, "supabase/migrations");
 const SOURCE = process.env.T0214_SQL_SOURCE
@@ -16,7 +15,6 @@ const INIT_SOURCE = process.env.T0214_SQL_SOURCE
     ).pop()!,
   );
 const INIT_CODE = readFileSync(INIT_SOURCE, "utf8").replace(/--[^\n]*/g, "");
-
 // exemption-db-pair: tests/db/studio-payment-jurisdiction-history-init.db.test.ts | initialize_studio_payment_jurisdiction_from_history | stripe_events
 const EXEMPT = ["stripe_events"];
 const body = (fn: string, code = CODE) => {
@@ -25,7 +23,6 @@ const body = (fn: string, code = CODE) => {
   const start = code.indexOf("$$", at);
   return code.slice(start, code.indexOf("$$", start + 2));
 };
-
 describe("G2/G3 the money-table universe is pinned (F5)", () => {
   function derived(): string[] {
     const cols = new Map<string, Set<string>>();
@@ -48,11 +45,9 @@ describe("G2/G3 the money-table universe is pinned (F5)", () => {
     expect(m, "c_money_universe").not.toBeNull();
     return [...m![1].matchAll(/'(\w+)'/g)].map((x) => x[1]).sort();
   };
-
   it("G2 the pinned universe equals the tables the migrations define", () => {
     expect(pinned()).toEqual(derived());
   });
-
   it("G3 every pinned table is checked by the command or its helper, or is a named exemption", () => {
     const checked = body("initialize_studio_payment_jurisdiction_from_history", INIT_CODE) + body("studio_named_stripe_accounts");
     for (const t of pinned()) {

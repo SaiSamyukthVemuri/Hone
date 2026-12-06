@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { exportSpec } from "@/lib/export/resource-registry";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -10,7 +9,6 @@ const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.
 const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts");
 const ROW = read("components/entry-row.tsx");
 const EXPORT = read("app/(app)/settings/data/actions.ts");
-
 describe("block-setup-form — chips are STRUCTURAL state, not derived from text", () => {
   it("chip buttons read/write observationChips via the structured helpers", () => {
     expect(FORM).toMatch(/isChipSelected\(draft\.observationChips, c\)/);
@@ -28,7 +26,6 @@ describe("block-setup-form — chips are STRUCTURAL state, not derived from text
     expect(FORM).toMatch(/observationChips: mergeReactionIntoChips\(hydrated\.chips, block\.reaction_type\)/);
   });
 });
-
 describe("block-actions — persists chips structurally + preserves comments", () => {
   it("EntryReadingsInput carries observationChips and normalizedChips writes them", () => {
     expect(ACTIONS).toMatch(/observationChips\?: string\[\] \| null/);
@@ -46,7 +43,6 @@ describe("block-actions — persists chips structurally + preserves comments", (
     expect(ACTIONS).toMatch(/Array\.isArray\(r\.observationChips\) && r\.observationChips\.length > 0/);
   });
 });
-
 describe("entry-row — chips render as their own pills; legacy rows unaffected", () => {
   it("renders an ObservationChips block driven by resolveDisplayChips (structured OR legacy comments)", () => {
     expect(ROW).toMatch(/function ObservationChips/);
@@ -57,7 +53,6 @@ describe("entry-row — chips render as their own pills; legacy rows unaffected"
     expect(ROW.match(/<ObservationChips chips=\{display\.chips\} \/>/g)?.length).toBe(2);
   });
 });
-
 describe("data export — record-keeping includes structured chips", () => {
   it("selects, flattens (unified with a folded reaction), and columns observation_chips (comments still exported separately)", () => {
     for (const column of ["comments", "observation_chips", "created_at"]) {

@@ -1,16 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-
 const STORED = "Stored-Sentinel-Quill";
 const PREFERRED = "Preferred-Sentinel-Fern";
-
 const fake = vi.hoisted(() => ({
   clientRow: { id: "C1", name: "", preferred_name: null as string | null },
   missingPreferred: false,
   selects: [] as string[],
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("privileged client must not be used"); } }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -47,10 +44,8 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 import { getAppointmentsForRange } from "@/lib/booking/queries";
 import { OverlapAppointmentSummary } from "@/app/(app)/calendar/AppointmentOverlapChooser";
-
 const START = "2026-10-20T00:00:00Z";
 const END = "2026-10-21T00:00:00Z";
 beforeEach(() => {
@@ -58,7 +53,6 @@ beforeEach(() => {
   fake.missingPreferred = false;
   fake.selects = [];
 });
-
 describe("the calendar loader hands on one display string", () => {
   it("a preferred name is the display name, and the stored name does not leave the loader", async () => {
     const rows = await getAppointmentsForRange("S", START, END);
@@ -91,7 +85,6 @@ describe("the calendar loader hands on one display string", () => {
     }
   });
 });
-
 describe("the calendar card summary shows the display name only", () => {
   it("renders the preferred name and never the stored name", async () => {
     const [a] = await getAppointmentsForRange("S", START, END);

@@ -1,13 +1,10 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
-
 afterAll(async () => {
   await closePool();
 });
-
 const LIVEMODE = false;
-
 async function codeOf(fn: () => Promise<unknown>): Promise<string> {
   try {
     await fn();
@@ -16,7 +13,6 @@ async function codeOf(fn: () => Promise<unknown>): Promise<string> {
     return (e as { code?: string }).code ?? "UNKNOWN";
   }
 }
-
 async function seedCardStudio(label: string) {
   const s: SeededStudio = await seedStudio(label);
   const acct = `acct_${randomUUID().slice(0, 12)}`;
@@ -36,9 +32,7 @@ async function seedCardStudio(label: string) {
   );
   return { ...s, acct, cust };
 }
-
 type SaveArgs = { seti?: string; pm?: string; sig?: string | null };
-
 async function saveCard(
   f: Awaited<ReturnType<typeof seedCardStudio>>,
   { seti, pm, sig = null }: SaveArgs = {},
@@ -59,7 +53,6 @@ async function saveCard(
   );
   return res.rows[0];
 }
-
 async function activeCards(f: { studioId: string; clientId: string }) {
   const r = await adminQuery(
     `select id, stripe_setup_intent_id from public.client_payment_methods
@@ -68,7 +61,6 @@ async function activeCards(f: { studioId: string; clientId: string }) {
   );
   return r.rows;
 }
-
 describe("0180 — atomic card replacement", () => {
   it("inserts the first card and reports no previous card", async () => {
     const f = await seedCardStudio("card-first");
@@ -78,19 +70,15 @@ describe("0180 — atomic card replacement", () => {
     expect(out.previous_card_id).toBeNull();
     expect(await activeCards(f)).toHaveLength(1);
   });
-
   it("replacement retires the old card and activates the new one, atomically", async () => {
     const f = await seedCardStudio("card-replace");
     const first = await saveCard(f);
     const second = await saveCard(f);
-
     expect(second.outcome).toBe("inserted");
     expect(second.previous_card_id).toBe(first.card_id);
-
     const active = await activeCards(f);
     expect(active).toHaveLength(1);
     expect(active[0].id).toBe(second.card_id);
-
     const old = await adminQuery(
       `select status, removed_at from public.client_payment_methods where id=$1`,
       [first.card_id],
@@ -98,12 +86,10 @@ describe("0180 — atomic card replacement", () => {
     expect(old.rows[0].status).toBe("removed");
     expect(old.rows[0].removed_at).not.toBeNull();
   });
-
   it("THE DEFECT: a failed replacement leaves the PREVIOUS card active", async () => {
     const f = await seedCardStudio("card-atomic");
     const first = await saveCard(f);
     expect(await activeCards(f)).toHaveLength(1);
-
     const code = await codeOf(() =>
       adminQuery(
         `select * from public.save_client_card_on_file(
@@ -120,18 +106,15 @@ describe("0180 — atomic card replacement", () => {
       ),
     );
     expect(code).not.toBe("NO_ERROR");
-
     const active = await activeCards(f);
     expect(active).toHaveLength(1);
     expect(active[0].id).toBe(first.card_id);
   });
-
   it("is idempotent for a duplicate delivery of the same SetupIntent", async () => {
     const f = await seedCardStudio("card-idem");
     const seti = `seti_${randomUUID().slice(0, 12)}`;
     const a = await saveCard(f, { seti });
     const b = await saveCard(f, { seti });
-
     expect(a.outcome).toBe("inserted");
     expect(b.outcome).toBe("idempotent");
     expect(b.card_id).toBe(a.card_id);
@@ -140,11 +123,9 @@ describe("0180 — atomic card replacement", () => {
     expect(active).toHaveLength(1);
     expect(active[0].id).toBe(a.card_id);
   });
-
   it("concurrent replacements cannot leave zero active cards, and one wins", async () => {
     const f = await seedCardStudio("card-concurrent");
     await saveCard(f);
-
     const [r1, r2] = await Promise.allSettled([
       saveCard(f, { seti: `seti_${randomUUID().slice(0, 12)}` }),
       saveCard(f, { seti: `seti_${randomUUID().slice(0, 12)}` }),
@@ -153,7 +134,6 @@ describe("0180 — atomic card replacement", () => {
     expect(active).toHaveLength(1);
     expect([r1.status, r2.status]).toContain("fulfilled");
   });
-
   it("refuses a customer that does not belong to this (studio, client, mode)", async () => {
     const a = await seedCardStudio("card-lineage-a");
     const b = await seedCardStudio("card-lineage-b");
@@ -175,7 +155,6 @@ describe("0180 — atomic card replacement", () => {
     expect(code).toBe("22023");
     expect(await activeCards(a)).toHaveLength(0);
   });
-
   it("refuses a card-authorization signature from another client", async () => {
     const a = await seedCardStudio("card-sig-a");
     const code = await codeOf(() =>
@@ -197,7 +176,6 @@ describe("0180 — atomic card replacement", () => {
     expect(code).toBe("22023");
     expect(await activeCards(a)).toHaveLength(0);
   });
-
   it("refuses a NULL tuple component rather than writing a partial row", async () => {
     const f = await seedCardStudio("card-null");
     const code = await codeOf(() =>
@@ -211,20 +189,17 @@ describe("0180 — atomic card replacement", () => {
     expect(await activeCards(f)).toHaveLength(0);
   });
 });
-
 describe("0180 — negative control: the pre-0180 two-write sequence really did lose the card", () => {
   it("retire-then-failing-insert as SEPARATE transactions leaves ZERO active cards", async () => {
     const f = await seedCardStudio("card-nc-twowrite");
     const first = await saveCard(f);
     expect(await activeCards(f)).toHaveLength(1);
-
     await adminQuery(
       `update public.client_payment_methods
           set status='removed', removed_at=now()
         where studio_id=$1 and client_id=$2 and stripe_livemode=$3 and status='active'`,
       [f.studioId, f.clientId, LIVEMODE],
     );
-
     const code = await codeOf(() =>
       adminQuery(
         `insert into public.client_payment_methods
@@ -244,7 +219,6 @@ describe("0180 — negative control: the pre-0180 two-write sequence really did 
       ),
     );
     expect(code).not.toBe("NO_ERROR");
-
     expect(await activeCards(f)).toHaveLength(0);
     const old = await adminQuery(
       `select status from public.client_payment_methods where id=$1`,
@@ -253,7 +227,6 @@ describe("0180 — negative control: the pre-0180 two-write sequence really did 
     expect(old.rows[0].status).toBe("removed");
   });
 });
-
 describe("B/D — terminal rejection is CLIENT-BOUND and fail-closed", () => {
   async function seedRejection(
     setupIntentId: string,
@@ -282,7 +255,6 @@ describe("B/D — terminal rejection is CLIENT-BOUND and fail-closed", () => {
       ],
     );
   }
-
   async function rejectedForClient(
     studioId: string,
     clientId: string,
@@ -316,7 +288,6 @@ describe("B/D — terminal rejection is CLIENT-BOUND and fail-closed", () => {
     }
     return false;
   }
-
   it("A — the owning client sees their own terminal rejection", async () => {
     const f = await seedCardStudio("bind-owner");
     const seti = `seti_${randomUUID().slice(0, 12)}`;
@@ -328,7 +299,6 @@ describe("B/D — terminal rejection is CLIENT-BOUND and fail-closed", () => {
     }, { studioId: f.studioId });
     expect(await rejectedForClient(f.studioId, f.clientId, seti)).toBe(true);
   });
-
   it("B — SAME STUDIO, different client cannot see it even with the exact SetupIntent id", async () => {
     const a = await seedCardStudio("bind-same-a");
     const otherClientId = randomUUID();
@@ -343,11 +313,9 @@ describe("B/D — terminal rejection is CLIENT-BOUND and fail-closed", () => {
       stripeLivemode: LIVEMODE,
       rejected: "signature_lineage_mismatch",
     }, { studioId: a.studioId });
-
     expect(await rejectedForClient(a.studioId, a.clientId, seti)).toBe(true);
     expect(await rejectedForClient(a.studioId, otherClientId, seti)).toBe(false);
   });
-
   it("C — a different studio cannot see it", async () => {
     const a = await seedCardStudio("bind-studio-a");
     const b = await seedCardStudio("bind-studio-b");
@@ -361,7 +329,6 @@ describe("B/D — terminal rejection is CLIENT-BOUND and fail-closed", () => {
     expect(await rejectedForClient(a.studioId, a.clientId, seti)).toBe(true);
     expect(await rejectedForClient(b.studioId, b.clientId, seti)).toBe(false);
   });
-
   it("D — missing_account_context (studio_id NULL) is still visible when the customer binds", async () => {
     const f = await seedCardStudio("bind-noacct");
     const seti = `seti_${randomUUID().slice(0, 12)}`;
@@ -373,7 +340,6 @@ describe("B/D — terminal rejection is CLIENT-BOUND and fail-closed", () => {
     }, { studioId: null });
     expect(await rejectedForClient(f.studioId, f.clientId, seti)).toBe(true);
   });
-
   it("E — studio_metadata_mismatch stored under ANOTHER studio still binds by customer", async () => {
     const f = await seedCardStudio("bind-mismatch");
     const other = await seedCardStudio("bind-mismatch-other");
@@ -387,7 +353,6 @@ describe("B/D — terminal rejection is CLIENT-BOUND and fail-closed", () => {
     expect(await rejectedForClient(f.studioId, f.clientId, seti)).toBe(true);
     expect(await rejectedForClient(other.studioId, other.clientId, seti)).toBe(false);
   });
-
   it("D/E — an UNATTRIBUTABLE rejection fails closed to not-confirmed, never rejected", async () => {
     const f = await seedCardStudio("bind-unattributable");
     const seti = `seti_${randomUUID().slice(0, 12)}`;
@@ -399,7 +364,6 @@ describe("B/D — terminal rejection is CLIENT-BOUND and fail-closed", () => {
     }, { studioId: f.studioId });
     expect(await rejectedForClient(f.studioId, f.clientId, seti)).toBe(false);
   });
-
   it("F — durable truth is used with NO ops_alerts row present at all", async () => {
     const f = await seedCardStudio("bind-noalert");
     const seti = `seti_${randomUUID().slice(0, 12)}`;
@@ -416,7 +380,6 @@ describe("B/D — terminal rejection is CLIENT-BOUND and fail-closed", () => {
     expect(alerts.rowCount).toBe(0);
     expect(await rejectedForClient(f.studioId, f.clientId, seti)).toBe(true);
   });
-
   it("an UNPROCESSED event is not a rejection — Stripe may still retry it", async () => {
     const f = await seedCardStudio("bind-unprocessed");
     const seti = `seti_${randomUUID().slice(0, 12)}`;
@@ -427,14 +390,12 @@ describe("B/D — terminal rejection is CLIENT-BOUND and fail-closed", () => {
     }, { studioId: f.studioId, processed: false });
     expect(await rejectedForClient(f.studioId, f.clientId, seti)).toBe(false);
   });
-
   it("G — malformed or unknown SetupIntent ids leak nothing", async () => {
     const f = await seedCardStudio("bind-unknown");
     expect(await rejectedForClient(f.studioId, f.clientId, "seti_does_not_exist")).toBe(false);
     expect(await rejectedForClient(f.studioId, f.clientId, "not-a-setup-intent")).toBe(false);
     expect(await rejectedForClient(f.studioId, f.clientId, "")).toBe(false);
   });
-
   it("the saved lookup is bound to the owning client, not just the SetupIntent", async () => {
     const f = await seedCardStudio("bind-saved-owner");
     const other = await seedCardStudio("bind-saved-other");
@@ -454,7 +415,6 @@ describe("B/D — terminal rejection is CLIENT-BOUND and fail-closed", () => {
     expect(theirs.rowCount).toBe(0);
   });
 });
-
 describe("0180 — command authority", () => {
   it("is definer-private after 0245; all API roles cannot execute it", async () => {
     const r = await adminQuery(`
@@ -471,7 +431,6 @@ describe("0180 — command authority", () => {
     expect(r.rows[0].pub).toBe(false);
     expect(r.rows[0].service_role).toBe(false);
   });
-
   it("leaves the one-active-card-per-mode invariant in place", async () => {
     const r = await adminQuery(`
       select indexdef from pg_indexes
@@ -481,7 +440,6 @@ describe("0180 — command authority", () => {
     expect(r.rows[0].indexdef).toContain("status = 'active'");
   });
 });
-
 describe("0245 — signed success chronology across card history", () => {
   async function ordered(f: Awaited<ReturnType<typeof seedCardStudio>>, si: string, clock: number, pm = `pm_${si}`, event = `evt_${si}`) {
     const r = await adminQuery(`select * from public.save_client_card_on_file_ordered(

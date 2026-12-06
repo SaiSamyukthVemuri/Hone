@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const UP = readFileSync("supabase/migrations/0400_visit_payment_followup.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0400_visit_payment_followup.down.sql", "utf8");
 const M0394 = readFileSync("supabase/migrations/0394_visit_payment_commands.sql", "utf8");
@@ -10,7 +9,6 @@ const topLevel = (s: string) => code(s).replace(/\$\$[\s\S]*?\$\$/g, "$$$$");
 const body = (src: string, start: string) => src.slice(src.indexOf(start), src.indexOf("\n$$;", src.indexOf(start)) + 4);
 const FLAG = "function public.flag_payment_refund_review(";
 const HELPER = "create or replace function public.appointment_has_blocking_dependents(";
-
 describe("0400 is shaped like a sealed migration", () => {
   it("opens its own transaction and arms lock_timeout inside it, up and down", () => {
     for (const f of [UP, DOWN]) {
@@ -34,7 +32,6 @@ describe("0400 is shaped like a sealed migration", () => {
     expect(c).not.toMatch(/grant [^;]*\bto (anon|public|authenticated)\b/);
   });
 });
-
 describe("0400 changes exactly what it says and nothing else", () => {
   it("the new flag function equals the 0394 one except the ordering block and its two declarations", () => {
     const strip = (s: string) =>
@@ -74,7 +71,6 @@ describe("0400 changes exactly what it says and nothing else", () => {
     expect(h.indexOf("'payment_state'")).toBeLessThan(h.indexOf("'manual_fee'"));
   });
 });
-
 describe("the rollback restores the 0394 and 0177 bodies verbatim and rewrites no data", () => {
   it("both bodies are byte-identical to the originals", () => {
     expect(body(DOWN, "create or replace " + FLAG)).toBe(body(M0394, "create " + FLAG).replace("create function", "create or replace function"));

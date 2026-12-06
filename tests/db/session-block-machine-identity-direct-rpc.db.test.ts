@@ -4,19 +4,15 @@ import { join } from "node:path";
 import type { PoolClient } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 import { uniqueMachineName } from "./helpers/machine-names";
-
 import { adminQuery, asUser, closePool, resolveLocalDbUrl, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
-
 const PROFILE = `fixture:direct-rpc-${randomUUID().slice(0, 8)}`;
 const OTHER = `fixture:not-a-supported-machine-${randomUUID().slice(0, 8)}`;
 const XCELL = "dectro-apilus:xcell";
 const OPTION = "opt-fitted";
 const root = join(__dirname, "../..");
-
 afterAll(async () => {
   await closePool();
 });
-
 function coreFunctionSql(file: string): string {
   const sql = readFileSync(join(root, "supabase/migrations", file), "utf8");
   const start = sql.indexOf("create or replace function public.apply_block_machine_identity(");
@@ -27,7 +23,6 @@ function coreFunctionSql(file: string): string {
 }
 const BODY_0301 = coreFunctionSql("0301_session_block_machine_identity.sql");
 const BODY_0310 = coreFunctionSql("0310_block_machine_identity_mode_contract.sql");
-
 async function publish(): Promise<void> {
   const fields = JSON.stringify([{ field_key: "current", native_unit: "µA", decimals: 0, quantity: "current", optional: true }]);
   await adminQuery(`select public.sync_machine_profile_contract($1,1,$2,4::smallint,null,$3::jsonb)`, [PROFILE, "galvanic", fields]);
@@ -39,13 +34,10 @@ const register = (s: SeededStudio, options: Array<string | null>) =>
     const r = await q(`select public.register_studio_machine($1,$2,1,$3,$4) as id`, [s.studioId, PROFILE, uniqueMachineName(), options]);
     return r.rows[0].id as string;
   });
-
 type Call = (q: (text: string, params?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }>, args: Args) => Promise<unknown>;
 type Args = { s: SeededStudio; sessionId: string; blockId: string; machine: string | null; profile: string | null; mode: string | null; key: string };
-
 const RECORD: Call = (q, a) =>
   q(`select public.record_block_machine_identity($1,$2,$3,$4,$5,$6,$7,null::timestamptz) as r`, [a.blockId, a.sessionId, a.s.clientId, a.profile, a.machine, a.mode, a.key]);
-
 const CREATE_SQL = `select public.create_block_with_initial_setup_and_identity(
   $1,$2,$3::jsonb,$4::jsonb,$5::jsonb,$6,$7,$8::text[],$9,$10,$11,$12,$13,$14,
   $15::jsonb,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,
@@ -76,7 +68,6 @@ const WRAPPERS: Array<{ name: string; call: Call; takesProfile: boolean }> = [
   { name: "create_block_with_initial_setup_and_identity", call: CREATE, takesProfile: true },
   { name: "record_setup_submission_with_identity", call: SUBMIT, takesProfile: false },
 ];
-
 const refused = async (p: Promise<unknown>) => {
   try {
     await p;
@@ -89,7 +80,6 @@ const storedFor = async (blockId: string) =>
   (await adminQuery(`select machine_profile_id, studio_machine_id, machine_mode_key, updated_at from public.session_blocks where id = $1`, [blockId])).rows[0];
 const blockCount = async (sessionId: string) =>
   (await adminQuery(`select count(*)::int as n from public.session_blocks where session_id = $1 and deleted_at is null`, [sessionId])).rows[0].n as number;
-
 type Case = { name: string; unit: "bare" | "fitted" | "nullBare" | "nullFitted" | "none"; profile: "unit" | "xcell" | "other" | "none"; mode: string | null; onlyWrappers?: string[] };
 const CASES: Case[] = [
   { name: "an unknown mode on a registered unit", unit: "bare", profile: "unit", mode: "totally-bogus-mode" },
@@ -108,7 +98,6 @@ const ACCEPTED_BEFORE_0310 = new Set([
   "an option-gated mode on a unit whose installed options hold a NULL element and lack the option",
   "no unit and a profile that is not the supported legacy machine",
 ]);
-
 async function arrange(label: string) {
   await publish();
   const s = await seedStudio(label);
@@ -126,7 +115,6 @@ const argsFor = (c: Case, s: SeededStudio, bare: string, fitted: string, session
   key: `k-${randomUUID()}`,
 });
 const applicable = (w: { name: string }, c: Case) => !c.onlyWrappers || c.onlyWrappers.includes(w.name);
-
 describe("every wrapper granted to authenticated refuses unsupported identities and modes (called as a signed-in member)", () => {
   it("the wrappers under test are exactly the ones granted EXECUTE to authenticated that reach the core function", async () => {
     const r = await adminQuery(
@@ -170,7 +158,6 @@ describe("every wrapper granted to authenticated refuses unsupported identities 
     expect(((x as { rows: Array<{ r: { machine_profile_id: string } }> }).rows[0].r).machine_profile_id).toBe(XCELL);
   });
 });
-
 async function rolledBackAs<T>(userId: string, installSql: string | null, fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const { Pool } = await import("pg");
   const pool = new Pool({ connectionString: resolveLocalDbUrl() });
@@ -195,7 +182,6 @@ const asMember = async (c: PoolClient, userId: string) => {
   await c.query("set local role authenticated");
   await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: userId, role: "authenticated" })]);
 };
-
 describe("NEGATIVE CONTROL: the same calls, made as a signed-in member, are ACCEPTED on the pre-0310 (0301) core function", () => {
   for (const w of WRAPPERS.filter((x) => x.takesProfile)) {
     for (const c of CASES.filter((x) => applicable(w, x) && ACCEPTED_BEFORE_0310.has(x.name))) {
@@ -226,11 +212,9 @@ describe("NEGATIVE CONTROL: the same calls, made as a signed-in member, are ACCE
     expect(src).toBe(inner);
   });
 });
-
 describe("receipt replay: a replay never writes, and a new payload always meets the contract", () => {
   const stamp = (c: PoolClient, s: SeededStudio, sessionId: string, blockId: string, over: { machine: string | null; profile: string | null; mode: string | null; key: string }) =>
     RECORD((t, p) => c.query(t, p) as never, { s, sessionId, blockId, ...over }) as Promise<{ rows: Array<{ r: { reused: boolean; updated_at: string; machine_mode_key: string | null } }> }>;
-
   it("a VALID committed save replays its original result (reused, same version) on 0310", async () => {
     const { s, bare } = await arrange("rp-valid");
     const { sessionId, blockId } = await seedSession(s);
@@ -242,7 +226,6 @@ describe("receipt replay: a replay never writes, and a new payload always meets 
     expect(two.rows[0].r.updated_at).toBe(one.rows[0].r.updated_at);
     expect(two.rows[0].r.machine_mode_key).toBe("galvanic");
   });
-
   it("a receipt stored by the earlier function body (key K): after 0310 a replay of K returns the stored answer and writes NOTHING; a NEW key with the same payload is refused; K with a changed payload is refused", async () => {
     const { s, bare } = await arrange("rp-old");
     const { sessionId, blockId } = await seedSession(s);
@@ -253,10 +236,8 @@ describe("receipt replay: a replay never writes, and a new payload always meets 
       await c.query("reset role");
       const afterFirst = (await c.query(`select machine_mode_key, updated_at from public.session_blocks where id = $1`, [blockId])).rows[0];
       expect(afterFirst.machine_mode_key).toBe("totally-bogus-mode");
-
       await asOwner(c, BODY_0310);
       await asMember(c, s.userId);
-
       const replay = await stamp(c, s, sessionId, blockId, { machine: bare, profile: null, mode: "totally-bogus-mode", key });
       expect(replay.rows[0].r.reused).toBe(true);
       expect(replay.rows[0].r.updated_at).toBe(first.rows[0].r.updated_at);
@@ -264,12 +245,10 @@ describe("receipt replay: a replay never writes, and a new payload always meets 
       const afterReplay = (await c.query(`select machine_mode_key, updated_at from public.session_blocks where id = $1`, [blockId])).rows[0];
       expect(afterReplay).toEqual(afterFirst);
       await asMember(c, s.userId);
-
       await c.query("savepoint sp1");
       const fresh = await refused(stamp(c, s, sessionId, blockId, { machine: bare, profile: null, mode: "totally-bogus-mode", key: `rp-new-${randomUUID()}` }));
       expect(fresh?.code).toBe("23514");
       await c.query("rollback to savepoint sp1");
-
       await c.query("savepoint sp2");
       const changed = await refused(stamp(c, s, sessionId, blockId, { machine: bare, profile: null, mode: "galvanic", key }));
       expect(changed?.code).toBe("23505");
@@ -277,7 +256,6 @@ describe("receipt replay: a replay never writes, and a new payload always meets 
     });
     expect((await storedFor(blockId)).machine_mode_key).toBeNull();
   });
-
   it("a replay of an earlier VALID payload after the unit lost the option still returns the original (a committed attempt is never turned into an error)", async () => {
     const { s, fitted } = await arrange("rp-lost");
     const { sessionId, blockId } = await seedSession(s);
@@ -289,7 +267,6 @@ describe("receipt replay: a replay never writes, and a new payload always meets 
     expect(two.rows[0].r.updated_at).toBe(one.rows[0].r.updated_at);
   });
 });
-
 describe("a NULL element in a unit's installed options never lets an option-gated mode through", () => {
   const FIXED = "(v_requires = any (coalesce(v_unit_options, '{}'::text[]))) is not true";
   const BUGGY = "not (v_requires = any (coalesce(v_unit_options, '{}'::text[])))";

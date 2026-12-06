@@ -1,16 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
-
 let studio: SeededStudio;
-
 beforeAll(async () => {
   studio = await seedStudio("postcare-mode");
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("studios.postcare_delivery_mode (migration 0110)", () => {
   it("a freshly seeded studio defaults to manual (safe by default)", async () => {
     const { rows } = await adminQuery(
@@ -19,7 +15,6 @@ describe("studios.postcare_delivery_mode (migration 0110)", () => {
     );
     expect(rows[0].postcare_delivery_mode).toBe("manual");
   });
-
   it("accepts auto_on_complete", async () => {
     await adminQuery(
       `update public.studios set postcare_delivery_mode = 'auto_on_complete' where id = $1`,
@@ -31,7 +26,6 @@ describe("studios.postcare_delivery_mode (migration 0110)", () => {
     );
     expect(rows[0].postcare_delivery_mode).toBe("auto_on_complete");
   });
-
   it("rejects an invalid value via the CHECK constraint", async () => {
     await expect(
       adminQuery(

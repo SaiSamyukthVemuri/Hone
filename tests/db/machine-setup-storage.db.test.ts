@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
-
 import { afterAll, describe, expect, it } from "vitest";
-
 import {
   adminQuery,
   adminTx,
@@ -13,14 +11,11 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 const PROFILE = "fixture:db-multineedle";
 const VERSION = 2;
-
 afterAll(async () => {
   await closePool();
 });
-
 async function publishContract(
   profile: string,
   version: number,
@@ -43,7 +38,6 @@ async function publishContract(
     ],
   );
 }
-
 async function registerMachine(
   studio: SeededStudio,
   displayName: string,
@@ -64,7 +58,6 @@ async function registerMachine(
     return r.rows[0].id as string;
   });
 }
-
 const READINGS = [
   {
     field_key: "current",
@@ -81,14 +74,12 @@ const READINGS = [
     observation_source: "practitioner-entered",
   },
 ];
-
 describe("0223 · the studio's machine inventory is owner-written", () => {
   it("an owner registers a machine and every member can read it", async () => {
     const studio = await seedStudio("mpx-own");
     const member = await seedMember(studio, "mpx-member");
     const id = await registerMachine(studio, "Room 1");
     expect(id).toBeTruthy();
-
     const seen = await asUser(member.userId, (q) =>
       q(`select display_name, machine_profile_version from public.studio_machines where id = $1`, [
         id,
@@ -98,7 +89,6 @@ describe("0223 · the studio's machine inventory is owner-written", () => {
     expect(seen.rows[0].display_name).toBe("Room 1");
     expect(seen.rows[0].machine_profile_version).toBe(VERSION);
   });
-
   it("a NON-OWNER member cannot register one", async () => {
     const studio = await seedStudio("mpx-nonowner");
     const member = await seedMember(studio, "mpx-plain");
@@ -114,7 +104,6 @@ describe("0223 · the studio's machine inventory is owner-written", () => {
       ),
     ).rejects.toThrow(/only the studio owner/i);
   });
-
   it("an owner of ANOTHER studio cannot register into this one", async () => {
     const mine = await seedStudio("mpx-mine");
     const theirs = await seedStudio("mpx-theirs");
@@ -130,7 +119,6 @@ describe("0223 · the studio's machine inventory is owner-written", () => {
       ),
     ).rejects.toThrow(/only the studio owner/i);
   });
-
   it("direct INSERT is refused for an authenticated member", async () => {
     const studio = await seedStudio("mpx-direct");
     await expect(
@@ -144,7 +132,6 @@ describe("0223 · the studio's machine inventory is owner-written", () => {
       ),
     ).rejects.toThrow(/permission denied/i);
   });
-
   it("a member of another studio cannot SEE this studio's machines", async () => {
     const mine = await seedStudio("mpx-vis-a");
     const other = await seedStudio("mpx-vis-b");
@@ -155,12 +142,10 @@ describe("0223 · the studio's machine inventory is owner-written", () => {
     expect(seen.rows).toEqual([]);
   });
 });
-
 describe("0223 · the remembered machine is per practitioner per studio", () => {
   it("PERSISTS to the database and survives a fresh connection (reload)", async () => {
     const studio = await seedStudio("mpx-remember");
     const id = await registerMachine(studio, "Room 1");
-
     await asUser(studio.userId, (q) =>
       q(`select public.set_own_default_machine($1, $2, $3)`, [
         studio.studioId,
@@ -168,7 +153,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
         "galvanic",
       ]),
     );
-
     const reloaded = await asUser(studio.userId, (q) =>
       q(
         `select default_machine_id, default_machine_mode
@@ -179,20 +163,17 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
     expect(reloaded.rows[0].default_machine_id).toBe(id);
     expect(reloaded.rows[0].default_machine_mode).toBe("galvanic");
   });
-
   it("ISOLATES two practitioners in one studio", async () => {
     const studio = await seedStudio("mpx-iso-one");
     const member = await seedMember(studio, "mpx-iso-member");
     const a = await registerMachine(studio, "Room A");
     const b = await registerMachine(studio, "Room B");
-
     await asUser(studio.userId, (q) =>
       q(`select public.set_own_default_machine($1, $2, $3)`, [studio.studioId, a, "m1"]),
     );
     await asUser(member.userId, (q) =>
       q(`select public.set_own_default_machine($1, $2, $3)`, [studio.studioId, b, "m2"]),
     );
-
     const rows = await adminQuery(
       `select id, default_machine_id from public.practitioners
         where id in ($1, $2)`,
@@ -202,7 +183,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
     expect(byId.get(studio.practitionerId)).toBe(a);
     expect(byId.get(member.practitionerId)).toBe(b);
   });
-
   it("ISOLATES one person across two studios", async () => {
     const first = await seedStudio("mpx-two-a");
     const secondStudioId = (
@@ -221,7 +201,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
         [secondStudioId, first.userId],
       )
     ).rows[0].id as string;
-
     const inFirst = await registerMachine(first, "First studio unit");
     const inSecond = await asUser(first.userId, async (q) => {
       const r = await q(`select public.register_studio_machine($1, $2, $3, $4, $5) as id`, [
@@ -233,7 +212,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
       ]);
       return r.rows[0].id as string;
     });
-
     await asUser(first.userId, (q) =>
       q(`select public.set_own_default_machine($1, $2, $3)`, [
         first.studioId,
@@ -248,7 +226,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
         "m",
       ]),
     );
-
     const rows = await adminQuery(
       `select id, default_machine_id from public.practitioners where id in ($1, $2)`,
       [first.practitionerId, secondPractId],
@@ -257,7 +234,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
     expect(byId.get(first.practitionerId)).toBe(inFirst);
     expect(byId.get(secondPractId)).toBe(inSecond);
   });
-
   it("REFUSES a machine from another studio", async () => {
     const mine = await seedStudio("mpx-xs-a");
     const theirs = await seedStudio("mpx-xs-b");
@@ -272,7 +248,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
       ),
     ).rejects.toThrow(/belongs to another studio/i);
   });
-
   it("returns NULL for a caller with no membership in that studio", async () => {
     const mine = await seedStudio("mpx-nomem-a");
     const theirs = await seedStudio("mpx-nomem-b");
@@ -283,7 +258,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
     );
     expect(r.rows[0].pract).toBeNull();
   });
-
   it("writes only the CALLER's own row, never another practitioner's", async () => {
     const studio = await seedStudio("mpx-ownrow");
     const member = await seedMember(studio, "mpx-ownrow-member");
@@ -297,7 +271,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
     );
     expect(owner.rows[0].default_machine_id).toBeNull();
   });
-
   it("retiring a machine clears it from every practitioner default", async () => {
     const studio = await seedStudio("mpx-retire");
     const id = await registerMachine(studio, "Doomed room");
@@ -308,20 +281,17 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
       q(`select public.retire_studio_machine($1) as done`, [id]),
     );
     expect(retired.rows[0].done).toBe(true);
-
     const after = await adminQuery(
       `select default_machine_id from public.practitioners where id = $1`,
       [studio.practitionerId],
     );
     expect(after.rows[0].default_machine_id).toBeNull();
-
     await expect(
       asUser(studio.userId, (q) =>
         q(`select public.set_own_default_machine($1, $2, $3)`, [studio.studioId, id, "m"]),
       ),
     ).rejects.toThrow(/out of service/i);
   });
-
   it("a clearing write leaves the mode cleared too", async () => {
     const studio = await seedStudio("mpx-clear");
     const id = await registerMachine(studio, "Room 1");
@@ -340,13 +310,11 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
     expect(after.rows[0].default_machine_mode).toBeNull();
   });
 });
-
 describe("0223 · native readings persist, and cannot be rewritten", () => {
   it("PERSISTS a group with native units and precision intact", async () => {
     const studio = await seedStudio("mpx-read");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
-
     const wrote = await asUser(studio.userId, (q) =>
       q(
         RECORD_GROUP_SQL,
@@ -363,7 +331,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
       ),
     );
     expect(wrote.rows[0].n).toBe(2);
-
     const back = await asUser(studio.userId, (q) =>
       q(
         `select field_key, value_numeric::text as v, native_unit, decimals,
@@ -385,7 +352,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
     expect(back.rows[0].channels).toEqual([1, 2]);
     expect(back.rows[0].recorded_by_practitioner_id).toBe(studio.practitionerId);
   });
-
   it("keeps a recorded ZERO as a value, and an absence as a reason", async () => {
     const studio = await seedStudio("mpx-zero");
     const { blockId, sessionId } = await seedSession(studio);
@@ -429,7 +395,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
     expect(byField.get("duration").v).toBeNull();
     expect(byField.get("duration").absence_reason).toBe("not-recorded");
   });
-
   it("refuses a row that is neither a value nor a reasoned absence", async () => {
     const studio = await seedStudio("mpx-xor");
     const { blockId, sessionId } = await seedSession(studio);
@@ -463,7 +428,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
       message: 'Field "nothing" needs exactly one number, text or reasoned absence.',
     });
   });
-
   it("preserves TWO settings groups when probes differ", async () => {
     const studio = await seedStudio("mpx-groups");
     const { blockId, sessionId } = await seedSession(studio);
@@ -505,7 +469,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
     expect(back.rows[0].channels).toEqual([1, 2]);
     expect(back.rows[1].channels).toEqual([3]);
   });
-
   it("IS IMMUTABLE — an update is refused even with admin rights", async () => {
     const studio = await seedStudio("mpx-immutable");
     const { blockId, sessionId } = await seedSession(studio);
@@ -529,7 +492,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
         [blockId],
       ),
     ).rejects.toThrow(/immutable/i);
-
     const unchanged = await adminQuery(
       `select value_numeric::text as v from public.treatment_setup_readings
         where session_block_id = $1 and field_key = 'current'`,
@@ -537,7 +499,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
     );
     expect(unchanged.rows[0].v).toBe("120");
   });
-
   it("APPENDS a revision when a setting changes, preserving the earlier one", async () => {
     const studio = await seedStudio("mpx-rev");
     const { blockId, sessionId } = await seedSession(studio);
@@ -555,7 +516,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
           studio.clientId,
         ]),
       );
-
     await record(READINGS);
     await record([
       {
@@ -564,7 +524,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
         observation_source: "practitioner-entered",
       },
     ]);
-
     const rows = await adminQuery(
       `select field_key, value_numeric::text as v, revision
          from public.treatment_setup_readings
@@ -576,7 +535,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
       [1, "120"],
       [2, "180"],
     ]);
-
     const duration = await adminQuery(
       `select count(*)::int as n from public.treatment_setup_readings
         where session_block_id = $1 and field_key = 'duration'`,
@@ -584,7 +542,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
     );
     expect(duration.rows[0].n).toBe(1);
   });
-
   it("still refuses a DUPLICATE FIELD within one capture", async () => {
     const studio = await seedStudio("mpx-dupfield");
     const { blockId, sessionId } = await seedSession(studio);
@@ -596,7 +553,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
         studio.clientId,
       ]),
     );
-
     await expect(
       adminQuery(
         `insert into public.treatment_setup_readings
@@ -619,7 +575,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
       /treatment_setup_readings_capture_field_uniq|duplicate key/i,
     );
   });
-
   it("gives every field of ONE capture the SAME capture and revision", async () => {
     const studio = await seedStudio("mpx-coherent");
     const { blockId, sessionId } = await seedSession(studio);
@@ -641,7 +596,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
       "one capture must yield exactly one (capture_id, revision) pair",
     ).toBe(1);
     expect(rows.rows[0].revision).toBe(1);
-
     await asUser(studio.userId, (q) =>
       q(RECORD_GROUP_SQL, [
         blockId, machineId, "galvanic", "g1", [],
@@ -673,17 +627,14 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
       [2, 1],
     ]);
   });
-
   it("FAILS CLOSED when no field contract is published for the version", async () => {
     const studio = await seedStudio("mpx-nocontract");
     const { blockId, sessionId } = await seedSession(studio);
-
     const machineId = await registerMachine(studio, "Repointed");
     await adminQuery(
       `update public.studio_machines set machine_profile_version = 97 where id = $1`,
       [machineId],
     );
-
     await expect(
       asUser(studio.userId, (q) =>
         q(RECORD_GROUP_SQL, [
@@ -694,7 +645,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
       ),
     ).rejects.toThrow(/No field contract is published/i);
   });
-
   it("DERIVES the unit and precision, ignoring what the caller claims", async () => {
     const studio = await seedStudio("mpx-derive");
     const { blockId, sessionId } = await seedSession(studio);
@@ -723,7 +673,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
     expect(row.rows[0].native_unit).toBe("µA");
     expect(row.rows[0].decimals).toBe(0);
   });
-
   it("refuses a field the published contract does not contain", async () => {
     const studio = await seedStudio("mpx-unknownfield");
     const { blockId, sessionId } = await seedSession(studio);
@@ -741,7 +690,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
       ),
     ).rejects.toThrow(/has no field "invented"/i);
   });
-
   it("NEITHER a practitioner NOR an owner may publish a contract", async () => {
     const studio = await seedStudio("mpx-contract-acl");
     const member = await seedMember(studio, "practitioner");
@@ -759,7 +707,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
       publish(studio.userId),
       "a studio OWNER must not be able to author a global contract",
     ).rejects.toThrow(/permission denied/i);
-
     const rows = await adminQuery(
       `select count(*)::int as n from public.machine_profile_mode_contract
         where machine_profile_version = 4242`,
@@ -767,7 +714,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
     expect(rows.rows[0].n).toBe(0);
   });
 });
-
 describe("0223 · cross-studio refusal on the reading path", () => {
   it("refuses a block belonging to another studio", async () => {
     const mine = await seedStudio("mpx-blk-a");
@@ -789,7 +735,6 @@ describe("0223 · cross-studio refusal on the reading path", () => {
       ),
     ).rejects.toThrow(/not an active member of this studio/i);
   });
-
   it("refuses a machine belonging to another studio", async () => {
     const mine = await seedStudio("mpx-mach-a");
     const theirs = await seedStudio("mpx-mach-b");
@@ -810,7 +755,6 @@ describe("0223 · cross-studio refusal on the reading path", () => {
       ),
     ).rejects.toThrow(/belongs to another studio/i);
   });
-
   it("requires a machine: no machine, no reading", async () => {
     const studio = await seedStudio("mpx-nomach");
     const { blockId, sessionId } = await seedSession(studio);
@@ -828,7 +772,6 @@ describe("0223 · cross-studio refusal on the reading path", () => {
       ),
     ).rejects.toThrow(/choose the machine/i);
   });
-
   it("a member of another studio cannot READ these readings", async () => {
     const mine = await seedStudio("mpx-vis-r-a");
     const other = await seedStudio("mpx-vis-r-b");
@@ -853,7 +796,6 @@ describe("0223 · cross-studio refusal on the reading path", () => {
     );
     expect(seen.rows).toEqual([]);
   });
-
   it("direct INSERT into readings is refused for an authenticated member", async () => {
     const studio = await seedStudio("mpx-read-direct");
     const { blockId } = await seedSession(studio);
@@ -871,12 +813,10 @@ describe("0223 · cross-studio refusal on the reading path", () => {
     ).rejects.toThrow(/permission denied/i);
   });
 });
-
 describe("0223 · next-visit retrieval returns the prior setup accurately", () => {
   it("gives back the most recent block's readings for the client, with provenance", async () => {
     const studio = await seedStudio("mpx-next");
     const machineId = await registerMachine(studio, "Room 1");
-
     const first = await seedSession(studio);
     await asUser(studio.userId, (q) =>
       q(RECORD_GROUP_SQL, [
@@ -906,7 +846,6 @@ describe("0223 · next-visit retrieval returns the prior setup accurately", () =
         [first.blockId],
       ),
     ).rejects.toThrow(/immutable/i);
-
     const second = await seedSession(studio);
     await asUser(studio.userId, (q) =>
       q(RECORD_GROUP_SQL, [
@@ -928,7 +867,6 @@ describe("0223 · next-visit retrieval returns the prior setup accurately", () =
         studio.clientId,
       ]),
     );
-
     const latest = await asUser(studio.userId, (q) =>
       q(
         `select r.value_numeric::text as v, r.native_unit, r.mode_key,
@@ -947,7 +885,6 @@ describe("0223 · next-visit retrieval returns the prior setup accurately", () =
     expect(latest.rows[0].machine_profile_id).toBe(PROFILE);
     expect(latest.rows[0].machine_profile_version).toBe(VERSION);
   });
-
   it("the earlier visit's value is still there, unchanged", async () => {
     const studio = await seedStudio("mpx-hist");
     const machineId = await registerMachine(studio, "Room 1");
@@ -1000,7 +937,6 @@ describe("0223 · next-visit retrieval returns the prior setup accurately", () =
     );
     expect(firstStill.rows[0].v).toBe("80");
   });
-
   it("a reading outlives the unit being retired", async () => {
     const studio = await seedStudio("mpx-outlive");
     const { blockId, sessionId } = await seedSession(studio);
@@ -1031,7 +967,6 @@ describe("0223 · next-visit retrieval returns the prior setup accurately", () =
     expect(still.rows[0].studio_machine_id).toBe(machineId);
   });
 });
-
 describe("0223 · existing historical values are untouched", () => {
   it("adds its columns as NULL and alters no existing block value", async () => {
     const studio = await seedStudio("mpx-legacy");
@@ -1068,7 +1003,6 @@ describe("0223 · existing historical values are untouched", () => {
     expect(block.rows[0].e).toBe("7.25");
     expect(block.rows[0].machine_frequency).toBe("13.56 MHz");
   });
-
   it("a practitioner who never chose a machine has NULL defaults", async () => {
     const studio = await seedStudio("mpx-nullcols");
     const row = await adminQuery(
@@ -1080,13 +1014,11 @@ describe("0223 · existing historical values are untouched", () => {
     expect(row.rows[0].default_machine_mode).toBeNull();
   });
 });
-
 describe("0223 · setup writes are bound to the authorized route", () => {
   it("REFUSES another client's block in the same studio", async () => {
     const studio = await seedStudio("route-bind");
     const ana = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
-
     const beaClientId = randomUUID();
     const beaSessionId = randomUUID();
     const beaBlockId = randomUUID();
@@ -1103,7 +1035,6 @@ describe("0223 · setup writes are bound to the authorized route", () => {
       `insert into public.session_blocks (id, studio_id, session_id) values ($1,$2,$3)`,
       [beaBlockId, studio.studioId, beaSessionId],
     );
-
     await expect(
       asUser(studio.userId, (q) =>
         q(
@@ -1121,7 +1052,6 @@ describe("0223 · setup writes are bound to the authorized route", () => {
         ),
       ),
     ).rejects.toThrow(/unknown treatment block/i);
-
     const wrote = await adminQuery(
       `select count(*)::text as n from public.treatment_setup_readings
         where session_block_id in ($1, $2)`,
@@ -1129,7 +1059,6 @@ describe("0223 · setup writes are bound to the authorized route", () => {
     );
     expect((wrote.rows[0] as { n: string }).n).toBe("0");
   });
-
   it("REFUSES the right block under another client's id", async () => {
     const studio = await seedStudio("route-bind-mirror");
     const ana = await seedSession(studio);
@@ -1139,7 +1068,6 @@ describe("0223 · setup writes are bound to the authorized route", () => {
       `insert into public.clients (id, studio_id, name) values ($1,$2,$3)`,
       [strangerClientId, studio.studioId, "Client Stranger"],
     );
-
     await expect(
       asUser(studio.userId, (q) =>
         q(
@@ -1158,13 +1086,11 @@ describe("0223 · setup writes are bound to the authorized route", () => {
       ),
     ).rejects.toThrow(/unknown treatment block/i);
   });
-
   it("REFUSES a block from another SESSION of the same client", async () => {
     const studio = await seedStudio("route-bind-visit");
     const first = await seedSession(studio);
     const second = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
-
     await expect(
       asUser(studio.userId, (q) =>
         q(
@@ -1183,12 +1109,10 @@ describe("0223 · setup writes are bound to the authorized route", () => {
       ),
     ).rejects.toThrow(/unknown treatment block/i);
   });
-
   it("REFUSES a null route rather than treating it as unscoped", async () => {
     const studio = await seedStudio("route-bind-null");
     const { blockId } = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
-
     await expect(
       asUser(studio.userId, (q) =>
         q(
@@ -1198,12 +1122,10 @@ describe("0223 · setup writes are bound to the authorized route", () => {
       ),
     ).rejects.toThrow(/must name their session and client/i);
   });
-
   it("CONTROL: the correct route still records normally", async () => {
     const studio = await seedStudio("route-bind-ok");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
-
     const wrote = await asUser(studio.userId, (q) =>
       q(
         RECORD_GROUP_SQL,
@@ -1221,13 +1143,11 @@ describe("0223 · setup writes are bound to the authorized route", () => {
     );
     expect(Number((wrote.rows[0] as { n: number }).n)).toBeGreaterThan(0);
   });
-
   it("the SUBMISSION command is bound the same way", async () => {
     const studio = await seedStudio("route-bind-sub");
     const ana = await seedSession(studio);
     const other = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
-
     await expect(
       asUser(studio.userId, (q) =>
         q(
@@ -1248,10 +1168,8 @@ describe("0223 · setup writes are bound to the authorized route", () => {
     ).rejects.toThrow(/unknown treatment block/i);
   });
 });
-
 describe("0223 · a capture must carry every required field", () => {
   const REQ = "fixture:required-fields";
-
   async function publishRequired(version: number): Promise<void> {
     await adminQuery(
       `select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)`,
@@ -1275,7 +1193,6 @@ describe("0223 · a capture must carry every required field", () => {
       ],
     );
   }
-
   async function machineFor(studio: SeededStudio, version: number): Promise<string> {
     await publishRequired(version);
     const r = await adminQuery(
@@ -1286,7 +1203,6 @@ describe("0223 · a capture must carry every required field", () => {
     );
     return (r.rows[0] as { id: string }).id;
   }
-
   const reading = (field: string, value: string, unit: string, dp: number) => ({
     field_key: field,
     value,
@@ -1294,12 +1210,10 @@ describe("0223 · a capture must carry every required field", () => {
     decimals: dp,
     observation_source: "practitioner-entered",
   });
-
   it("REFUSES a capture that omits a required field", async () => {
     const studio = await seedStudio("req-omit");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await machineFor(studio, 61);
-
     await expect(
       asUser(studio.userId, (q) =>
         q(
@@ -1317,7 +1231,6 @@ describe("0223 · a capture must carry every required field", () => {
         ),
       ),
     ).rejects.toThrow(/missing a required field/i);
-
     const left = await adminQuery(
       `select
          (select count(*)::int from public.treatment_setup_captures
@@ -1328,12 +1241,10 @@ describe("0223 · a capture must carry every required field", () => {
     );
     expect(left.rows[0]).toMatchObject({ caps: 0, reads: 0 });
   });
-
   it("ACCEPTS a capture that omits only an OPTIONAL field", async () => {
     const studio = await seedStudio("req-optional");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await machineFor(studio, 62);
-
     const wrote = await asUser(studio.userId, (q) =>
       q(
         RECORD_GROUP_SQL,
@@ -1354,12 +1265,10 @@ describe("0223 · a capture must carry every required field", () => {
     );
     expect(Number((wrote.rows[0] as { n: number }).n)).toBe(2);
   });
-
   it("an ABSENCE satisfies the requirement — it IS an observation", async () => {
     const studio = await seedStudio("req-absent");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await machineFor(studio, 63);
-
     const wrote = await asUser(studio.userId, (q) =>
       q(
         RECORD_GROUP_SQL,
@@ -1386,12 +1295,10 @@ describe("0223 · a capture must carry every required field", () => {
     );
     expect(Number((wrote.rows[0] as { n: number }).n)).toBe(2);
   });
-
   it("the SUBMISSION command enforces it too, and rolls back every group", async () => {
     const studio = await seedStudio("req-submission");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await machineFor(studio, 64);
-
     await expect(
       asUser(studio.userId, (q) =>
         q(
@@ -1418,7 +1325,6 @@ describe("0223 · a capture must carry every required field", () => {
         ),
       ),
     ).rejects.toThrow(/missing a required field/i);
-
     const left = await adminQuery(
       `select count(*)::int as n from public.treatment_setup_captures
         where session_block_id = $1`,
@@ -1430,10 +1336,8 @@ describe("0223 · a capture must carry every required field", () => {
     ).toBe(0);
   });
 });
-
 describe("0223 · revisions are scoped to the setup identity", () => {
   const SCOPED = "fixture:revision-scope";
-
   async function unit(studio: SeededStudio, name: string): Promise<string> {
     await adminQuery(
       `select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)`,
@@ -1462,7 +1366,6 @@ describe("0223 · revisions are scoped to the setup identity", () => {
     );
     return (r.rows[0] as { id: string }).id;
   }
-
   const one = (value: string) =>
     JSON.stringify([
       {
@@ -1473,13 +1376,11 @@ describe("0223 · revisions are scoped to the setup identity", () => {
         observation_source: "practitioner-entered",
       },
     ]);
-
   it("a different MACHINE starts its own sequence at 1", async () => {
     const studio = await seedStudio("rev-scope-machine");
     const { blockId, sessionId } = await seedSession(studio);
     const roomOne = await unit(studio, "Room 1");
     const roomTwo = await unit(studio, "Room 2");
-
     for (const [machineId, value] of [
       [roomOne, "120"],
       [roomTwo, "80"],
@@ -1491,7 +1392,6 @@ describe("0223 · revisions are scoped to the setup identity", () => {
         ),
       );
     }
-
     const rows = await adminQuery(
       `select studio_machine_id, revision
          from public.treatment_setup_captures
@@ -1510,12 +1410,10 @@ describe("0223 · revisions are scoped to the setup identity", () => {
       "Room 2's FIRST capture was numbered as though it followed Room 1's",
     ).toBe(1);
   });
-
   it("the same machine's second capture IS revision 2", async () => {
     const studio = await seedStudio("rev-scope-same");
     const { blockId, sessionId } = await seedSession(studio);
     const roomOne = await unit(studio, "Room 1");
-
     for (const value of ["120", "150"]) {
       await asUser(studio.userId, (q) =>
         q(
@@ -1524,7 +1422,6 @@ describe("0223 · revisions are scoped to the setup identity", () => {
         ),
       );
     }
-
     const rows = await adminQuery(
       `select revision from public.treatment_setup_captures
         where session_block_id = $1 order by revision`,

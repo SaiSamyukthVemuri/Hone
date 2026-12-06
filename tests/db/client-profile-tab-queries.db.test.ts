@@ -9,15 +9,11 @@ import {
   E2E_WEB_SERVER_ENV,
 } from "@/e2e/helpers/local-env";
 import { adminQuery, seedSession, seedStudio } from "@/tests/db/helpers/harness";
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
 const jar = vi.hoisted(() => new Map<string, string>());
-
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
@@ -25,7 +21,6 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string) => jar.set(name, value),
   }),
 }));
-
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useRouter: () => ({
@@ -41,11 +36,8 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useParams: () => ({}),
   useSelectedLayoutSegment: () => null,
 }));
-
 type Captured = { table: string; select: string; url: string };
-
 const ALL_REQUESTS: Captured[] = [];
-
 function installCapture(): void {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -66,7 +58,6 @@ function installCapture(): void {
     return realFetch(input as RequestInfo, init);
   }) as typeof fetch;
 }
-
 const ALL_TABS: string[] = (() => {
   const file = path.resolve(__dirname, "../../components/profile-tab.ts");
   const src = readFileSync(file, "utf8");
@@ -76,7 +67,6 @@ const ALL_TABS: string[] = (() => {
   if (tabs.length === 0) throw new Error("ProfileTab union not found");
   return tabs;
 })();
-
 const ALWAYS = {
   practitioners: 2, // identity, then the studio's practitioner list
   clients: 1,
@@ -84,7 +74,6 @@ const ALWAYS = {
   sessions: 1,
   services: 1,
 };
-
 const EXPECTED: Record<string, Record<string, number>> = {
   overview: {
     ...ALWAYS,
@@ -137,7 +126,6 @@ const EXPECTED: Record<string, Record<string, number>> = {
     studio_payment_settings: 1,
   },
 };
-
 const TAB_EXCLUSIVE: Record<string, string> = {
   treatment_goals: "sessions",
   treatment_plans: "treatment",
@@ -150,18 +138,15 @@ const TAB_EXCLUSIVE: Record<string, string> = {
   studio_payment_settings: "billing",
   imported_treatment_memories: "overview",
 };
-
 const SESSION_BLOCK_PROJECTIONS = [
   "id,session_id,sort_order,block_name,primary_area,side,custom_area_detail,mode,apilus_modality,energy_level,minutes_performed,probe_label,probe_lot_number,tolerance_rating,reaction_type,reaction_notes,caution_for_next_session,caution_note,electrolysis_entries(observation_chips,deleted_at)",
   "id,session_id,primary_area,side,block_name,mode,apilus_modality,energy_level,machine_frequency,probe_label,minutes_performed,tolerance_rating,reaction_type,caution_for_next_session,caution_note,electrolysis_entries(hairs_treated,observation_chips,deleted_at)",
 ];
-
 let clientId = "";
 let renderPage: (props: {
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | undefined>>;
 }) => Promise<unknown>;
-
 async function requestsFor(tab: string, id = clientId): Promise<Captured[]> {
   const from = ALL_REQUESTS.length;
   const el = await renderPage({
@@ -173,27 +158,22 @@ async function requestsFor(tab: string, id = clientId): Promise<Captured[]> {
   await settle();
   return ALL_REQUESTS.slice(from);
 }
-
 async function settle(ms = 50): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
-
 const tally = (taken: Captured[]): Record<string, number> => {
   const counts: Record<string, number> = {};
   for (const { table } of taken) counts[table] = (counts[table] ?? 0) + 1;
   return counts;
 };
-
 describe("Client Profile — real per-tab query behaviour", () => {
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
     process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
-
     const seed = await seedStudio(`perf2-${randomUUID().slice(0, 6)}`);
     clientId = seed.clientId;
     const { sessionId } = await seedSession(seed);
-
     const appointmentId = randomUUID();
     await adminQuery(
       `insert into public.appointments
@@ -213,7 +193,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
               ($1, $2, $3, 'skin_hair_analysis', 'seeded skin and hair note')`,
       [seed.clientId, seed.studioId, seed.practitionerId],
     );
-
     const email = `perf2-${randomUUID().slice(0, 8)}@harness.local`;
     const password = `Pw-${randomUUID()}`;
     const created = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
@@ -231,7 +210,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
       "update public.practitioners set user_id = $2, email = $3 where id = $1",
       [seed.practitionerId, authUser.id, email],
     );
-
     const token = await fetch(`${E2E_SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: { apikey: ANON, "Content-Type": "application/json" },
@@ -239,7 +217,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
     });
     if (!token.ok) throw new Error(`local sign-in failed: ${token.status}`);
     const session = (await token.json()) as { access_token: string; refresh_token: string };
-
     const writer = createServerClient(E2E_SUPABASE_URL, ANON, {
       cookies: {
         getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
@@ -252,21 +229,17 @@ describe("Client Profile — real per-tab query behaviour", () => {
       refresh_token: session.refresh_token,
     });
     if (jar.size === 0) throw new Error("no auth cookie was written");
-
     renderPage = (await import("@/app/(app)/clients/[id]/page")).default as typeof renderPage;
     installCapture();
   }, 60_000);
-
   it("has an expectation for every tab in the product contract", () => {
     expect(Object.keys(EXPECTED).sort()).toEqual([...ALL_TABS].sort());
   });
-
   for (const tab of Object.keys(EXPECTED)) {
     it(`${tab} reads exactly the tables it needs, exactly as often`, async () => {
       expect(tally(await requestsFor(tab))).toEqual(EXPECTED[tab]);
     }, 30_000);
   }
-
   it("leaves every tab-exclusive table untouched on other tabs", async () => {
     for (const tab of ALL_TABS) {
       const tables = new Set(Object.keys(tally(await requestsFor(tab))));
@@ -277,7 +250,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
       }
     }
   }, 60_000);
-
   it("keeps the pending-task inputs on the tabs that render them", async () => {
     const overview = tally(await requestsFor("overview"));
     expect(overview.client_intake_forms).toBe(2);
@@ -285,7 +257,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
     expect(tally(await requestsFor("health")).client_intake_forms).toBe(1);
     expect(tally(await requestsFor("messages")).client_portal_messages).toBe(1);
   }, 30_000);
-
   it("resolves the client before doing any profile work", async () => {
     const taken = await requestsFor("overview");
     const clientAt = taken.findIndex((r) => r.table === "clients");
@@ -295,7 +266,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
       expect(at, `${table} was read before the client was resolved`).toBeGreaterThan(clientAt);
     }
   }, 30_000);
-
   it("issues no profile query at all when the client does not resolve", async () => {
     let threw = false;
     const from = ALL_REQUESTS.length;
@@ -317,7 +287,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
     // page for each tab. This case stays here because it is what the counts
     // above are measured against.
   }, 30_000);
-
   it("leaves nothing in flight once the page has resolved", async () => {
     await requestsFor("overview");
     const settled = ALL_REQUESTS.length;
@@ -327,7 +296,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
       "a read reached the database after the page resolved",
     ).toEqual([]);
   }, 30_000);
-
   it("reads session_blocks only on the tabs that render it", async () => {
     expect(tally(await requestsFor("overview")).session_blocks).toBe(2);
     expect(tally(await requestsFor("sessions")).session_blocks).toBe(1);
@@ -337,7 +305,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
       );
     }
   }, 60_000);
-
   it("asks for exactly the pinned session_blocks columns and no others", async () => {
     const projections = (await requestsFor("overview"))
       .filter((r) => r.table === "session_blocks")

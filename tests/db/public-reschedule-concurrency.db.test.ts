@@ -2,15 +2,12 @@ import { afterAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 async function conn(): Promise<Client> {
   const c = new Client({ connectionString: resolveLocalDbUrl() });
   await c.connect();
   return c;
 }
-
 async function waitUntilBlocked(pid: number, timeoutMs = 6000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -23,7 +20,6 @@ async function waitUntilBlocked(pid: number, timeoutMs = 6000): Promise<boolean>
   }
   return false;
 }
-
 type Fixture = {
   studioId: string;
   ownerId: string;
@@ -33,14 +29,12 @@ type Fixture = {
   originalHash: string;
   originalStart: string;
 };
-
 function at(days: number, hh: number, mm = 0): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + days);
   d.setUTCHours(hh, mm, 0, 0);
   return d.toISOString();
 }
-
 async function seed(label: string): Promise<Fixture> {
   const studioId = randomUUID();
   const userId = randomUUID();
@@ -50,7 +44,6 @@ async function seed(label: string): Promise<Fixture> {
   const originalId = randomUUID();
   const originalHash = hash64();
   const email = `${label}-${studioId.slice(0, 8)}@harness.local`;
-
   await adminQuery(`insert into auth.users (id, email) values ($1,$2)`, [userId, email]);
   await adminQuery(
     `insert into public.studios
@@ -79,7 +72,6 @@ async function seed(label: string): Promise<Fixture> {
      select $1, g, true, '00:00', '23:59', null from generate_series(0,6) g`,
     [studioId],
   );
-
   const originalStart = at(40, 14, 0);
   await adminQuery(
     `insert into public.appointments
@@ -89,16 +81,12 @@ async function seed(label: string): Promise<Fixture> {
              'confirmed', $7)`,
     [originalId, studioId, ownerId, clientId, serviceId, originalStart, originalHash],
   );
-
   return { studioId, ownerId, clientId, serviceId, originalId, originalHash, originalStart };
 }
-
 const CALL = `select * from public.reschedule_appointment_v2($1,$2,$3,$4,true,null)`;
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("0171 concurrency — duplicate submit with the same token", () => {
   it("serialises two concurrent reschedules: exactly one successor, one refusal", async () => {
     const f = await seed("dup");
@@ -106,7 +94,6 @@ describe("0171 concurrency — duplicate submit with the same token", () => {
     const b = await conn();
     try {
       const bPid = (await b.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
-
       await a.query("begin");
       const aRes = await a.query(CALL, [
         f.originalId,
@@ -115,7 +102,6 @@ describe("0171 concurrency — duplicate submit with the same token", () => {
         hash64(),
       ]);
       expect(aRes.rows[0].result).toBe("success");
-
       const bPromise = b
         .query("begin")
         .then(() =>
@@ -123,25 +109,20 @@ describe("0171 concurrency — duplicate submit with the same token", () => {
         );
       const blocked = await waitUntilBlocked(bPid);
       expect(blocked).toBe(true);
-
       await a.query("commit");
       const bRes = await bPromise;
       await b.query("commit");
-
       expect(bRes.rows[0].result).toBe("appointment_not_reschedulable");
-
       const successors = await adminQuery(
         `select count(*)::int n from public.appointments where rescheduled_from_appointment_id = $1`,
         [f.originalId],
       );
       expect(successors.rows[0].n).toBe(1);
-
       const audits = await adminQuery(
         `select count(*)::int n from public.appointment_audit where appointment_id = $1`,
         [f.originalId],
       );
       expect(audits.rows[0].n).toBe(1);
-
       const reservations = await adminQuery(
         `select count(*)::int n from public.studio_calendar_reservations
           where source_kind = 'appointment' and source_id = $1`,
@@ -153,7 +134,6 @@ describe("0171 concurrency — duplicate submit with the same token", () => {
       await b.end().catch(() => {});
     }
   });
-
   it("NEGATIVE CONTROL: without a competing transaction the second call is not blocked", async () => {
     const f = await seed("dupctl");
     const b = await conn();
@@ -171,7 +151,6 @@ describe("0171 concurrency — duplicate submit with the same token", () => {
     }
   });
 });
-
 describe("0171 concurrency — lifecycle transitions versus reschedule", () => {
   it.each([
     ["practitioner cancellation", "cancelled"],
@@ -183,26 +162,21 @@ describe("0171 concurrency — lifecycle transitions versus reschedule", () => {
     const b = await conn();
     try {
       const bPid = (await b.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
-
       await a.query("begin");
       await a.query(
         `update public.appointments set status = $2 where id = $1`,
         [f.originalId, status],
       );
-
       const bPromise = b
         .query("begin")
         .then(() =>
           b.query(CALL, [f.originalId, f.originalHash, at(11, 10, 0), hash64()]),
         );
       expect(await waitUntilBlocked(bPid)).toBe(true);
-
       await a.query("commit");
       const bRes = await bPromise;
       await b.query("commit");
-
       expect(bRes.rows[0].result).toBe("appointment_not_reschedulable");
-
       const successors = await adminQuery(
         `select count(*)::int n from public.appointments where rescheduled_from_appointment_id = $1`,
         [f.originalId],
@@ -213,7 +187,6 @@ describe("0171 concurrency — lifecycle transitions versus reschedule", () => {
       await b.end().catch(() => {});
     }
   });
-
   it("a reschedule that commits first makes a later cancellation see a cancelled row", async () => {
     const f = await seed("resched-first");
     const a = await conn();
@@ -227,7 +200,6 @@ describe("0171 concurrency — lifecycle transitions versus reschedule", () => {
       ]);
       expect(r.rows[0].result).toBe("success");
       await a.query("commit");
-
       const orig = await adminQuery(
         `select status, cancellation_kind from public.appointments where id = $1`,
         [f.originalId],
@@ -239,7 +211,6 @@ describe("0171 concurrency — lifecycle transitions versus reschedule", () => {
     }
   });
 });
-
 describe("0171 concurrency — the target slot is taken first", () => {
   it("another booking that commits first forces a refusal, and the original survives", async () => {
     const f = await seed("taken");
@@ -248,7 +219,6 @@ describe("0171 concurrency — the target slot is taken first", () => {
     const b = await conn();
     try {
       const bPid = (await b.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
-
       await a.query("begin");
       await a.query(
         `select 1 from public.studios where id = $1 for update`,
@@ -262,18 +232,14 @@ describe("0171 concurrency — the target slot is taken first", () => {
                  'confirmed', $6)`,
         [f.studioId, f.ownerId, f.clientId, f.serviceId, target, hash64()],
       );
-
       const bPromise = b
         .query("begin")
         .then(() => b.query(CALL, [f.originalId, f.originalHash, target, hash64()]));
       expect(await waitUntilBlocked(bPid)).toBe(true);
-
       await a.query("commit");
       const bRes = await bPromise;
       await b.query("commit");
-
       expect(["time_unavailable", "not_a_public_slot"]).toContain(bRes.rows[0].result);
-
       const orig = await adminQuery(
         `select status, cancellation_token_hash, rescheduled_to_appointment_id
            from public.appointments where id = $1`,
@@ -282,7 +248,6 @@ describe("0171 concurrency — the target slot is taken first", () => {
       expect(orig.rows[0].status).toBe("confirmed");
       expect(orig.rows[0].cancellation_token_hash).toBe(f.originalHash);
       expect(orig.rows[0].rescheduled_to_appointment_id).toBeNull();
-
       const res = await adminQuery(
         `select count(*)::int n from public.studio_calendar_reservations
           where source_kind = 'appointment' and source_id = $1`,
@@ -295,7 +260,6 @@ describe("0171 concurrency — the target slot is taken first", () => {
     }
   });
 });
-
 describe("0171 concurrency — structural schedule writers", () => {
   it("an availability writer holding the advisory lock blocks the command", async () => {
     const f = await seed("avail");
@@ -303,17 +267,14 @@ describe("0171 concurrency — structural schedule writers", () => {
     const b = await conn();
     try {
       const bPid = (await b.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
-
       await a.query("begin");
       await a.query(`select public.acquire_studio_capacity_lock($1)`, [f.studioId]);
-
       const bPromise = b
         .query("begin")
         .then(() =>
           b.query(CALL, [f.originalId, f.originalHash, at(11, 10, 0), hash64()]),
         );
       expect(await waitUntilBlocked(bPid)).toBe(true);
-
       await a.query("commit");
       const bRes = await bPromise;
       await b.query("commit");
@@ -324,7 +285,6 @@ describe("0171 concurrency — structural schedule writers", () => {
     }
   });
 });
-
 describe("0171 concurrency — rollback completeness", () => {
   it("an explicit rollback after a successful command leaves NOTHING behind", async () => {
     const f = await seed("rollback");
@@ -340,7 +300,6 @@ describe("0171 concurrency — rollback completeness", () => {
       expect(r.rows[0].result).toBe("success");
       const successorId = r.rows[0].new_appointment_id as string;
       await a.query("rollback");
-
       const orig = await adminQuery(
         `select status, cancellation_kind, cancellation_token_hash,
                 rescheduled_to_appointment_id
@@ -351,24 +310,20 @@ describe("0171 concurrency — rollback completeness", () => {
       expect(orig.rows[0].cancellation_kind).toBeNull();
       expect(orig.rows[0].cancellation_token_hash).toBe(f.originalHash);
       expect(orig.rows[0].rescheduled_to_appointment_id).toBeNull();
-
       const succ = await adminQuery(`select count(*)::int n from public.appointments where id = $1`, [
         successorId,
       ]);
       expect(succ.rows[0].n).toBe(0);
-
       const audits = await adminQuery(
         `select count(*)::int n from public.appointment_audit where appointment_id in ($1,$2)`,
         [f.originalId, successorId],
       );
       expect(audits.rows[0].n).toBe(0);
-
       const acks = await adminQuery(
         `select count(*)::int n from public.appointment_policy_acknowledgements where studio_id = $1`,
         [f.studioId],
       );
       expect(acks.rows[0].n).toBe(0);
-
       const res = await adminQuery(
         `select source_id from public.studio_calendar_reservations
           where source_kind = 'appointment' and source_id in ($1,$2)`,
@@ -376,7 +331,6 @@ describe("0171 concurrency — rollback completeness", () => {
       );
       expect(res.rows).toHaveLength(1);
       expect(res.rows[0].source_id).toBe(f.originalId);
-
       const outbox = await adminQuery(
         `select count(*)::int n from public.calendar_sync_outbox where studio_id = $1`,
         [f.studioId],

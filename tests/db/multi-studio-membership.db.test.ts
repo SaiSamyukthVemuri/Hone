@@ -6,16 +6,13 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 let a: SeededStudio;
 let b: SeededStudio;
 let c: SeededStudio;
-
 beforeAll(async () => {
   a = await seedStudio("msa");
   b = await seedStudio("msb");
   c = await seedStudio("msc");
-
   await adminQuery(
     `insert into public.practitioners
        (id, studio_id, user_id, display_name, email, role, active)
@@ -26,7 +23,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 describe("2+ active memberships is a reachable state", () => {
   it("user a has two active practitioner rows across two studios", async () => {
     const { rows } = await adminQuery(
@@ -37,7 +33,6 @@ describe("2+ active memberships is a reachable state", () => {
     expect(rows[0].n).toBe(2);
   });
 });
-
 describe("RLS is unchanged (no weakening)", () => {
   it("the user can still see their OWN memberships in both studios", async () => {
     const res = await asUser(a.userId, (q) =>
@@ -51,7 +46,6 @@ describe("RLS is unchanged (no weakening)", () => {
     expect(res.rowCount).toBe(2);
     expect(studioIds).toEqual([a.studioId, b.studioId].sort());
   });
-
   it("the user still CANNOT see practitioners in a studio they don't belong to", async () => {
     const res = await asUser(a.userId, (q) =>
       q(`select id from public.practitioners where studio_id = $1`, [
@@ -61,7 +55,6 @@ describe("RLS is unchanged (no weakening)", () => {
     expect(res.rowCount).toBe(0);
   });
 });
-
 describe("switch-action membership verification (RLS-enforced)", () => {
   async function verifySwitch(userId: string, studioId: string) {
     return asUser(userId, (q) =>
@@ -72,12 +65,10 @@ describe("switch-action membership verification (RLS-enforced)", () => {
       ),
     );
   }
-
   it("allows switching to a studio the user is an active member of", async () => {
     const res = await verifySwitch(a.userId, b.studioId);
     expect(res.rowCount).toBe(1);
   });
-
   it("REJECTS switching to a studio the user is not a member of (0 rows -> no cookie)", async () => {
     const res = await verifySwitch(a.userId, c.studioId);
     expect(res.rowCount).toBe(0);

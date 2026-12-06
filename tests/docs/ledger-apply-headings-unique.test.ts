@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
 const LEDGER = readFileSync(join(__dirname, "..", "..", "docs/production/migration-ledger.md"), "utf8");
-
 describe("the migration ledger: apply sections", () => {
   it("each `### The NNNN apply` heading appears once", () => {
     const headings = LEDGER.split("\n").filter((l) => /^### The \d{4} apply\b/.test(l));

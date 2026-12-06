@@ -2,20 +2,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { ClientBudgetCard } = await import("@/components/client-budget-card");
 const { endIdentity } = await import("@/lib/note-drafts/draft-registry");
-
 const C = "33333333-3333-4333-8333-333333333333";
 const G1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const G2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const key = { clientId: C, kind: "budget" as const, target: "current" };
 afterEach(() => endIdentity());
-
 async function mount(draft: unknown, save: (i: unknown) => Promise<unknown>, discard: () => Promise<{ ok: boolean }> = async () => ({ ok: true }), action: (fd: FormData) => Promise<unknown> = async () => ({ ok: true as const })) {
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -31,7 +28,6 @@ async function mount(draft: unknown, save: (i: unknown) => Promise<unknown>, dis
   return { host, root };
 }
 const btn = (host: HTMLElement, text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLElement | undefined;
-
 describe("thread 5: a discard does not start an autosave", () => {
   it("discarding a draft that had a level resets the chip and sends NOTHING; a real chip press afterwards DOES autosave", async () => {
     vi.useFakeTimers();
@@ -48,7 +44,6 @@ describe("thread 5: a discard does not start an autosave", () => {
     await act(async () => root.unmount());
   });
 });
-
 describe("thread 17: Use theirs keeps the local version recoverable", () => {
   it("after Use theirs the person's own version stays on screen until dismissed", async () => {
     vi.useFakeTimers();
@@ -72,7 +67,6 @@ describe("thread 17: Use theirs keeps the local version recoverable", () => {
     await act(async () => root.unmount());
   });
 });
-
 describe("sign-out ends the draft identity", () => {
   it.each(["app/(app)/AccountMenu.tsx", "app/(app)/MobileMenu.tsx"])("%s calls endIdentity() in the sign-out form's onSubmit (not an onClick)", (file) => {
     const src = readFileSync(join(process.cwd(), file), "utf8");
@@ -83,7 +77,6 @@ describe("sign-out ends the draft identity", () => {
     expect(src).not.toMatch(/onClick=\{[^}]*endIdentity/);
   });
 });
-
 describe("r4 (Codex P2): the card cannot be edited while its Save is pending", () => {
   it("the notes and the level chips are locked from submit until the answer, and nothing typed then reaches the draft", async () => {
     vi.useFakeTimers();
@@ -113,7 +106,6 @@ describe("r4 (Codex P2): the card cannot be edited while its Save is pending", (
     await act(async () => root.unmount());
   });
 });
-
 describe("r4 (Codex P2): the budget card is locked while a Discard is pending", () => {
   it("notes are read-only and the chips disabled until the answer; an edit that still arrives is not queued; a failed discard leaves the card unchanged", async () => {
     vi.useFakeTimers();
@@ -140,7 +132,6 @@ describe("r4 (Codex P2): the budget card is locked while a Discard is pending", 
     await act(async () => root.unmount());
   });
 });
-
 describe("r4 (Insurance final1716): budget Discard buttons are disabled while discarding, and the current text reaches the saver after a failed one", () => {
   it("Discard is disabled during a slow Discard; text that reached the form meanwhile is sent after a FAILED discard", async () => {
     vi.useFakeTimers();
@@ -164,7 +155,6 @@ describe("r4 (Insurance final1716): budget Discard buttons are disabled while di
     await act(async () => root.unmount());
   });
 });
-
 describe("r4 (Codex P2): the budget card when drafts could not be loaded", () => {
   it("shows the fixed notice, starts no autosave, names no generation, and the Save still goes through", async () => {
     vi.useFakeTimers();
@@ -194,7 +184,6 @@ describe("r4 (Codex P2): the budget card when drafts could not be loaded", () =>
     await act(async () => root.unmount());
   });
 });
-
 describe("r4 (Codex P2): the saved text stays in the box after a successful Save", () => {
   it("after Save budget succeeds the notes box holds what was saved, not the text the card opened with (with autosave on and off)", async () => {
     for (const withDrafts of [true, false]) {
@@ -221,7 +210,6 @@ describe("r4 (Codex P2): the saved text stays in the box after a successful Save
     }
   });
 });
-
 describe("r4 (Codex P2): a budget draft is not invisible when the budget read failed", () => {
   it("the unavailable card shows the saved draft's text read-only, with no form to save over", async () => {
     const { ClientBudgetCardUnavailable } = await import("@/components/client-budget-card");
@@ -236,7 +224,6 @@ describe("r4 (Codex P2): a budget draft is not invisible when the budget read fa
     await act(async () => root.unmount());
   });
 });
-
 describe("one busy flag: Discard cannot run while Save budget is pending", () => {
   it("Discard draft (and the chips and the notes) are disabled from submit until the answer; a press then sends no discard; an ERROR unlocks", async () => {
     let answer!: (r: unknown) => void;

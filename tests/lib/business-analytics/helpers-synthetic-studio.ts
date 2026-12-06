@@ -1,9 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-
 export type Row = Record<string, unknown>;
 type Filter = { op: string; col: string; val: unknown };
 const SERVER_MAX_ROWS = 1000;
-
 export function table(name: string, rows: Row[], log: { appointmentReads: number; appointmentPages: number }, failAppointmentsAt?: number) {
   const filters: Filter[] = [];
   let order: string[] = [];
@@ -53,7 +51,6 @@ export function table(name: string, rows: Row[], log: { appointmentReads: number
   });
   return self;
 }
-
 export function studioClient(data: { appointments: Row[]; settlements: Row[]; clients: Row[] }, failAppointmentsAt?: number) {
   const log = { appointmentReads: 0, appointmentPages: 0 };
   const client = {
@@ -69,12 +66,10 @@ export function studioClient(data: { appointments: Row[]; settlements: Row[]; cl
   } as unknown as SupabaseClient;
   return { client, log };
 }
-
 export const STUDIO = "22222222-2222-4222-8222-222222222222";
 export const studio = { id: STUDIO, timezone: "America/Toronto" };
 export const NOW = new Date("2026-11-19T18:00:00Z");
 export const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-
 export function synthetic(total = 1100) {
   const appointments: Row[] = [];
   const settlements: Row[] = [];

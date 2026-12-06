@@ -3,21 +3,17 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { getAvailableSlots } from "@/lib/booking/slots";
 import { localTimeString12h, utcInstantFromLocal } from "@/lib/booking/tz";
-
 const TZ = "America/Toronto";
 const DATE = "2026-07-06";
-
 function localISO(hhmm: string, date: string = DATE): string {
   return utcInstantFromLocal(date, hhmm, TZ).toISOString();
 }
-
 const studio = (bufferMinutes: number) => ({
   id: "s1",
   timezone: TZ,
   default_appointment_duration_minutes: 60,
   buffer_minutes: bufferMinutes,
 });
-
 function mockSupabase(d: {
   blockouts?: unknown[];
   override?: unknown | null;
@@ -49,11 +45,9 @@ function mockSupabase(d: {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return { from: (t: string) => builder(t) } as any;
 }
-
 const OPEN_09_17 = { is_open: true, open_time: "09:00:00", close_time: "17:00:00" };
 const PACK = { packAgainstClosingEdge: true } as const;
 const starts = (slots: { start: string }[]) => slots.map((s) => s.start);
-
 const appt = (s: string, e: string, date = DATE) => ({
   starts_at: localISO(s, date),
   ends_at: localISO(e, date),
@@ -66,7 +60,6 @@ const block = (s: string, e: string, date = DATE) => ({
   source_kind: "timed_block",
   source_id: "blk-1",
 });
-
 function packed(opts: {
   duration?: number;
   buffer?: number;
@@ -97,7 +90,6 @@ function packed(opts: {
     PACK,
   );
 }
-
 describe("Phase 3 reproduction: the closing edge had no anchor", () => {
   it("WITHOUT edge packing the day still ends at 16:00, stranding 15 minutes", async () => {
     const s = starts(
@@ -112,26 +104,22 @@ describe("Phase 3 reproduction: the closing edge had no anchor", () => {
     expect(s).not.toContain(localISO("16:15"));
   });
 });
-
 describe("A. Chloe: 09:00-17:00, 45-minute service", () => {
   it("offers 16:15 — the start whose service ends exactly at close", async () => {
     const s = starts(await packed({ duration: 45 }));
     expect(s).toContain(localISO("16:15"));
   });
-
   it("16:15 ends EXACTLY at 17:00", async () => {
     const slots = await packed({ duration: 45 });
     expect(slots.find((x) => x.start === localISO("16:15"))?.end).toBe(
       localISO("17:00"),
     );
   });
-
   it("16:00 is DOMINATED and is NOT offered (documented Phase 5 decision)", async () => {
     const s = starts(await packed({ duration: 45 }));
     expect(s).not.toContain(localISO("16:00"));
     expect(s).toContain(localISO("16:15"));
   });
-
   it("suppression is slot-count NEUTRAL — one dominated time traded for one packed time", async () => {
     const before = await getAvailableSlots(
       mockSupabase({ defaultRow: OPEN_09_17, reservations: [] }),
@@ -142,7 +130,6 @@ describe("A. Chloe: 09:00-17:00, 45-minute service", () => {
     const after = await packed({ duration: 45 });
     expect(after).toHaveLength(before.length);
   });
-
   it("the exact offered list is the hourly walk with the tail repacked", async () => {
     const s = starts(await packed({ duration: 45 }));
     expect(s).toEqual([
@@ -156,7 +143,6 @@ describe("A. Chloe: 09:00-17:00, 45-minute service", () => {
       localISO("16:15"),
     ]);
   });
-
   it("only the dominated tail time is removed — every earlier choice survives", async () => {
     const s = starts(await packed({ duration: 45 }));
     for (const t of ["09:00", "10:00", "13:00", "15:00"]) {
@@ -164,14 +150,12 @@ describe("A. Chloe: 09:00-17:00, 45-minute service", () => {
     }
   });
 });
-
 describe("B. 60-minute service, 17:00 close", () => {
   it("closing anchor is 16:00 and it IS offered (no regression)", async () => {
     const s = starts(await packed({ duration: 60 }));
     expect(s).toContain(localISO("16:00"));
     expect(s[s.length - 1]).toBe(localISO("16:00"));
   });
-
   it("a candidate that IS the closing anchor is never suppressed by its own rule", async () => {
     const s = starts(await packed({ duration: 60 }));
     expect(s).toEqual([
@@ -185,7 +169,6 @@ describe("B. 60-minute service, 17:00 close", () => {
       localISO("16:00"),
     ]);
   });
-
   it("matches the pre-change generator EXACTLY for this duration", async () => {
     const before = await getAvailableSlots(
       mockSupabase({ defaultRow: OPEN_09_17, reservations: [] }),
@@ -197,7 +180,6 @@ describe("B. 60-minute service, 17:00 close", () => {
     expect(starts(after)).toEqual(starts(before));
   });
 });
-
 describe("C. 30-minute service, 17:00 close", () => {
   it("offers the 16:30 closing edge", async () => {
     const s = starts(await packed({ duration: 30 }));
@@ -207,13 +189,11 @@ describe("C. 30-minute service, 17:00 close", () => {
         ?.end,
     ).toBe(localISO("17:00"));
   });
-
   it("KEEPS 16:00 — it is not terminal, a further 30-minute booking still fits", async () => {
     const s = starts(await packed({ duration: 30 }));
     expect(s).toContain(localISO("16:00"));
     expect(s).toContain(localISO("16:30"));
   });
-
   it("is slot-count POSITIVE here (adds a choice, removes none)", async () => {
     const before = await getAvailableSlots(
       mockSupabase({ defaultRow: OPEN_09_17, reservations: [] }),
@@ -225,33 +205,28 @@ describe("C. 30-minute service, 17:00 close", () => {
     expect(after.length).toBe(before.length + 1);
   });
 });
-
 describe("D. 37-minute service — no rounding", () => {
   it("closing anchor is exactly close - 37m = 16:23", async () => {
     const s = starts(await packed({ duration: 37 }));
     expect(s).toContain(localISO("16:23"));
     expect(s[s.length - 1]).toBe(localISO("16:23"));
   });
-
   it("does NOT round to a 15-minute boundary", async () => {
     const s = starts(await packed({ duration: 37 }));
     expect(s).not.toContain(localISO("16:15"));
     expect(s).not.toContain(localISO("16:30"));
   });
-
   it("ends exactly at close", async () => {
     const slots = await packed({ duration: 37 });
     expect(slots.find((x) => x.start === localISO("16:23"))?.end).toBe(
       localISO("17:00"),
     );
   });
-
   it("a 50-minute service anchors at 16:10", async () => {
     const s = starts(await packed({ duration: 50 }));
     expect(s).toContain(localISO("16:10"));
   });
 });
-
 describe("E. immediately BEFORE an existing appointment", () => {
   it("still offers reservation.start - duration - buffer", async () => {
     const s = starts(
@@ -263,7 +238,6 @@ describe("E. immediately BEFORE an existing appointment", () => {
     );
     expect(s).toContain(localISO("11:30"));
   });
-
   it("the backward anchor still accounts for the TRAILING buffer", async () => {
     const s = starts(
       await packed({
@@ -275,7 +249,6 @@ describe("E. immediately BEFORE an existing appointment", () => {
     expect(s).toContain(localISO("11:15"));
     expect(s).not.toContain(localISO("11:30"));
   });
-
   it("a backward anchor is PRECISE and is never suppressed by the dominance rule", async () => {
     const s = starts(
       await packed({
@@ -287,7 +260,6 @@ describe("E. immediately BEFORE an existing appointment", () => {
     expect(s).toContain(localISO("15:00"));
   });
 });
-
 describe("F. immediately AFTER an existing appointment", () => {
   it("offers actual end + current studio buffer", async () => {
     const s = starts(
@@ -300,7 +272,6 @@ describe("F. immediately AFTER an existing appointment", () => {
     expect(s).toContain(localISO("11:15"));
     expect(s).not.toContain(localISO("11:00"));
   });
-
   it("buffer 0 packs exactly at the appointment end", async () => {
     const s = starts(
       await packed({
@@ -311,7 +282,6 @@ describe("F. immediately AFTER an existing appointment", () => {
     );
     expect(s).toContain(localISO("11:00"));
   });
-
   it("a forward anchor is PRECISE and survives even when terminal", async () => {
     const s = starts(
       await packed({
@@ -324,7 +294,6 @@ describe("F. immediately AFTER an existing appointment", () => {
     expect(s).toContain(localISO("16:15"));
   });
 });
-
 describe("G. timed blocks carry NO appointment buffer", () => {
   it("the slot immediately after a block is the block's RAW end", async () => {
     const s = starts(
@@ -338,7 +307,6 @@ describe("G. timed blocks carry NO appointment buffer", () => {
     expect(s).not.toContain(localISO("13:15"));
     expect(s).not.toContain(localISO("12:00"));
   });
-
   it("the backward anchor before a block still uses the candidate's own buffer", async () => {
     const s = starts(
       await packed({
@@ -349,7 +317,6 @@ describe("G. timed blocks carry NO appointment buffer", () => {
     );
     expect(s).toContain(localISO("10:45"));
   });
-
   it("closing-edge packing does not widen a block past its end", async () => {
     const s = starts(
       await packed({
@@ -362,21 +329,18 @@ describe("G. timed blocks carry NO appointment buffer", () => {
     expect(s.every((x) => x <= localISO("15:30"))).toBe(true);
   });
 });
-
 describe("H. trailing buffer past closing time", () => {
   it("the closing anchor is close - duration, NOT close - duration - buffer", async () => {
     const s = starts(await packed({ duration: 45, buffer: 30 }));
     expect(s).toContain(localISO("16:15"));
     expect(s).not.toContain(localISO("15:45"));
   });
-
   it("holds for every buffer value — the anchor never moves", async () => {
     for (const buffer of [0, 5, 15, 30, 60]) {
       const s = starts(await packed({ duration: 45, buffer }));
       expect(s).toContain(localISO("16:15"));
     }
   });
-
   it("the anchor's own END is exactly close for every buffer", async () => {
     for (const buffer of [0, 15, 45]) {
       const slots = await packed({ duration: 45, buffer });
@@ -386,7 +350,6 @@ describe("H. trailing buffer past closing time", () => {
     }
   });
 });
-
 describe("I. the closing anchor obeys the overlap contract", () => {
   it("is dropped when an appointment occupies the tail", async () => {
     const s = starts(
@@ -400,7 +363,6 @@ describe("I. the closing anchor obeys the overlap contract", () => {
     expect(s).toContain(localISO("15:15"));
     expect(s[s.length - 1]).toBe(localISO("15:15"));
   });
-
   it("is dropped when the tail appointment's BUFFER covers it", async () => {
     const s = starts(
       await packed({
@@ -411,7 +373,6 @@ describe("I. the closing anchor obeys the overlap contract", () => {
     );
     expect(s).not.toContain(localISO("16:15"));
   });
-
   it("no offered slot ever overlaps any protected interval", async () => {
     const reservations = [appt("11:00", "12:00"), block("14:00", "15:00")];
     const buffer = 15;
@@ -437,7 +398,6 @@ describe("I. the closing anchor obeys the overlap contract", () => {
     }
   });
 });
-
 describe("J. the closing edge follows the EFFECTIVE availability boundary", () => {
   it("a date override's close_time drives the anchor, not the weekly default", async () => {
     const s = starts(
@@ -449,7 +409,6 @@ describe("J. the closing edge follows the EFFECTIVE availability boundary", () =
     expect(s).toContain(localISO("14:45"));
     expect(s).not.toContain(localISO("16:15"));
   });
-
   it("a short override window still yields exactly one packed anchor", async () => {
     const s = starts(
       await packed({
@@ -460,7 +419,6 @@ describe("J. the closing edge follows the EFFECTIVE availability boundary", () =
     expect(s).toContain(localISO("09:00"));
     expect(s).toContain(localISO("09:05"));
   });
-
   it("a window SHORTER than the service yields nothing", async () => {
     const s = starts(
       await packed({
@@ -470,7 +428,6 @@ describe("J. the closing edge follows the EFFECTIVE availability boundary", () =
     );
     expect(s).toHaveLength(0);
   });
-
   it("a lunch block splits the day and BOTH sub-windows keep their packing", async () => {
     const s = starts(
       await packed({
@@ -484,7 +441,6 @@ describe("J. the closing edge follows the EFFECTIVE availability boundary", () =
     expect(s).toContain(localISO("16:15"));
   });
 });
-
 describe("K. per-practitioner capacity ON", () => {
   it("packs the closing edge identically", async () => {
     const s = starts(
@@ -493,7 +449,6 @@ describe("K. per-practitioner capacity ON", () => {
     expect(s).toContain(localISO("16:15"));
     expect(s).not.toContain(localISO("16:00"));
   });
-
   it("produces the SAME list as capacity OFF for the same availability", async () => {
     const on = starts(
       await packed({ duration: 45, capacity: true, practitionerId: "prac-1" }),
@@ -501,7 +456,6 @@ describe("K. per-practitioner capacity ON", () => {
     const off = starts(await packed({ duration: 45 }));
     expect(on).toEqual(off);
   });
-
   it("respects a practitioner-specific override close time", async () => {
     const s = starts(
       await packed({
@@ -514,11 +468,9 @@ describe("K. per-practitioner capacity ON", () => {
     expect(s).toContain(localISO("15:15"));
   });
 });
-
 describe("L. DST boundary dates use the timezone authority", () => {
   const SPRING = "2026-03-08";
   const FALL = "2026-11-01";
-
   it("spring-forward: the closing anchor ends exactly at close", async () => {
     const slots = await packed({ duration: 45, date: SPRING });
     const anchor = slots.find(
@@ -531,14 +483,12 @@ describe("L. DST boundary dates use the timezone authority", () => {
     expect(last.end).toBe(localISO("17:00", SPRING));
     expect(localTimeString12h(new Date(last.start), TZ)).toBe("4:15 PM");
   });
-
   it("fall-back: the closing anchor ends exactly at close", async () => {
     const slots = await packed({ duration: 45, date: FALL });
     const last = slots[slots.length - 1];
     expect(last.end).toBe(localISO("17:00", FALL));
     expect(localTimeString12h(new Date(last.start), TZ)).toBe("4:15 PM");
   });
-
   it("the anchor is exactly `duration` of ELAPSED time before close, both days", async () => {
     for (const date of [SPRING, FALL, DATE]) {
       const slots = await packed({ duration: 45, date });
@@ -549,7 +499,6 @@ describe("L. DST boundary dates use the timezone authority", () => {
       expect(elapsed).toBe(45 * 60_000);
     }
   });
-
   it("an availability window spanning the spring-forward gap still packs correctly", async () => {
     const slots = await packed({
       duration: 60,
@@ -564,7 +513,6 @@ describe("L. DST boundary dates use the timezone authority", () => {
     ).toBe(60 * 60_000);
   });
 });
-
 describe("M. own-reservation exclusion still applies", () => {
   it("the excluded appointment frees the closing edge it was occupying", async () => {
     const reservations = [appt("16:00", "17:00")];
@@ -572,7 +520,6 @@ describe("M. own-reservation exclusion still applies", () => {
       await packed({ duration: 45, buffer: 0, reservations }),
     );
     expect(without).not.toContain(localISO("16:15"));
-
     const withExclusion = starts(
       await packed({
         duration: 45,
@@ -583,7 +530,6 @@ describe("M. own-reservation exclusion still applies", () => {
     );
     expect(withExclusion).toContain(localISO("16:15"));
   });
-
   it("a NON-matching exclusion id changes nothing", async () => {
     const s = starts(
       await packed({
@@ -595,7 +541,6 @@ describe("M. own-reservation exclusion still applies", () => {
     );
     expect(s).not.toContain(localISO("16:15"));
   });
-
   it("a timed block is NEVER excluded by an appointment exclusion", async () => {
     const s = starts(
       await packed({
@@ -608,7 +553,6 @@ describe("M. own-reservation exclusion still applies", () => {
     expect(s).not.toContain(localISO("16:15"));
   });
 });
-
 describe("N. no bogus slots on non-working days", () => {
   it("a closed day stays empty", async () => {
     const s = await packed({
@@ -617,7 +561,6 @@ describe("N. no bogus slots on non-working days", () => {
     });
     expect(s).toHaveLength(0);
   });
-
   it("a full-day blockout stays empty", async () => {
     const s = await packed({
       duration: 45,
@@ -625,12 +568,10 @@ describe("N. no bogus slots on non-working days", () => {
     });
     expect(s).toHaveLength(0);
   });
-
   it("a day with no availability row at all stays empty", async () => {
     const s = await packed({ duration: 45, noAvailabilityRow: true });
     expect(s).toHaveLength(0);
   });
-
   it("a fully booked day offers nothing", async () => {
     const s = await packed({
       duration: 45,
@@ -640,13 +581,10 @@ describe("N. no bogus slots on non-working days", () => {
     expect(s).toHaveLength(0);
   });
 });
-
 describe("global invariants", () => {
   const durations = [15, 30, 37, 45, 50, 60, 90];
   const buffers = [0, 15, 30];
-
   const EXHAUSTIVE_SWEEP_TIMEOUT_MS = 15_000;
-
   it("every offered slot's service end is <= close, for every duration/buffer", async () => {
     for (const duration of durations) {
       for (const buffer of buffers) {
@@ -666,7 +604,6 @@ describe("global invariants", () => {
       }
     }
   });
-
   it("lists stay sorted and unique", async () => {
     for (const duration of durations) {
       const s = starts(
@@ -676,7 +613,6 @@ describe("global invariants", () => {
       expect(new Set(s).size).toBe(s.length);
     }
   });
-
   it("edge packing NEVER reduces the offered count — every duration 15..300", async () => {
     for (let duration = 15; duration <= 300; duration += 1) {
       for (const buffer of [0, 15, 30]) {
@@ -694,7 +630,6 @@ describe("global invariants", () => {
       }
     }
   }, EXHAUSTIVE_SWEEP_TIMEOUT_MS);
-
   it("AT MOST ONE candidate is ever suppressed — every duration 15..300", async () => {
     for (let duration = 15; duration <= 300; duration += 1) {
       for (const buffer of [0, 30]) {
@@ -716,7 +651,6 @@ describe("global invariants", () => {
       }
     }
   }, EXHAUSTIVE_SWEEP_TIMEOUT_MS);
-
   it("edge packing NEVER reduces the offered count WITH reservations present", async () => {
     for (const duration of durations) {
       for (const buffer of buffers) {
@@ -732,7 +666,6 @@ describe("global invariants", () => {
       }
     }
   });
-
   it("every slot removed by the dominance rule is replaced by a later, better-packed one", async () => {
     for (const duration of durations) {
       const reservations = [appt("11:00", "12:00")];
@@ -755,7 +688,6 @@ describe("global invariants", () => {
     }
   });
 });
-
 describe("display-vs-acceptance parity: public routes must NOT edge-pack", () => {
   const read = (p: string) =>
     readFileSync(path.resolve(__dirname, "../../../", p), "utf8");
@@ -763,15 +695,12 @@ describe("display-vs-acceptance parity: public routes must NOT edge-pack", () =>
   const PUBLIC_RESCHEDULE = read("app/reschedule/[token]/actions.ts");
   const PUBLIC_RANGE = read("lib/booking/public-slot-range.ts");
   const SLOTS = read("lib/booking/slots.ts");
-
   it("the public booking route never enables closing-edge packing", () => {
     expect(PUBLIC_BOOK).not.toMatch(/packAgainstClosingEdge/);
   });
-
   it("the public reschedule route never enables closing-edge packing", () => {
     expect(PUBLIC_RESCHEDULE).not.toMatch(/packAgainstClosingEdge/);
   });
-
   it("the option is opt-in — it defaults to OFF when omitted", async () => {
     const s = starts(
       await getAvailableSlots(
@@ -784,7 +713,6 @@ describe("display-vs-acceptance parity: public routes must NOT edge-pack", () =>
     expect(s).not.toContain(localISO("16:15"));
     expect(s).toContain(localISO("16:00"));
   });
-
   it("an explicitly false option is also OFF", async () => {
     const s = starts(
       await getAvailableSlots(
@@ -799,17 +727,14 @@ describe("display-vs-acceptance parity: public routes must NOT edge-pack", () =>
     );
     expect(s).not.toContain(localISO("16:15"));
   });
-
   it("the generator documents the SQL-port coupling", () => {
     expect(SLOTS).toMatch(/public_booking_slot_candidates/);
     expect(SLOTS).toMatch(/not_a_public_slot/);
   });
-
   it("neither public route imports the internal packing contract", () => {
     expect(PUBLIC_BOOK).not.toMatch(/INTERNAL_SLOT_PACKING/);
     expect(PUBLIC_RESCHEDULE).not.toMatch(/INTERNAL_SLOT_PACKING/);
   });
-
   it("the public next-available scanners are also unpacked", () => {
     for (const src of [PUBLIC_BOOK, PUBLIC_RESCHEDULE]) {
       expect(src).toMatch(/await getAvailableSlots\(/);
@@ -820,29 +745,24 @@ describe("display-vs-acceptance parity: public routes must NOT edge-pack", () =>
     expect(PUBLIC_RANGE).not.toMatch(/packAgainstClosingEdge|INTERNAL_SLOT_PACKING/);
   });
 });
-
 describe("internal surfaces all opt in", () => {
   const read = (p: string) =>
     readFileSync(path.resolve(__dirname, "../../../", p), "utf8");
   const MOVE = read("app/(app)/calendar/move-appointment-actions.ts");
   const CALENDAR = read("app/(app)/calendar/actions.ts");
   const CLIENT_BOOKING = read("app/(app)/clients/[id]/booking-actions.ts");
-
   it("the calendar quick-book precheck packs", () => {
     expect(CALENDAR).toMatch(/INTERNAL_SLOT_PACKING/);
   });
-
   it("the client-page booking list packs", () => {
     expect(CLIENT_BOOKING).toMatch(/INTERNAL_SLOT_PACKING/);
   });
-
   it("BOTH move call sites pack — display AND server re-verification", () => {
     const calls = (MOVE.match(/getAvailableSlots\(/g) ?? []).length;
     const packs = (MOVE.match(/INTERNAL_SLOT_PACKING/g) ?? []).length;
     expect(calls).toBe(2);
     expect(packs).toBe(3);
   });
-
   it("every internal getAvailableSlots call site is accounted for", () => {
     for (const src of [MOVE, CALENDAR, CLIENT_BOOKING]) {
       const calls = (src.match(/getAvailableSlots\(/g) ?? []).length;

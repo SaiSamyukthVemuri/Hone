@@ -2,10 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
 const ROOT = path.resolve(__dirname, "../..");
 const RECORD_DIR = path.join(ROOT, "docs/production");
-
 const FORBIDDEN_HASHES: Record<string, string> = {
   "ca4f1421bf786a9e205e8d6f132d31657af5aa949cc7ae90d961f9f32c12d36f": "production project ref",
   "b5f9ba2e1fb29cd447c7ae37fd0fce5bb6206993c1d14e0da105b86060ddf2a8": "staging project ref",
@@ -17,9 +15,7 @@ const FORBIDDEN_HASHES: Record<string, string> = {
   "f8ec55b224d0a08131b547c11bc84708cf3bd81484e6a46207b33af1bb1cfe58": "generated empty studio slug",
   "992352f385ee32bfdede06d4f8987eb58625fb196af54477a77cd1b83f4ae734": "pilot studio id"
 };
-
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
-
 export function privacyFindings(text: string, hashes: Record<string, string>, extraLiterals: string[] = []): string[] {
   const found: string[] = [];
   for (const m of text.matchAll(/[a-z0-9_-]+/gi)) {
@@ -37,7 +33,6 @@ export function privacyFindings(text: string, hashes: Record<string, string>, ex
   if (/(?<![0-9.])(?:10|127|192\.168|172\.(?:1[6-9]|2[0-9]|3[01]))\.[0-9]{1,3}\.[0-9]{1,3}(?:\.[0-9]{1,3})?(?![0-9])/.test(text)) found.push("a private IP address");
   return found;
 }
-
 function recordFiles(dir: string): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir)) {
@@ -47,18 +42,15 @@ function recordFiles(dir: string): string[] {
   }
   return out;
 }
-
 describe("the tracked production record carries no tenant name, project reference or private host", () => {
   const files = recordFiles(RECORD_DIR);
   const tempRef = path.join(ROOT, "supabase/.temp/project-ref");
   const extra = existsSync(tempRef) ? [readFileSync(tempRef, "utf8").trim()] : [];
-
   it("scans a real record (non-vacuity)", () => {
     expect(files.length).toBeGreaterThan(15);
     expect(files.some((f) => f.endsWith("migration-state.json"))).toBe(true);
     expect(Object.keys(FORBIDDEN_HASHES).length).toBe(9);
   });
-
   it("no record file names a studio, a project, or a private host", () => {
     const bad: string[] = [];
     for (const f of files) {
@@ -67,12 +59,10 @@ describe("the tracked production record carries no tenant name, project referenc
     }
     expect(bad, "replace it with the neutral wording (the pilot studio, the production project, the staging project, the operator's workstation)").toEqual([]);
   });
-
   it("no record file NAME carries a forbidden word either (the releases file was renamed)", () => {
     const bad = files.filter((f) => privacyFindings(path.relative(RECORD_DIR, f).replace(/[./_]/g, " "), FORBIDDEN_HASHES).length > 0);
     expect(bad.map((f) => path.relative(ROOT, f))).toEqual([]);
   });
-
   it("CONTROL: the detector flags invented fixtures of every kind and passes ordinary text", () => {
     const fixture = { [sha("fixturetenant")]: "tenant name (fixture)", [sha("fixture-tenant-slug")]: "tenant slug (fixture)" };
     expect(privacyFindings("The fixturetenant studio", fixture)).toEqual(["tenant name (fixture)"]);

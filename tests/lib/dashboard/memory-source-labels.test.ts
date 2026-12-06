@@ -4,11 +4,9 @@ import { compactSummary } from "@/lib/dashboard/today-treatment-summary";
 import { toDashboardPrepSummary, toDisclosureSummary } from "@/lib/dashboard/dashboard-prep-summary";
 import { buildTodayWorkflow, type TodayWorkflowInput } from "@/lib/dashboard/today-workflow";
 import type { AppointmentPrepMemory } from "@/lib/sessions/appointment-prep-memory";
-
 const NOW = "2026-11-12T15:00:00Z";
 const TZ = "America/New_York";
 const src = (over: Partial<MemorySources> = {}): MemorySources => ({ latestAt: "2026-11-10T15:00:00Z", notes: null, setup: null, ...over });
-
 describe("memorySourceLabels", () => {
   it("the same visit is dated, with no excuse", () => {
     const l = memorySourceLabels(
@@ -51,7 +49,6 @@ describe("memorySourceLabels", () => {
     expect(memorySourceLabels(src({ notes: { at: "nope", isLatest: false } }), NOW, TZ).notes).toBeNull();
   });
 });
-
 describe("the labels reach the row through the workflow, and only with something to label", () => {
   const base: TodayWorkflowInput = {
     appointmentId: "a", clientId: "c", clientName: "Test Client", timeLabel: "9:00 AM", status: "confirmed", serviceName: null,
@@ -83,7 +80,6 @@ describe("the labels reach the row through the workflow, and only with something
     expect(w.setupSourceLabel).toBeNull();
   });
 });
-
 describe("the treatment strip's date is the studio's calendar day (no server-locale date)", () => {
   const memory = { startedAt: "2026-10-04T02:30:00Z", modality: "electrolysis", areaHeadline: "Chin", totalMinutes: 30 } as unknown as AppointmentPrepMemory;
   it("uses the studio timezone when given one", () => {
@@ -98,7 +94,6 @@ describe("the treatment strip's date is the studio's calendar day (no server-loc
     expect(Object.keys(toDisclosureSummary(s)).sort()).toEqual(["compactSummary", "hasTreatment", "unavailable"]);
   });
 });
-
 describe("Codex P2: the off-Today plan label names what is actually missing", () => {
   const sources = { latestAt: "2026-11-10T15:00:00Z", notes: { at: "2026-10-03T15:00:00Z", isLatest: false }, setup: null };
   it("a plan from an earlier visit says the latest visit has no PLAN for next time, never that it has no notes (it may have a caution)", () => {
@@ -114,7 +109,6 @@ describe("Codex P2: the off-Today plan label names what is actually missing", ()
     expect(memorySourceLabels({ ...sources, notes: { at: "2026-11-10T15:00:00Z", isLatest: true }, notesKind: "plan" }, "2026-11-12T12:00:00Z", "America/New_York").notes).toBe("Plan from 10 Nov");
   });
 });
-
 describe("the dashboard dates the caution and scopes its one-visit plan separately", () => {
   it("uses the studio-local source label only on a verified clinical caution", async () => {
     const { readFileSync } = await import("node:fs");
@@ -125,7 +119,6 @@ describe("the dashboard dates the caution and scopes its one-visit plan separate
     expect(page).not.toMatch(/planNote: load\.narrative\.plan|planSourceLabel: memorySourceLabels/);
   });
 });
-
 describe("HON-10: a skipped latest visit on the same studio day is not excused", () => {
   const same = (over: Partial<MemorySources>) => memorySourceLabels({ latestAt: "2026-11-05T19:00:00Z", notes: null, setup: null, ...over }, NOW, TZ);
   it("a same-day empty draft after the note-bearing visit: dated, with no parenthetical", () => {
@@ -144,7 +137,6 @@ describe("HON-10: a skipped latest visit on the same studio day is not excused",
     expect(memorySourceLabels({ latestAt: "2026-11-05T15:00:00Z", notes: { at: "2026-11-05T03:00:00Z", isLatest: false }, setup: null }, NOW, TZ).notes).toBe("Notes from 4 Nov (the latest visit on 5 Nov has no notes)");
   });
 });
-
 describe("HON-10: the same-day check compares a studio date key", () => {
   it("studioDayKey is yyyy-mm-dd in the STUDIO's calendar, null for an unusable date, and falls back to UTC for an unusable zone like the label does", () => {
     expect(studioDayKey("2026-10-04T02:30:00Z", "America/New_York")).toBe("2026-10-03");

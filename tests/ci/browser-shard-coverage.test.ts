@@ -5,9 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, BROWSER_GROUPS } from "../../scripts/browser-groups.mjs";
-
 const ROOT = path.resolve(__dirname, "../..");
-
 function targetedSpecs(): string[] {
   const out = execFileSync(
     "node",
@@ -22,7 +20,6 @@ function targetedSpecs(): string[] {
   );
   return out.split("\n").filter(Boolean);
 }
-
 function localOnlyEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const name of [
@@ -37,7 +34,6 @@ function localOnlyEnv(): NodeJS.ProcessEnv {
   env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:54321";
   return env;
 }
-
 function listTests(specs: string[], shard?: string, extraArgs: string[] = []): string[] {
   const args = ["playwright", "test", ...specs, "--list", "--reporter=list"];
   if (shard) args.push(`--shard=${shard}`);
@@ -54,9 +50,7 @@ function listTests(specs: string[], shard?: string, extraArgs: string[] = []): s
     .filter((l) => l.startsWith("[") && l.includes("›"))
     .sort();
 }
-
 const CI_YML = readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
-
 describe("the targeted browser lane's shard count is stated consistently", () => {
   it("the matrix and the --shard divisor come from ONE derived value", () => {
     expect(
@@ -77,12 +71,10 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     );
     expect(targetedLine, "the targeted divisor is a literal again").not.toMatch(/\/\d+\s*$/);
   });
-
   it("the targeted lane NEVER launches more shards than it has spec files", () => {
     expect(CI_YML).toContain(
       "const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });",
     );
-
     const shards = (specCount: number) => browserShardTotal({ extended: false, specCount });
     for (const group of Object.keys(BROWSER_GROUPS)) {
       const files = specsForGroups([group]).length;
@@ -97,7 +89,6 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
       expect(shards(files), `${files} spec file(s)`).toBeGreaterThanOrEqual(1);
     }
   });
-
   it("a large targeted selection gets a fourth shard, never more than extended's four", () => {
     const shards = (specCount: number) => browserShardTotal({ extended: false, specCount });
     expect(shards(111)).toBe(4);
@@ -116,7 +107,6 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
       }
     }
   });
-
   it("the extended lane still runs exactly four, untouched", () => {
     for (const specCount of [0, 1, 111, 500]) {
       expect(browserShardTotal({ extended: true, specCount })).toBe(4);
@@ -124,7 +114,6 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     expect(CI_YML).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/4/);
     expect(specsForGroups(Object.keys(BROWSER_GROUPS)).length).toBeGreaterThanOrEqual(4);
   });
-
   it("measured cold setup and augmented native ceilings keep targeted coverage unchanged", () => {
     expect(CI_YML).toContain(
       "timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || 19 }}",
@@ -134,9 +123,7 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     expect(CI_YML).toContain("target <10 min per shard");
   });
 });
-
 describe("the step that emits the matrix actually RUNS", () => {
-
   function stepScript(name: string): string {
     const start = CI_YML.indexOf(`- name: ${name}`);
     expect(start, `step "${name}" not found in ci.yml`).toBeGreaterThan(-1);
@@ -151,7 +138,6 @@ describe("the step that emits the matrix actually RUNS", () => {
     }
     return kept.join("\n");
   }
-
   it("a selection with NO groups is treated as EXTENDED, not as targeted", () => {
     const script = stepScript("Select browser groups");
     const dir = mkdtempSync(path.join(tmpdir(), "hone-ci-step-"));
@@ -176,14 +162,11 @@ describe("the step that emits the matrix actually RUNS", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-
   it("emits a well-formed matrix for a targeted diff", () => {
     const script = stepScript("Select browser groups");
     expect(script).toContain("browser_shards=");
-
     const dir = mkdtempSync(path.join(tmpdir(), "hone-ci-step-"));
     const outFile = path.join(dir, "github_output");
-
     try {
       writeFileSync(outFile, "");
       symlinkSync(path.join(ROOT, "scripts"), path.join(dir, "scripts"));
@@ -197,7 +180,6 @@ describe("the step that emits the matrix actually RUNS", () => {
         env: { ...localOnlyEnv(), GITHUB_OUTPUT: outFile },
         encoding: "utf8",
       });
-
       const emitted = readFileSync(outFile, "utf8");
       expect(emitted, "browser_run").toContain("browser_run=true");
       expect(emitted, "targeted, not extended").toContain("browser_extended=false");
@@ -208,7 +190,6 @@ describe("the step that emits the matrix actually RUNS", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-
   it("the non-required lanes do not run on a no-browser diff, and still run on extended and full-matrix ones", async () => {
     // @ts-expect-error - .mjs utility ships without type declarations
     const { classify } = await import("../../scripts/classify-changes.mjs");
@@ -304,7 +285,6 @@ describe("the step that emits the matrix actually RUNS", () => {
     }
   }, 30_000);
 });
-
 describe("the split covers the same specs, once and only once", () => {
   it(
     "union of the shards equals the unsharded run, with no overlap",
@@ -312,29 +292,23 @@ describe("the split covers the same specs, once and only once", () => {
     () => {
       const specs = targetedSpecs();
       expect(specs.length, "the worst-case targeted selection").toBeGreaterThan(30);
-
       const all = listTests(specs);
       const shards = ["1/3", "2/3", "3/3"].map((s) => listTests(specs, s));
-
       expect(all.length, "the unsharded run found no tests").toBeGreaterThan(100);
       for (const [i, sh] of shards.entries()) {
         expect(sh.length, `shard ${i + 1} is empty`).toBeGreaterThan(0);
       }
-
       expect(shards.flat().sort()).toEqual(all);
-
       for (let i = 0; i < shards.length; i += 1) {
         for (let j = i + 1; j < shards.length; j += 1) {
           const overlap = shards[i].filter((t) => shards[j].includes(t));
           expect(overlap, `tests in BOTH shard ${i + 1} and shard ${j + 1}`).toEqual([]);
         }
       }
-
       expect(shards.reduce((n, sh) => n + sh.length, 0)).toBe(all.length);
     },
   );
 });
-
 describe("native-only case-level sharding preserves both 3G models", () => {
   it("all24 native cases are disjoint and exhaustive across the four existing runners", { timeout: 120_000 }, () => {
     const specs = ["e2e/machine-create-mode-journey.spec.ts"];

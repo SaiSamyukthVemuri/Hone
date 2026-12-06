@@ -1,17 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const FORM = read(
   "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx",
 );
 const SUMMARY = read("components/last-session-summary.tsx");
 const CLIENT_PAGE = read("app/(app)/clients/[id]/page.tsx");
-
 describe("charting field order (Chloe's exact flow)", () => {
   it("Area -> Frequency -> Mode -> Modality -> Probe and lot -> Readings -> Hairs -> Minutes", () => {
     const anchors = [
@@ -33,7 +30,6 @@ describe("charting field order (Chloe's exact flow)", () => {
       prev = idx;
     }
   });
-
   it("Thermolysis pulse count renders within Treatment readings, after intensity and before Hairs treated", () => {
     const readingsIdx = FORM.indexOf(">Treatment readings</span>");
     const hairsIdx = FORM.indexOf(">Hairs treated</span>");
@@ -51,13 +47,11 @@ describe("charting field order (Chloe's exact flow)", () => {
       thermoBlock.indexOf(">Thermolysis pulse count</span>"),
     );
   });
-
   it("sticky machine frequency from PR #203 still seeds the draft", () => {
     expect(FORM).toMatch(
       /machineFrequency: defaultMachineFrequency\?\.trim\(\) \|\| ""/,
     );
   });
-
   it("save payload and copy-settings are unchanged (layout-only move)", () => {
     expect(FORM).toMatch(/machineFrequency: \(draft\.machineFrequency \|\| null\) as/);
     expect(FORM).toMatch(/minutesPerformed:/);
@@ -66,7 +60,6 @@ describe("charting field order (Chloe's exact flow)", () => {
     expect(FORM).toMatch(/>Energy level \(EL\)<\/span>/);
   });
 });
-
 describe("From last visit, for today is blue treatment-memory context", () => {
   it("both variants use blue styling", () => {
     expect(SUMMARY).toMatch(
@@ -77,12 +70,10 @@ describe("From last visit, for today is blue treatment-memory context", () => {
     );
     expect(SUMMARY).toMatch(/text-blue-800 dark:text-blue-300/);
   });
-
   it("no amber/yellow warning styling remains in the band", () => {
     expect(SUMMARY).not.toMatch(/amber-/);
     expect(SUMMARY).not.toMatch(/yellow-/);
   });
-
   it("content logic from PR #203 is unchanged: pre-client source, attached, once, omit-empty", () => {
     const tab = CLIENT_PAGE.slice(
       CLIENT_PAGE.indexOf('{activeTab === "sessions"'),

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
@@ -10,7 +9,6 @@ const SLUG = "sec-004-studio";
 const OTHER_STUDIO_ID = "99999999-9999-4999-8999-999999999999";
 const START = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 const START_ISO = START.toISOString();
-
 const events: string[] = [];
 const dbWrites: Array<{ table: string; op: string }> = [];
 const rpcCalls: string[] = [];
@@ -21,7 +19,6 @@ const smsCalls: unknown[] = [];
 const conversions: unknown[] = [];
 const analyticsEvents: unknown[] = [];
 const practitionerNotifications: unknown[] = [];
-
 function resetTripwires() {
   eqCalls.length = 0;
   events.length = 0;
@@ -30,7 +27,6 @@ function resetTripwires() {
     smsCalls, conversions, analyticsEvents, practitionerNotifications,
   ]) a.length = 0;
 }
-
 const scenario = {
   existingClientOnFile: false,
   clientStudioId: STUDIO_ID,
@@ -42,7 +38,6 @@ const scenario = {
 };
 let markerReads = 0;
 const eqCalls: Array<[string, unknown]> = [];
-
 function makeChain(table: string) {
   const chain: Record<string, unknown> = {};
   const self = () => chain as never;
@@ -109,7 +104,6 @@ function makeChain(table: string) {
   });
   return chain;
 }
-
 const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string) => {
@@ -127,11 +121,9 @@ const admin = {
     };
   },
 };
-
 let admissionOverride:
   | import("@/lib/booking/new-client-admission").NewClientAdmission
   | null = null;
-
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/new-client-admission")>();
@@ -149,11 +141,9 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
     ),
   };
 });
-
 const authorizeCalls: unknown[] = [];
 let authorizeResult: "authorized" | "scope_refused" = "authorized";
 let consumeRefused = false;
-
 vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/waitlist-invitation")>();
@@ -180,7 +170,6 @@ vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
     }),
   };
 });
-
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -248,9 +237,7 @@ vi.mock("@/lib/analytics/server", () => ({
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: (p: unknown) => { practitionerNotifications.push(p); },
 }));
-
 const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
-
 function form(overrides: Record<string, string> = {}): FormData {
   const fd = new FormData();
   fd.set("slug", SLUG);
@@ -263,7 +250,6 @@ function form(overrides: Record<string, string> = {}): FormData {
   for (const [k, v] of Object.entries(overrides)) fd.set(k, v);
   return fd;
 }
-
 const logged: string[] = [];
 let errSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -284,7 +270,6 @@ beforeEach(() => {
   errSpy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logged.push(a.map(String).join(" ")); });
 });
 afterEach(() => errSpy.mockRestore());
-
 function expectNothingMutated() {
   expect(dbWrites, "no client/consent/appointment row may be written").toEqual([]);
   expect(rpcCalls, "no booking command may be issued").toEqual([]);
@@ -296,21 +281,17 @@ function expectNothingMutated() {
   expect(practitionerNotifications).toEqual([]);
   expect(analyticsEvents).toEqual([]);
 }
-
 const INVITED = { invitation_token: "raw-token", invitation_capability: "cap-under-test" };
 const CLIENT_CONSENT_WRITE = "write:clients:update";
-
 function invitedForm(extra: Record<string, string> = {}) {
   return form({ sms_consent: "true", ...INVITED, ...extra });
 }
-
 describe("0313 command path: no write precedes proof of the capability", () => {
   beforeEach(() => {
     scenario.existingClientOnFile = true;
     vi.stubEnv("WAITLIST_BOOKING_COMMAND", "1");
   });
   afterEach(() => vi.unstubAllEnvs());
-
   it.each([
     ["invalid capability", "redeem_proof_invalid"],
     ["expired capability", "redeem_proof_expired"],
@@ -323,7 +304,6 @@ describe("0313 command path: no write precedes proof of the capability", () => {
     expect(events, "no consent (or any clients) write on a refused capability").not.toContain(CLIENT_CONSENT_WRITE);
     expect(dbWrites.filter((w) => w.table === "clients")).toEqual([]);
   });
-
   it("a committed booking stamps consent, and only AFTER the command", async () => {
     scenario.rpcResult = "created_and_converted";
     const r = await publicBookAppointmentAction(invitedForm());
@@ -333,7 +313,6 @@ describe("0313 command path: no write precedes proof of the capability", () => {
     expect(cmd).toBeGreaterThanOrEqual(0);
     expect(stamp).toBeGreaterThan(cmd);
   });
-
   it("nothing at all is written before the command on this path", async () => {
     scenario.rpcResult = "redeem_proof_invalid";
     await publicBookAppointmentAction(invitedForm());
@@ -341,7 +320,6 @@ describe("0313 command path: no write precedes proof of the capability", () => {
     expect(cmd).toBeGreaterThanOrEqual(0);
     expect(events.slice(0, cmd).filter((e) => e.startsWith("write:"))).toEqual([]);
   });
-
   it("H1: a committed booking whose client is NOT the matched client stamps nothing", async () => {
     scenario.rpcResult = "created_and_converted";
     scenario.rpcClientId = "99999999-0000-4000-8000-000000000001";
@@ -349,14 +327,12 @@ describe("0313 command path: no write precedes proof of the capability", () => {
     expect(events).toContain("rpc:redeem_and_book_waitlist_invitation");
     expect(events).not.toContain(CLIENT_CONSENT_WRITE);
   });
-
   it("an rpc error (outcome uncertain) stamps nothing", async () => {
     scenario.rpcError = { code: "57014", message: "canceled" };
     const r = await publicBookAppointmentAction(invitedForm());
     expect(r.ok).toBe(false);
     expect(events).not.toContain(CLIENT_CONSENT_WRITE);
   });
-
   it.each(["time_unavailable", "outside_availability", "new_client_admission_refused", "archived_client_collision"])(
     "a non-created refusal (%s) stamps nothing",
     async (result) => {
@@ -366,7 +342,6 @@ describe("0313 command path: no write precedes proof of the capability", () => {
       expect(events).not.toContain(CLIENT_CONSENT_WRITE);
     },
   );
-
   it("flag OFF is unchanged: redeem-first (proof), then the stamp RUNS ahead of the command as before", async () => {
     vi.unstubAllEnvs();
     vi.stubEnv("WAITLIST_BOOKING_COMMAND", "");
@@ -379,7 +354,6 @@ describe("0313 command path: no write precedes proof of the capability", () => {
     expect(cmd).toBeGreaterThan(stamp);
   });
 });
-
 describe("0323: a CLOSED studio books an invited person through publicBookAppointmentAction", () => {
   const CLOSED = { ok: true, mode: "closed", source: "persisted" } as never;
   const UNKNOWN = { ok: false } as never;
@@ -388,7 +362,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
     scenario.rpcResult = "created_and_converted";
   });
   afterEach(() => vi.unstubAllEnvs());
-
   it("marker applied + both halves: the invitation is authorized and the booking command runs", async () => {
     admissionOverride = CLOSED;
     scenario.marker = "applied";
@@ -397,7 +370,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
     expect(authorizeCalls).toHaveLength(1);
     expect(rpcCalls).toContain("redeem_and_book_waitlist_invitation");
   });
-
   it("marker applied but the invitation is not authorized: refused as an invitation refusal, no command", async () => {
     admissionOverride = CLOSED;
     scenario.marker = "applied";
@@ -407,7 +379,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
     expect(authorizeCalls).toHaveLength(1);
     expect(rpcCalls).toEqual([]);
   });
-
   it.each([["absent"], ["error"]] as const)(
     "marker %s: still refused as closed, before the invitation is consulted",
     async (marker) => {
@@ -420,7 +391,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
       expectNothingMutated();
     },
   );
-
   it("marker applied + a real token but a GARBAGE capability, flag ON: the command refuses and nothing is written", async () => {
     admissionOverride = CLOSED;
     scenario.marker = "applied";
@@ -432,7 +402,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
     expect(smsCalls).toEqual([]);
     expect(conversions).toEqual([]);
   });
-
   it("marker applied + a real token but a GARBAGE capability, LEGACY path: the proof refuses before any write", async () => {
     vi.stubEnv("WAITLIST_BOOKING_COMMAND", "");
     admissionOverride = CLOSED;
@@ -446,7 +415,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
     expect(smsCalls).toEqual([]);
     expect(conversions).toEqual([]);
   });
-
   it("marker applied but only ONE half presented: refused as closed, invitation never consulted", async () => {
     admissionOverride = CLOSED;
     scenario.marker = "applied";
@@ -458,7 +426,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
       expect(authorizeCalls).toEqual([]);
     }
   });
-
   it("an ordinary public booking (no invitation) under Closed is refused and the marker is not even read", async () => {
     admissionOverride = CLOSED;
     scenario.marker = "applied";
@@ -467,7 +434,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
     expect(markerReads).toBe(0);
     expectNothingMutated();
   });
-
   it("an UNKNOWN mode refuses even with both halves and the marker applied; the marker is not read", async () => {
     admissionOverride = UNKNOWN;
     scenario.marker = "applied";

@@ -2,7 +2,6 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-
 type Allowed = { text: string; reason: string };
 const ALLOWED: Record<string, Allowed[]> = {
   "lib/sms/send-appointment.ts": [
@@ -38,7 +37,6 @@ const ALLOWED: Record<string, Allowed[]> = {
     },
   ],
 };
-
 const KEYS = /^(error|errors|detail|details|errorMessage)$/;
 const ERROR_NAME_RE = /^(e|err|error|exception|ex|thrown|caught|\w+Err|\w+Error)$/;
 const ERROR_PROP_RE = /^(e|err|error|exception|thrown|caught)$/;
@@ -48,12 +46,10 @@ const CLOSED_TAG_ROOTS = new Set(["validated", "sendResult"]);
 const SUPABASE_CALL_RE = /\.(from|rpc)\(/;
 const CLOSED = /^(dbErrorCode|dbFailureCode|thrownErrorClass|userFacingDbFailure|failureCode|safeDbCode)$/;
 const PASS_THROUGH: Record<string, readonly number[]> = { dbErrorCode: [1], failureCode: [2], userFacingDbFailure: [0] };
-
 function bindingNames(name: ts.BindingName, out: Set<string>): void {
   if (ts.isIdentifier(name)) out.add(name.text);
   else for (const el of name.elements) if (!ts.isOmittedExpression(el)) bindingNames(el.name, out);
 }
-
 function rootAndChain(node: ts.Expression): { root: string | null; chain: string[] } {
   let t: ts.Expression = node;
   const chain: string[] = [];
@@ -69,10 +65,8 @@ function rootAndChain(node: ts.Expression): { root: string | null; chain: string
   }
   return { root: ts.isIdentifier(t) ? t.text : null, chain };
 }
-
 export function returnedTextFindings(file: string, source: string): Array<{ line: number; texts: string[] }> {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-
   const errorBindings: Array<{ name: string; scope: ts.Node }> = [];
   const bind = (name: ts.BindingName, scope: ts.Node) => {
     const names = new Set<string>();
@@ -117,7 +111,6 @@ export function returnedTextFindings(file: string, source: string): Array<{ line
     const { root, chain } = rootAndChain(recv);
     return (root !== null && (errorLike(root) || tainted.has(root))) || chain.includes("error");
   };
-
   const tainted = new Set<string>();
   function scan(node: ts.Node, leaf: boolean, found: string[], direct = false): void {
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node)) {
@@ -188,7 +181,6 @@ export function returnedTextFindings(file: string, source: string): Array<{ line
     }
     // other expression kinds (literals, arrows, object literals) carry no error text of their own
   }
-
   for (let changed = true; changed; ) {
     changed = false;
     const walkDecl = (n: ts.Node): void => {
@@ -212,7 +204,6 @@ export function returnedTextFindings(file: string, source: string): Array<{ line
     };
     walkDecl(sf);
   }
-
   const findings: Array<{ line: number; texts: string[] }> = [];
   const report = (n: ts.Node, bad: string[]) => {
     if (bad.length) findings.push({ line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, texts: [...new Set(bad)] });
@@ -266,11 +257,9 @@ export function returnedTextFindings(file: string, source: string): Array<{ line
   visit(sf);
   return findings;
 }
-
 export function returnedTextViolations(file: string, source: string): string[] {
   return returnedTextFindings(file, source).map((f) => `${file}:${f.line} ${f.texts.join(", ")}`);
 }
-
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     if (name === "node_modules" || name === ".next") continue;
@@ -280,7 +269,6 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-
 describe("the analyzer: RED on every way an error's text reaches a returned value", () => {
   const RED: Array<[string, string]> = [
     ["a prefixed template", "return { ok: false, error: `Failed to save: ${error.message}` };"],
@@ -329,7 +317,6 @@ describe("the analyzer: RED on every way an error's text reaches a returned valu
   for (const [name, code] of RED) {
     it(`flags ${name}`, () => expect(returnedTextViolations("t.ts", code)).toHaveLength(1));
   }
-
   const GREEN: Array<[string, string]> = [
     ["a fixed sentence", 'return { ok: false, error: "Plan not found." };'],
     ["the closed user-facing form", 'return { ok: false, error: userFacingDbFailure("add the stage", error, "ev") };'],
@@ -367,7 +354,6 @@ describe("the analyzer: RED on every way an error's text reaches a returned valu
     it(`passes ${name}`, () => expect(returnedTextViolations("t.ts", code)).toEqual([]));
   }
 });
-
 describe("whole tree", () => {
   it("no value returned under error/detail/details/errorMessage in app/, lib/ or components/ carries another error's message, details or hint", () => {
     const root = process.cwd();
@@ -384,7 +370,6 @@ describe("whole tree", () => {
     }
     expect(violations, "use userFacingDbFailure(what, error, event) or dbErrorCode(error); see the header").toEqual([]);
   }, 60_000);
-
   it("every allow-list entry (file + flagged text) still exists, and carries a reason (a stale entry is removed)", () => {
     for (const [rel, entries] of Object.entries(ALLOWED)) {
       const flagged = new Set(returnedTextFindings(rel, readFileSync(path.join(process.cwd(), rel), "utf8")).flatMap((f) => f.texts));
@@ -394,7 +379,6 @@ describe("whole tree", () => {
       }
     }
   });
-
   it("an allow-listed file is not exempt: a NEW flagged value in it is still reported", () => {
     const src = readFileSync(path.join(process.cwd(), "lib/sms/send-appointment.ts"), "utf8") + "\nconst probe = { error: `x ${readErr.message}` };\n";
     const texts = returnedTextFindings("lib/sms/send-appointment.ts", src).flatMap((f) => f.texts);

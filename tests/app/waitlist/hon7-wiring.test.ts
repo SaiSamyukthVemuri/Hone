@@ -1,17 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const ROOT = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const strip = (s: string) => s.split("\n").map((l) => l.replace(/\/\/.*$/, "")).join("\n");
-
 const ACTIONS = strip(read("app/(app)/settings/waitlist/actions.ts"));
 const PAGE = strip(read("app/(app)/settings/waitlist/page.tsx"));
 const BOOK = strip(read("app/book/[slug]/actions.ts"));
 const CAPACITY = strip(read("app/(app)/settings/waitlist/window-capacity-actions.ts"));
 const FIT = strip(read("lib/waitlist/send-time-fit.ts"));
-
 describe("L3 — the follow-up resolver's actor comes from the session", () => {
   it("passes the signed-in owner's user id and nothing the browser sent", () => {
     expect(ACTIONS).toMatch(/const actorUserId = practitioner\.user_id;/);
@@ -22,7 +19,6 @@ describe("L3 — the follow-up resolver's actor comes from the session", () => {
     expect(call![0]).not.toMatch(/formData/);
   });
 });
-
 describe("L4 — an unexpected command error is never echoed or logged", () => {
   it("the uncertain-outcome block neither reads nor logs the error's text", () => {
     const start = BOOK.indexOf("if (invitedCommand && rpcErr) {");
@@ -34,7 +30,6 @@ describe("L4 — an unexpected command error is never echoed or logged", () => {
     expect(block).not.toMatch(/JSON\.stringify\(\s*rpcErr/);
   });
 });
-
 describe("L6 — the owner settings page is owner-gated before it reads prospects", () => {
   it("returns the owner-only notice before the needs-attention read", () => {
     const gate = PAGE.indexOf('practitioner.role !== "owner"');
@@ -43,7 +38,6 @@ describe("L6 — the owner settings page is owner-gated before it reads prospect
     expect(read).toBeGreaterThan(gate);
   });
 });
-
 describe("N3/N4 — the estimate counts every service; a failed resolve is logged without detail", () => {
   it("does not filter live invitations by service (the studio is one calendar)", () => {
     expect(CAPACITY).not.toMatch(/scope_service_id/);
@@ -56,7 +50,6 @@ describe("N3/N4 — the estimate counts every service; a failed resolve is logge
     expect(m![0]).not.toMatch(/resolveError\.(message|details|hint)/);
   });
 });
-
 describe("the window estimate action", () => {
   it("estimates over the SAME inclusive studio-local dates the invitation is issued over", () => {
     expect(FIT).toMatch(/addDays\(first, i\)/);
@@ -73,10 +66,8 @@ describe("the window estimate action", () => {
     expect(CAPACITY).not.toMatch(/input\.studio/);
   });
 });
-
 describe("HON-7 C1: the capacity count reads invitations as the owner, not as service_role", () => {
   const SRC = readFileSync(join(__dirname, "..", "..", "..", "app/(app)/settings/waitlist/window-capacity-actions.ts"), "utf8");
-
   it("issues the invitations select through the session client, never the admin client", () => {
     const at = SRC.indexOf('.from("new_client_waitlist_invitations")');
     expect(at).toBeGreaterThan(0);

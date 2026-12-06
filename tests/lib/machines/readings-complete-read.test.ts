@@ -1,12 +1,8 @@
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
-
 import { describe, expect, it, vi } from "vitest";
-
 import { readingsForBlock, type MachineDb } from "@/lib/machines/machine-queries";
-
 type Row = Record<string, unknown>;
-
 function row(id: string, o: Partial<Row> = {}): Row {
   return {
     session_block_id: "block-1",
@@ -29,12 +25,10 @@ function row(id: string, o: Partial<Row> = {}): Row {
     ...o,
   };
 }
-
 type FakeOptions = {
   error?: { message: string; code?: string };
   notAnArray?: boolean;
 };
-
 function fakeDb(rows: Row[], opts: FakeOptions = {}) {
   const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const db = {
@@ -52,68 +46,52 @@ function fakeDb(rows: Row[], opts: FakeOptions = {}) {
   } as unknown as MachineDb;
   return { db, calls };
 }
-
 describe("readingsForBlock is ONE statement, so it cannot return half a block", () => {
   it("makes exactly one call, and it is the reader function", async () => {
     const { db, calls } = fakeDb([row("r1"), row("r2")]);
-
     const out = await readingsForBlock(db, "block-1", "session-1");
-
     expect(out.ok).toBe(true);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.fn).toBe("setup_readings_for_block");
   });
-
   it("binds the block to the session IN the call, not before it", async () => {
     const { db, calls } = fakeDb([row("r1")]);
-
     await readingsForBlock(db, "block-7", "session-9");
-
     expect(calls[0]!.args).toEqual({
       p_block_id: "block-7",
       p_session_id: "session-9",
     });
   });
-
   it("returns a large block WHOLE, with no cap to fall under", async () => {
     const many = Array.from({ length: 2500 }, (_, i) =>
       row(`r${String(i).padStart(4, "0")}`),
     );
     const { db, calls } = fakeDb(many);
-
     const out = await readingsForBlock(db, "block-1", "session-1");
-
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.value).toHaveLength(2500);
     expect(calls).toHaveLength(1);
   });
-
   it("does not sort in memory - the ORDER is the database's", async () => {
     const { db } = fakeDb([
       row("r1", { field_key: "duration" }),
       row("r2", { field_key: "current" }),
     ]);
-
     const out = await readingsForBlock(db, "block-1", "session-1");
-
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.value.map((r) => r.fieldKey)).toEqual(["duration", "current"]);
   });
 });
-
 describe("readingsForBlock fails CLOSED rather than returning part of a block", () => {
   it("refuses on a failed read, and passes the server's own words through", async () => {
     const { db } = fakeDb([], { error: { message: "connection reset" } });
-
     const out = await readingsForBlock(db, "block-1", "session-1");
-
     expect(out.ok).toBe(false);
     if (out.ok) return;
     expect(out.error).toContain("connection reset");
   });
-
   it("LOGS only the validated database CODE on a failed read (no message, no ids, no values)", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
@@ -130,7 +108,6 @@ describe("readingsForBlock fails CLOSED rather than returning part of a block", 
       spy.mockRestore();
     }
   });
-
   it("a failure with no usable code logs 'unknown', or 'fetch_failed' for a transport failure", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
@@ -146,7 +123,6 @@ describe("readingsForBlock fails CLOSED rather than returning part of a block", 
       spy.mockRestore();
     }
   });
-
   it("NEGATIVE CONTROL: a successful read logs nothing", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
@@ -157,52 +133,37 @@ describe("readingsForBlock fails CLOSED rather than returning part of a block", 
       spy.mockRestore();
     }
   });
-
   it("uses the fallback sentence when the failure carries no message", async () => {
     const { db } = fakeDb([], { error: { message: "" } });
-
     const out = await readingsForBlock(db, "block-1", "session-1");
-
     expect(out.ok).toBe(false);
     if (out.ok) return;
     expect(out.error).toBe("Could not read settings.");
   });
-
   it("refuses when the client hands back something that is not a list", async () => {
     const { db } = fakeDb([], { notAnArray: true });
-
     const out = await readingsForBlock(db, "block-1", "session-1");
-
     expect(out.ok).toBe(false);
   });
-
   it("CONTROL: an empty block is an ordinary EMPTY success, not a refusal", async () => {
     const { db } = fakeDb([]);
-
     const out = await readingsForBlock(db, "block-1", "session-1");
-
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.value).toEqual([]);
   });
-
   it("a block in another session arrives as a REFUSAL, not an empty success", async () => {
     const { db } = fakeDb([], {
       error: { message: "Unknown treatment block for this session.", code: "P0002" },
     });
-
     const out = await readingsForBlock(db, "someone-elses-block", "session-1");
-
     expect(out.ok).toBe(false);
   });
-
   it("and the practitioner is shown the GENERIC sentence, not the precise one", async () => {
     const { db } = fakeDb([], {
       error: { message: "Unknown treatment block for this session.", code: "P0002" },
     });
-
     const out = await readingsForBlock(db, "someone-elses-block", "session-1");
-
     expect(out.ok).toBe(false);
     if (out.ok) return;
     expect(out.error).toBe("Could not read settings.");
@@ -211,7 +172,6 @@ describe("readingsForBlock fails CLOSED rather than returning part of a block", 
       "the database's precise sentence reached the practitioner",
     ).not.toContain("Unknown treatment block");
   });
-
   it("R3-2: only the not-found refusal carries the definitive `refused` flag; any other failure does not", async () => {
     const refused = await readingsForBlock(
       fakeDb([], { error: { message: "Unknown treatment block for this session.", code: "P0002" } }).db,
@@ -225,7 +185,6 @@ describe("readingsForBlock fails CLOSED rather than returning part of a block", 
     expect(transient.ok).toBe(false);
     expect(transient.ok === false && transient.refused).toBeUndefined();
   });
-
   describe("one retry for a code-less error, with the status and a closed class logged (shard 1 at d298c8b92)", () => {
     const seq = (outcomes: Array<{ error: { message: string; code?: string } | null; status?: number }>) => {
       const calls: string[] = [];
@@ -246,7 +205,6 @@ describe("readingsForBlock fails CLOSED rather than returning part of a block", 
       const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
       return { spy, lines: () => spy.mock.calls.map((c) => JSON.parse(String(c[0]))) };
     };
-
     it("code-less error then success: ok, two reads, the first attempt logged as RETRIED (not failed) with status and class", async () => {
       const { spy, lines } = captured();
       const { db, calls } = seq([{ error: { message: "Unexpected token < in JSON at position 0" }, status: 502 }, { error: null }]);
@@ -259,7 +217,6 @@ describe("readingsForBlock fails CLOSED rather than returning part of a block", 
       expect(JSON.stringify(logged)).not.toContain("Unexpected token");
       spy.mockRestore();
     });
-
     it("two code-less failures: reported as a failure, two reads, the final failure logged with its class and no message", async () => {
       const { spy, lines } = captured();
       const { db, calls } = seq([{ error: { message: "TypeError: fetch failed" } }]);
@@ -271,7 +228,6 @@ describe("readingsForBlock fails CLOSED rather than returning part of a block", 
       expect(logged[1]).toMatchObject({ code: "fetch_failed", errorClass: "fetch_failed" });
       spy.mockRestore();
     });
-
     it("NEGATIVE CONTROL: a coded error is not retried and logs its code without a class", async () => {
       const { spy, lines } = captured();
       const { db, calls } = seq([{ error: { message: "x", code: "57014" }, status: 500 }, { error: null }]);
@@ -282,7 +238,6 @@ describe("readingsForBlock fails CLOSED rather than returning part of a block", 
       expect(lines()[0]).not.toHaveProperty("errorClass");
       spy.mockRestore();
     });
-
     it("P0002 and 42501 are each read ONCE (a coded refusal is never retried)", async () => {
       for (const code of ["P0002", "42501", "PGRST116"]) {
         const { spy } = captured();
@@ -293,7 +248,6 @@ describe("readingsForBlock fails CLOSED rather than returning part of a block", 
         spy.mockRestore();
       }
     });
-
     it("an unknown message maps to errorClass 'other' and the text is never logged", async () => {
       const { spy, lines } = captured();
       const { db } = seq([{ error: { message: "the flux capacitor is unhappy 10.0.0.7" } }]);
@@ -303,7 +257,6 @@ describe("readingsForBlock fails CLOSED rather than returning part of a block", 
       expect(JSON.stringify(logged)).not.toContain("flux");
       spy.mockRestore();
     });
-
     it("a status that is not an HTTP status is not logged as a number", async () => {
       const { spy, lines } = captured();
       const { db } = seq([{ error: { message: "x" }, status: 0 }]);
@@ -312,29 +265,23 @@ describe("readingsForBlock fails CLOSED rather than returning part of a block", 
       spy.mockRestore();
     });
   });
-
   it("CONTROL: a failure with ANOTHER code still passes its words through", async () => {
     const { db } = fakeDb([], {
       error: { message: "connection reset", code: "08006" },
     });
-
     const out = await readingsForBlock(db, "block-1", "session-1");
-
     expect(out.ok).toBe(false);
     if (out.ok) return;
     expect(out.error).toContain("connection reset");
   });
 });
-
 describe("retrieved readings keep their observation provenance", () => {
   it("carries the RECORDED source back, not the contract's expectation", async () => {
     const { db } = fakeDb([
       row("r1", { observation_source: "practitioner-entered" }),
       row("r2", { field_key: "duration", observation_source: "estimated" }),
     ]);
-
     const out = await readingsForBlock(db, "block-1", "session-1");
-
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.value.map((r) => r.observationSource)).toEqual([
@@ -342,7 +289,6 @@ describe("retrieved readings keep their observation provenance", () => {
       "estimated",
     ]);
   });
-
   it("the FUNCTION emits the column, so a mapping test cannot pass alone", async () => {
     const sql = readFileSync(
       nodePath.resolve(
@@ -371,28 +317,21 @@ describe("retrieved readings keep their observation provenance", () => {
       expect(body, `the reader does not emit ${col}`).toContain(`'${col}',`);
     }
   });
-
   it("a row written before the column existed reads as UNKNOWN, not assumed", async () => {
     const { db } = fakeDb([row("r1", { observation_source: null })]);
-
     const out = await readingsForBlock(db, "block-1", "session-1");
-
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.value[0]!.observationSource).toBeNull();
   });
-
   it("an unrecognised value is null rather than asserted into the union", async () => {
     const { db } = fakeDb([row("r1", { observation_source: "guessed" })]);
-
     const out = await readingsForBlock(db, "block-1", "session-1");
-
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.value[0]!.observationSource).toBeNull();
   });
 });
-
 describe("the page loop cannot come back", () => {
   it("the reader holds no cursor, no page size and no page ceiling", () => {
     const src = readFileSync(
@@ -409,7 +348,6 @@ describe("the page loop cannot come back", () => {
       'db.rpc("setup_readings_for_block"',
     );
   });
-
   it("and the pagination constants are gone with it", () => {
     const src = readFileSync(
       nodePath.resolve(__dirname, "../../..", "lib/machines/machine-queries.ts"),

@@ -7,16 +7,13 @@ import {
   closePool,
   seedHistoricalAppointmentAudit,
 } from "./helpers/harness";
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 function at(days: number, hh: number, mm = 0): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + days);
   d.setUTCHours(hh, mm, 0, 0);
   return d.toISOString();
 }
-
 type Fixture = {
   studioId: string;
   ownerUserId: string;
@@ -26,7 +23,6 @@ type Fixture = {
   clientId: string;
   serviceId: string;
 };
-
 async function seedFixture(label: string): Promise<Fixture> {
   const studioId = randomUUID();
   const ownerUserId = randomUUID();
@@ -38,7 +34,6 @@ async function seedFixture(label: string): Promise<Fixture> {
   const tag = `b5-${label}-${studioId.slice(0, 8)}`;
   const ownerEmail = `${tag}-owner@harness.local`;
   const memberEmail = `${tag}-member@harness.local`;
-
   await adminQuery(`insert into auth.users (id, email) values ($1,$2)`, [
     ownerUserId,
     ownerEmail,
@@ -81,10 +76,8 @@ async function seedFixture(label: string): Promise<Fixture> {
      select $1, g, true, '00:00', '23:59', null from generate_series(0,6) g`,
     [studioId],
   );
-
   return { studioId, ownerUserId, ownerId, memberUserId, memberId, clientId, serviceId };
 }
-
 async function mkAppt(
   f: Fixture,
   opts: { startsAt: string; status?: string; tokenHash?: string },
@@ -101,7 +94,6 @@ async function mkAppt(
   );
   return { id: r.rows[0].id as string, tokenHash };
 }
-
 async function apptRow(id: string): Promise<Record<string, unknown>> {
   const r = await adminQuery(
     `select * from public.appointments where id = $1`,
@@ -109,7 +101,6 @@ async function apptRow(id: string): Promise<Record<string, unknown>> {
   );
   return r.rows[0];
 }
-
 async function auditRows(apptId: string): Promise<Record<string, unknown>[]> {
   const r = await adminQuery(
     `select * from public.appointment_audit where appointment_id = $1 order by created_at`,
@@ -117,7 +108,6 @@ async function auditRows(apptId: string): Promise<Record<string, unknown>[]> {
   );
   return r.rows;
 }
-
 async function internalCreate(
   f: Fixture,
   opts: { startsAt: string; actorId?: string; outsideHours?: boolean } = {
@@ -143,22 +133,18 @@ async function internalCreate(
     id: (r.rows[0].appointment_id as string | null) ?? null,
   };
 }
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("B5 attribution — created_by_practitioner_id", () => {
   it("an INTERNAL booking records the server-resolved ACTOR as creator", async () => {
     const f = await seedFixture("create-internal");
     const { result, id } = await internalCreate(f, { startsAt: at(30, 10) });
     expect(result).toBe("created");
-
     const row = await apptRow(id!);
     expect(row.created_by_practitioner_id).toBe(f.ownerId);
     expect(row.cancelled_by_practitioner_id).toBeNull();
   });
-
   it("the creator is the ACTOR, not the appointment's assigned practitioner", async () => {
     const f = await seedFixture("create-actor-not-target");
     const r = await adminQuery(
@@ -167,12 +153,10 @@ describe("B5 attribution — created_by_practitioner_id", () => {
       [f.studioId, f.ownerId, f.memberId, f.clientId, f.serviceId, at(31, 10), hash64()],
     );
     expect(r.rows[0].result).toBe("created");
-
     const row = await apptRow(r.rows[0].appointment_id as string);
     expect(row.practitioner_id, "assigned to the MEMBER").toBe(f.memberId);
     expect(row.created_by_practitioner_id, "created by the OWNER").toBe(f.ownerId);
   });
-
   it("a PUBLIC booking leaves the practitioner creator NULL — no manufactured actor", async () => {
     const f = await seedFixture("create-public");
     const r = await adminQuery(
@@ -181,13 +165,11 @@ describe("B5 attribution — created_by_practitioner_id", () => {
     );
     expect(r.rows[0].result).toBe("created");
     const id = r.rows[0].appointment_id as string;
-
     const row = await apptRow(id);
     expect(
       row.created_by_practitioner_id,
       "a public actor must NEVER be given a practitioner identity",
     ).toBeNull();
-
     const audit = await auditRows(id);
     expect(audit).toHaveLength(1);
     expect(audit[0].actor_type).toBe("client");
@@ -196,34 +178,28 @@ describe("B5 attribution — created_by_practitioner_id", () => {
     expect(row.practitioner_id).toBe(f.ownerId);
   });
 });
-
 describe("B5 attribution — cancelled_by_practitioner_id", () => {
   it("a PRACTITIONER cancellation records WHICH practitioner, and keeps the role word", async () => {
     const f = await seedFixture("cancel-prac");
     const appt = await mkAppt(f, { startsAt: at(33, 10) });
-
     const r = await adminQuery(
       `select public.practitioner_cancel_appointment($1,$2,$3,$4) result`,
       [appt.id, f.studioId, f.ownerId, "clinic closed"],
     );
     expect(r.rows[0].result).toBe("cancelled");
-
     const row = await apptRow(appt.id);
     expect(row.cancelled_by_practitioner_id).toBe(f.ownerId);
     expect(row.cancelled_by).toBe("owner");
     expect(row.status).toBe("cancelled");
   });
-
   it("a CLIENT-TOKEN cancellation leaves the practitioner canceller NULL", async () => {
     const f = await seedFixture("cancel-token");
     const appt = await mkAppt(f, { startsAt: at(34, 10) });
-
     const r = await adminQuery(
       `select * from public.public_cancel_appointment_with_token($1,$2,$3,$4,$5)`,
       [appt.tokenHash, "schedule_conflict", "Schedule conflict", "sorry", true],
     );
     expect(r.rows[0].result).toBe("cancelled");
-
     const row = await apptRow(appt.id);
     expect(row.status, "POSITIVE CONTROL: it really was cancelled").toBe("cancelled");
     expect(
@@ -231,12 +207,10 @@ describe("B5 attribution — cancelled_by_practitioner_id", () => {
       "the real actor is the CLIENT — do not fake a practitioner",
     ).toBeNull();
   });
-
   it("a PUBLIC RESCHEDULE follows the REAL actor: client on both legs", async () => {
     const f = await seedFixture("reschedule");
     const appt = await mkAppt(f, { startsAt: at(35, 10) });
     const newHash = hash64();
-
     const r = await adminQuery(
       `select * from public.reschedule_appointment_v2($1,$2,$3::timestamptz,$4,true,null)`,
       [appt.id, appt.tokenHash, at(36, 10), newHash],
@@ -244,7 +218,6 @@ describe("B5 attribution — cancelled_by_practitioner_id", () => {
     expect(r.rows[0].result, "POSITIVE CONTROL: the reschedule really happened").toBe(
       "success",
     );
-
     const predecessor = await apptRow(appt.id);
     expect(predecessor.status).toBe("cancelled");
     expect(predecessor.cancelled_by).toBe("client");
@@ -252,7 +225,6 @@ describe("B5 attribution — cancelled_by_practitioner_id", () => {
       predecessor.cancelled_by_practitioner_id,
       "predecessor cancelled BY THE CLIENT",
     ).toBeNull();
-
     const successorId = r.rows[0].new_appointment_id as string;
     const successor = await apptRow(successorId);
     expect(successor.practitioner_id, "successor IS assigned to a practitioner").toBe(
@@ -264,7 +236,6 @@ describe("B5 attribution — cancelled_by_practitioner_id", () => {
     ).toBeNull();
   });
 });
-
 describe("B5 attribution — the outside-hours override actor (PR #520 D3)", () => {
   it("an owner override records the authoriser, the role AT THE TIME, and when", async () => {
     const f = await seedFixture("override-set");
@@ -273,14 +244,12 @@ describe("B5 attribution — the outside-hours override actor (PR #520 D3)", () 
       outsideHours: true,
     });
     expect(result).toBe("created");
-
     const row = await apptRow(id!);
     expect(row.booked_outside_availability).toBe(true);
     expect(row.outside_availability_authorized_by_practitioner_id).toBe(f.ownerId);
     expect(row.outside_availability_authorized_role).toBe("owner");
     expect(row.outside_availability_authorized_at).toBeInstanceOf(Date);
   });
-
   it("a NON-override booking carries no override attribution at all", async () => {
     const f = await seedFixture("override-unset");
     const { id } = await internalCreate(f, { startsAt: at(38, 10) });
@@ -290,20 +259,17 @@ describe("B5 attribution — the outside-hours override actor (PR #520 D3)", () 
     expect(row.outside_availability_authorized_role).toBeNull();
     expect(row.outside_availability_authorized_at).toBeNull();
   });
-
   it("a MOVE that no longer needs the override CLEARS the stale authoriser", async () => {
     const f = await seedFixture("override-cleared");
     const { id } = await internalCreate(f, { startsAt: at(39, 3), outsideHours: true });
     const before = await apptRow(id!);
     expect(before.outside_availability_authorized_by_practitioner_id).toBe(f.ownerId);
-
     const r = await adminQuery(
       `select * from public.move_or_reassign_appointment(
          $1,$2,$3,null,$4::timestamptz,$5::timestamptz,$6::timestamptz,false)`,
       [id, f.studioId, f.ownerId, before.starts_at, before.ends_at, at(40, 11)],
     );
     expect(r.rows[0].result).toBe("moved");
-
     const after = await apptRow(id!);
     expect(after.booked_outside_availability).toBe(false);
     expect(
@@ -313,7 +279,6 @@ describe("B5 attribution — the outside-hours override actor (PR #520 D3)", () 
     expect(after.outside_availability_authorized_role).toBeNull();
     expect(after.outside_availability_authorized_at).toBeNull();
   });
-
   it("the coherence CHECK refuses override attribution on a non-override row", async () => {
     const f = await seedFixture("override-ck");
     const appt = await mkAppt(f, { startsAt: at(41, 10) });
@@ -332,7 +297,6 @@ describe("B5 attribution — the outside-hours override actor (PR #520 D3)", () 
     });
   });
 });
-
 describe("B5 attribution — the same-studio FKs", () => {
   it("ACCEPTS a same-studio practitioner in every attribution column", async () => {
     const f = await seedFixture("fk-same-studio");
@@ -345,12 +309,10 @@ describe("B5 attribution — the same-studio FKs", () => {
         [appt.id, f.ownerId, f.memberId],
       ),
     ).resolves.toBeDefined();
-
     const row = await apptRow(appt.id);
     expect(row.created_by_practitioner_id).toBe(f.ownerId);
     expect(row.cancelled_by_practitioner_id).toBe(f.memberId);
   });
-
   for (const col of [
     "created_by_practitioner_id",
     "cancelled_by_practitioner_id",
@@ -360,7 +322,6 @@ describe("B5 attribution — the same-studio FKs", () => {
       const a = await seedFixture(`fk-x-${col.slice(0, 6)}-a`);
       const b = await seedFixture(`fk-x-${col.slice(0, 6)}-b`);
       const appt = await mkAppt(a, { startsAt: at(43, 10) });
-
       const extra =
         col === "outside_availability_authorized_by_practitioner_id"
           ? `, booked_outside_availability = true,
@@ -375,22 +336,18 @@ describe("B5 attribution — the same-studio FKs", () => {
       ).rejects.toMatchObject({ code: "23503" });
     });
   }
-
   it("a practitioner who CREATED an appointment cannot be deleted (RESTRICT)", async () => {
     const f = await seedFixture("fk-restrict");
     const { id } = await internalCreate(f, { startsAt: at(44, 10) });
     expect((await apptRow(id!)).created_by_practitioner_id).toBe(f.ownerId);
-
     await expect(
       adminQuery(`delete from public.practitioners where id = $1`, [f.ownerId]),
     ).rejects.toMatchObject({ code: "23503" });
-
     await expect(
       adminQuery(`delete from public.practitioners where id = $1`, [f.memberId]),
     ).resolves.toBeDefined();
   });
 });
-
 describe("B5 audit actor — derived, validated, never invented", () => {
   it("a practitioner audit row carries a valid actor_practitioner_id", async () => {
     const f = await seedFixture("actor-prac");
@@ -402,7 +359,6 @@ describe("B5 audit actor — derived, validated, never invented", () => {
     expect(rows[0].actor_practitioner_id).toBe(f.ownerId);
     expect(rows[0].studio_id).toBe(f.studioId);
   });
-
   it("a CLIENT actor never acquires a practitioner correlation", async () => {
     const f = await seedFixture("actor-client");
     const r = await adminQuery(
@@ -413,18 +369,15 @@ describe("B5 audit actor — derived, validated, never invented", () => {
     expect(rows[0].actor_type).toBe("client");
     expect(rows[0].actor_practitioner_id).toBeNull();
   });
-
   it("a CROSS-STUDIO actor_id is dropped to NULL, not written and not raised", async () => {
     const a = await seedFixture("actor-x-a");
     const b = await seedFixture("actor-x-b");
     const appt = await mkAppt(a, { startsAt: at(47, 10) });
-
     await adminQuery(
       `insert into public.appointment_audit (appointment_id, actor_type, actor_id, action, details)
        values ($1,'practitioner',$2,'created','{}'::jsonb)`,
       [appt.id, b.ownerId],
     );
-
     const rows = await auditRows(appt.id);
     expect(rows).toHaveLength(1);
     expect(rows[0].actor_id, "the historical bare actor_id is preserved as written").toBe(
@@ -438,25 +391,21 @@ describe("B5 audit actor — derived, validated, never invented", () => {
       a.studioId,
     );
   });
-
   it("a caller-supplied actor_practitioner_id is OVERWRITTEN, not trusted", async () => {
     const f = await seedFixture("actor-forge");
     const appt = await mkAppt(f, { startsAt: at(48, 10) });
-
     await adminQuery(
       `insert into public.appointment_audit
          (appointment_id, actor_type, actor_id, actor_practitioner_id, action, details)
        values ($1,'client',null,$2,'cancelled','{}'::jsonb)`,
       [appt.id, f.ownerId],
     );
-
     const rows = await auditRows(appt.id);
     expect(
       rows[0].actor_practitioner_id,
       "a client row may not carry a practitioner, however hard the caller tries",
     ).toBeNull();
   });
-
   it("the actor-type correlation constraint refuses a practitioner id on a system row", async () => {
     const f = await seedFixture("actor-ck");
     const appt = await mkAppt(f, { startsAt: at(49, 10) });
@@ -470,9 +419,7 @@ describe("B5 audit actor — derived, validated, never invented", () => {
     ).rejects.toMatchObject({ constraint: "appointment_audit_actor_id_type_ck" });
   });
 });
-
 describe("B5 durability — an audit row outlives its appointment", () => {
-
   it("(0) the parent FK is ON DELETE SET NULL, never CASCADE", async () => {
     const r = await adminQuery(
       `select confdeltype from pg_constraint
@@ -482,31 +429,25 @@ describe("B5 durability — an audit row outlives its appointment", () => {
     expect(r.rowCount).toBe(1);
     expect(r.rows[0].confdeltype, "n = SET NULL; c = CASCADE").toBe("n");
   });
-
   it("(1) the parent DELETE is PERMITTED — the append-only guard does not block the FK detach", async () => {
     const f = await seedFixture("parent-delete-permitted");
     const { id } = await internalCreate(f, { startsAt: at(50, 10) });
     expect((await auditRows(id!)).length, "there is an audit row to detach").toBe(1);
-
     await expect(
       adminQuery(`delete from public.appointments where id = $1`, [id]),
       "the delete must not be blocked by the append-only guard",
     ).resolves.toBeDefined();
-
     expect(
       (await adminQuery(`select 1 from public.appointments where id = $1`, [id])).rowCount,
       "the appointment really is gone",
     ).toBe(0);
   });
-
   it("(2) the audit row SURVIVES that delete, fully intact but detached", async () => {
     const f = await seedFixture("parent-delete-survives");
     const { id } = await internalCreate(f, { startsAt: at(50, 12) });
     const before = (await auditRows(id!))[0];
     expect(before).toBeDefined();
-
     await adminQuery(`delete from public.appointments where id = $1`, [id]);
-
     const after = await adminQuery(
       `select * from public.appointment_audit where id = $1`,
       [before.id],
@@ -523,7 +464,6 @@ describe("B5 durability — an audit row outlives its appointment", () => {
       new Date(before.created_at as string).getTime(),
     );
   });
-
   it("the studio FK is RESTRICT — a tenant with history cannot be silently erased", async () => {
     const f = await seedFixture("studio-restrict");
     await internalCreate(f, { startsAt: at(51, 10) });
@@ -535,26 +475,21 @@ describe("B5 durability — an audit row outlives its appointment", () => {
     });
   });
 });
-
 describe("B5 durability — RLS reads through studio_id, including orphans", () => {
   it("own-studio audit is visible to a member; foreign-studio audit is not — live AND orphaned", async () => {
     const a = await seedFixture("rls-a");
     const b = await seedFixture("rls-b");
-
     const liveA = await internalCreate(a, { startsAt: at(52, 10) });
     const orphanA = await internalCreate(a, { startsAt: at(53, 10) });
     const liveB = await internalCreate(b, { startsAt: at(52, 12) });
     const orphanB = await internalCreate(b, { startsAt: at(53, 12) });
-
     const idOf = async (apptId: string) => (await auditRows(apptId))[0].id as string;
     const liveAAudit = await idOf(liveA.id!);
     const orphanAAudit = await idOf(orphanA.id!);
     const liveBAudit = await idOf(liveB.id!);
     const orphanBAudit = await idOf(orphanB.id!);
-
     await adminQuery(`delete from public.appointments where id = $1`, [orphanA.id]);
     await adminQuery(`delete from public.appointments where id = $1`, [orphanB.id]);
-
     const seen = await asUser(a.ownerUserId, async (q) => {
       const r = await q(
         `select id from public.appointment_audit where id = any($1::uuid[])`,
@@ -562,7 +497,6 @@ describe("B5 durability — RLS reads through studio_id, including orphans", () 
       );
       return new Set(r.rows.map((x: Record<string, unknown>) => x.id as string));
     });
-
     expect(seen.has(liveAAudit), "own-studio LIVE audit must be visible").toBe(true);
     expect(
       seen.has(orphanAAudit),
@@ -575,33 +509,27 @@ describe("B5 durability — RLS reads through studio_id, including orphans", () 
     ).toBe(false);
   });
 });
-
 describe("B5 integrity — appointment_audit is structurally append-only", () => {
   it("even the table OWNER cannot UPDATE or DELETE an audit row", async () => {
     const f = await seedFixture("append-owner");
     const { id } = await internalCreate(f, { startsAt: at(54, 10) });
     const auditId = (await auditRows(id!))[0].id as string;
-
     await expect(
       adminQuery(`update public.appointment_audit set action = 'tampered' where id = $1`, [
         auditId,
       ]),
     ).rejects.toMatchObject({ code: "42501" });
-
     await expect(
       adminQuery(`delete from public.appointment_audit where id = $1`, [auditId]),
     ).rejects.toMatchObject({ code: "42501" });
-
     const rows = await auditRows(id!);
     expect(rows).toHaveLength(1);
     expect(rows[0].action).toBe("created");
   });
-
   it("service_role cannot INSERT, UPDATE or DELETE an audit row", async () => {
     const f = await seedFixture("append-svc");
     const { id } = await internalCreate(f, { startsAt: at(55, 10) });
     const auditId = (await auditRows(id!))[0].id as string;
-
     const probes: { what: string; sql: string; params: unknown[] }[] = [
       {
         what: "UPDATE",
@@ -619,7 +547,6 @@ describe("B5 integrity — appointment_audit is structurally append-only", () =>
         params: [id],
       },
     ];
-
     for (const { what, sql, params } of probes) {
       const failure = await asRole("service_role", async (q) => {
         try {
@@ -637,19 +564,16 @@ describe("B5 integrity — appointment_audit is structurally append-only", () =>
       expect(failure!.message).not.toMatch(/row-level security/i);
     }
   });
-
   it("the append-only exception is EXACTLY the FK detach — a gratuitous detach is refused", async () => {
     const f = await seedFixture("append-detach");
     const { id } = await internalCreate(f, { startsAt: at(56, 10) });
     const auditId = (await auditRows(id!))[0].id as string;
-
     await expect(
       adminQuery(`update public.appointment_audit set appointment_id = null where id = $1`, [
         auditId,
       ]),
       "detaching a LIVE row must be refused",
     ).rejects.toMatchObject({ code: "42501" });
-
     await expect(
       adminQuery(`delete from public.appointments where id = $1`, [id]),
     ).resolves.toBeDefined();
@@ -659,12 +583,10 @@ describe("B5 integrity — appointment_audit is structurally append-only", () =>
     );
     expect(after.rows[0].appointment_id).toBeNull();
   });
-
   it("the exception cannot be widened into a general edit: no other column may change with it", async () => {
     const f = await seedFixture("append-widen");
     const { id } = await internalCreate(f, { startsAt: at(57, 10) });
     const auditId = (await auditRows(id!))[0].id as string;
-
     await adminQuery(`delete from public.appointments where id = $1`, [id]);
     await expect(
       adminQuery(
@@ -674,12 +596,10 @@ describe("B5 integrity — appointment_audit is structurally append-only", () =>
     ).rejects.toMatchObject({ code: "42501" });
   });
 });
-
 describe("B5 integrity — created_at is the database's, not the caller's", () => {
   it("a back-dated INSERT is silently dragged forward to the database clock", async () => {
     const f = await seedFixture("createdat-forge");
     const appt = await mkAppt(f, { startsAt: at(58, 10) });
-
     const before = await adminQuery(`select now() n`);
     await adminQuery(
       `insert into public.appointment_audit
@@ -689,30 +609,25 @@ describe("B5 integrity — created_at is the database's, not the caller's", () =
       [appt.id, f.ownerId],
     );
     const after = await adminQuery(`select now() n`);
-
     const rows = await auditRows(appt.id);
     expect(rows).toHaveLength(1);
     const ts = new Date(rows[0].created_at as string).getTime();
     expect(ts).toBeGreaterThanOrEqual(new Date(before.rows[0].n as string).getTime());
     expect(ts).toBeLessThanOrEqual(new Date(after.rows[0].n as string).getTime());
   });
-
   it("a governed command's audit timestamp lies inside the database-time bracket", async () => {
     const f = await seedFixture("createdat-command");
     const before = await adminQuery(`select now() n`);
     const { id } = await internalCreate(f, { startsAt: at(59, 10) });
     const after = await adminQuery(`select now() n`);
-
     const rows = await auditRows(id!);
     const ts = new Date(rows[0].created_at as string).getTime();
     expect(ts).toBeGreaterThanOrEqual(new Date(before.rows[0].n as string).getTime());
     expect(ts).toBeLessThanOrEqual(new Date(after.rows[0].n as string).getTime());
   });
-
   it("historical fixtures exist ONLY in the harness — no runtime path can set created_at", async () => {
     const f = await seedFixture("createdat-fixture");
     const appt = await mkAppt(f, { startsAt: at(60, 10) });
-
     await seedHistoricalAppointmentAudit({
       appointmentId: appt.id,
       actorType: "practitioner",
@@ -720,14 +635,12 @@ describe("B5 integrity — created_at is the database's, not the caller's", () =
       action: "marked_complete",
       createdAtSql: "now() - interval '10 days'",
     });
-
     const rows = await auditRows(appt.id);
     expect(rows).toHaveLength(1);
     const age = Date.now() - new Date(rows[0].created_at as string).getTime();
     expect(age, "the fixture really did seed a historical row").toBeGreaterThan(
       9 * 24 * 60 * 60 * 1000,
     );
-
     await adminQuery(
       `insert into public.appointment_audit
          (appointment_id, actor_type, actor_id, action, created_at)
@@ -740,7 +653,6 @@ describe("B5 integrity — created_at is the database's, not the caller's", () =
       "the derive trigger must be re-enabled after the fixture",
     ).toBeGreaterThan(2020);
   });
-
   it("no RUNTIME function accepts a created_at parameter for appointment_audit", async () => {
     const r = await adminQuery(
       `select p.proname

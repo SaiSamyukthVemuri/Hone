@@ -3,14 +3,11 @@ import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
-
 const T = 30_000;
 test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== "webkit-ipad-multiplex", "runs in the webkit-ipad-multiplex project"); });
-
 const XCELL = "dectro-apilus:xcell-pur";
 const modality = (page: Page) => page.getByTestId("modality-select");
 const inputs = (page: Page) => page.getByTestId("machine-setting-draft").locator("input");
-
 const entryInputs = (page: Page) => page.getByTestId("machine-reading-entry").locator("input");
 async function expectEntry(page: Page) {
   const entry = page.getByTestId("machine-reading-entry");
@@ -19,7 +16,6 @@ async function expectEntry(page: Page) {
   if (await error.isVisible()) throw new Error(`the switch reported: ${await error.innerText()}`);
   expect(await entryInputs(page).count(), "the xCell Pur fields (slow, flash, pulse count)").toBeGreaterThanOrEqual(6);
 }
-
 async function seedCopy() {
   const s = await seedE2eStudio();
   const member = await seedE2eMember(s);
@@ -40,7 +36,6 @@ async function seedCopy() {
   await sql(`insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at) values ($1,$2,$3,$4,'electrolysis','2026-06-01T10:00:00Z')`, [todaySessionId, s.studioId, clientId, pracId]);
   return { s, member, clientId, previousSessionId, todaySessionId, actor };
 }
-
 async function sourceDigest(sessionId: string): Promise<string> {
   const [{ d }] = await sql<{ d: string }>(
     `select md5(coalesce((
@@ -56,7 +51,6 @@ async function sourceDigest(sessionId: string): Promise<string> {
 }
 type Row = { id: string; deleted_at: string | null; mode: string | null; apilus_modality: string | null; machine_profile_id: string | null; machine_mode_key: string | null; primary_area: string | null; side: string | null; probe_key: string | null; probe_lot_number: string | null; probe_lot_confirmed: boolean | null; sort_order: number };
 const blocksOf = (sessionId: string) => sql<Row>(`select id, deleted_at::text, mode, apilus_modality, machine_profile_id, machine_mode_key, primary_area, side, probe_key, probe_lot_number, probe_lot_confirmed, sort_order from public.session_blocks where session_id=$1 order by sort_order, created_at`, [sessionId]);
-
 async function copyIntoToday(page: Page, f: Awaited<ReturnType<typeof seedCopy>>, opts: { legacyShapes?: boolean } = {}) {
   await page.setViewportSize({ width: 810, height: 1080 });
   await loginByMagicLink(page, f.member.email);
@@ -94,13 +88,11 @@ async function expectOneStructuredArea(f: Awaited<ReturnType<typeof seedCopy>>, 
   expect(await sql(`select 1 from public.electrolysis_entries e join public.session_blocks b on b.id=e.block_id where e.session_id=$1 and e.deleted_at is null and b.deleted_at is not null`, [f.todaySessionId])).toHaveLength(0);
   return live[0]!;
 }
-
 test("a copied area: MultiPlex asks first, then shows the structured readings; the source is untouched and nothing the practitioner entered is lost", async ({ page }) => {
   test.setTimeout(300_000);
   const f = await seedCopy();
   const sourceBefore = await sourceDigest(f.previousSessionId);
   const copied = await copyIntoToday(page, f);
-
   await sql(`insert into public.electrolysis_entries (id, session_id, block_id, area, areas, mode, thermolysis_intensity_percent, thermolysis_duration_seconds) select $1, session_id, block_id, area, areas, mode, 55, 3 from public.electrolysis_entries where block_id=$2 and deleted_at is null order by created_at limit 1`, [randomUUID(), copied.id], f.actor);
   await page.reload();
   await page.getByTestId(`edit-area-${copied.id}`).click({ timeout: T });
@@ -119,7 +111,6 @@ test("a copied area: MultiPlex asks first, then shows the structured readings; t
   await expect(panel).toHaveCount(0);
   expect(await sourceDigest(f.todaySessionId), "Cancel leaves the area byte-unchanged").toBe(todayBefore);
   await expect(modality(page)).toHaveValue("Picoflash");
-
   await openPanel(page);
   await page.getByTestId("multiplex-convert-confirm").click();
   await expectEntry(page);
@@ -130,12 +121,10 @@ test("a copied area: MultiPlex asks first, then shows the structured readings; t
   const entry = await sql<{ hairs_treated: number | null; comments: string | null; observation_chips: string[] | null }>(`select hairs_treated, comments, observation_chips from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [fresh.id]);
   expect(entry[0], "the hair count, note and chip were carried over").toMatchObject({ hairs_treated: 12, comments: "synthetic note", observation_chips: ["Fine hair"] });
   expect((await sql(`select area, laterality from public.session_block_areas where session_block_id=$1`, [fresh.id]))).toEqual([{ area: "Chin", laterality: "left" }]);
-
   const hist = await sql<{ n: number; reasons: string; kept: number }>(`select count(*)::int n, string_agg(distinct delete_reason, '|') reasons, count(*) filter (where thermolysis_intensity_percent is not null)::int kept from public.electrolysis_entries where block_id=$1 and deleted_at is not null`, [copied.id]);
   expect(hist[0]!.n, "both earlier passes remain as history").toBe(2);
   expect(hist[0]!.reasons).toMatch(/^Replaced by a MultiPlex area/);
   expect(hist[0]!.kept, "their readings are kept").toBe(2);
-
   await entryInputs(page).nth(0).fill("12");
   await entryInputs(page).nth(1).fill("1.85");
   await entryInputs(page).nth(2).fill("30");
@@ -151,10 +140,8 @@ test("a copied area: MultiPlex asks first, then shows the structured readings; t
   await expect(card).toContainText("0.033");
   await expect(card).toContainText(/Pulse count\s*3/);
   await expect(page.getByTestId(`area-section-${copied.id}`), "the retired area never renders").toHaveCount(0);
-
   expect(await sourceDigest(f.previousSessionId), "the source session's chart and readings are byte-unchanged").toBe(sourceBefore);
 });
-
 test("a failed create leaves the copied area exactly as it was; the retry then converts it", async ({ page }) => {
   test.setTimeout(300_000);
   const f = await seedCopy();
@@ -176,7 +163,6 @@ test("a failed create leaves the copied area exactly as it was; the retry then c
   await expectEntry(page);
   await expectOneStructuredArea(f, copied.id);
 });
-
 test("a retire that fails after the create, then a retry, leaves exactly one area and no second new one", async ({ page }) => {
   test.setTimeout(300_000);
   const f = await seedCopy();
@@ -201,7 +187,6 @@ test("a retire that fails after the create, then a retry, leaves exactly one are
   const carried = await sql<{ hairs_treated: number | null; comments: string | null }>(`select hairs_treated, comments from public.electrolysis_entries where session_id=$1 and block_id <> $2 and deleted_at is null`, [f.todaySessionId, copied.id]);
   expect(carried[0], "the retry read this switch's own voided pass").toMatchObject({ hairs_treated: 12, comments: "synthetic note" });
 });
-
 test("an area that is already structured MultiPlex reopens and edits as before", async ({ page }) => {
   test.setTimeout(300_000);
   const f = await seedCopy();
@@ -239,7 +224,6 @@ test("an area that is already structured MultiPlex reopens and edits as before",
   expect(after, "editing never creates or retires an area").toHaveLength(1);
   expect(after[0]).toMatchObject({ id: live[0]!.id, machine_profile_id: XCELL, machine_mode_key: "multiplex" });
 });
-
 async function seedPhoto(studioId: string, clientId: string, sessionId: string, blockId: string, pracId: string) {
   const id = randomUUID();
   await sql(
@@ -250,7 +234,6 @@ async function seedPhoto(studioId: string, clientId: string, sessionId: string, 
   return id;
 }
 const photoBytes = async (id: string) => (await sql<{ d: string }>(`select md5(to_jsonb(t)::text) as d from public.treatment_images t where id=$1`, [id]))[0]!.d;
-
 async function photoFixture(page: Page) {
   const f = await seedCopy();
   const [{ id: pracId }] = await sql<{ id: string }>(`select id from public.practitioners where studio_id=$1 and user_id is not null order by created_at limit 1`, [f.s.studioId]);
@@ -270,7 +253,6 @@ async function expectPhotosKept(page: Page, p: Awaited<ReturnType<typeof photoFi
   await page.goto(`/clients/${p.f.clientId}/images`);
   await expect(page.getByText(/Treatment area: .*Chin/).first(), "the client's Photos page still shows it, named for its area (the retired block still labels it)").toBeVisible({ timeout: T });
 }
-
 test("a copied area WITH a photo: the panel says how many, the switch keeps the photo, and the new area saves and reopens", async ({ page }) => {
   test.setTimeout(300_000);
   const p = await photoFixture(page);
@@ -292,7 +274,6 @@ test("a copied area WITH a photo: the panel says how many, the switch keeps the 
   await expect(page.getByTestId(`area-section-${fresh.id}`)).toContainText("1.85", { timeout: T });
   await expectPhotosKept(page, p);
 });
-
 test("a copied area WITH a photo: a retire that fails after the passes are voided, then a retry, finishes with one area and the photo untouched", async ({ page }) => {
   test.setTimeout(300_000);
   const p = await photoFixture(page);
@@ -325,7 +306,6 @@ test("a copied area WITH a photo: a retire that fails after the passes are voide
   expect((await blocksOf(p.f.todaySessionId)).filter((b) => b.machine_profile_id === XCELL), "still one native area").toHaveLength(1);
   await expectPhotosKept(page, p);
 });
-
 test("a look-alike second area with no switch started: Keep both leaves two areas, and finishing retires only the earlier one and never makes a third", async ({ page }) => {
   test.setTimeout(300_000);
   const f = await seedCopy();
@@ -340,11 +320,9 @@ test("a look-alike second area with no switch started: Keep both leaves two area
   await sql(`insert into public.session_block_areas (id, studio_id, session_block_id, area, laterality, display_order) values ($1,$2,$3,'Chin','left',0)`, [randomUUID(), f.s.studioId, twinId]);
   const total = async () => (await blocksOf(f.todaySessionId)).length;
   expect(await total()).toBe(2);
-
   await page.goto(`/clients/${f.clientId}/sessions/${f.todaySessionId}`);
   await expect(page.getByTestId(`area-section-${copied.id}`).getByTestId("multiplex-convert-pending")).toBeVisible({ timeout: T });
   await expect(page.getByTestId(`area-section-${twinId}`).getByTestId("multiplex-convert-pending"), "the MultiPlex area itself is never offered anything").toHaveCount(0);
-
   await page.getByTestId("multiplex-keep-both").click();
   await expect(page.getByTestId("multiplex-convert-pending")).toHaveCount(0);
   await page.reload();
@@ -352,7 +330,6 @@ test("a look-alike second area with no switch started: Keep both leaves two area
   await expect(page.getByTestId("multiplex-convert-pending")).toHaveCount(0);
   expect((await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at), "two live areas, unchanged").toHaveLength(2);
   expect(await total(), "no third area").toBe(2);
-
   await page.evaluate(() => window.localStorage.clear());
   await page.reload();
   await page.getByTestId("multiplex-convert-pending-finish").click({ timeout: T });
@@ -363,7 +340,6 @@ test("a look-alike second area with no switch started: Keep both leaves two area
   expect(live.map((b) => b.id)).toEqual([twinId]);
   expect(await total(), "finishing never makes an area").toBe(2);
 });
-
 test("OLDER CHART shapes: areas only in primary_area/side, a probe typed as free text, and a pass with only intensity/duration. Copy from, then MultiPlex: the panel lists every legacy reading, the area and side carry, nothing is dropped silently", async ({ page }) => {
   test.setTimeout(300_000);
   const f = await seedCopy();
@@ -390,7 +366,6 @@ test("OLDER CHART shapes: areas only in primary_area/side, a probe typed as free
   expect(old[0]!.delete_reason).toMatch(/^Replaced by a MultiPlex area/);
   expect(await sql(`select 1 from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [copied.id]), "no stranded live pass").toHaveLength(0);
 });
-
 test("PER-PASS settings on an older chart: two passes with different mode, energy, minutes, frequency and probe text are ALL listed in the confirmation; the new slow, flash and pulse readings then save and reopen", async ({ page }) => {
   test.setTimeout(300_000);
   const f = await seedCopy();
@@ -422,7 +397,6 @@ test("PER-PASS settings on an older chart: two passes with different mode, energ
   await expect(card).toContainText("0.033");
   await expect(card).toContainText(/Pulse count\s*3/);
 });
-
 for (const [label, side, laterality] of [["side null", null, "not_applicable"], ["side center", "center", "midline"]] as const) {
   test(`INTERRUPTED switch on an older chart (primary_area only, ${label}): reopen shows the Finish banner, Finish leaves exactly one area, and an unrelated plain-deleted area keeps its labels`, async ({ page }) => {
     test.setTimeout(300_000);
@@ -448,7 +422,6 @@ for (const [label, side, laterality] of [["side null", null, "not_applicable"], 
     const unrelated = () => sql<{ k: string }>(`select 'b:' || coalesce(delete_reason,'-') || ':' || (deleted_at is not null)::text as k from public.session_blocks where id=$1 union all select 'e:' || coalesce(delete_reason,'-') || ':' || (deleted_at is not null)::text from public.electrolysis_entries where block_id=$1 order by 1`, [otherId]);
     const before = await unrelated();
     expect(before.length).toBe(3);
-
     await page.reload();
     await page.getByTestId(`edit-area-${copied.id}`).click({ timeout: T });
     const fn = `e2e_hold_${randomUUID().slice(0, 8)}`;

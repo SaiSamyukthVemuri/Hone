@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { timezoneWithLocalMorning } from "../../e2e/helpers/timezone";
-
 const SEED = readFileSync(join(process.cwd(), "e2e/helpers/seed.ts"), "utf8");
-
 function localHour(zone: string, date: Date): number {
   const part = new Intl.DateTimeFormat("en-US", {
     timeZone: zone,
@@ -15,7 +13,6 @@ function localHour(zone: string, date: Date): number {
     .find((p) => p.type === "hour");
   return Number(part?.value);
 }
-
 describe("timezoneWithLocalMorning", () => {
   it("yields 09:xx studio-local time at every UTC hour of the day", () => {
     for (let h = 0; h < 24; h++) {
@@ -25,7 +22,6 @@ describe("timezoneWithLocalMorning", () => {
       expect(localHour(zone, now), `utc hour ${h} in ${zone}`).toBe(9);
     }
   });
-
   it("stays within the valid IANA Etc/GMT offset range", () => {
     for (let h = 0; h < 24; h++) {
       const zone = timezoneWithLocalMorning(new Date(Date.UTC(2026, 5, 13, h)));
@@ -35,13 +31,11 @@ describe("timezoneWithLocalMorning", () => {
     }
   });
 });
-
 describe("seed fixture", () => {
   it("the studio insert uses the morning zone, not a hardcoded timezone", () => {
     expect(SEED).toMatch(/timezoneWithLocalMorning\(\)/);
     expect(SEED).not.toMatch(/'America\/Toronto'/);
   });
-
   it("availability stays the wide every-day window the slot math assumes", () => {
     expect(SEED).toMatch(/'06:00', '22:00' from generate_series\(0, 6\)/);
   });

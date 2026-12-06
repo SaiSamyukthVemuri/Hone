@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { computeOverdueDisinfectantAlerts } from "@/lib/notifications/disinfectant-alerts";
-
 const rec = (over: Partial<{ id: string; disinfectant_name: string | null; discard_due_date: string | null; date_discarded: string | null }> = {}) => ({
   id: over.id ?? "rec-1",
   disinfectant_name: over.disinfectant_name ?? "Barbicide jar",
   discard_due_date: over.discard_due_date ?? null,
   date_discarded: over.date_discarded ?? null,
 });
-
 const TODAY = "2026-07-13";
-
 describe("computeOverdueDisinfectantAlerts — eligibility", () => {
   it("emits nothing for a future (scheduled) due date", () => {
     expect(
@@ -53,7 +50,6 @@ describe("computeOverdueDisinfectantAlerts — eligibility", () => {
     expect(alerts[0].daysOverdueText).toBe("12 days overdue");
   });
 });
-
 describe("computeOverdueDisinfectantAlerts — timezone boundary", () => {
   it("a due date equal to a LATER local today is overdue; equal to today is not", () => {
     const record = rec({ discard_due_date: "2026-07-13" });
@@ -63,7 +59,6 @@ describe("computeOverdueDisinfectantAlerts — timezone boundary", () => {
     expect(rolled[0].daysOverdue).toBe(1);
   });
 });
-
 describe("computeOverdueDisinfectantAlerts — identity / severity / action / privacy", () => {
   it("uses a stable dedup identity derived from the record id", () => {
     const a = computeOverdueDisinfectantAlerts([rec({ id: "abc", discard_due_date: "2026-07-01" })], TODAY);
@@ -110,7 +105,6 @@ describe("computeOverdueDisinfectantAlerts — identity / severity / action / pr
     expect(alert.contextLabel).toBe("Disinfectant");
   });
 });
-
 describe("computeOverdueDisinfectantAlerts — multiple + ordering", () => {
   it("emits one alert per overdue record, most-overdue first, deterministic tiebreak", () => {
     const alerts = computeOverdueDisinfectantAlerts(

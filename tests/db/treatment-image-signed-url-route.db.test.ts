@@ -8,14 +8,11 @@ import {
   E2E_WEB_SERVER_ENV,
 } from "@/e2e/helpers/local-env";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "@/tests/db/helpers/harness";
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const jar = vi.hoisted(() => new Map<string, string>());
-
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
@@ -29,27 +26,22 @@ vi.mock("@/lib/ops/alerts", () => ({
     alerts.push(a);
   }),
 }));
-
 const STORAGE_UP = await fetch(`${E2E_SUPABASE_URL}/storage/v1/version`).then(
   (r) => r.ok,
   () => false,
 );
-
 const PNG = Buffer.from(
   "89504e470d0a1a0a0000000d4948445200000001000000010806000000" +
     "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082",
   "hex",
 );
-
 type GET = typeof import("@/app/api/clients/[clientId]/images/[imageId]/signed-url/route").GET;
 let GET_: GET;
-
 let A: SeededStudio;
 let B: SeededStudio;
 let clientA2: string;
 const users: Record<"ownerA" | "ownerB" | "noPractitioner", { email: string; password: string }> = {} as never;
 const img = { a1: randomUUID(), a2: randomUUID(), b1: randomUUID(), archived: randomUUID() };
-
 async function upload(path: string) {
   const r = await fetch(`${E2E_SUPABASE_URL}/storage/v1/object/treatment-images/${path}`, {
     method: "POST",
@@ -63,7 +55,6 @@ async function upload(path: string) {
   });
   if (!r.ok) throw new Error(`storage upload failed: ${r.status}`);
 }
-
 async function insertImage(id: string, studioId: string, clientId: string, path: string, archived = false) {
   await adminQuery(
     `insert into public.treatment_images
@@ -72,7 +63,6 @@ async function insertImage(id: string, studioId: string, clientId: string, path:
     [id, studioId, clientId, path, PNG.length],
   );
 }
-
 async function createAuthUser(label: string) {
   const email = `${label}-${randomUUID().slice(0, 8)}@harness.local`;
   const password = `Pw-${randomUUID()}`;
@@ -89,7 +79,6 @@ async function createAuthUser(label: string) {
   const { id } = (await created.json()) as { id: string };
   return { id, email, password };
 }
-
 async function as(who: keyof typeof users | "anonymous") {
   jar.clear();
   if (who === "anonymous") return;
@@ -110,7 +99,6 @@ async function as(who: keyof typeof users | "anonymous") {
   await writer.auth.setSession({ access_token: s.access_token, refresh_token: s.refresh_token });
   if (jar.size === 0) throw new Error("no auth cookie was written");
 }
-
 async function call(clientId: string, imageId: string, variant = "original") {
   const res = await GET_(
     new NextRequest(`http://localhost/api/clients/${clientId}/images/${imageId}/signed-url?variant=${variant}`),
@@ -119,18 +107,15 @@ async function call(clientId: string, imageId: string, variant = "original") {
   const text = await res.text();
   return { status: res.status, text, res };
 }
-
 describe.skipIf(!STORAGE_UP)("signed-url route on the real stack (needs storage-api)", () => {
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
     process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
-
     A = await seedStudio(`signurl-a-${randomUUID().slice(0, 6)}`);
     B = await seedStudio(`signurl-b-${randomUUID().slice(0, 6)}`);
     clientA2 = randomUUID();
     await adminQuery(`insert into public.clients (id, studio_id, name) values ($1, $2, 'Client A2')`, [clientA2, A.studioId]);
-
     for (const [key, studio] of [
       ["ownerA", A],
       ["ownerB", B],
@@ -144,7 +129,6 @@ describe.skipIf(!STORAGE_UP)("signed-url route on the real stack (needs storage-
       users[key] = u;
     }
     users.noPractitioner = await createAuthUser("nopract");
-
     const pA1 = `${A.studioId}/${A.clientId}/${img.a1}.png`;
     const pA2 = `${A.studioId}/${clientA2}/${img.a2}.png`;
     const pB1 = `${B.studioId}/${B.clientId}/${img.b1}.png`;
@@ -154,14 +138,11 @@ describe.skipIf(!STORAGE_UP)("signed-url route on the real stack (needs storage-
     await insertImage(img.a2, A.studioId, clientA2, pA2);
     await insertImage(img.b1, B.studioId, B.clientId, pB1);
     await insertImage(img.archived, A.studioId, A.clientId, pArch, true);
-
     GET_ = (await import("@/app/api/clients/[clientId]/images/[imageId]/signed-url/route")).GET;
   }, 120_000);
-
   afterAll(async () => {
     await closePool();
   });
-
   it("POSITIVE CONTROL: the owner gets real signed URLs (original and derivative) for their own client's photo", async () => {
     await as("ownerA");
     const o = await call(A.clientId, img.a1, "original");
@@ -172,7 +153,6 @@ describe.skipIf(!STORAGE_UP)("signed-url route on the real stack (needs storage-
     expect(JSON.parse(t.text).url).toContain(`${img.a1}.thumb.webp`);
     expect((await fetch(JSON.parse(o.text).url)).status).toBe(200);
   });
-
   it("CROSS-STUDIO: studio A's owner gets 404 for studio B's photo; studio B's owner gets it (control)", async () => {
     await as("ownerA");
     expect((await call(B.clientId, img.b1)).status).toBe(404);
@@ -180,39 +160,33 @@ describe.skipIf(!STORAGE_UP)("signed-url route on the real stack (needs storage-
     await as("ownerB");
     expect((await call(B.clientId, img.b1)).status).toBe(200);
   });
-
   it("CROSS-CLIENT: a photo of another client in the SAME studio is 404 under the wrong client, 200 under its own", async () => {
     await as("ownerA");
     expect((await call(A.clientId, img.a2)).status).toBe(404);
     expect((await call(clientA2, img.a2)).status).toBe(200);
   });
-
   it("PATH/CLIENT MISMATCH cannot even be stored: 0093's path-shape CHECK refuses the row (the route's own refusal is unit-tested)", async () => {
     const id = randomUUID();
     await expect(insertImage(id, A.studioId, A.clientId, `${A.studioId}/${clientA2}/${id}.png`)).rejects.toMatchObject({
       code: "23514",
     });
   });
-
   it("ARCHIVED: 404 for the owner, though its object exists", async () => {
     await as("ownerA");
     expect((await call(A.clientId, img.archived)).status).toBe(404);
   });
-
   it("UNAUTHENTICATED: 401 (the control above used the same image)", async () => {
     await as("anonymous");
     const r = await call(A.clientId, img.a1);
     expect(r.status).toBe(401);
     expect(r.text).not.toMatch(/sign\/|token=/);
   });
-
   it("SIGNED IN, NO PRACTITIONER (a receptionist): 403 (control above)", async () => {
     await as("noPractitioner");
     const r = await call(A.clientId, img.a1);
     expect(r.status).toBe(403);
     expect(r.text).not.toMatch(/sign\/|token=/);
   });
-
   it("every 404 is byte-identical, and every response is no-store with no CORS header", async () => {
     await as("ownerA");
     const refusals = [

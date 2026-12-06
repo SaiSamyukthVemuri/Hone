@@ -6,7 +6,6 @@ import {
   returnToKeyFromCookieHeader,
   returnToKeyFor,
 } from "@/lib/auth/return-to";
-
 const HOSTILE = [
   "//evil.com",
   "/\\evil.com",
@@ -20,19 +19,16 @@ const HOSTILE = [
   "/dashboard",
   "",
 ];
-
 describe("returnToKeyFor (middleware side)", () => {
   it("maps exactly the allowlisted pages to a key", () => {
     expect(returnToKeyFor("/waitlist", "")).toBe("waitlist");
     expect(returnToKeyFor("/waitlist", "?followup=1")).toBe("waitlist_followup");
     expect(returnToKeyFor("/waitlist/", "?followup=1")).toBe("waitlist_followup");
   });
-
   it.each(HOSTILE)("a hostile or non-allowlisted path %j yields no key", (p) => {
     expect(returnToKeyFor(p, "")).toBeNull();
     expect(returnToKeyFor(p, "?followup=1")).toBeNull();
   });
-
   it("any other query, extra parameter, case change or sub-path yields no key", () => {
     for (const [p, q] of [
       ["/waitlist", "?followup=2"],
@@ -45,13 +41,11 @@ describe("returnToKeyFor (middleware side)", () => {
       ["/waitlistx", ""],
     ] as const) expect(returnToKeyFor(p, q), `${p}${q}`).toBeNull();
   });
-
   it("refuses non-string input", () => {
     expect(returnToKeyFor(undefined as never, "")).toBeNull();
     expect(returnToKeyFor("/waitlist", null as never)).toBeNull();
   });
 });
-
 describe("returnToDestination (callback side)", () => {
   it("resolves a known key to its internal destination, with the fragment for the follow-up", () => {
     expect(returnToDestination("waitlist_followup")).toBe("/waitlist#follow-up");
@@ -67,7 +61,6 @@ describe("returnToDestination (callback side)", () => {
     }
   });
 });
-
 describe("returnToKeyFromCookieHeader", () => {
   it("reads only a known key", () => {
     expect(returnToKeyFromCookieHeader(`a=b; ${RETURN_TO_COOKIE}=waitlist_followup; c=d`)).toBe("waitlist_followup");

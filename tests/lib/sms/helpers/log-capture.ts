@@ -1,10 +1,8 @@
 import { vi } from "vitest";
-
 export type LogCapture = {
   text(): string;
   events(): Array<Record<string, unknown>>;
 };
-
 export function captureConsole(): LogCapture {
   const lines: string[] = [];
   for (const method of ["log", "info", "warn", "error"] as const) {
@@ -30,17 +28,13 @@ export function captureConsole(): LogCapture {
       }),
   };
 }
-
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-
 const LINK_RE = /\bhttps?:\/\/|\bwww\./i;
 const TOKEN_PATH_RE =
   /\/(?:manage|intake|cancel|reschedule|invitation|portal\/verify|waitlist)\/[A-Za-z0-9._~%-]{6,}/i;
 const PHONE_FRAGMENT_KEY_RE =
   /"[A-Za-z_]*(?:phone|masked|last\d*|digits|suffix|tail)[A-Za-z_]*"\s*:\s*"?(\d+)/gi;
-
 const ISO_INSTANT_RE = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?/g;
-
 function tokenPartsOf(secret: string): string[] {
   let url: URL;
   try {
@@ -52,7 +46,6 @@ function tokenPartsOf(secret: string): string[] {
   for (const value of url.searchParams.values()) parts.push(value);
   return parts.filter((p) => p.length >= 8);
 }
-
 export function expectMinimumNecessary(
   text: string,
   opts: { phones: string[]; bodies?: string[]; secrets?: string[] },

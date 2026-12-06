@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { classifyForCheck, practitionerLabel, type OpenAppointment, type PractitionerLite } from "@/lib/appointments/check-practitioner";
-
 const OWNER = "p-owner", ANN = "p-ann", BEA = "p-bea";
 const NOW = new Date("2031-01-01T12:00:00Z");
 const team: PractitionerLite[] = [
@@ -13,7 +12,6 @@ const team: PractitionerLite[] = [
 const appt = (o: Partial<OpenAppointment> & { id: string }): OpenAppointment => ({
   startsAt: "2031-02-01T10:00:00Z", practitionerId: ANN, createdByPractitionerId: null, performedBy: [], ...o,
 });
-
 describe("classifyForCheck", () => {
   it("(a) a NULL practitioner is listed; a normally assigned one is not", () => {
     const out = classifyForCheck([appt({ id: "a1", practitionerId: null }), appt({ id: "a2" })], team, NOW);
@@ -54,7 +52,6 @@ describe("classifyForCheck", () => {
     expect(out.map((i) => [i.id, i.isFuture])).toEqual([["p", false], ["f", true]]);
   });
 });
-
 const ctx = vi.hoisted(() => ({
   role: "owner" as string,
   appt: { id: "", status: "confirmed", starts_at: "", ends_at: "", practitioner_id: "p-owner" } as Record<string, unknown> | null,
@@ -96,19 +93,15 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 import { reassignOpenAppointmentAction } from "@/app/(app)/calendar/check-practitioner/actions";
-
 const A = "11111111-1111-4111-8111-111111111111";
 const T1 = "22222222-2222-4222-8222-222222222222";
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 const future = () => new Date(Date.now() + 5 * 864e5).toISOString();
-
 beforeEach(() => {
   ctx.role = "owner"; ctx.rpc.length = 0; ctx.rpcResult = "reassigned"; ctx.studioFilter.length = 0; ctx.targetStudio.length = 0; ctx.target = { id: T1, active: true }; ctx.sessionCount = 0; ctx.sessionErr = null; ctx.sessionFilters.length = 0;
   ctx.appt = { id: A, status: "confirmed", starts_at: future(), ends_at: future(), practitioner_id: "p-owner" };
 });
-
 describe("reassignOpenAppointmentAction", () => {
   it("owner, future open appointment: one command call, same time, the chosen target, no override", async () => {
     expect(await reassignOpenAppointmentAction(form({ appointment_id: A, target_practitioner_id: T1 }))).toEqual({ ok: true });
@@ -172,7 +165,6 @@ describe("reassignOpenAppointmentAction", () => {
     expect(r).toEqual({ ok: false, error: "That practitioner isn't available for this appointment." });
   });
 });
-
 describe("source contracts", () => {
   const read = (p: string) => readFileSync(path.resolve(__dirname, "../../..", p), "utf8");
   it("the page is owner-only and READ-ONLY: it calls no command and no write", () => {
@@ -235,7 +227,6 @@ describe("source contracts", () => {
     expect(code).not.toMatch(/\.(insert|update|upsert|delete)\(/);
   });
 });
-
 describe("phase: a past DATE is not a recorded treatment start (Sam, 2 Nov)", () => {
   const past = "2030-12-01T10:00:00Z";
   it("a future appointment is upcoming and reassignable", () => {
@@ -266,7 +257,6 @@ describe("phase: a past DATE is not a recorded treatment start (Sam, 2 Nov)", ()
     expect(out.map((i) => i.id)).toEqual(["x1", "x2"]);
   });
 });
-
 describe("practitionerLabel: display name where available, email secondary", () => {
   it("a real name wins and the email is kept as the secondary line", () => {
     expect(practitionerLabel({ displayName: " Ann Lee ", email: "ann@example.test" })).toEqual({ name: "Ann Lee", email: "ann@example.test" });
@@ -279,7 +269,6 @@ describe("practitionerLabel: display name where available, email secondary", () 
     expect(practitionerLabel({ displayName: null, email: null })).toEqual({ name: "Practitioner", email: null });
   });
 });
-
 describe("navigation: an owner-only link, hidden for others, and independent of any new storage", () => {
   const read = (p: string) => readFileSync(path.resolve(__dirname, "../../..", p), "utf8");
   it("the calendar toolbar renders the link only when an href is given, and every view gives it only to the owner", () => {

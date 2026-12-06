@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const rpc = vi.fn();
 const ROLLOUT = vi.hoisted(() => ({ value: "on" as "on" | "off" | "error", reads: 0 }));
 const UNIT = vi.hoisted(() => ({ profileId: "dectro-apilus:xcell-pur" }));
@@ -10,7 +9,6 @@ const CLAIM = vi.hoisted(() => ({
   reads: 0,
   filters: {} as Record<string, unknown>,
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -49,13 +47,11 @@ vi.mock("@/lib/rollouts/charting-rollout", async (orig) => {
   const real = await orig<typeof import("@/lib/rollouts/charting-rollout")>();
   return { ...real, readChartingRollout: async () => { ROLLOUT.reads += 1; return ROLLOUT.value; } };
 });
-
 const { createTreatmentAreaWithEntryAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions");
 const { XCELL_ROLLOUT_OFF_MESSAGE, ROLLOUT_UNAVAILABLE_MESSAGE_SAVE, XCELL_RECEIPT_UNKNOWN_MESSAGE } = await import("@/lib/machines/xcell-rollout-guard");
 const { NON_CANONICAL_KEY_MESSAGE } = await import("@/lib/machines/retry-key");
 const WHITESPACE = ["\t", "\n", "\r", "\u00a0", "\u2003", "\u3000", "\u200b", " "];
 const variantsOf = (k: string) => WHITESPACE.flatMap((w) => [w + k, k + w]);
-
 const BASE = { clientId: "c1", sessionId: "s1", mode: "thermo", createKey: "create-key-0001" };
 const IDENTITY_ONLY = { ...BASE, machineIdentity: { machineId: "unit-1", modeKey: "multiplex", profileId: null } };
 const WITH_SETUP = {
@@ -75,7 +71,6 @@ const ROUTES = [
   ["the identity-only save", IDENTITY_ONLY],
   ["the save with settings", WITH_SETUP],
 ] as const;
-
 beforeEach(() => {
   rpc.mockReset();
   rpc.mockResolvedValue({ data: null, error: { message: "stop here" } });
@@ -88,7 +83,6 @@ beforeEach(() => {
   CLAIM.reads = 0;
   UNIT.profileId = "dectro-apilus:xcell-pur";
 });
-
 describe("a NEW area with the xCell unit re-reads the rollout before anything is sent", () => {
   for (const [name, input] of ROUTES) {
     describe(name, () => {
@@ -124,7 +118,6 @@ describe("a NEW area with the xCell unit re-reads the rollout before anything is
       });
     });
   }
-
   for (const [name, input] of ROUTES) {
     describe(`${name}: a lost-answer RETRY whose first attempt committed`, () => {
       it("Off or a failed read, WITH a receipt for the key: replayed, never refused, never says nothing was saved", async () => {
@@ -182,7 +175,6 @@ describe("a NEW area with the xCell unit re-reads the rollout before anything is
       });
     });
   }
-
   it("a create with NO key has no receipt to find: the rollout decides, and no lookup is made", async () => {
     ROLLOUT.value = "off";
     CLAIM.rows = RECEIPTS("s1");
@@ -193,7 +185,6 @@ describe("a NEW area with the xCell unit re-reads the rollout before anything is
     expect(rpc).not.toHaveBeenCalled();
   });
 });
-
 describe("a non-canonical retry key is refused before any lookup, rollout read or command, whatever the rollout says", () => {
   for (const v of ["off", "on"] as const) {
     it(`identity-only save, createKey (${v}): every whitespace variant of an EXISTING key is refused, nothing sent`, async () => {

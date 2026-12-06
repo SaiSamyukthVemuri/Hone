@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({
   maybeSingle: async (): Promise<{ data: unknown; error: unknown }> => ({ data: null, error: null }),
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     const chain: Record<string, unknown> = {};
@@ -14,27 +12,22 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     return chain;
   },
 }));
-
 import { createAdminConnectionStore } from "@/lib/google-calendar/sync/connection-store";
 import { RefreshSecretReadError } from "@/lib/google-calendar/sync/token-manager";
-
 afterEach(() => {
   h.maybeSingle = async () => ({ data: null, error: null });
 });
-
 describe("createAdminConnectionStore().loadRefreshCiphertext", () => {
   it("returns the ciphertext when the query succeeds with a secret row", async () => {
     h.maybeSingle = async () => ({ data: { encrypted_refresh_token: "v1:1:iv:tag:ct" }, error: null });
     const store = createAdminConnectionStore();
     await expect(store.loadRefreshCiphertext("conn-1", "studio-1")).resolves.toBe("v1:1:iv:tag:ct");
   });
-
   it("returns null when the query SUCCEEDS with no secret row (genuinely absent)", async () => {
     h.maybeSingle = async () => ({ data: null, error: null });
     const store = createAdminConnectionStore();
     await expect(store.loadRefreshCiphertext("conn-1", "studio-1")).resolves.toBeNull();
   });
-
   it("throws RefreshSecretReadError on a returned query error (never null); no raw detail leaks", async () => {
     h.maybeSingle = async () => ({ data: null, error: { message: "connection reset by peer", code: "PGRST500" } });
     const store = createAdminConnectionStore();
@@ -48,7 +41,6 @@ describe("createAdminConnectionStore().loadRefreshCiphertext", () => {
       expect(msg).not.toMatch(/conn-1/);
     }
   });
-
   it("throws RefreshSecretReadError when the query itself throws (transport error)", async () => {
     h.maybeSingle = async () => {
       throw new Error("socket hang up");

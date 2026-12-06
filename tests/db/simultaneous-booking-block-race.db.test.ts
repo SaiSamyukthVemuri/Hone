@@ -4,7 +4,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adminQuery, asUser, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
-
 let B: SynthStudio;
 let serviceId: string;
 let deskUserId: string;
@@ -19,7 +18,6 @@ const plus = (hhmm: string, minutes: number) => {
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 };
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 type Outcome = { kind: "created" | "refused" | "error"; detail: string; ctx?: string };
 const HONEST_REFUSALS = new Set(["23P01", "buffer_conflict"]);
 const classify = (e: unknown): Outcome => {
@@ -27,7 +25,6 @@ const classify = (e: unknown): Outcome => {
   const pg = e as { detail?: string; where?: string };
   return { kind: HONEST_REFUSALS.has(code) ? "refused" : "error", detail: code, ctx: `${pg.detail ?? ""} | ${pg.where ?? ""}`.replace(/\s+/g, " ").trim() };
 };
-
 async function setup(capacity: boolean) {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -50,7 +47,6 @@ async function setup(capacity: boolean) {
   await adminQuery("insert into auth.users(id,email) values ($1,$2)", [deskUserId, `desk-${deskUserId.slice(0, 8)}@harness.local`]);
   await adminQuery("insert into public.studio_receptionists(studio_id,user_id,display_name,active) values ($1,$2,'Synthetic Front Desk',true)", [B.studioId, deskUserId]);
 }
-
 const blocker = (start: string, practitionerId: string | null) => async (): Promise<Outcome> => {
   try {
     await adminQuery(
@@ -83,7 +79,6 @@ const bookerDesk = (target: () => string, start: string) => async (): Promise<Ou
     return classify(e);
   }
 };
-
 const bookingsInsideBlocks = async () =>
   (await adminQuery(
     `select count(*)::int n from public.appointments a
@@ -97,10 +92,8 @@ const counts = async () => ({
   blocks: (await adminQuery(`select count(*)::int n from public.studio_timed_blocks where studio_id=$1`, [B.studioId])).rows[0].n as number,
   bookings: (await adminQuery(`select count(*)::int n from public.appointments where studio_id=$1 and status='confirmed'`, [B.studioId])).rows[0].n as number,
 });
-
 afterEach(async () => { if (B) await dropSynthStudio(B); });
 afterAll(async () => { await closePool(); });
-
 const ROUNDS = 6;
 const HOURS = ["00", "03", "06", "09", "12", "15"];
 const KNOWN_DEADLOCK = "40P01";
@@ -125,7 +118,6 @@ afterAll(() => {
   }
   if (recorded.length) console.info(`HON-48-DEADLOCK recorded ${recorded.length} allowed 40P01 outcome(s) (KNOWN_DEFECT_HON48_DEADLOCK=${KNOWN_DEFECT_HON48_DEADLOCK}):\n${recorded.join("\n")}`);
 });
-
 type Round = { tag: string; results: Outcome[]; blockDelta: number; bookingDelta: number };
 async function checkRound(i: number, results: Outcome[], before: { blocks: number; bookings: number }, blockIndex: number | null, scenario: string): Promise<Round> {
   const tag = `round ${i}: ${JSON.stringify(results)}`;
@@ -142,14 +134,12 @@ async function checkRound(i: number, results: Outcome[], before: { blocks: numbe
   expect(results.filter((o) => o.kind === "created").length, tag).toBeGreaterThanOrEqual(1);
   return { tag, results, blockDelta: after.blocks - before.blocks, bookingDelta: after.bookings - before.bookings };
 }
-
 async function positiveControl() {
   expect(await bookerService(owner, T("18:00"))(), "control: service booking with no block must land").toEqual({ kind: "created", detail: "created" });
   expect(await bookerDesk(owner, T("21:00"))(), "control: front-desk booking with no block must land").toEqual({ kind: "created", detail: "created" });
   expect(await bookerService(member, T("19:30"))(), "control: the second practitioner's booking with no block must land").toEqual({ kind: "created", detail: "created" });
   expect(await blocker(T("23:00"), null)(), "control: a block in an empty hour must land").toEqual({ kind: "created", detail: "block created" });
 }
-
 describe("HON-48-DEADLOCK signature", () => {
   const bookingVictim = 'Process 1 waits for ExclusiveLock on advisory lock [5,1,2,1]; blocked by process 2. Process 2 waits for ShareLock on transaction 9; blocked by process 1. | SQL function "acquire_studio_capacity_lock" statement 1 SQL statement "SELECT public.acquire_studio_capacity_lock(p_studio_id)" PL/pgSQL function public.create_appointment_core(text) line 23 at PERFORM';
   const blockVictim = 'Process 1 waits for ShareLock on transaction 9; blocked by process 2. Process 2 waits for ExclusiveLock on advisory lock [5,1,2,1]; blocked by process 1. | while locking tuple (0,16) in relation "studios" SQL statement "SELECT 1 FROM ONLY "public"."studios" x WHERE "id" OPERATOR(pg_catalog.=) $1 FOR KEY SHARE OF x"';
@@ -166,7 +156,6 @@ describe("HON-48-DEADLOCK signature", () => {
     expect(KNOWN_DEADLOCK_CONTEXT.test("")).toBe(false);
   });
 });
-
 describe("HON-48-DEADLOCK known-defect expiry", () => {
   it(`the allowance for the known deadlock is not past its expiry (${KNOWN_DEFECT_EXPIRES}, owner Willow)`, () => {
     const expiresAt = Date.parse(`${KNOWN_DEFECT_EXPIRES}T23:59:59Z`);
@@ -180,16 +169,13 @@ describe("HON-48-DEADLOCK known-defect expiry", () => {
     ).toBe(false);
   });
 });
-
 for (const capacity of [false, true]) {
   const mode = capacity ? "capacity ON (one resource per practitioner)" : "capacity OFF (the studio is one resource)";
   const scopes: Array<{ name: string; practitioner: () => string | null }> = capacity
     ? [{ name: "block scoped to the owner", practitioner: owner }, { name: "studio-wide block", practitioner: () => null }]
     : [{ name: "studio-wide block", practitioner: () => null }];
-
   describe(`HON-48 booking versus block: ${mode}`, () => {
     beforeEach(async () => { await setup(capacity); });
-
     for (const scope of scopes) {
       const sameTime = async (): Promise<Round[]> => {
         await positiveControl();
@@ -217,16 +203,13 @@ for (const capacity of [false, true]) {
         }
         return rounds;
       };
-
       it(`${scope.name} and a booking for the owner at the SAME time (service and front desk): never a booking inside a block, whatever the racers return`, async () => {
         await sameTime();
       });
-
       it(`${scope.name} and a booking that only PARTLY overlaps it: never a booking inside a block, whatever the racers return`, async () => {
         await partial();
       });
     }
-
     if (capacity) {
       const unrelated = async (): Promise<Round[]> => {
         await positiveControl();
@@ -257,7 +240,6 @@ for (const capacity of [false, true]) {
     }
   });
 }
-
 describe("HON-48-DEADLOCK ceiling", () => {
   it(`allowed deadlock outcomes stay at or under ${MAX_ALLOWED_DEADLOCK_OUTCOMES} per run`, () => {
     expect(recorded.length, `the known deadlock hit ${recorded.length} outcomes; the ceiling is ${MAX_ALLOWED_DEADLOCK_OUTCOMES}. It is getting worse: tell Willow.`).toBeLessThanOrEqual(MAX_ALLOWED_DEADLOCK_OUTCOMES);

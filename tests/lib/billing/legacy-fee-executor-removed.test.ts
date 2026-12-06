@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 describe("legacy fee executor removed", () => {
   it("the file is gone and nothing imports it", () => {
     expect(existsSync(join(process.cwd(), "lib/billing/manual-fee-charge.ts"))).toBe(false);
@@ -18,7 +16,6 @@ describe("legacy fee executor removed", () => {
       .trim();
     expect(out).toBe("");
   });
-
   it("no runtime code writes to manual_fee_charge_attempts (history reads only)", () => {
     const out = execSync(
       "grep -rn 'from(\"manual_fee_charge_attempts\")' app lib --include='*.ts' 2>/dev/null || true",
@@ -38,13 +35,11 @@ describe("legacy fee executor removed", () => {
       expect(src.slice(at, at + 200), f).not.toMatch(/\.insert|\.update|\.delete/);
     }
   });
-
   it("the canonical executor remains intact (single PaymentIntent call site)", () => {
     const session = read("lib/billing/session-payment-charge.ts");
     expect(session.match(/paymentIntents\.create/g)?.length).toBe(1);
     expect(session).toMatch(/no_show_fee|late_cancellation_fee/);
   });
-
   it("the gate is tightened, not weakened", () => {
     const gate = read("scripts/check-stripe-gates.mjs");
     expect(gate).toMatch(/name:\s*"paymentIntents\.create"[\s\S]{0,1500}exactly:\s*1/);

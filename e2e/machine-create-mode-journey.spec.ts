@@ -1,20 +1,16 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { fetchUpstreamOnce, totalRetries } from "./helpers/upstream-fetch";
 import { APILUS_3G_NATIVE_FIXTURES, APILUS_3G_TEXT_FIXTURES } from "../lib/machines/apilus-3g-fixtures";
 import { modeFields } from "../lib/machines/profile-contract";
 import { planContractPublication } from "../lib/machines/contract-publication";
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const T = 20_000;
-
 const SYNTHETIC_PROFILE_ID = "synthetic:demo-multineedle";
 const SYNTHETIC_VERSION = 2;
 const SYNTHETIC_CHANNELS = 4;
-
 async function noOverflow(page: Page) {
   const [sw, cw] = await page.evaluate(() => [
     document.documentElement.scrollWidth,
@@ -25,7 +21,6 @@ async function noOverflow(page: Page) {
     `no horizontal overflow (scrollWidth ${sw} vs clientWidth ${cw})`,
   ).toBeLessThanOrEqual(cw);
 }
-
 async function registerMachine(studioId: string, displayName: string) {
   const id = randomUUID();
   await sql(
@@ -55,7 +50,6 @@ async function registerMachine(studioId: string, displayName: string) {
   );
   return id;
 }
-
 async function capturesFor(blockId: string) {
   return sql<{
     group_key: string;
@@ -72,7 +66,6 @@ async function capturesFor(blockId: string) {
     [blockId],
   );
 }
-
 async function readingsFor(blockId: string) {
   return sql<{
     group_key: string;
@@ -90,14 +83,12 @@ async function readingsFor(blockId: string) {
     [blockId],
   );
 }
-
 async function readingsInStudio(studioId: string) {
   return sql<{ field_key: string }>(
     `select field_key from public.treatment_setup_readings where studio_id = $1`,
     [studioId],
   );
 }
-
 async function seedNextVisit(studioId: string, clientId: string) {
   const prac = (
     await sql<{ id: string }>(
@@ -113,7 +104,6 @@ async function seedNextVisit(studioId: string, clientId: string) {
   );
   return rows[0]!.id;
 }
-
 async function blockIdOf(sessionId: string) {
   const rows = await sql<{ id: string }>(
     `select id from public.session_blocks
@@ -123,7 +113,6 @@ async function blockIdOf(sessionId: string) {
   );
   return rows[0]?.id ?? "";
 }
-
 async function openCreateForm(page: Page, clientId: string, sessionId: string) {
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
@@ -131,7 +120,6 @@ async function openCreateForm(page: Page, clientId: string, sessionId: string) {
     timeout: T,
   });
 }
-
 async function openMachinePanel(page: Page): Promise<boolean> {
   const panel = page.getByTestId("machine-first-panel");
   await expect(page.getByTestId("machine-first-trigger").or(panel)).toBeVisible({ timeout: T });
@@ -139,13 +127,11 @@ async function openMachinePanel(page: Page): Promise<boolean> {
     await page.getByTestId("machine-first-open").click({ timeout: 3000 }).catch(() => undefined);
   }
   await expect(panel).toBeVisible({ timeout: T });
-
   const select = page.getByTestId("machine-select");
   const chosen = page.getByTestId("machine-chosen");
   if ((await select.count()) === 0) return (await chosen.count()) > 0;
   return (await select.locator("option").count()) > 1 || (await chosen.count()) > 0;
 }
-
 test("create mode: choose the machine, save the block, record one save, retrieve it next visit @390px", async ({
   page,
 }) => {
@@ -153,15 +139,12 @@ test("create mode: choose the machine, save the block, record one save, retrieve
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
-
   let gateOpen = false;
-
   await test.step("1: a NEW treatment opens its create form and its machine panel", async () => {
     await openCreateForm(page, clientId, sessionId);
     gateOpen = await openMachinePanel(page);
     await noOverflow(page);
   });
-
   if (!gateOpen) {
     await test.step("GATE CLOSED: no real model is offered, and nothing is recorded", async () => {
       await expect(
@@ -171,7 +154,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
       const real =
         (await sel.count()) === 0 ? 0 : (await sel.locator("option").count()) - 1;
       expect(real, "a real machine was offered with the gate closed").toBe(0);
-
       expect(
         await readingsInStudio(seed.studioId),
         "a reading exists although no machine could be selected",
@@ -186,29 +168,24 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     });
     return;
   }
-
   test.info().annotations.push({
     type: "gate-open",
     description: "The full create-mode journey executed.",
   });
-
   let blockId = "";
   let secondBlock = "";
   let firstSubmission: string | null = null;
   let capturesAfterEdit = 0;
   let submissionsAfterEdit = new Set<string>();
-
   await test.step("2: BEFORE the block exists, the settings are COLLECTED for the same save", async () => {
     await page.getByTestId("machine-select").selectOption(machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
-
     await expect(page.getByTestId("field-label-current")).toHaveText("Current", {
       timeout: T,
     });
     await expect(page.getByTestId("field-unit-current")).toHaveText("(µA)");
-
     await expect(page.getByTestId("machine-setting-draft")).toBeVisible({
       timeout: T,
     });
@@ -223,30 +200,25 @@ test("create mode: choose the machine, save the block, record one save, retrieve
       await page.getByTestId("machine-reading-entry").count(),
       "the RECORDING form belongs to a block that already exists",
     ).toBe(0);
-
     await page.getByTestId("reading-current").fill("99");
     await page.getByTestId("reading-duration").fill("111.1");
     await page.getByTestId("reading-energy_shown").fill("9.99");
     await noOverflow(page);
   });
-
   await test.step("2b: SWITCHING AWAY AND BACK discards what was typed", async () => {
     await page.getByTestId("machine-select").selectOption("");
     await expect(page.getByTestId("machine-setting-draft")).toHaveCount(0, {
       timeout: T,
     });
-
     await page.getByTestId("machine-select").selectOption(machineId);
     await expect(page.getByTestId("machine-setting-draft")).toBeVisible({
       timeout: T,
     });
     await expect(page.getByTestId("reading-current")).toHaveValue("");
-
     await page.getByTestId("reading-current").fill("120");
     await page.getByTestId("reading-duration").fill("300.5");
     await page.getByTestId("reading-energy_shown").fill("1.25");
   });
-
   await test.step("3: saving the settings block creates it, and the panel becomes recordable", async () => {
     await page.getByTestId("save-treatment-area").click({ timeout: T });
     await expect
@@ -258,7 +230,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
         { timeout: T, message: "the create form saved no settings block" },
       )
       .not.toBe("");
-
     const firstCaps = await capturesFor(blockId);
     expect(
       firstCaps.length,
@@ -269,7 +240,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
       "an initial save must carry its submission",
     ).not.toBeNull();
     firstSubmission = firstCaps[0]!.setup_submission_id;
-
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
     expect(await openMachinePanel(page)).toBe(true);
@@ -280,14 +250,11 @@ test("create mode: choose the machine, save the block, record one save, retrieve
       timeout: T,
     });
   });
-
   await test.step("4: TWO setting groups are entered and saved in ONE action", async () => {
     await page.getByTestId("setting-group-add").click({ timeout: T });
     await expect(page.getByTestId("setting-group-g2")).toBeVisible({ timeout: T });
-
     await page.getByTestId("setting-group-g1-channel-1").click();
     await page.getByTestId("setting-group-g2-channel-2").click();
-
     for (const [group, current] of [
       ["g1", "120"],
       ["g2", "80"],
@@ -296,18 +263,15 @@ test("create mode: choose the machine, save the block, record one save, retrieve
       await page.getByTestId(`reading-${group}-duration`).fill("300.5");
       await page.getByTestId(`reading-${group}-energy_shown`).fill("1.25");
     }
-
     await page.getByTestId("machine-reading-save").click();
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({
       timeout: T,
     });
     await noOverflow(page);
   });
-
   await test.step("5: the DATABASE holds TWO saves — the initial one, then the edit", async () => {
     const caps = await capturesFor(blockId);
     expect(caps, "initial save + the edit's two groups").toHaveLength(3);
-
     const submissions = [...new Set(caps.map((c) => c.setup_submission_id))];
     expect(
       submissions.every((s) => s !== null),
@@ -317,11 +281,9 @@ test("create mode: choose the machine, save the block, record one save, retrieve
       submissions.length,
       "the initial save and the edit are two distinct saves",
     ).toBe(2);
-
     const initial = caps.find((c) => c.revision === 1 && c.group_key === "g1")!;
     expect(initial.setup_submission_id).toBe(firstSubmission);
     expect(initial.channels, "step 2b selected no probe").toEqual([]);
-
     const initialReadings = (await readingsFor(blockId)).filter(
       (r) => r.group_key === initial.group_key,
     );
@@ -330,18 +292,15 @@ test("create mode: choose the machine, save the block, record one save, retrieve
       initialCurrent.value_numeric,
       "a draft typed before a machine switch was saved",
     ).toBe("120");
-
     capturesAfterEdit = caps.length;
     submissionsAfterEdit = new Set(
       caps.map((c) => c.setup_submission_id).filter((id): id is string => !!id),
     );
-
     const edit = caps.filter((c) => c.setup_submission_id !== firstSubmission);
     expect(edit).toHaveLength(2);
     expect(new Set(edit.map((c) => c.setup_submission_id)).size).toBe(1);
     const channels = edit.flatMap((c) => c.channels);
     expect(channels).toHaveLength(new Set(channels).size);
-
     const rows = await readingsFor(blockId);
     expect(rows).toHaveLength(9);
     const current = rows.filter((r) => r.field_key === "current");
@@ -357,7 +316,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
       rows.find((r) => r.field_key === "energy_shown")!.observation_source,
     ).toBe("machine-displayed");
   });
-
   await test.step("6: RELOAD — the save survives and the machine is still remembered", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
@@ -367,7 +325,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     });
     expect(await capturesFor(blockId)).toHaveLength(capturesAfterEdit);
   });
-
   await test.step("7: after the reload, a SECOND capture appends — it never edits", async () => {
     await expect(page.getByTestId("machine-reading-entry")).toBeVisible({
       timeout: T,
@@ -375,7 +332,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await expect(page.getByTestId("machine-recorded-setups")).toBeVisible({
       timeout: T,
     });
-
     await expect(page.getByTestId("setting-group-g1")).toBeVisible({ timeout: T });
     await expect(page.getByTestId("setting-group-g2")).toBeVisible();
     await expect(page.getByTestId("reading-g1-current")).toHaveValue("");
@@ -388,7 +344,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({
       timeout: T,
     });
-
     const caps = await capturesFor(blockId);
     expect(caps.length).toBe(capturesAfterEdit + 1);
     const after = new Set(
@@ -401,24 +356,20 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     }
     expect(after.has(firstSubmission!)).toBe(true);
   });
-
   await test.step("7b: TODAY'S OWN CAPTURES ARE NOT OFFERED BACK AS HISTORY", async () => {
     await expect(
       page.getByTestId("machine-prior-setup"),
       "today's own captures were offered back as Previous treatment",
     ).toHaveCount(0, { timeout: T });
-
     await expect(page.getByTestId("machine-recorded-setups")).toBeVisible({
       timeout: T,
     });
   });
-
   await test.step("8: NEXT VISIT — guidance shows the groups, as PREVIOUS values", async () => {
     const nextSession = await seedNextVisit(seed.studioId, clientId);
     await page.goto(`/clients/${clientId}/sessions/${nextSession}`);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openMachinePanel(page);
-
     const prior = page.getByTestId("machine-prior-setup");
     await expect(prior).toBeVisible({ timeout: T });
     await expect(prior).toContainText(/Previous treatment/i);
@@ -426,12 +377,10 @@ test("create mode: choose the machine, save the block, record one save, retrieve
       /reference only/i,
     );
     await expect(page.getByTestId("prior-setup-when")).toBeVisible();
-
     const when = (await page.getByTestId("prior-setup-when").innerText()).trim();
     expect(when, `prior setup showed a time of day: ${when}`).not.toMatch(
       /\d{1,2}:\d{2}/,
     );
-
     const draft = page.getByTestId("machine-setting-draft");
     await expect(draft).toBeVisible({ timeout: T });
     await expect(draft.getByTestId("reading-current")).toHaveValue("");
@@ -453,14 +402,12 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await expect(prior).not.toContainText("none");
     await noOverflow(page);
   });
-
   await test.step("9: changing the SECOND group revises g2, not g1", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     expect(await openMachinePanel(page)).toBe(true);
     await page.getByTestId("machine-select").selectOption(machineId);
     await page.getByTestId("save-treatment-area").click({ timeout: T });
-
     await expect
       .poll(
         async () => {
@@ -476,13 +423,11 @@ test("create mode: choose the machine, save the block, record one save, retrieve
         { timeout: T, message: "the second treatment area was not created" },
       )
       .not.toBe("");
-
     await page.getByTestId(`edit-area-${secondBlock}`).click({ timeout: T });
     expect(await openMachinePanel(page)).toBe(true);
     await expect(page.getByTestId("machine-reading-entry")).toBeVisible({
       timeout: T,
     });
-
     await page.getByTestId("setting-group-add").click({ timeout: T });
     await expect(page.getByTestId("setting-group-g2")).toBeVisible({ timeout: T });
     await page.getByTestId("setting-group-g1-channel-1").click();
@@ -499,14 +444,11 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({
       timeout: T,
     });
-
     await page.getByTestId("machine-reading-record-change").click({ timeout: T });
-
     await expect(page.getByTestId("setting-group-g1")).toBeVisible({ timeout: T });
     await expect(page.getByTestId("setting-group-g2")).toBeVisible();
     await expect(page.getByTestId("reading-g1-current")).toHaveValue("");
     await expect(page.getByTestId("reading-g2-current")).toHaveValue("");
-
     await page.getByTestId("setting-group-g2-channel-2").click();
     await page.getByTestId("reading-g2-current").fill("250");
     await page.getByTestId("reading-g2-duration").fill("280.0");
@@ -515,7 +457,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({
       timeout: T,
     });
-
     const caps = await capturesFor(secondBlock);
     const byGroup = new Map<string, number[]>();
     for (const c of caps) {
@@ -528,7 +469,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     expect(byGroup.get("g2"), "the changed group did not gain a revision").toEqual([
       1, 2,
     ]);
-
     const rows = await readingsFor(secondBlock);
     const latest = new Map<string, string | null>();
     for (const c of caps) {
@@ -546,7 +486,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     expect(g2Values).toEqual(["202", "250"]);
     await noOverflow(page);
   });
-
   await test.step("10: a RELOAD restores both groups, and the change lands on g2", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(`edit-area-${secondBlock}`).click({ timeout: T });
@@ -554,12 +493,10 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await expect(page.getByTestId("machine-reading-entry")).toBeVisible({
       timeout: T,
     });
-
     await expect(page.getByTestId("setting-group-g1")).toBeVisible({ timeout: T });
     await expect(page.getByTestId("setting-group-g2")).toBeVisible();
     await expect(page.getByTestId("reading-g1-current")).toHaveValue("");
     await expect(page.getByTestId("reading-g2-current")).toHaveValue("");
-
     await page.getByTestId("setting-group-g2-channel-2").click();
     await page.getByTestId("reading-g2-current").fill("300");
     await page.getByTestId("reading-g2-duration").fill("260.0");
@@ -568,7 +505,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({
       timeout: T,
     });
-
     const caps = await capturesFor(secondBlock);
     const byGroup = new Map<string, number[]>();
     for (const c of caps) {
@@ -582,7 +518,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
       1, 2, 3,
     ]);
   });
-
   await test.step("10b: and the NEXT VISIT renders that revision, g2's not g1's", async () => {
     await sql(
       `update public.sessions
@@ -590,7 +525,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
         where client_id = $1`,
       [clientId],
     );
-
     await page.goto(`/clients/${clientId}/sessions/new`);
     await page.locator('[data-modality="electrolysis"]').click({ timeout: T });
     await page.waitForURL(/\/clients\/[^/]+\/sessions\/[0-9a-f-]{36}/, {
@@ -603,7 +537,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     ).not.toBe(sessionId);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openMachinePanel(page);
-
     const prior = page.getByTestId("machine-prior-setup");
     await expect(prior).toBeVisible({ timeout: T });
     await expect(prior).toContainText("Channels 1");
@@ -624,14 +557,12 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await expect(g2Current).not.toContainText("250");
     await noOverflow(page);
   });
-
   await test.step("11: a THIRD area, SAVE TWO GROUPS, RELOAD AND REOPEN — both groups survive (server-fresh snapshot; the in-session half is a component test)", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     expect(await openMachinePanel(page)).toBe(true);
     await page.getByTestId("machine-select").selectOption(machineId);
     await page.getByTestId("save-treatment-area").click({ timeout: T });
-
     let thirdBlock = "";
     await expect
       .poll(
@@ -649,13 +580,11 @@ test("create mode: choose the machine, save the block, record one save, retrieve
         { timeout: T, message: "the third treatment area was not created" },
       )
       .not.toBe("");
-
     await page.getByTestId(`edit-area-${thirdBlock}`).click({ timeout: T });
     expect(await openMachinePanel(page)).toBe(true);
     await expect(page.getByTestId("machine-reading-entry")).toBeVisible({
       timeout: T,
     });
-
     await page.getByTestId("setting-group-add").click({ timeout: T });
     await expect(page.getByTestId("setting-group-g2")).toBeVisible({ timeout: T });
     await page.getByTestId("setting-group-g1-channel-1").click();
@@ -672,7 +601,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({
       timeout: T,
     });
-
     await page.reload();
     await page.getByTestId(`edit-area-${thirdBlock}`).click({ timeout: T });
     await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
@@ -681,12 +609,10 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await expect(page.getByTestId("machine-reading-entry")).toBeVisible({
       timeout: T,
     });
-
     await expect(page.getByTestId("setting-group-g1")).toBeVisible({ timeout: T });
     await expect(page.getByTestId("setting-group-g2")).toBeVisible();
     await expect(page.getByTestId("reading-g1-current")).toHaveValue("");
     await expect(page.getByTestId("reading-g2-current")).toHaveValue("");
-
     await page.getByTestId("setting-group-g2-channel-2").click();
     await page.getByTestId("reading-g2-current").fill("250");
     await page.getByTestId("reading-g2-duration").fill("280.0");
@@ -695,7 +621,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({
       timeout: T,
     });
-
     const caps = await capturesFor(thirdBlock);
     const byGroup = new Map<string, number[]>();
     for (const c of caps) {
@@ -709,7 +634,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
       1, 2,
     ]);
   });
-
   await test.step("11b: and the NEXT VISIT renders g2's change, not g1's", async () => {
     await sql(
       `update public.sessions set started_at = now() - interval '2 hours'
@@ -723,7 +647,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     });
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openMachinePanel(page);
-
     const prior = page.getByTestId("machine-prior-setup");
     await expect(prior).toBeVisible({ timeout: T });
     await expect(
@@ -741,7 +664,6 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await noOverflow(page);
   });
 });
-
 const REFRESH_WATCH_KEY = "honeRefreshNoteSeen";
 const isNative3gCase = (titlePath: string[]) => titlePath.some((part) => part.startsWith("native 3G"));
 test.beforeEach(async ({ page }, info) => {
@@ -767,7 +689,6 @@ test.afterEach(async ({ page }, info) => {
     .catch(() => null);
   expect(seen, `RECURRENCE: the post-save refresh failed in this run (${seen}); a green run that showed this notice does not count`).toBeNull();
 });
-
 for (const suite of [
   { name: "native 3G durability", profiles: APILUS_3G_NATIVE_FIXTURES, choiceOnly: false },
   { name: "native 3G text durability", profiles: APILUS_3G_TEXT_FIXTURES, choiceOnly: true },
@@ -882,7 +803,6 @@ for (const device of [
         expect(identities.captures).toHaveLength(1);
         expect(identities.readings).toHaveLength(observations.length);
         expect(identities.claims).toHaveLength(1);
-
         const assertFrozenDraft = async (draft: typeof observations) => {
           await expect(page.getByTestId("setting-draft-frozen")).toBeVisible();
           for (const { field, value } of draft) {
@@ -923,7 +843,6 @@ for (const device of [
         expect(await readIdentities()).toEqual(identities);
         expect(await readStored()).toEqual(saved);
         expect(await capturesFor(blockId)).toEqual(captures);
-
         await page.reload();
         await page.getByTestId(`edit-area-${blockId}`).click({ timeout: T });
         expect(await openMachinePanel(page)).toBe(true);
@@ -948,7 +867,6 @@ for (const device of [
         expect(await capturesFor(blockId)).toEqual(captures);
         expect(await readIdentities()).toEqual(identities);
         await noOverflow(page);
-
         const revised = observations.map(({ field, stageKey }, index) => ({
           field, stageKey,
           value: field.valueKind === "choice" ? field.choices!.find(choice => choice !== observations[index].value)!
@@ -1017,7 +935,6 @@ for (const device of [
         expect(await readIdentities()).toEqual(revisedIdentities);
         expect(await readStored()).toEqual(revisedSaved);
         expect(await capturesFor(blockId)).toEqual(revisedCaptures);
-
         await page.reload();
         await page.getByTestId(`edit-area-${blockId}`).click({ timeout: T });
         expect(await openMachinePanel(page)).toBe(true);
@@ -1037,7 +954,6 @@ for (const device of [
         expect(await readIdentities()).toEqual(revisedIdentities);
         expect(await readStored()).toEqual(revisedSaved);
         await noOverflow(page);
-
         await sql("update public.sessions set started_at=now()-interval '2 hours' where client_id=$1", [clientId]);
         await page.goto(`/clients/${clientId}/sessions/new`);
         await page.locator('[data-modality="electrolysis"]').click({ timeout: T });
@@ -1072,9 +988,7 @@ for (const device of [
     }
   });
 }
-
 }
-
 for (const profile of APILUS_3G_TEXT_FIXTURES) {
   test(`native 3G uncommitted recovery ${profile.model}: explicit whole-draft reconstruction`, async ({ page }) => {
     test.skip(process.env.HONE_SYNTHETIC_MACHINE_PROFILE !== "1",

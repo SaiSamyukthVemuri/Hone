@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { tierStudio, tierRules, tierFrozen, TIER_TIMING } from "./helpers/cancellation-tier-fixture";
-
 const h = vi.hoisted(() => ({
   livemode: false,
   studioRow: null as unknown,
@@ -12,7 +11,6 @@ const h = vi.hoisted(() => ({
   stripeCalls: [] as string[],
   studioReads: 0,
 }));
-
 vi.mock("@/lib/stripe/server", () => ({
   inferStripeLivemode: () => h.livemode,
   getStripe: () => stripe,
@@ -60,7 +58,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const {
   LATE_CANCEL_FEE_LIVE_STUDIOS_ENV,
   LEGACY_MANUAL_FEE_LIVE_STUDIOS_ENV,
@@ -78,7 +75,6 @@ const {
   manualFeeSettingBlockMessage,
 } = await import("@/lib/billing/manual-fee-studio-setting");
 const { runSessionPaymentCharge } = await import("@/lib/billing/session-payment-charge");
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
@@ -92,7 +88,6 @@ const CONFIG = {
 };
 const BOTH_OFF = { ...CONFIG, late_cancel_fee_enabled: false, no_show_fee_enabled: false };
 const BOTH_ON = { ...CONFIG, late_cancel_fee_enabled: true, no_show_fee_enabled: true };
-
 const ROWS: Record<string, unknown> = {
   client_payment_methods: { id: "cpm-1", studio_id: STUDIO, client_id: "c1", status: "active", stripe_livemode: false, stripe_account_id: "acct_test", stripe_customer_id: "cus_test", stripe_payment_method_id: "pm_test", card_authorization_signature_id: "sig-1" },
   studio_payment_settings: { stripe_account_status: "enabled", stripe_charges_enabled: true, stripe_account_id: "acct_test", stripe_livemode: false },
@@ -108,13 +103,11 @@ const attemptRow = (over: Record<string, unknown> = {}) => ({
   calc_mode: "fixed", basis_cents: null, percent_bp: null, ...over,
 });
 const run = () => runSessionPaymentCharge({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: PRACT });
-
 beforeEach(() => {
   h.livemode = false; h.studioRow = BOTH_ON; h.studioError = false; h.attempt = attemptRow();
   h.rpcs = []; h.stripeCalls = []; h.studioReads = 0;
 });
 afterEach(() => vi.unstubAllEnvs());
-
 describe("the studio setting is a pure, fail-closed gate", () => {
   it("OFF by default and for anything that is not the boolean true", () => {
     for (const row of [null, {}, { late_cancel_fee_enabled: false }, { late_cancel_fee_enabled: "true" }, { late_cancel_fee_enabled: 1 }, { late_cancel_fee_enabled: null }]) {
@@ -137,11 +130,9 @@ describe("the studio setting is a pure, fail-closed gate", () => {
     expect(manualFeeSettingBlockMessage("some_future_reason", null)).toBeNull();
   });
 });
-
 describe("saved versus actually active (the Settings screen uses the same gates as prepare and execute)", () => {
   const state = (reason: typeof NOSHOW | typeof NOSHOW, row: unknown, ready: boolean, live: boolean) =>
     manualFeeEffectiveState({ chargeReason: reason, settingRow: row as never, paymentsReady: ready, livemode: live, studioId: STUDIO });
-
   it("saved OFF is off whatever else is true", () => {
     for (const ready of [true, false]) for (const live of [true, false]) expect(state(NOSHOW, BOTH_OFF, ready, live)).toBe("off");
   });
@@ -195,7 +186,6 @@ describe("saved versus actually active (the Settings screen uses the same gates 
     expect(mod).toMatch(/liveChargeReasonBlockMessage\(args\.chargeReason, args\.livemode, args\.studioId\)/);
   });
 });
-
 describe("EXECUTE: the runner re-reads the studio setting before any claim or Stripe call", () => {
   it("CONTROL: with the fee ON the same harness reaches the claim (so the refusals below are the setting, not the fixture)", async () => {
     await run();
@@ -289,7 +279,6 @@ describe("EXECUTE: the runner re-reads the studio setting before any claim or St
     expect(h.rpcs).toEqual([]);
   });
 });
-
 describe("PREPARE and the owner-only write use the same gate (source pins)", () => {
   const read = (rel: string) => readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
   it("eligibility reads the settings and applies manualFeeSettingBlockMessage with the same fee reason as the live gate", () => {
@@ -344,7 +333,6 @@ describe("PREPARE and the owner-only write use the same gate (source pins)", () 
     }
   });
 });
-
 import { readdirSync, statSync } from "node:fs";
 describe("no automatic fee charge path exists", () => {
   const root = path.resolve(__dirname, "../../..");
@@ -381,10 +369,8 @@ describe("no automatic fee charge path exists", () => {
     expect(src).toMatch(/confirmCharge !== "true"/);
   });
 });
-
 const priceMock = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock("@/lib/billing/authoritative-appointment-price", () => ({ loadAppointmentSessionPrice: priceMock.load }));
-
 describe("execute hold: the owner's settings now versus what was frozen at prepare", () => {
   beforeEach(() => { priceMock.load.mockReset(); priceMock.load.mockResolvedValue({ ok: true, result: { kind: "resolved", amountCents: 12000, source: "service_price", serviceName: "S", durationMinutes: null, customPricingNote: null } }); });
   const FIXED = { id: ATTEMPT, studio_id: STUDIO, charge_reason: LATE, amount_cents: 5000 };
@@ -443,7 +429,6 @@ describe("execute hold: the owner's settings now versus what was frozen at prepa
     expect(await loadManualFeeExecuteHold(mk(null, null, true), { ...FIXED, charge_reason: "session_payment" })).toBeNull();
   });
 });
-
 describe("runner: a percent fee whose price became $0 or invalid after prepare is refused with ZERO claims and ZERO Stripe calls", () => {
   const PCT_STUDIO = { ...BOTH_ON, late_cancel_fee_mode: "percent", late_cancel_fee_percent_bp: 7500, timezone: "America/Toronto" };
   const PCT_ATTEMPT = () => attemptRow({ calc_mode: "percent", basis_cents: 12000, percent_bp: 7500, amount_cents: 9000 });
@@ -463,7 +448,6 @@ describe("runner: a percent fee whose price became $0 or invalid after prepare i
     });
   }
 });
-
 describe("runner: the three reads (behaviour)", () => {
   it("a fee whose settings changed since prepare is refused before the claim and stays ready (recoverable)", async () => {
     h.studioRow = { ...BOTH_ON, late_cancel_fee_cents: 6000 };

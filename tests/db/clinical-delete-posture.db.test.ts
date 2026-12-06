@@ -8,27 +8,22 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let s: SeededStudio;
 let sessionId: string;
 let blockId: string;
-
 beforeAll(async () => {
   s = await seedStudio("delete-posture");
   const seeded = await seedSession(s);
   sessionId = seeded.sessionId;
   blockId = seeded.blockId;
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 type BlockedCase = {
   table: string;
   seed: () => Promise<string>;
 };
-
 const blockedCases: BlockedCase[] = [
   {
     table: "clients",
@@ -116,7 +111,6 @@ const blockedCases: BlockedCase[] = [
     },
   },
 ];
-
 async function seedElectrolysisPass(): Promise<string> {
   const id = randomUUID();
   await adminQuery(
@@ -141,7 +135,6 @@ async function seedLaserPass(): Promise<string> {
   );
   return id;
 }
-
 describe("D: members cannot DELETE from protected clinical tables", () => {
   for (const c of blockedCases) {
     it(`${c.table}: DELETE is blocked and the row survives`, async () => {
@@ -168,7 +161,6 @@ describe("D: members cannot DELETE from protected clinical tables", () => {
     });
   }
 });
-
 describe("D: treatment passes are hard-delete-blocked + soft-delete-only after 0115", () => {
   it("member same-studio hard DELETE on electrolysis_entries is denied; row survives", async () => {
     const id = await seedElectrolysisPass();
@@ -185,7 +177,6 @@ describe("D: treatment passes are hard-delete-blocked + soft-delete-only after 0
     );
     expect(survives.rowCount).toBe(1);
   });
-
   it("member same-studio hard DELETE on laser_entries is denied; row survives", async () => {
     const id = await seedLaserPass();
     await expect(
@@ -197,13 +188,11 @@ describe("D: treatment passes are hard-delete-blocked + soft-delete-only after 0
     );
     expect(survives.rowCount).toBe(1);
   });
-
   it("member TRUNCATE on electrolysis_entries is denied (revoked by 0115)", async () => {
     await expect(
       userQuery(s.userId, `truncate table public.electrolysis_entries`),
     ).rejects.toThrow();
   });
-
   it("member CAN still soft-delete a pass via UPDATE (Remove pass path intact)", async () => {
     const id = await seedElectrolysisPass();
     let directCode: string | undefined;
@@ -216,7 +205,6 @@ describe("D: treatment passes are hard-delete-blocked + soft-delete-only after 0
         [id, s.practitionerId]);
     } catch (e) { directCode = (e as { code?: string }).code; }
     expect(directCode).toBe("42501");
-
     const upd = await adminQuery(
       `update public.electrolysis_entries
          set deleted_at = now(), deleted_by = $2, delete_reason = 'test'
@@ -238,7 +226,6 @@ describe("D: treatment passes are hard-delete-blocked + soft-delete-only after 0
     expect(survives.rowCount).toBe(1);
     expect(survives.rows[0].deleted_at).not.toBeNull();
   });
-
   it("a DIFFERENT studio's member cannot hard-delete (denied) NOR read this studio's pass", async () => {
     const other = await seedStudio("delete-posture-other");
     const id = await seedElectrolysisPass();
@@ -262,7 +249,6 @@ describe("D: treatment passes are hard-delete-blocked + soft-delete-only after 0
     expect(survives.rowCount).toBe(1);
   });
 });
-
 describe("D: intentionally-deletable tables still allow member DELETE", () => {
   it("treatment_plan_stages: member DELETE removes the row", async () => {
     const planId = randomUUID();
@@ -286,7 +272,6 @@ describe("D: intentionally-deletable tables still allow member DELETE", () => {
     );
     expect(attempt.rowCount).toBe(1);
   });
-
   it("client_pricing: member DELETE removes the row", async () => {
     const id = randomUUID();
     await adminQuery(
@@ -302,7 +287,6 @@ describe("D: intentionally-deletable tables still allow member DELETE", () => {
     expect(attempt.rowCount).toBe(1);
   });
 });
-
 describe("D: cross-studio members cannot use the allowed DELETEs either", () => {
   it("a stranger's DELETE on treatment_plan_stages affects zero rows", async () => {
     const stranger = await seedStudio("delete-stranger");

@@ -1,10 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- vitest task trees are walked structurally */
-
 import { describe, expect, it } from "vitest";
-
 export const SLOW_ROW_MS = 60_000;
 export const SLOW_HOOK_MS = 120_000;
-
 export const MEASURED_SLOW: Record<string, RegExp[]> = {
   "row3-ci.verify.test.ts": [
     /^the order of runs and of jobs in GitHub's answers never matters$/, // 2277 ms
@@ -25,9 +22,7 @@ export const MEASURED_SLOW: Record<string, RegExp[]> = {
   "mutants.verify.test.ts": [/^baseline: the real row-1 functions/, /^\(d\) detects a coercing parsePrKey/], // 405, 210 ms
   "collect-mutants.verify.test.ts": [/^detects the UNSAFE mutant:/], // 248-375 ms each
 };
-
 const testsOf = (task: any): any[] => (task?.tasks ?? []).flatMap((t: any) => (t.type === "test" ? [t] : testsOf(t)));
-
 export function budgetGuard(file: string) {
   describe("budgets: every row runs under an explicit, adequate time budget", () => {
     it("rows measured slow carry SLOW_ROW_MS, and every row finished in under half of its own timeout", ({ task }) => {

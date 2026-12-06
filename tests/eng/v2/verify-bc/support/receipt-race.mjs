@@ -3,13 +3,10 @@ import net from "node:net";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { receiptsApi, receiptProblem } from "./receipt-mutants.mjs";
-
 const [role, ...args] = process.argv.slice(2);
-
 function sleepMs(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
-
 if (role === "swapper") {
   const [mode, dir, name, stage, msArg, validText, otherText] = args;
   const until = Date.now() + Number(msArg);
@@ -69,7 +66,6 @@ if (role === "swapper") {
   process.stdout.write(JSON.stringify({ swaps }));
   process.exit(0);
 }
-
 if (role === "reader") {
   const [modulePath, mutant, dir, msArg] = args;
   const api = await receiptsApi(modulePath, mutant);

@@ -1,13 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-
 const state = vi.hoisted(() => ({
   role: "owner" as "owner" | "practitioner",
   order: [] as string[],
   release: null as null | ((v: boolean | Error) => void),
   checkCalls: 0,
 }));
-
 vi.mock("@/lib/appointments/review-link", () => ({
   shouldShowReviewLink: () => {
     state.checkCalls++;
@@ -34,9 +32,7 @@ vi.mock("@/lib/booking/queries", () => ({
   getRecurringBreakOccurrencesForRange: async () => [],
   getTimedBlocksForRange: async () => [],
 }));
-
 const { default: CalendarPage } = await import("@/app/(app)/calendar/page");
-
 type Props = Record<string, unknown>;
 function elements(node: ReactNode, out: ReactElement<Props>[] = []): ReactElement<Props>[] {
   if (node === null || node === undefined || typeof node === "boolean") return out;
@@ -49,14 +45,11 @@ function elements(node: ReactNode, out: ReactElement<Props>[] = []): ReactElemen
 }
 const hrefOf = (tree: unknown) => elements(tree as ReactNode).find((e) => "reviewAssignmentsHref" in e.props)?.props.reviewAssignmentsHref;
 const tick = () => new Promise((r) => setTimeout(r, 25));
-
 beforeEach(() => { state.role = "owner"; state.order = []; state.release = null; state.checkCalls = 0; });
-
 const views: Array<[string, Record<string, string>]> = [
   ["week", { week: "2026-10-18" }],
   ["month", { view: "month", month: "2026-10-01" }],
 ];
-
 describe("V-1b A: the review-link check is off the Calendar's critical path", () => {
   it.each(views)("%s view: the loads run while the check is still pending, and the page waits for it only to draw the toolbar", async (_v, search) => {
     let done = false;
@@ -68,20 +61,17 @@ describe("V-1b A: the review-link check is off the Calendar's critical path", ()
     state.release!(true);
     expect(hrefOf(await page)).toBe("/calendar/check-practitioner");
   });
-
   it.each(views)("%s view: a hidden answer gives no link; a thrown check fails toward SHOWING", async (_v, search) => {
     const hidden = CalendarPage({ searchParams: Promise.resolve(search) });
     await tick();
     state.release!(false);
     expect(hrefOf(await hidden)).toBeUndefined();
-
     state.order = [];
     const failed = CalendarPage({ searchParams: Promise.resolve(search) });
     await tick();
     state.release!(new Error("read failed"));
     expect(hrefOf(await failed)).toBe("/calendar/check-practitioner");
   });
-
   it.each(views)("%s view: a non-owner never runs the check and never waits", async (_v, search) => {
     state.role = "practitioner";
     const tree = await CalendarPage({ searchParams: Promise.resolve(search) });

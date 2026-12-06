@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { parsePrKey } from "../../../../scripts/eng/v2/contract/pr-key.mjs";
@@ -32,7 +31,6 @@ import { SCENARIOS, matches, orderScenarios, show, type Scenario } from "./suppo
 import { modelRequiredJobs } from "./support/spec-model";
 import { H810, JOB, REAL, REAL_810_FILES, RUN_810, WORKFLOW_ID, ownRun, sha40, type World } from "./support/world";
 import { budgetGuard, SLOW_ROW_MS } from "./support/budgets";
-
 const IMPL: Impl = {
   parsePrKey,
   parseCompare,
@@ -46,7 +44,6 @@ const IMPL: Impl = {
   requiredJobs,
   bindCi,
 };
-
 const failsWith = (r: any, reasons: string[], label = "") => {
   expect(r?.ok, `${label} should fail closed`).toBe(false);
   expect(reasons, `${label}: got ${JSON.stringify(r?.reason)}`).toContain(r?.reason);
@@ -57,13 +54,11 @@ const realPushRuns = () => REAL.verify("runs-6cdd830b-push.json");
 const realJobsRaw = () => REAL.verify("jobs-810-run-latest.json");
 const runsOf = (runs: any[], total = runs.length) => ({ total_count: total, workflow_runs: runs });
 const runN = (i: number, over: any = {}) => ({ ...clone(realRuns().workflow_runs[0]), id: 40_000_000_000 + i, run_number: 5000 + i, ...over });
-
 describe("row 3 verify: parseWorkflowRuns (§3.1, CAP-01 L1-L9)", () => {
   it("real answers parse: #810's pull_request run and production's push run (the parser does not filter)", () => {
     expect(parseWorkflowRuns(realRuns()).ok).toBe(true);
     expect(parseWorkflowRuns(realPushRuns()).ok).toBe(true);
   });
-
   it("the record never carries pull_requests, display_title or head_commit (CAP-01 §4: raw fields stay in the transport)", () => {
     const r = parseWorkflowRuns(realRuns());
     const s = canon(r.record);
@@ -71,30 +66,24 @@ describe("row 3 verify: parseWorkflowRuns (§3.1, CAP-01 L1-L9)", () => {
       expect(s.includes(leak), leak).toBe(false);
     expect(s.includes(realRuns().workflow_runs[0].display_title), "the run's title text").toBe(false);
   });
-
   it("L1/L2: an empty listing and a full one of 100 are complete", () => {
     expect(parseWorkflowRuns(runsOf([])).ok).toBe(true);
     expect(parseWorkflowRuns(runsOf(Array.from({ length: 100 }, (_, i) => runN(i)))).ok).toBe(true);
   });
-
   it("L3: 100 runs with total_count 101 is ci_candidate_listing_too_large", () => {
     failsWith(parseWorkflowRuns(runsOf(Array.from({ length: 100 }, (_, i) => runN(i)), 101)), ["ci_candidate_listing_too_large"]);
   });
-
   it("L4: a total_count that differs from the runs returned is ci_candidate_listing_too_large (§3.1 as amended)", () => {
     failsWith(parseWorkflowRuns(runsOf([runN(1)], 2)), ["ci_candidate_listing_too_large"], "1 of 2");
     failsWith(parseWorkflowRuns(runsOf([runN(1), runN(2)], 1)), ["ci_candidate_listing_too_large"], "2 of 1");
   });
-
   it("malformed wins: an incomplete listing that also breaks the schema is malformed (§0, §3.1)", () => {
     failsWith(parseWorkflowRuns(runsOf([runN(1, { run_attempt: 0 }), ...Array.from({ length: 99 }, (_, i) => runN(i + 2))], 101)), ["malformed"], "101 with a bad run");
     failsWith(parseWorkflowRuns(runsOf([runN(1), runN(2, { id: runN(1).id })], 5)), ["malformed"], "count mismatch and a duplicate id");
   });
-
   it("status is any string, the empty string included: the parser accepts it (step 9 classifies it)", () => {
     for (const status of ["", "exploded", "COMPLETED"]) expect(parseWorkflowRuns(runsOf([runN(1, { status })])).ok, JSON.stringify(status)).toBe(true);
   });
-
   it("the record is { runs } sorted by ascending runNumber, with exactly the §3.1 fields", () => {
     const r = rng(0x31);
     const runs = r.shuffle(Array.from({ length: 9 }, (_, i) => runN(i, { run_number: 7000 - i * 13 })));
@@ -104,19 +93,16 @@ describe("row 3 verify: parseWorkflowRuns (§3.1, CAP-01 L1-L9)", () => {
     const FIELDS = ["id", "runNumber", "workflowId", "event", "headSha", "headBranch", "headRepoId", "status", "conclusion", "runAttempt", "createdAt"];
     for (const x of rec.runs) expect(Object.keys(x).sort()).toEqual([...FIELDS].sort());
   });
-
   it("L5/L6: a duplicated run id or run_number is malformed", () => {
     failsWith(parseWorkflowRuns(runsOf([runN(1), runN(2, { id: runN(1).id })])), ["malformed"], "same id");
     failsWith(parseWorkflowRuns(runsOf([runN(1), runN(2, { run_number: runN(1).run_number })])), ["malformed"], "same run_number");
   });
-
   it("L7: any reordering of a valid listing gives the same normalized listing", () => {
     const runs = Array.from({ length: 7 }, (_, i) => runN(i));
     const a = parseWorkflowRuns(runsOf(runs));
     const r = rng(0x17);
     for (let k = 0; k < 10; k++) expect(canon(parseWorkflowRuns(runsOf(r.shuffle(runs))))).toBe(canon(a));
   });
-
   it("L9: a bad total_count, a missing or non-array workflow_runs, or a run outside the schema is malformed", () => {
     const envelopes: Array<[string, unknown]> = [
       ["total_count -1", { total_count: -1, workflow_runs: [] }],
@@ -158,11 +144,9 @@ describe("row 3 verify: parseWorkflowRuns (§3.1, CAP-01 L1-L9)", () => {
     ];
     for (const [label, over] of fields) failsWith(parseWorkflowRuns(runsOf([runN(1, over)])), ["malformed"], label);
   });
-
   it("null head_branch, null head_repository and null conclusion are allowed", () => {
     expect(parseWorkflowRuns(runsOf([runN(1, { head_branch: null, head_repository: null, conclusion: null, status: "queued" })])).ok).toBe(true);
   });
-
   it("REST: stripped to consumed fields or sprinkled with new ones, the record is the same", () => {
     const shape = {
       total_count: true,
@@ -186,34 +170,27 @@ describe("row 3 verify: parseWorkflowRuns (§3.1, CAP-01 L1-L9)", () => {
     expect(parseWorkflowRuns(pick(realRuns(), shape))).toEqual(full);
     expect(parseWorkflowRuns(sprinkle(realRuns()))).toEqual(full);
   });
-
   it("is pure and returns a deeply frozen record", () => {
     expect(purityViolations(parseWorkflowRuns, realRuns())).toEqual([]);
   });
 });
-
 describe("row 3 verify: parseRunJobs (§3.2)", () => {
   const job = (i: number, over: any = {}) => ({ ...clone(realJobsRaw().jobs[0]), id: 1_000 + i, name: `job ${i}`, ...over });
-
   it("real answer: #810's eight latest-attempt jobs", () => {
     expect(parseRunJobs(realJobsRaw(), { runId: RUN_810 }).ok).toBe(true);
   });
-
   it("a listing for another run is malformed", () => {
     failsWith(parseRunJobs(realJobsRaw(), { runId: RUN_810 + 1 }), ["malformed"]);
   });
-
   it("101 jobs, or a count that differs from the jobs returned, is ci_candidate_listing_too_large (§3.2 as amended)", () => {
     failsWith(parseRunJobs({ total_count: 101, jobs: Array.from({ length: 100 }, (_, i) => job(i)) }, { runId: RUN_810 }), ["ci_candidate_listing_too_large"]);
     failsWith(parseRunJobs({ ...realJobsRaw(), total_count: 9 }, { runId: RUN_810 }), ["ci_candidate_listing_too_large"], "9 vs 8");
   });
-
   it("malformed wins: a count mismatch that also holds a malformed job is malformed (§0)", () => {
     const raw = { ...realJobsRaw(), total_count: 9 };
     raw.jobs[2] = { ...raw.jobs[2], name: "" };
     failsWith(parseRunJobs(raw, { runId: RUN_810 }), ["malformed"]);
   });
-
   it("runId is required: a missing or invalid runId is malformed, even for an empty listing (§0, §3.2)", () => {
     for (const params of [undefined, null, {}, { runId: 0 }, { runId: -1 }, { runId: String(RUN_810) }, { runId: 1.5 }]) {
       const out = noThrow(() => (params === undefined ? (parseRunJobs as any)({ total_count: 0, jobs: [] }) : parseRunJobs({ total_count: 0, jobs: [] }, params)));
@@ -221,11 +198,9 @@ describe("row 3 verify: parseRunJobs (§3.2)", () => {
       failsWith((out as any).value, ["malformed"], JSON.stringify(params));
     }
   });
-
   it("a job status is any string, the empty string included", () => {
     expect(parseRunJobs({ total_count: 1, jobs: [job(1, { status: "", conclusion: null })] }, { runId: RUN_810 }).ok).toBe(true);
   });
-
   it("the record is { jobs: [{ name, status, conclusion }] } sorted by name, then status, then conclusion (null first)", () => {
     const listing = [
       job(1, { name: "beta", status: "completed", conclusion: "success" }),
@@ -245,7 +220,6 @@ describe("row 3 verify: parseRunJobs (§3.2)", () => {
       expect(rec.jobs).toEqual(want);
     }
   });
-
   it("violations are malformed", () => {
     for (const [label, over] of [
       ["name ''", { name: "" }],
@@ -265,25 +239,20 @@ describe("row 3 verify: parseRunJobs (§3.2)", () => {
     ] as const)
       failsWith(parseRunJobs(raw, { runId: RUN_810 }), ["malformed"], label);
   });
-
   it("a null conclusion is allowed", () => {
     expect(parseRunJobs({ total_count: 1, jobs: [job(1, { status: "in_progress", conclusion: null })] }, { runId: RUN_810 }).ok).toBe(true);
   });
-
   it("REST: stripped to consumed fields or sprinkled with new ones, the result is the same", () => {
     const full = parseRunJobs(realJobsRaw(), { runId: RUN_810 });
     expect(parseRunJobs(pick(realJobsRaw(), { total_count: true, jobs: [{ name: true, run_id: true, status: true, conclusion: true }] }), { runId: RUN_810 })).toEqual(full);
     expect(parseRunJobs(sprinkle(realJobsRaw()), { runId: RUN_810 })).toEqual(full);
   });
-
   it("is pure and returns a deeply frozen record", () => {
     expect(purityViolations(parseRunJobs, realJobsRaw(), { runId: RUN_810 })).toEqual([]);
   });
 });
-
 describe("row 3 verify: requiredJobs (§3.3)", () => {
   const FLAGS = ["docs_only", "database", "security", "full_matrix_required", "payment", "mobile", "google_calendar"];
-
   it("matches the §3.3 table on all 128 combinations of its seven flags", () => {
     const bad: string[] = [];
     for (let mask = 0; mask < 1 << FLAGS.length; mask++) {
@@ -295,7 +264,6 @@ describe("row 3 verify: requiredJobs (§3.3)", () => {
     }
     expect(bad).toEqual([]);
   });
-
   it("every name it can require is a job name in this tree's .github/workflows/ci.yml, verbatim", () => {
     const ciYml = readFileSync(path.join(__dirname, "..", "..", "..", "..", ".github", "workflows", "ci.yml"), "utf8");
     const names = new Set([...ciYml.matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1].trim()));
@@ -305,14 +273,11 @@ describe("row 3 verify: requiredJobs (§3.3)", () => {
     expect([...all].sort()).toEqual(Object.values(JOB).sort());
     for (const n of all) expect(names.has(n), n).toBe(true);
   });
-
   it("production's own classify() of #810's real changed files requires changed-path detection, the aggregator and validate", () => {
     expect([...requiredJobs(classify(REAL_810_FILES))].sort()).toEqual([JOB.aggregator, JOB.changes, JOB.validate].sort());
   });
 });
-
 const label = (s: Scenario) => `${s.id}${s.nc ? ` [${s.nc}]` : ""}${s.rule !== undefined ? ` (rule ${s.rule})` : ""}: ${s.title} — ${s.source}`;
-
 describe("row 3 verify: bindCi scenario table (§3.4, §3.5 negative controls NC1-NC6)", () => {
   for (const s of SCENARIOS) {
     it(label(s), () => {
@@ -324,7 +289,6 @@ describe("row 3 verify: bindCi scenario table (§3.4, §3.5 negative controls NC
     });
   }
 });
-
 describe("row 3 verify: rule order — the first rule that fires decides (55 pairs, 40 random 3-5 sets)", { timeout: SLOW_ROW_MS }, () => {
   it("every combination of injected faults is decided by its lowest-numbered rule", () => {
     const bad: string[] = [];
@@ -336,13 +300,11 @@ describe("row 3 verify: rule order — the first rule that fires decides (55 pai
     expect(bad).toEqual([]);
   });
 });
-
 describe("row 3 verify: bindCi metamorphic properties", { timeout: SLOW_ROW_MS }, () => {
   const outcome = (w: World) => {
     const r = evaluate(w, IMPL).result;
     return r.ok ? { ok: true, outcome: r.outcome, runs: [...r.runs].sort((a, b) => a - b) } : r;
   };
-
   it("the order of runs and of jobs in GitHub's answers never matters", () => {
     const r = rng(0x0dde);
     const bad: string[] = [];
@@ -361,7 +323,6 @@ describe("row 3 verify: bindCi metamorphic properties", { timeout: SLOW_ROW_MS }
     }
     expect(bad).toEqual([]);
   });
-
   it("adding runs that are not applicable — any state, any kind — never changes the result", () => {
     const r = rng(0x1601);
     const kinds: Array<(i: number) => any> = [
@@ -393,7 +354,6 @@ describe("row 3 verify: bindCi metamorphic properties", { timeout: SLOW_ROW_MS }
     }
     expect(bad).toEqual([]);
   });
-
   it("adding a branch CREATION strictly before every run never changes the result (step 8 as amended)", () => {
     const bad: string[] = [];
     for (const s of SCENARIOS) {
@@ -410,7 +370,6 @@ describe("row 3 verify: bindCi metamorphic properties", { timeout: SLOW_ROW_MS }
     }
     expect(bad).toEqual([]);
   });
-
   it("adding ANY force push or deletion, at any time in the year, turns every applicable-run result into base_history_unverified", () => {
     const bad: string[] = [];
     for (const s of SCENARIOS) {
@@ -428,7 +387,6 @@ describe("row 3 verify: bindCi metamorphic properties", { timeout: SLOW_ROW_MS }
     }
     expect(bad).toEqual([]);
   });
-
   it("is pure: deep-frozen arguments give the same result, nothing throws, and the value is deeply frozen", () => {
     const bad: string[] = [];
     for (const s of SCENARIOS) {
@@ -446,7 +404,6 @@ describe("row 3 verify: bindCi metamorphic properties", { timeout: SLOW_ROW_MS }
     }
     expect(bad).toEqual([]);
   });
-
   it("a missing input is malformed, never a pass, and nothing throws (§3.4 'An input outside these shapes is malformed')", () => {
     const e = evaluate(SCENARIOS[0].world(), IMPL);
     const args = e.bindCiArgs;
@@ -458,7 +415,6 @@ describe("row 3 verify: bindCi metamorphic properties", { timeout: SLOW_ROW_MS }
     }
   });
 });
-
 describe("row 3 verify: bindCi input shapes (§3.4 'Inputs', as amended)", () => {
   const golden0 = () => evaluate(SCENARIOS[0].world(), IMPL).bindCiArgs;
   const with_ = (f: (a: any) => any) => {
@@ -495,7 +451,6 @@ describe("row 3 verify: bindCi input shapes (§3.4 'Inputs', as amended)", () =>
     ],
     ["null arguments", () => null],
   ];
-
   const ALL7 = [JOB.changes, JOB.aggregator, JOB.validate, JOB.db, JOB.payment, JOB.mobile, JOB.google];
   const NAMES: Array<[string, unknown]> = [
     ["an empty array", []],
@@ -521,7 +476,6 @@ describe("row 3 verify: bindCi input shapes (§3.4 'Inputs', as amended)", () =>
       expect(v.ok === false && v.reason === "malformed", JSON.stringify(v)).toBe(false);
     }
   });
-
   const WINS: Array<[string, (a: any) => any]> = [
     ["a fork key (rule 1) with an empty requiredJobNames", (a) => ({ ...a, key: { ...a.key, headRepoId: 4242 }, requiredJobNames: [] })],
     ["a capped diff (rule 2) with jobsByRunId as a Map", (a) => ({ ...a, base: { ...a.base, filesCapped: true }, jobsByRunId: new Map() })],
@@ -543,7 +497,6 @@ describe("row 3 verify: bindCi input shapes (§3.4 'Inputs', as amended)", () =>
       expect((out as any).value).toMatchObject({ ok: false, reason: "malformed" });
     });
   }
-
   const HISTORY: Array<[string, () => any]> = [
     ["activity without branchCreation (the pre-amendment shape)", () => with_((a) => ({ ...a, activity: { forcePush: a.activity.forcePush, branchDeletion: a.activity.branchDeletion } }))],
     ["a listing whose events is not an array", () => with_((a) => ({ ...a, activity: { ...a.activity, forcePush: { events: null, capped: false } } }))],
@@ -565,7 +518,6 @@ describe("row 3 verify: bindCi input shapes (§3.4 'Inputs', as amended)", () =>
     }
   });
 });
-
 describe("row 3 verify: LIVE stacked PR (read-only GraphQL, 2026-10-07)", () => {
   it("a PR whose head commit is also in a stacked PR's branch is shared_head, whatever its CI says (§7 R-STACK)", () => {
     const w = SCENARIOS[0].world();
@@ -573,7 +525,6 @@ describe("row 3 verify: LIVE stacked PR (read-only GraphQL, 2026-10-07)", () => 
     const e = evaluate(w, IMPL);
     expect(matches(e.result, { reason: "shared_head" }), JSON.stringify(e.result)).toBe(true);
   });
-
   const noClause = () => {
     const w = SCENARIOS[0].world();
     w.prContext.associated = [810];
@@ -597,5 +548,4 @@ describe("row 3 verify: LIVE stacked PR (read-only GraphQL, 2026-10-07)", () => 
     }
   });
 });
-
 budgetGuard("row3-ci.verify.test.ts");

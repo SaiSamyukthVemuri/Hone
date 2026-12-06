@@ -1,18 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 type Row = Record<string, unknown>;
-
 const state: {
   templates: Row[];
   signatures: Row[];
   failWith: { code?: string; message: string } | null;
 } = { templates: [], signatures: [], failWith: null };
-
 const { createAdminClient } = vi.hoisted(() => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient }));
-
 function makeFakeAdmin() {
   return {
     from(table: string) {
@@ -56,7 +52,6 @@ function makeFakeAdmin() {
     },
   };
 }
-
 import {
   buildIntakeConsentDraftRecord,
   getIntakeConsentFormsForRender,
@@ -75,13 +70,11 @@ import {
   PHOTO_CONSENT_DENY_LABEL,
 } from "@/lib/consent/sign-consent-form";
 import { isClientOwnedResponseKey } from "@/lib/intake/questions";
-
 const STUDIO = "studio-1";
 const OTHER_STUDIO = "studio-2";
 const TREATMENT = "tpl-treatment";
 const PHOTO = "tpl-photo";
 const AT = "2026-08-08T10:00:00.000Z";
-
 function template(over: Partial<Row> = {}): Row {
   return {
     id: TREATMENT,
@@ -97,7 +90,6 @@ function template(over: Partial<Row> = {}): Row {
     ...over,
   };
 }
-
 function photoTemplate(over: Partial<Row> = {}): Row {
   return template({
     id: PHOTO,
@@ -109,7 +101,6 @@ function photoTemplate(over: Partial<Row> = {}): Row {
     ...over,
   });
 }
-
 function hashOf(row: Row): string {
   return buildConsentTemplateSnapshot({
     title: row.title as string,
@@ -117,7 +108,6 @@ function hashOf(row: Row): string {
     version: row.version as number,
   }).templateHash;
 }
-
 function claims(
   entries: Array<{ row: Row; response: "accepted" | "denied"; hash?: string }>,
 ): Record<string, unknown> {
@@ -133,10 +123,8 @@ function claims(
     },
   };
 }
-
 const CLIENT = "client-1";
 const OTHER_CLIENT = "client-2";
-
 async function gate(responses: Record<string, unknown>, studioId = STUDIO) {
   return validateIntakeConsentResponses({
     studioId,
@@ -145,7 +133,6 @@ async function gate(responses: Record<string, unknown>, studioId = STUDIO) {
     respondedAtIso: AT,
   });
 }
-
 function signature(row: Row, over: Partial<Row> = {}): Row {
   return {
     studio_id: STUDIO,
@@ -158,7 +145,6 @@ function signature(row: Row, over: Partial<Row> = {}): Row {
     ...over,
   };
 }
-
 beforeEach(() => {
   state.templates = [];
   state.signatures = [];
@@ -166,7 +152,6 @@ beforeEach(() => {
   createAdminClient.mockReset();
   createAdminClient.mockImplementation(() => makeFakeAdmin());
 });
-
 describe("1. which forms appear", () => {
   it("surfaces the studio's live+active TREATMENT form", async () => {
     state.templates = [template()];
@@ -174,7 +159,6 @@ describe("1. which forms appear", () => {
     expect(forms.map((f) => f.formType)).toEqual(["treatment_consent"]);
     expect(forms[0].body).toBe("The studio's own treatment consent text.");
   });
-
   it("NEVER surfaces a live photo form, and leaks none of its text", async () => {
     state.templates = [template(), photoTemplate()];
     const forms = await getIntakeConsentFormsForRender(STUDIO, CLIENT);
@@ -183,12 +167,10 @@ describe("1. which forms appear", () => {
     expect(payload).not.toContain("photo");
     expect(payload).not.toContain(photoTemplate().body as string);
   });
-
   it("a studio with ONLY a live photo form has no intake consent at all", async () => {
     state.templates = [photoTemplate()];
     expect(await getIntakeConsentFormsForRender(STUDIO, CLIENT)).toEqual([]);
   });
-
   for (const [label, over] of [
     ["not live", { is_live: false }],
     ["draft status", { status: "draft" }],
@@ -199,7 +181,6 @@ describe("1. which forms appear", () => {
       expect(await getIntakeConsentFormsForRender(STUDIO, CLIENT)).toEqual([]);
     });
   }
-
   for (const formType of [
     "card_authorization",
     "general",
@@ -210,12 +191,10 @@ describe("1. which forms appear", () => {
       expect(await getIntakeConsentFormsForRender(STUDIO, CLIENT)).toEqual([]);
     });
   }
-
   it("never surfaces another studio's form", async () => {
     state.templates = [template({ studio_id: OTHER_STUDIO })];
     expect(await getIntakeConsentFormsForRender(STUDIO, CLIENT)).toEqual([]);
   });
-
   it("supports more than one live treatment form", async () => {
     state.templates = [
       template(),
@@ -228,30 +207,25 @@ describe("1. which forms appear", () => {
       new Set(["treatment_consent"]),
     );
   });
-
   it("attaches the canonical hash of the exact rendered text", async () => {
     state.templates = [template()];
     const [form] = await getIntakeConsentFormsForRender(STUDIO, CLIENT);
     expect(form.renderedTemplateHash).toBe(hashOf(template()));
   });
 });
-
 describe("2. treatment consent", () => {
   beforeEach(() => {
     state.templates = [template()];
   });
-
   it("an absent response blocks submission", async () => {
     const res = await gate({});
     expect(res.ok).toBe(false);
   });
-
   it("a 'denied' treatment response blocks submission", async () => {
     const res = await gate(claims([{ row: template(), response: "denied" }]));
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.reason).toBe("treatment_not_accepted");
   });
-
   it("an explicit acceptance completes it", async () => {
     const res = await gate(claims([{ row: template(), response: "accepted" }]));
     expect(res.ok).toBe(true);
@@ -261,16 +235,13 @@ describe("2. treatment consent", () => {
     expect(res.record!.forms[0].response_label_snapshot).toBeNull();
   });
 });
-
 describe("3. photo consent is NOT collected by the intake", () => {
-
   it("a live photo form does NOT block submission", async () => {
     state.templates = [photoTemplate()];
     const res = await gate({});
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.record).toBeNull();
   });
-
   it("a live photo form does not block an accepted treatment form", async () => {
     state.templates = [template(), photoTemplate()];
     const res = await gate(claims([{ row: template(), response: "accepted" }]));
@@ -280,7 +251,6 @@ describe("3. photo consent is NOT collected by the intake", () => {
       "treatment_consent",
     ]);
   });
-
   it("a CRAFTED photo claim is ignored, never stored", async () => {
     state.templates = [template(), photoTemplate()];
     const res = await gate(
@@ -295,21 +265,18 @@ describe("3. photo consent is NOT collected by the intake", () => {
     expect(res.record!.forms[0].form_type).toBe("treatment_consent");
     expect(JSON.stringify(res.record)).not.toContain("photo_consent");
   });
-
   it("a studio with ONLY a live photo form submits with nothing stored", async () => {
     state.templates = [photoTemplate()];
     const res = await gate(claims([]));
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.record).toBeNull();
   });
-
   it("a photo template edited mid-intake does NOT stale the submit", async () => {
     state.templates = [template(), photoTemplate({ version: 9 })];
     const res = await gate(claims([{ row: template(), response: "accepted" }]));
     expect(res.ok).toBe(true);
   });
 });
-
 describe("4. stale templates fail closed", () => {
   it("a hash for v1 does not satisfy a now-live v2", async () => {
     const v1 = template({ version: 1 });
@@ -321,7 +288,6 @@ describe("4. stale templates fail closed", () => {
       expect(res.error).toBe(INTAKE_CONSENT_STALE_MESSAGE);
     }
   });
-
   it("an edited BODY at the same version is still stale", async () => {
     const rendered = template();
     state.templates = [template({ body: "Silently edited." })];
@@ -329,7 +295,6 @@ describe("4. stale templates fail closed", () => {
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.reason).toBe("stale_template");
   });
-
   it("a form_type flipped between render and submit is stale", async () => {
     state.templates = [template()];
     const res = await gate({
@@ -348,14 +313,12 @@ describe("4. stale templates fail closed", () => {
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.reason).toBe("stale_template");
   });
-
   it("the stale message never claims anything was signed", () => {
     expect(INTAKE_CONSENT_STALE_MESSAGE).not.toMatch(/sign/i);
     expect(INTAKE_CONSENT_STALE_MESSAGE).toContain(
       "This form changed while you were reviewing it.",
     );
   });
-
   it("a form that went live AFTER the render is still required", async () => {
     const rendered = template();
     state.templates = [
@@ -367,7 +330,6 @@ describe("4. stale templates fail closed", () => {
     if (!res.ok) expect(res.reason).toBe("missing_response");
   });
 });
-
 describe("5. the server owns what is stored", () => {
   it("snapshots come from the DB row, never the browser", async () => {
     state.templates = [template()];
@@ -398,14 +360,12 @@ describe("5. the server owns what is stored", () => {
     expect(JSON.stringify(stored)).not.toContain("FORGED");
     expect(JSON.stringify(stored)).not.toContain("1999");
   });
-
   it("a claim naming another studio's template id resolves nothing", async () => {
     state.templates = [template({ studio_id: OTHER_STUDIO })];
     const res = await gate(claims([{ row: template(), response: "accepted" }]));
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.record).toBeNull();
   });
-
   it("no stored field is named like a signature", async () => {
     state.templates = [template(), photoTemplate()];
     const res = await gate(
@@ -422,7 +382,6 @@ describe("5. the server owns what is stored", () => {
       expect(Object.keys(form)).not.toContain("signature_name");
     }
   });
-
   it("a duplicate template_id cannot smuggle a second answer", () => {
     const normalized = normalizeIntakeConsentClaims({
       version: 1,
@@ -444,7 +403,6 @@ describe("5. the server owns what is stored", () => {
     expect(normalized!.forms).toHaveLength(1);
     expect(normalized!.forms[0].response).toBe("accepted");
   });
-
   it("a lookup failure refuses rather than passing", async () => {
     state.templates = [template()];
     state.failWith = { code: "42501", message: "permission denied" };
@@ -456,7 +414,6 @@ describe("5. the server owns what is stored", () => {
     }
   });
 });
-
 describe("6. a studio with no live forms is not bricked", () => {
   it("submission passes and nothing is stored", async () => {
     state.templates = [];
@@ -464,7 +421,6 @@ describe("6. a studio with no live forms is not bricked", () => {
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.record).toBeNull();
   });
-
   it("card_authorization alone still counts as no live intake forms", async () => {
     state.templates = [template({ form_type: "card_authorization" })];
     const res = await gate({});
@@ -472,7 +428,6 @@ describe("6. a studio with no live forms is not bricked", () => {
     if (res.ok) expect(res.record).toBeNull();
   });
 });
-
 describe("7. drafts", () => {
   it("a draft record carries no responded_at", async () => {
     state.templates = [template()];
@@ -483,7 +438,6 @@ describe("7. drafts", () => {
     expect(rec!.forms[0].responded_at).toBeUndefined();
     expect(rec!.forms[0].response).toBe("accepted");
   });
-
   it("a stale draft claim is dropped, not stored", async () => {
     state.templates = [template({ version: 2 })];
     const rec = await buildIntakeConsentDraftRecord({
@@ -492,7 +446,6 @@ describe("7. drafts", () => {
     });
     expect(rec!.forms).toEqual([]);
   });
-
   it("a draft never stores browser-authored text", async () => {
     state.templates = [template()];
     const rec = await buildIntakeConsentDraftRecord({
@@ -515,13 +468,11 @@ describe("7. drafts", () => {
     expect(JSON.stringify(rec)).not.toContain("FORGED");
   });
 });
-
 describe("8. the practitioner cannot author these", () => {
   it("the consent responses key is client-owned", () => {
     expect(isClientOwnedResponseKey(INTAKE_CONSENT_RESPONSES.id)).toBe(true);
   });
 });
-
 describe("9. practitioner review reads the stored snapshot", () => {
   const stored = {
     [INTAKE_CONSENT_RESPONSES.id]: {
@@ -552,7 +503,6 @@ describe("9. practitioner review reads the stored snapshot", () => {
       ],
     },
   };
-
   it("renders the HISTORICAL snapshot, not today's template", () => {
     const view = readIntakeConsentResponses(stored, "submitted");
     expect(view.state).toBe("recorded");
@@ -562,14 +512,12 @@ describe("9. practitioner review reads the stored snapshot", () => {
     );
     expect(view.forms[0].templateVersion).toBe(3);
   });
-
   it("labels treatment as Acknowledged and photo denial as Denied", () => {
     const view = readIntakeConsentResponses(stored, "submitted");
     if (view.state !== "recorded") throw new Error("expected recorded");
     expect(intakeConsentResponseLabel(view.forms[0])).toBe("Acknowledged");
     expect(intakeConsentResponseLabel(view.forms[1])).toBe("Denied");
   });
-
   it("never labels anything Signed / Approved / Cleared", () => {
     const view = readIntakeConsentResponses(stored, "submitted");
     if (view.state !== "recorded") throw new Error("expected recorded");
@@ -579,14 +527,12 @@ describe("9. practitioner review reads the stored snapshot", () => {
       );
     }
   });
-
   it("distinguishes a draft with no record from a submitted one", () => {
     expect(readIntakeConsentResponses({}, "in_progress").state).toBe("no_record");
     expect(readIntakeConsentResponses({}, "submitted").state).toBe(
       "none_recorded",
     );
   });
-
   it("reports a malformed record rather than dressing it up", () => {
     expect(
       readIntakeConsentResponses(
@@ -596,7 +542,6 @@ describe("9. practitioner review reads the stored snapshot", () => {
     ).toBe("unreadable");
   });
 });
-
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 const codeOnly = (src: string) =>
@@ -605,44 +550,37 @@ const codeOnly = (src: string) =>
     .filter((l) => !/^\s*\/\//.test(l))
     .join("\n")
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
-
 const FORMS_UI = read("app/intake/[token]/IntakeConsentForms.tsx");
 const FORMS_UI_CODE = codeOnly(FORMS_UI);
 const GATE_CODE = codeOnly(read("lib/intake/consent-gate.ts"));
 const MODULE_CODE = codeOnly(read("lib/intake/consent-forms.ts"));
-
 describe("10. no typed-name / signature fiction", () => {
   it("the consent UI collects no name and offers no Sign button", () => {
     expect(FORMS_UI_CODE).not.toMatch(/signature_name|signatureName|typedName/);
     expect(FORMS_UI_CODE).not.toMatch(/Sign form|>Sign</);
     expect(FORMS_UI_CODE).not.toMatch(/type="text"/);
   });
-
   it("nothing in this feature writes client_consent_signatures", () => {
     for (const code of [MODULE_CODE, FORMS_UI_CODE]) {
       expect(code).not.toContain("client_consent_signatures");
     }
     expect(GATE_CODE).not.toMatch(/\.insert\(|\.update\(|\.delete\(|\.upsert\(/);
   });
-
   it("the consent UI hard-codes no consent wording — it renders form.body", () => {
     expect(FORMS_UI_CODE).toMatch(/\{form\.body\}/);
     expect(FORMS_UI).toContain("I have read and agree to this form.");
   });
-
   it("the form body is never truncated or clamped", () => {
     expect(FORMS_UI_CODE).not.toMatch(/line-clamp|truncate|max-h-|slice\(0,/);
     expect(FORMS_UI_CODE).toMatch(/whitespace-pre-wrap/);
     expect(FORMS_UI_CODE).toMatch(/break-words/);
   });
-
   it("controls meet the touch target and labels wrap the input", () => {
     expect((FORMS_UI_CODE.match(/min-h-\[44px\]/g) ?? []).length).toBeGreaterThanOrEqual(2);
     expect(FORMS_UI_CODE).toMatch(/<label[\s\S]{0,400}?<input/);
     expect(FORMS_UI_CODE).toMatch(/role="alert"/);
     expect(FORMS_UI_CODE).toMatch(/aria-describedby/);
   });
-
   it("the checkbox is never defaulted to checked", () => {
     expect(FORMS_UI_CODE).toMatch(
       /checked=\{answers\[form\.templateId\] === "accepted"\}/,
@@ -650,20 +588,17 @@ describe("10. no typed-name / signature fiction", () => {
     expect(FORMS_UI_CODE).not.toMatch(/defaultChecked/);
     expect(FORMS_UI_CODE).not.toMatch(/checked=\{true\}/);
   });
-
   it("the photo radios have no default selection", () => {
     expect(FORMS_UI_CODE).toMatch(/checked=\{answers\[form\.templateId\] === value\}/);
     expect(FORMS_UI_CODE).not.toMatch(/defaultValue/);
   });
 });
-
 describe("11. #518 and the DB step contract are untouched", () => {
   it("the electrolysis acknowledgement module is not referenced by this feature", () => {
     for (const code of [GATE_CODE, MODULE_CODE, FORMS_UI_CODE]) {
       expect(code).not.toMatch(/ELECTROLYSIS_ACKNOWLEDGEMENT|acknowledgements/);
     }
   });
-
   it("the wizard persists no step above TOTAL_STEPS", () => {
     const wizard = codeOnly(read("app/intake/[token]/IntakeWizard.tsx"));
     expect(wizard).toMatch(/const CONSENT_PHASE = TOTAL_STEPS \+ 1/);
@@ -672,7 +607,6 @@ describe("11. #518 and the DB step contract are untouched", () => {
     expect(wizard).not.toMatch(/step: CONSENT_PHASE/);
   });
 });
-
 describe("12. a current portal completion satisfies the intake form", () => {
   it("current portal TREATMENT acceptance satisfies it — no intake answer needed", async () => {
     state.templates = [template()];
@@ -681,14 +615,12 @@ describe("12. a current portal completion satisfies the intake form", () => {
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.record).toBeNull();
   });
-
   it("current portal PHOTO acceptance satisfies it", async () => {
     state.templates = [photoTemplate()];
     state.signatures = [signature(photoTemplate(), { response: "accepted" })];
     const res = await gate({});
     expect(res.ok).toBe(true);
   });
-
   it("current portal photo DENY satisfies it — and never blocks the intake", async () => {
     state.templates = [photoTemplate()];
     state.signatures = [signature(photoTemplate(), { response: "denied" })];
@@ -696,14 +628,12 @@ describe("12. a current portal completion satisfies the intake form", () => {
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.record).toBeNull();
   });
-
   it("a portal completion is surfaced with its stored response, verbatim", async () => {
     state.templates = [template()];
     state.signatures = [signature(template(), { response: "accepted" })];
     const [form] = await getIntakeConsentFormsForRender(STUDIO, CLIENT);
     expect(form.portalCompletion).toMatchObject({ response: "accepted" });
   });
-
   it("a portal completion is NOT copied into the intake record", async () => {
     const second = template({ id: "t2", created_at: "2026-01-03T00:00:00.000Z" });
     state.templates = [template(), second];
@@ -717,7 +647,6 @@ describe("12. a current portal completion satisfies the intake form", () => {
       false,
     );
   });
-
   it("mixed: portal treatment + intake treatment submits", async () => {
     const second = template({ id: "t2", created_at: "2026-01-03T00:00:00.000Z" });
     state.templates = [template(), second];
@@ -725,7 +654,6 @@ describe("12. a current portal completion satisfies the intake form", () => {
     const res = await gate(claims([{ row: second, response: "accepted" }]));
     expect(res.ok).toBe(true);
   });
-
   it("mixed: portal treatment + intake photo submits", async () => {
     state.templates = [template(), photoTemplate()];
     state.signatures = [signature(template())];
@@ -735,7 +663,6 @@ describe("12. a current portal completion satisfies the intake form", () => {
     expect(res.ok).toBe(true);
   });
 });
-
 describe("13. only the CURRENT version counts", () => {
   it("an OLD treatment signature does not satisfy a newly live version", async () => {
     const v1 = template({ version: 1 });
@@ -745,7 +672,6 @@ describe("13. only the CURRENT version counts", () => {
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.reason).toBe("missing_response");
   });
-
   it("an edited body at the SAME version also invalidates the completion", async () => {
     const original = template();
     state.templates = [template({ body: "Silently edited, same version." })];
@@ -753,7 +679,6 @@ describe("13. only the CURRENT version counts", () => {
     const res = await gate({});
     expect(res.ok).toBe(false);
   });
-
   it("an outdated completion still renders an INTERACTIVE control", async () => {
     const v1 = template({ version: 1 });
     state.templates = [template({ version: 2, body: "Revised v2 text." })];
@@ -761,7 +686,6 @@ describe("13. only the CURRENT version counts", () => {
     const [form] = await getIntakeConsentFormsForRender(STUDIO, CLIENT);
     expect(form.portalCompletion).toBeNull();
   });
-
   it("the existing stale-template behaviour is unchanged by all this", async () => {
     state.templates = [template({ version: 2, body: "Edited." })];
     const res = await gate(
@@ -774,7 +698,6 @@ describe("13. only the CURRENT version counts", () => {
     }
   });
 });
-
 describe("14. portal completions cannot be borrowed", () => {
   it("no portal completion still requires an intake answer", async () => {
     state.templates = [template()];
@@ -784,7 +707,6 @@ describe("14. portal completions cannot be borrowed", () => {
     const [form] = await getIntakeConsentFormsForRender(STUDIO, CLIENT);
     expect(form.portalCompletion).toBeNull();
   });
-
   it("ANOTHER CLIENT's signature does not satisfy this client's form", async () => {
     state.templates = [template()];
     state.signatures = [signature(template(), { client_id: OTHER_CLIENT })];
@@ -793,21 +715,18 @@ describe("14. portal completions cannot be borrowed", () => {
     const [form] = await getIntakeConsentFormsForRender(STUDIO, CLIENT);
     expect(form.portalCompletion).toBeNull();
   });
-
   it("ANOTHER STUDIO's signature does not satisfy this form", async () => {
     state.templates = [template()];
     state.signatures = [signature(template(), { studio_id: OTHER_STUDIO })];
     const res = await gate({});
     expect(res.ok).toBe(false);
   });
-
   it("a 'denied' TREATMENT signature does not complete a treatment form", async () => {
     state.templates = [template()];
     state.signatures = [signature(template(), { response: "denied" })];
     const res = await gate({});
     expect(res.ok).toBe(false);
   });
-
   it("the newest matching signature wins when several exist", async () => {
     state.templates = [template()];
     state.signatures = [
@@ -826,7 +745,6 @@ describe("14. portal completions cannot be borrowed", () => {
     });
   });
 });
-
 describe("15. the intake never writes to the signing system", () => {
   it("the gate module performs no signature INSERT / UPDATE / DELETE", () => {
     const code = codeOnly(read("lib/intake/consent-gate.ts"));
@@ -838,29 +756,24 @@ describe("15. the intake never writes to the signing system", () => {
     expect(scoped).not.toMatch(/\.insert\(|\.update\(|\.delete\(|\.upsert\(/);
     expect(code).not.toMatch(/signature_name\s*:/);
   });
-
   it("both signature queries are scoped to studio AND client", () => {
     const code = codeOnly(read("lib/intake/consent-gate.ts"));
     expect(code).toMatch(/\.eq\("studio_id", input\.studioId\)/);
     expect(code).toMatch(/\.eq\("client_id", input\.clientId\)/);
   });
 });
-
 describe("16. an empty consent record is not 'unreadable'", () => {
   const empty = { [INTAKE_CONSENT_RESPONSES.id]: { version: 1, forms: [] } };
-
   it("reads as none_recorded on a submitted intake", () => {
     expect(readIntakeConsentResponses(empty, "submitted").state).toBe(
       "none_recorded",
     );
   });
-
   it("reads as no_record on a draft", () => {
     expect(readIntakeConsentResponses(empty, "in_progress").state).toBe(
       "no_record",
     );
   });
-
   it("entries that are present but all malformed ARE unreadable", () => {
     const malformed = {
       [INTAKE_CONSENT_RESPONSES.id]: { version: 1, forms: [{ nope: true }] },

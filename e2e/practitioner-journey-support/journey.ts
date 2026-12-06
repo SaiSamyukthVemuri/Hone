@@ -6,9 +6,7 @@ import { readResendLedger, type ResendLedgerMark, type ResendLedgerRecord } from
 import { sql } from "../helpers/seed";
 import { dayUrl } from "../hon48-support/calendar-urls";
 import { DRAWER, SLOT, type User } from "../hon48-support/five-user-team";
-
 export const T = 20_000;
-
 export async function signInAnywhere(page: Page, email: string): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("I am using my invited email address").check();
@@ -18,7 +16,6 @@ export async function signInAnywhere(page: Page, email: string): Promise<void> {
   const link = await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen });
   await page.goto(link);
 }
-
 export async function inviteViaTeamPage(ownerPage: Page, email: string, displayName: string): Promise<void> {
   await ownerPage.goto("/settings/team");
   await ownerPage.getByPlaceholder("teammate@example.com").fill(email);
@@ -26,7 +23,6 @@ export async function inviteViaTeamPage(ownerPage: Page, email: string, displayN
   await ownerPage.getByRole("button", { name: "Create invite" }).click();
   await expect(ownerPage.getByText(`Invite created for ${email.toLowerCase()}.`)).toBeVisible({ timeout: T });
 }
-
 export async function ledgerFor(mark: ResendLedgerMark, to: string, minCount = 1, timeoutMs = 20_000): Promise<ResendLedgerRecord[]> {
   const deadline = Date.now() + timeoutMs;
   let found: ResendLedgerRecord[] = [];
@@ -37,7 +33,6 @@ export async function ledgerFor(mark: ResendLedgerMark, to: string, minCount = 1
   }
   return found;
 }
-
 export async function practitionerByEmail(studioId: string, email: string) {
   const rows = await sql<{ id: string; user_id: string; active: boolean; display_name: string }>(
     "select id, user_id, active, display_name from public.practitioners where studio_id=$1 and lower(email)=lower($2)",
@@ -45,13 +40,11 @@ export async function practitionerByEmail(studioId: string, email: string) {
   );
   return rows[0] ?? null;
 }
-
 export async function authUserId(email: string): Promise<string> {
   const rows = await sql<{ id: string }>("select id::text as id from auth.users where lower(email)=lower($1)", [email]);
   if (!rows[0]) throw new Error("no auth user for the synthetic email");
   return rows[0].id;
 }
-
 export async function asAuthenticated<T = Record<string, unknown>>(userId: string, text: string, params: unknown[] = []): Promise<T[]> {
   const client = new PgClient({ connectionString: E2E_DB_URL });
   await client.connect();
@@ -66,7 +59,6 @@ export async function asAuthenticated<T = Record<string, unknown>>(userId: strin
     await client.end();
   }
 }
-
 export async function openColumnDrawer(page: Page, day: string, everyone: string[], target: User, yOffset = 6 * 60 + 5) {
   await page.goto(dayUrl(day, everyone));
   const col = page.locator(`[data-testid="team-day-column"][data-practitioner-id="${target.practitionerId}"]`);
@@ -77,7 +69,6 @@ export async function openColumnDrawer(page: Page, day: string, everyone: string
     .click({ position: { x: box.width / 2, y: yOffset } });
   await expect(DRAWER(page)).toBeVisible({ timeout: T });
 }
-
 export async function fillManualBooking(page: Page, clientName: string, serviceId: string, target: User) {
   const d = DRAWER(page);
   await d.getByPlaceholder("Find existing client").fill(clientName);
@@ -92,7 +83,6 @@ export async function fillManualBooking(page: Page, clientName: string, serviceI
   await expect(submit).toBeEnabled();
   return submit;
 }
-
 export async function chartOneBlock(page: Page, clientId: string, appointmentId: string, lot: string): Promise<void> {
   await page.goto(`/clients/${clientId}/sessions/new?appointment_id=${appointmentId}`);
   await page.getByRole("button", { name: /electrolysis/i }).click();
@@ -108,14 +98,12 @@ export async function chartOneBlock(page: Page, clientId: string, appointmentId:
   await page.getByRole("button", { name: /save settings block/i }).click();
   await expect(page.getByText(lot).first()).toBeVisible({ timeout: T });
 }
-
 export async function paymentFootprint(studioId: string, appointmentId: string, sessionId: string) {
   const [pay] = await sql<{ n: number }>("select count(*)::int as n from public.appointment_payments where appointment_id=$1", [appointmentId]);
   const [att] = await sql<{ n: number }>("select count(*)::int as n from public.payment_charge_attempts where studio_id=$1 and session_id=$2", [studioId, sessionId]);
   const [paid] = await sql<{ price_paid_cents: number | null }>("select price_paid_cents from public.sessions where id=$1", [sessionId]);
   return { appointmentPaymentRows: pay.n, chargeAttempts: att.n, pricePaidCents: paid?.price_paid_cents ?? null };
 }
-
 export async function sendPostcareViaDialog(page: Page, buttonName: RegExp | string = /^(Send|Resend) postcare$/): Promise<void> {
   await page.getByRole("button", { name: buttonName }).first().click();
   const dialog = page.getByRole("dialog", { name: "Send postcare preview" });

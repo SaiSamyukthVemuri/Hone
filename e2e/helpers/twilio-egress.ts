@@ -1,7 +1,6 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
 import { E2E_TWILIO_EGRESS_FAKE } from "./twilio-egress-config";
 import { E2E_WEB_SERVER_ENV } from "./local-env";
-
 export type TwilioEgressRecord = {
   t: string;
   pid: number;
@@ -13,13 +12,10 @@ export type TwilioEgressRecord = {
   toLast4?: string | null;
   bodyBytes?: number;
 };
-
 export type TwilioEgressMark = { offset: number };
-
 function logPath(): string {
   return E2E_WEB_SERVER_ENV.HONE_E2E_TWILIO_EGRESS_LOG;
 }
-
 export function markTwilioEgress(): TwilioEgressMark {
   if (!existsSync(logPath())) return { offset: 0 };
   const fd = openSync(logPath(), "r");
@@ -29,7 +25,6 @@ export function markTwilioEgress(): TwilioEgressMark {
     closeSync(fd);
   }
 }
-
 export function readTwilioEgress(mark: TwilioEgressMark): TwilioEgressRecord[] {
   if (!existsSync(logPath())) return [];
   const fd = openSync(logPath(), "r");
@@ -49,7 +44,6 @@ export function readTwilioEgress(mark: TwilioEgressMark): TwilioEgressRecord[] {
     .filter(Boolean)
     .map((line) => JSON.parse(line) as TwilioEgressRecord);
 }
-
 export function assertTwilioEgressFakeWired(serverEnv: Record<string, string> | undefined): void {
   if (
     (serverEnv?.NODE_OPTIONS ?? "").includes(E2E_TWILIO_EGRESS_FAKE) &&

@@ -7,12 +7,10 @@ import {
   closePool,
   seedHistoricalAppointmentAudit,
 } from "./helpers/harness";
-
 const MIGRATION = path.resolve(
   __dirname,
   "../../supabase/migrations/0174_appointment_attribution_and_audit_integrity.sql",
 );
-
 function group35Sql(): string {
   const sql = readFileSync(MIGRATION, "utf8");
   const anchor = "update public.appointments a\n   set outside_availability_authorized_by_practitioner_id";
@@ -28,13 +26,11 @@ function group35Sql(): string {
   }
   return stmt;
 }
-
 async function seedStudio(label: string) {
   const studioId = randomUUID();
   const ownerUserId = randomUUID();
   const memberUserId = randomUUID();
   const suffix = `${label}-${randomUUID().slice(0, 8)}`;
-
   await adminQuery(`insert into auth.users (id, email) values ($1,$2)`, [
     ownerUserId, `f5-owner-${suffix}@harness.local`,
   ]);
@@ -73,7 +69,6 @@ async function seedStudio(label: string) {
     serviceId: service.rows[0].id as string,
   };
 }
-
 async function seedFlaggedAppointment(f: Awaited<ReturnType<typeof seedStudio>>) {
   const r = await adminQuery(
     `insert into public.appointments
@@ -100,7 +95,6 @@ async function seedFlaggedAppointment(f: Awaited<ReturnType<typeof seedStudio>>)
   expect(pre.rows[0].a).toBeNull();
   return id;
 }
-
 async function seedOverrideEvent(
   appointmentId: string,
   actorId: string,
@@ -115,11 +109,9 @@ async function seedOverrideEvent(
     createdAtSql: `'${atIso}'::timestamptz`,
   });
 }
-
 async function runBackfill() {
   await adminQuery(group35Sql());
 }
-
 async function readAttribution(appointmentId: string) {
   const r = await adminQuery(
     `select outside_availability_authorized_by_practitioner_id as actor,
@@ -130,44 +122,35 @@ async function readAttribution(appointmentId: string) {
   );
   return r.rows[0] as { actor: string | null; role: string | null; at: Date | null };
 }
-
 const T1 = "2026-03-01T10:00:00Z";
 const T2 = "2026-05-20T16:30:00Z";
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("F5 — historical override backfill, behavioural", () => {
   it("A. SAME ACTOR, TWO EVENTS -> the LATER timestamp wins", async () => {
     const f = await seedStudio("same-actor");
     const appt = await seedFlaggedAppointment(f);
     await seedOverrideEvent(appt, f.ownerId, T1);
     await seedOverrideEvent(appt, f.ownerId, T2);
-
     await runBackfill();
-
     const got = await readAttribution(appt);
     expect(got.actor).toBe(f.ownerId);
     expect(got.role).toBe("owner");
     expect(got.at?.toISOString()).toBe(new Date(T2).toISOString());
     expect(got.at?.toISOString()).not.toBe(new Date(T1).toISOString());
   });
-
   it("B. TWO DISTINCT ACTORS -> ambiguous, so nothing is written", async () => {
     const f = await seedStudio("two-actors");
     const appt = await seedFlaggedAppointment(f);
     await seedOverrideEvent(appt, f.ownerId, T1);
     await seedOverrideEvent(appt, f.memberId, T2);
-
     await runBackfill();
-
     const got = await readAttribution(appt);
     expect(got.actor).toBeNull();
     expect(got.role).toBeNull();
     expect(got.at).toBeNull();
   });
-
   it("C. NO QUALIFYING EVENT -> nothing is written", async () => {
     const f = await seedStudio("no-event");
     const appt = await seedFlaggedAppointment(f);
@@ -187,35 +170,27 @@ describe("F5 — historical override backfill, behavioural", () => {
       details: { outside_availability: "true" },
       createdAtSql: `'${T2}'::timestamptz`,
     });
-
     await runBackfill();
-
     const got = await readAttribution(appt);
     expect(got.actor).toBeNull();
     expect(got.role).toBeNull();
     expect(got.at).toBeNull();
   });
-
   it("D. EXACTLY ONE EVENT -> that actor, that instant", async () => {
     const f = await seedStudio("one-event");
     const appt = await seedFlaggedAppointment(f);
     await seedOverrideEvent(appt, f.memberId, T1);
-
     await runBackfill();
-
     const got = await readAttribution(appt);
     expect(got.actor).toBe(f.memberId);
     expect(got.role).toBe("owner");
     expect(got.at?.toISOString()).toBe(new Date(T1).toISOString());
   });
-
   it("SAME-STUDIO: the resolved actor really is a practitioner of this studio", async () => {
     const f = await seedStudio("same-studio");
     const appt = await seedFlaggedAppointment(f);
     await seedOverrideEvent(appt, f.ownerId, T1);
-
     await runBackfill();
-
     const got = await readAttribution(appt);
     const check = await adminQuery(
       `select count(*)::int n from public.practitioners

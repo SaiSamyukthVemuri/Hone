@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const ACTIONS = readFileSync(
   join(process.cwd(), "app/(app)/settings/availability/actions.ts"),
   "utf8",
 );
-
 describe("full-week availability save — atomic RPC wiring", () => {
   it("saveWeeklyDefaultsAction calls save_weekly_availability with a NULL studio-wide scope", () => {
     expect(ACTIONS).toMatch(/save_weekly_availability/);

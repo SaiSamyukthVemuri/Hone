@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { sanitizeTreatmentImage } from "@/lib/images/treatment-image-sanitize";
-
 function solid(width = 8, height = 8) {
   return sharp({
     create: { width, height, channels: 3, background: { r: 200, g: 50, b: 50 } },
   });
 }
-
 describe("sanitizeTreatmentImage — accepts genuine JPEG/PNG/WebP", () => {
   it("accepts a real JPEG and returns image/jpeg", async () => {
     const bytes = await solid().jpeg().toBuffer();
@@ -37,7 +35,6 @@ describe("sanitizeTreatmentImage — accepts genuine JPEG/PNG/WebP", () => {
     }
   });
 });
-
 describe("sanitizeTreatmentImage — rejects fakes / mismatches / corrupt", () => {
   it("rejects a PDF body declared as PNG", async () => {
     const bytes = Buffer.from("%PDF-1.4\n%fake pdf body\n");
@@ -71,7 +68,6 @@ describe("sanitizeTreatmentImage — rejects fakes / mismatches / corrupt", () =
     expect((await sanitizeTreatmentImage({ bytes, declaredContentType: "image/jpeg" })).ok).toBe(false);
   });
 });
-
 describe("sanitizeTreatmentImage — strips metadata + deterministic output", () => {
   it("strips EXIF/GPS from a JPEG (input has EXIF, output has none)", async () => {
     const withExif = await solid()
@@ -92,12 +88,10 @@ describe("sanitizeTreatmentImage — strips metadata + deterministic output", ()
       .withMetadata({ orientation: 6 })
       .jpeg()
       .toBuffer();
-
     const inMeta = await sharp(tagged).metadata();
     expect(inMeta.width).toBe(12);
     expect(inMeta.height).toBe(4);
     expect(inMeta.orientation).toBe(6);
-
     const r = await sanitizeTreatmentImage({
       bytes: tagged,
       declaredContentType: "image/jpeg",
@@ -111,7 +105,6 @@ describe("sanitizeTreatmentImage — strips metadata + deterministic output", ()
       expect(outMeta.exif).toBeUndefined();
     }
   });
-
   it("output is re-encoded sanitized bytes, not the original buffer", async () => {
     const input = await solid().withExif({ IFD0: { Copyright: "x" } }).jpeg().toBuffer();
     const r = await sanitizeTreatmentImage({ bytes: input, declaredContentType: "image/jpeg" });
@@ -130,7 +123,6 @@ describe("sanitizeTreatmentImage — strips metadata + deterministic output", ()
     expect(rw.ok && rw.contentType).toBe("image/webp");
   });
 });
-
 describe("ENG-002: unsupported upload bytes never reach a decoder", () => {
   it.each([
     ["SVG", Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')],

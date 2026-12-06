@@ -12,15 +12,12 @@ import {
 } from "./helpers/seed";
 import { INTAKE_STEPS, TOTAL_STEPS } from "@/lib/intake/questions";
 import { INTAKE_CONSENT_RESPONSES } from "@/lib/intake/consent-forms";
-
 const MOBILE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
-
 const TREATMENT_BODY =
   "WILLOW TREATMENT CONSENT. Electrolysis permanently removes hair by treating each follicle individually. Temporary redness, swelling or scabbing can follow a session. I understand a course of treatment is required and that results vary between individuals.";
 const PHOTO_BODY =
   "WILLOW PHOTO CONSENT. We photograph treatment areas before and after sessions to track progress. Photographs are stored in your clinical record. You may accept or decline; declining does not affect your treatment in any way.";
-
 async function seedLiveTemplate(
   studioId: string,
   formType: "treatment_consent" | "photo_consent",
@@ -36,7 +33,6 @@ async function seedLiveTemplate(
   );
   return id;
 }
-
 async function studioEditsTemplate(templateId: string, body: string) {
   await sql(
     `update public.consent_form_templates
@@ -45,7 +41,6 @@ async function studioEditsTemplate(templateId: string, body: string) {
     [templateId, body],
   );
 }
-
 async function seedPortalSignature(
   studioId: string,
   clientId: string,
@@ -65,7 +60,6 @@ async function seedPortalSignature(
     [studioId, clientId, templateId, response],
   );
 }
-
 async function countSignatures(clientId: string): Promise<number> {
   const rows = await sql<{ n: string }>(
     `select count(*)::int n from public.client_consent_signatures where client_id = $1`,
@@ -73,7 +67,6 @@ async function countSignatures(clientId: string): Promise<number> {
   );
   return Number(rows[0]?.n ?? 0);
 }
-
 function answeredQuestionnaire(): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const step of INTAKE_STEPS) {
@@ -89,7 +82,6 @@ function answeredQuestionnaire(): Record<string, unknown> {
   }
   return out;
 }
-
 async function seedDraftOnLastStep(seed: E2eSeed): Promise<{
   clientId: string;
   intakeId: string;
@@ -105,13 +97,11 @@ async function seedDraftOnLastStep(seed: E2eSeed): Promise<{
   await setIntakeCurrentStep(intakeId, TOTAL_STEPS);
   return { clientId, intakeId, token: mintIntakeToken(intakeId) };
 }
-
 function storedConsent(row: { responses: Record<string, unknown> } | null) {
   return row?.responses?.[INTAKE_CONSENT_RESPONSES.id] as
     | { version: number; forms: Array<Record<string, unknown>> }
     | undefined;
 }
-
 async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   const o = await page.evaluate(() => ({
     scroll: document.documentElement.scrollWidth,
@@ -119,7 +109,6 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   }));
   expect(o.scroll).toBeLessThanOrEqual(o.client + 1);
 }
-
 test.describe("live consent forms in the intake", () => {
   test("A. real studio forms: treatment blocks until ticked; a live photo form is NOT shown or required", async ({
     page,
@@ -139,10 +128,8 @@ test.describe("live consent forms in the intake", () => {
       PHOTO_BODY,
     );
     const { intakeId, token } = await seedDraftOnLastStep(seed);
-
     await page.goto(`/intake/${token}`);
     await page.getByRole("button", { name: "Continue" }).click();
-
     await expect(
       page.getByRole("heading", { name: "Consent forms" }),
     ).toBeVisible();
@@ -154,25 +141,19 @@ test.describe("live consent forms in the intake", () => {
     expect(body).not.toContain("signature");
     expect(body).not.toContain("type your full name");
     await expect(page.locator('input[type="text"]')).toHaveCount(0);
-
     const agree = page.getByTestId("intake-consent-agree");
     await expect(agree).not.toBeChecked();
     await assertNoHorizontalOverflow(page);
-
     await page.getByRole("button", { name: "Submit intake" }).click();
     await expect(page.getByTestId("intake-consent-error").first()).toBeVisible();
     expect((await getIntakeRow(intakeId))?.status).toBe("in_progress");
-
     await agree.check();
     await expect(agree).toBeChecked();
-
     await page.getByRole("button", { name: "Submit intake" }).click();
     await page.waitForURL("**/intake/thank-you");
-
     const row = await getIntakeRow(intakeId);
     expect(row?.status).toBe("submitted");
     expect(row?.submitted_at).not.toBeNull();
-
     const consent = storedConsent(row)!;
     expect(consent.version).toBe(1);
     expect(consent.forms).toHaveLength(1);
@@ -183,7 +164,6 @@ test.describe("live consent forms in the intake", () => {
     expect(JSON.stringify(consent)).not.toContain("photo_consent");
     expect(typeof treatment.responded_at).toBe("string");
     expect(JSON.stringify(consent)).not.toContain("signature_name");
-
     const sigs = await sql<{ n: string }>(
       `select count(*)::int n from public.client_consent_signatures
         where studio_id = $1`,
@@ -191,7 +171,6 @@ test.describe("live consent forms in the intake", () => {
     );
     expect(Number(sigs[0]?.n ?? 0)).toBe(0);
   });
-
   test("D. a CURRENT portal completion is credited — no duplicate answer demanded", async ({
     page,
   }) => {
@@ -210,14 +189,11 @@ test.describe("live consent forms in the intake", () => {
       PHOTO_BODY,
     );
     const { clientId, intakeId, token } = await seedDraftOnLastStep(seed);
-
     await seedPortalSignature(seed.studioId, clientId, treatmentId, "accepted");
     await seedPortalSignature(seed.studioId, clientId, photoId, "denied");
     expect(await countSignatures(clientId)).toBe(2);
-
     await page.goto(`/intake/${token}`);
     await page.getByRole("button", { name: "Continue" }).click();
-
     await expect(
       page.getByRole("heading", { name: "Consent forms" }),
     ).toBeVisible();
@@ -226,10 +202,8 @@ test.describe("live consent forms in the intake", () => {
     await expect(page.getByTestId("intake-consent-agree")).toHaveCount(0);
     await expect(page.getByTestId("intake-consent-photo-accepted")).toHaveCount(0);
     await expect(page.getByTestId("intake-consent-photo-denied")).toHaveCount(0);
-
     await page.getByRole("button", { name: "Submit intake" }).click();
     await page.waitForURL("**/intake/thank-you");
-
     const row = await getIntakeRow(intakeId);
     expect(row?.status).toBe("submitted");
     expect(storedConsent(row)).toBeUndefined();
@@ -242,7 +216,6 @@ test.describe("live consent forms in the intake", () => {
     expect(denied[0].response).toBe("denied");
     expect(denied[0].signature_name).toBe("Dana Reyes");
   });
-
   test("E. the retired #518 acknowledgement is absent, and no legacy key is written", async ({
     page,
   }) => {
@@ -261,9 +234,7 @@ test.describe("live consent forms in the intake", () => {
       PHOTO_BODY,
     );
     const { intakeId, token } = await seedDraftOnLastStep(seed);
-
     await page.goto(`/intake/${token}`);
-
     await expect(
       page.getByRole("heading", { name: "Acknowledgments" }),
     ).toBeVisible();
@@ -271,13 +242,11 @@ test.describe("live consent forms in the intake", () => {
     const step5 = (await page.locator("body").innerText()).toLowerCase();
     expect(step5).not.toContain("electrolysis is a course of treatment");
     await expect(page.locator("#ack_accurate")).toHaveCount(1);
-
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByText(TREATMENT_BODY)).toBeVisible();
     await page.getByTestId("intake-consent-agree").check();
     await page.getByRole("button", { name: "Submit intake" }).click();
     await page.waitForURL("**/intake/thank-you");
-
     const row = await getIntakeRow(intakeId);
     expect(row?.status).toBe("submitted");
     expect(row?.responses).not.toHaveProperty("ack_electrolysis_nature");
@@ -286,7 +255,6 @@ test.describe("live consent forms in the intake", () => {
     expect(consent.forms).toHaveLength(1);
     expect(consent.forms[0].form_type).toBe("treatment_consent");
   });
-
   test("C. a form edited mid-review is refused, then completes against the current version", async ({
     page,
   }) => {
@@ -299,21 +267,16 @@ test.describe("live consent forms in the intake", () => {
       TREATMENT_BODY,
     );
     const { intakeId, token } = await seedDraftOnLastStep(seed);
-
     await page.goto(`/intake/${token}`);
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByText(TREATMENT_BODY)).toBeVisible();
-
     await page.getByTestId("intake-consent-agree").check();
-
     const V2 = "WILLOW TREATMENT CONSENT v2. Revised wording the client has not read.";
     await studioEditsTemplate(templateId, V2);
-
     await page.getByRole("button", { name: "Submit intake" }).click();
     await expect(
       page.getByText("This form changed while you were reviewing it."),
     ).toBeVisible();
-
     let row = await getIntakeRow(intakeId);
     expect(row?.status).toBe("in_progress");
     const draft = storedConsent(row);
@@ -322,16 +285,13 @@ test.describe("live consent forms in the intake", () => {
         expect(form.body_snapshot).not.toBe(V2);
       }
     }
-
     await page.goto(`/intake/${token}`);
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByText(V2)).toBeVisible();
     await expect(page.getByTestId("intake-consent-agree")).not.toBeChecked();
-
     await page.getByTestId("intake-consent-agree").check();
     await page.getByRole("button", { name: "Submit intake" }).click();
     await page.waitForURL("**/intake/thank-you");
-
     row = await getIntakeRow(intakeId);
     expect(row?.status).toBe("submitted");
     const consent = storedConsent(row)!;

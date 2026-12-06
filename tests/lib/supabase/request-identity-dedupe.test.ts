@@ -2,7 +2,6 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-
 function loadReactServer() {
   const req = createRequire(import.meta.url);
   const pkgPath = req.resolve("react/package.json");
@@ -15,23 +14,19 @@ function loadReactServer() {
   }
   return req(path.resolve(path.dirname(pkgPath), entry));
 }
-
 vi.mock("react", async () => {
   const server = loadReactServer();
   return { ...server, default: server };
 });
-
 const REACT_SERVER = loadReactServer();
 const INTERNALS =
   REACT_SERVER.__SERVER_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
-
 const redirectMock = vi.fn((url: string) => {
   throw new Error(`REDIRECT:${url}`);
 });
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => redirectMock(url),
 }));
-
 type Row = {
   id: string;
   user_id: string;
@@ -40,7 +35,6 @@ type Row = {
   active: boolean;
   studio: { id: string; name: string };
 };
-
 function practitioner(
   studio: string,
   user: string,
@@ -56,26 +50,22 @@ function practitioner(
     studio: { id: `studio-${studio}`, name: `Studio ${studio}` },
   };
 }
-
 const DISCRIMINATING: Row[] = [
   practitioner("A", "user-1", true),
   practitioner("B", "user-1", false),
   practitioner("C", "user-2", true),
   practitioner("D", "user-2", false, "practitioner"),
 ];
-
 const MULTI: Row[] = [
   practitioner("A", "user-1", true),
   practitioner("B", "user-1", true, "practitioner"),
   practitioner("C", "user-2", true),
 ];
-
 type RecordedQuery = {
   table: string;
   select: string | null;
   filters: Array<[string, unknown]>;
 };
-
 type Ctx = {
   user: { id: string } | null;
   dataset: Row[];
@@ -87,9 +77,7 @@ type Ctx = {
   clientBuilds: number;
   cookieReads: number;
 };
-
 let ctx: Ctx;
-
 function freshCtx(over: Partial<Ctx> = {}): Ctx {
   return {
     user: { id: "user-1" },
@@ -104,7 +92,6 @@ function freshCtx(over: Partial<Ctx> = {}): Ctx {
     ...over,
   };
 }
-
 function queryBuilder(table: string) {
   const record: RecordedQuery = { table, select: null, filters: [] };
   ctx.queries.push(record);
@@ -135,14 +122,12 @@ function queryBuilder(table: string) {
   };
   return builder;
 }
-
 vi.mock("@/lib/supabase/selected-studio", () => ({
   readSelectedStudioId: async () => {
     ctx.cookieReads++;
     return ctx.selectedStudioId;
   },
 }));
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     ctx.clientBuilds++;
@@ -157,9 +142,7 @@ vi.mock("@/lib/supabase/server", () => ({
     };
   },
 }));
-
 import * as queries from "@/lib/supabase/queries";
-
 function makeRequestScope() {
   const store = new Map<unknown, unknown>();
   return {
@@ -169,7 +152,6 @@ function makeRequestScope() {
     },
   };
 }
-
 async function request<T>(
   over: Partial<Ctx>,
   fn: () => Promise<T>,
@@ -183,31 +165,25 @@ async function request<T>(
     INTERNALS.A = previous;
   }
 }
-
 function theMembershipQuery(): RecordedQuery {
   expect(ctx.queries, "expected exactly one membership query").toHaveLength(1);
   return ctx.queries[0];
 }
-
 beforeEach(() => {
   redirectMock.mockClear();
   ctx = freshCtx();
 });
-
 describe("the harness stands up a real request scope", () => {
   it("uses React's own server cache, not a stand-in", () => {
     expect(typeof REACT_SERVER.cache).toBe("function");
     expect(INTERNALS, "react-server internals are unavailable").toBeTruthy();
     expect(INTERNALS).toHaveProperty("A");
   });
-
   it("ANTI-VACUITY: a module-global cache DOES leak across these two scopes", async () => {
     let leaked: string | null = null;
     const moduleGlobalIdentity = async (tag: string) => (leaked ??= tag);
-
     const a = await request({}, () => moduleGlobalIdentity("user-A"));
     const b = await request({}, () => moduleGlobalIdentity("user-B"));
-
     expect(a).toBe("user-A");
     expect(b, "a module-global leaks A into B").toBe("user-A");
     // It also proves the harness RETAINS ONE MODULE INSTANCE across requests:
@@ -215,7 +191,6 @@ describe("the harness stands up a real request scope", () => {
     // the leak could not have been observed.
   });
 });
-
 describe("one authenticated navigation resolves identity ONCE", () => {
   it("shell identity + shell memberships + page identity cost 1 getUser and 1 query", async () => {
     const out = await request({}, async () => {
@@ -224,16 +199,13 @@ describe("one authenticated navigation resolves identity ONCE", () => {
       const page = await queries.getCurrentPractitionerWithStudio();
       return { shell, memberships, page };
     });
-
     expect(ctx.getUserCalls, "auth.getUser() per authenticated request").toBe(1);
     expect(ctx.queries, "membership reads per request").toHaveLength(1);
     expect(ctx.clientBuilds, "one Supabase client, not three").toBe(1);
-
     expect(out.shell.studio.id).toBe("studio-A");
     expect(out.page.studio.id).toBe("studio-A");
     expect(out.memberships.map((m) => m.studioId)).toEqual(["studio-A"]);
   });
-
   it("repeated resolution inside one request stays flat, not linear", async () => {
     await request({}, async () => {
       for (let i = 0; i < 8; i++) {
@@ -244,23 +216,19 @@ describe("one authenticated navigation resolves identity ONCE", () => {
     expect(ctx.queries).toHaveLength(1);
   });
 });
-
 describe("the membership read is scoped to the caller's own ACTIVE rows", () => {
   it("asks practitioners for user_id = the authenticated user AND active = true", async () => {
     await request({}, () => queries.listActiveStudioMemberships());
-
     const query = theMembershipQuery();
     expect(query.table).toBe("practitioners");
     expect(query.filters).toContainEqual(["user_id", "user-1"]);
     expect(query.filters).toContainEqual(["active", true]);
   });
-
   it("returns ONLY the caller's active membership — not their inactive one, not another user's", async () => {
     const memberships = await request({}, () =>
       queries.listActiveStudioMemberships(),
     );
     const studios = memberships.map((m) => m.studioId);
-
     expect(studios).toEqual(["studio-A"]);
     expect(studios, "an INACTIVE membership of the same user leaked").not.toContain(
       "studio-B",
@@ -270,7 +238,6 @@ describe("the membership read is scoped to the caller's own ACTIVE rows", () => 
     );
     expect(studios).not.toContain("studio-D");
   });
-
   it("the authenticated user is the one filtered on, not a constant", async () => {
     await request({ user: { id: "user-2" } }, () =>
       queries.listActiveStudioMemberships(),
@@ -278,7 +245,6 @@ describe("the membership read is scoped to the caller's own ACTIVE rows", () => 
     expect(theMembershipQuery().filters).toContainEqual(["user_id", "user-2"]);
   });
 });
-
 describe("each production predicate is what excludes the forbidden rows", () => {
   it("without the user_id filter, ANOTHER USER's active rows come back", async () => {
     const memberships = await request({ ignore: ["user_id"] }, () =>
@@ -286,14 +252,12 @@ describe("each production predicate is what excludes the forbidden rows", () => 
     );
     expect(memberships.map((m) => m.studioId)).toEqual(["studio-A", "studio-C"]);
   });
-
   it("without the active filter, the caller's INACTIVE rows come back", async () => {
     const memberships = await request({ ignore: ["active"] }, () =>
       queries.listActiveStudioMemberships(),
     );
     expect(memberships.map((m) => m.studioId)).toEqual(["studio-A", "studio-B"]);
   });
-
   it("without either, every forbidden class comes back", async () => {
     const memberships = await request({ ignore: ["user_id", "active"] }, () =>
       queries.listActiveStudioMemberships(),
@@ -306,7 +270,6 @@ describe("each production predicate is what excludes the forbidden rows", () => 
     ]);
   });
 });
-
 describe("no identity or membership crosses a request boundary", () => {
   it("request B resolves its own user and studio, never A's", async () => {
     const a = await request({}, async () => {
@@ -314,7 +277,6 @@ describe("no identity or membership crosses a request boundary", () => {
       const page = await queries.getCurrentPractitionerWithStudio();
       return { shell, page, getUserCalls: ctx.getUserCalls, reads: ctx.queries.length };
     });
-
     const b = await request({ user: { id: "user-2" } }, async () => {
       const shell = await queries.requirePractitionerWithStudio();
       const page = await queries.getCurrentPractitionerWithStudio();
@@ -328,10 +290,8 @@ describe("no identity or membership crosses a request boundary", () => {
         filters: ctx.queries[0].filters,
       };
     });
-
     expect(a.shell.studio.id).toBe("studio-A");
     expect(a.page.studio.id).toBe("studio-A");
-
     expect(b.shell.studio.id, "request B inherited request A's studio").toBe("studio-C");
     expect(b.page.practitioner.user_id).toBe("user-2");
     expect(b.memberships.map((m) => m.studioId)).toEqual(["studio-C"]);
@@ -339,13 +299,11 @@ describe("no identity or membership crosses a request boundary", () => {
       "user_id",
       "user-2",
     ]);
-
     expect(a.getUserCalls).toBe(1);
     expect(a.reads).toBe(1);
     expect(b.getUserCalls, "request B re-validated the session").toBe(1);
     expect(b.reads).toBe(1);
   });
-
   it("a session revoked between requests is refused on the next one", async () => {
     await request({}, () => queries.requirePractitionerWithStudio());
     await request({ user: null }, async () => {
@@ -356,7 +314,6 @@ describe("no identity or membership crosses a request boundary", () => {
     });
   });
 });
-
 describe("the selected-studio cookie is not memoised with the rows", () => {
   it("a stale or forged cookie is still refused inside a memoised request", async () => {
     await request(
@@ -372,7 +329,6 @@ describe("the selected-studio cookie is not memoised with the rows", () => {
       },
     );
   });
-
   it("a selection made mid-request is honoured by the next wrapper call", async () => {
     await request({ dataset: MULTI }, async () => {
       await expect(queries.getCurrentPractitionerWithStudio()).rejects.toThrow(
@@ -387,7 +343,6 @@ describe("the selected-studio cookie is not memoised with the rows", () => {
     });
   });
 });
-
 describe("every gate still fires on the shared read", () => {
   it("anonymous -> /login, and no memberships are listed", async () => {
     await request({ user: null }, async () => {
@@ -401,7 +356,6 @@ describe("every gate still fires on the shared read", () => {
       expect(ctx.queries, "an anonymous request never queries memberships").toHaveLength(0);
     });
   });
-
   it("authenticated with no ACTIVE membership -> /no-access (invite-only gate)", async () => {
     await request({ user: { id: "user-3" } }, async () => {
       await expect(queries.requirePractitionerWithStudio()).rejects.toThrow(
@@ -412,7 +366,6 @@ describe("every gate still fires on the shared read", () => {
       );
     });
   });
-
   it("a failed membership read still surfaces, never becomes 'no memberships'", async () => {
     await request({ failWith: { message: "boom" } }, async () => {
       await expect(queries.listActiveStudioMemberships()).rejects.toThrow(
@@ -421,7 +374,6 @@ describe("every gate still fires on the shared read", () => {
     });
   });
 });
-
 describe("identity is memoised per request, never by any other mechanism", () => {
   const QUERIES = readFileSync(
     path.resolve(__dirname, "../../../lib/supabase/queries.ts"),
@@ -429,7 +381,6 @@ describe("identity is memoised per request, never by any other mechanism", () =>
   )
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "");
-
   it("uses React cache() and none of the forbidden caches", () => {
     expect(QUERIES).toMatch(/const loadRequestIdentity = cache\(/);
     expect(QUERIES).not.toMatch(/unstable_cache/);

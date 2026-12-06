@@ -1,25 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { selectBrowserGroups, specsForGroups } from "../../scripts/browser-groups.mjs";
-
 const FILES = [
   "components/before-today-card.tsx",
   "components/last-treatment-memory-card.tsx",
   "components/appointment-prep-memory-card.tsx",
 ] as const;
-
 const read = (p: string) => readFileSync(p, "utf8");
-
 const strip = (src: string) =>
   src
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "");
-
 const code = (p: string) => strip(read(p));
-
 function boxes(src: string): number[] {
   let depth = 0;
   const out: number[] = [];
@@ -31,7 +25,6 @@ function boxes(src: string): number[] {
   }
   return out;
 }
-
 describe("UI-06: one label vocabulary across the memory family", () => {
   it("no file declares its own SectionLabel any more", () => {
     for (const f of FILES) {
@@ -43,7 +36,6 @@ describe("UI-06: one label vocabulary across the memory family", () => {
       );
     }
   });
-
   it("the blue callout uses the shared label, not a fourth spelling", () => {
     for (const f of FILES) {
       const src = code(f);
@@ -60,7 +52,6 @@ describe("UI-06: one label vocabulary across the memory family", () => {
     }
   });
 });
-
 describe("UI-06: one neutral surface vocabulary", () => {
   it("neutral borders are tokens, so no dark: pair is hand-maintained", () => {
     for (const f of FILES) {
@@ -73,7 +64,6 @@ describe("UI-06: one neutral surface vocabulary", () => {
       );
     }
   });
-
   it("the outer card and chip use the token, not a literal shade", () => {
     for (const f of FILES) {
       const src = code(f);
@@ -86,7 +76,6 @@ describe("UI-06: one neutral surface vocabulary", () => {
     }
   });
 });
-
 describe("UI-06: the nesting is gone and scanning is preserved", () => {
   it("no boxed container sits deeper than JSX depth 3", () => {
     for (const f of FILES) {
@@ -95,7 +84,6 @@ describe("UI-06: the nesting is gone and scanning is preserved", () => {
       expect(deepest, `${f} has a box at depth ${deepest}`).toBeLessThanOrEqual(3);
     }
   });
-
   it("flattened rows keep a divider — flattening must not cost scanning", () => {
     for (const f of FILES) {
       const src = code(f);
@@ -107,7 +95,6 @@ describe("UI-06: the nesting is gone and scanning is preserved", () => {
     }
   });
 });
-
 describe("UI-06: no dependency, no client boundary, no motion", () => {
   it("adds no dependency and no client boundary", () => {
     for (const f of FILES) {
@@ -120,7 +107,6 @@ describe("UI-06: no dependency, no client boundary, no motion", () => {
       expect(Object.keys(pkg.dependencies)).not.toContain(banned);
     }
   });
-
   it("adds NO motion — the gate rejected every candidate", () => {
     for (const f of FILES) {
       const src = code(f);
@@ -129,10 +115,8 @@ describe("UI-06: no dependency, no client boundary, no motion", () => {
     }
   });
 });
-
 describe("UI-06: the planner actually selects this spec for its own subjects", () => {
   const SPEC = "ui06-dashboard-chrome.spec.ts";
-
   const selection = (files: string[]) => {
     const r = selectBrowserGroups(files);
     const specs = specsForGroups(r.groups);
@@ -142,46 +126,38 @@ describe("UI-06: the planner actually selects this spec for its own subjects", (
       runsSpec: specs === null ? true : specs.includes(SPEC),
     };
   };
-
   it("CASE 1 — a change to the prep card alone selects this spec, targeted", () => {
     const s = selection(["components/appointment-prep-memory-card.tsx"]);
     expect(s.extended, "must be TARGETED, not the extended fallback").toBe(false);
     expect(s.groups, `groups were ${JSON.stringify(s.groups)}`).toContain("sessions");
     expect(s.runsSpec).toBe(true);
   });
-
   it("CASE 2 — an unrelated component does not select it via THIS rule", () => {
     const s = selection(["components/client-tags-card.tsx"]);
     expect(s.groups).toEqual(["__extended__"]);
-
     const actions = selection(["app/(app)/dashboard/prep-memory-read.ts"]);
     expect(
       actions.groups,
       "a loose /prep-memory/ pattern would have NARROWED this file from extended to one group",
     ).toEqual(["__extended__"]);
   });
-
   it("CASE 3 — the siblings this spec also proves still behave as before", () => {
     const last = selection(["components/last-treatment-memory-card.tsx"]);
     expect(last.extended).toBe(false);
     expect(last.groups).toContain("sessions");
     expect(last.runsSpec).toBe(true);
-
     const before = selection(["components/before-today-card.tsx"]);
     expect(before.groups).toEqual(["__extended__"]);
     expect(before.runsSpec, "reached via the fail-safe, not via targeting").toBe(true);
   });
-
   it("CASE 4 — targeting is real, not the extended fallback in disguise", () => {
     const s = selection(["components/appointment-prep-memory-card.tsx"]);
     expect(s.groups).not.toContain("__extended__");
     expect(s.extended).toBe(false);
-
     const docs = selection(["docs/00_PRODUCT_OVERVIEW.md"]);
     expect(docs.groups).toEqual([]);
     expect(docs.runsSpec).toBe(false);
   });
-
   it("NEGATIVE CONTROL — the new pattern is what does the work", () => {
     const nearMiss = selection(["components/appointment-prep-memo-card.tsx"]);
     expect(nearMiss.groups).toContain("booking");
@@ -190,7 +166,6 @@ describe("UI-06: the planner actually selects this spec for its own subjects", (
       "without the new pattern the prep card reached booking only — the bug",
     ).not.toContain("sessions");
     expect(nearMiss.runsSpec, "and so the UI-06 spec would not run").toBe(false);
-
     const real = selection(["components/appointment-prep-memory-card.tsx"]);
     expect(real.groups).toContain("sessions");
     expect(real.runsSpec).toBe(true);

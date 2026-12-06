@@ -1,10 +1,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
 const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8");
 const ACTIONS = "app/(app)/clients/[id]/actions.ts";
-
 describe("HON-14 current client lifecycle", () => {
   it("the only persisted lifecycle state is archived_at/archived_by: no migration adds a status column to clients", () => {
     const dir = path.join(process.cwd(), "supabase/migrations");
@@ -18,7 +16,6 @@ describe("HON-14 current client lifecycle", () => {
     }
     expect(hits).toEqual([]);
   });
-
   it("archive and unarchive are conditional, studio-scoped updates that write archived_at and archived_by", () => {
     const src = read(ACTIONS);
     expect(src).toMatch(/archived_at: nowIso,\s*archived_by: practitioner\.id/);
@@ -27,7 +24,6 @@ describe("HON-14 current client lifecycle", () => {
     expect(src).toContain('.not("archived_at", "is", null)');
     expect(src.match(/\.eq\("studio_id", studio\.id\)/g)?.length).toBeGreaterThanOrEqual(2);
   });
-
   it("GAP, pinned: archive and unarchive check the studio, not the role (any active member can do either)", () => {
     const src = read(ACTIONS);
     const archive = src.slice(src.indexOf("export async function archiveClientAction"), src.indexOf("export async function unarchiveClientAction"));
@@ -35,7 +31,6 @@ describe("HON-14 current client lifecycle", () => {
     expect(archive).not.toMatch(/role\s*(!==|===)\s*"owner"/);
     expect(archive).not.toMatch(/isOwner/);
   });
-
   it("each change is audited through the governed writer, once per change, with the change named", () => {
     const src = read(ACTIONS);
     expect(src).toContain('import { recordClientArchiveAudit } from "@/lib/audit/governed-writes"');
@@ -45,7 +40,6 @@ describe("HON-14 current client lifecycle", () => {
     const governed = read("lib/audit/governed-writes.ts");
     expect(governed).toContain('"record_client_archive_audit_governed"');
   });
-
   it("the clients list has exactly two views, and an unknown ?view= is the active view", () => {
     const mod = read("lib/clients/list-view.ts");
     expect(mod).toContain('export type ClientListView = "active" | "archived"');
@@ -53,20 +47,17 @@ describe("HON-14 current client lifecycle", () => {
     expect(mod).toContain("/clients?view=${view}");
     expect(read("app/(app)/clients/page.tsx")).toContain("parseClientListView(params.view)");
   });
-
   it("the directory reads split on archived_at only (active = null, archived = not null)", () => {
     const q = read("lib/supabase/queries.ts");
     expect(q).toContain("loadStudioClientDirectory(studioId, false)");
     expect(q).toContain("loadStudioClientDirectory(studioId, true)");
   });
-
   it("an archived client's detail page still resolves (history stays reachable); the portal and portal rebook refuse it", () => {
     expect(read(ACTIONS)).toContain("The detail page");
     expect(read("lib/portal/queries.ts")).toMatch(/clientRow\.archived_at != null\) return null/);
     expect(read("app/portal/rebook-actions.ts")).toMatch(/clientRow\.archived_at != null/);
     expect(read("app/portal/verify/[token]/actions.ts")).toMatch(/clientRow\.archived_at != null/);
   });
-
   it("next-visit behaviour: archive does not cancel upcoming appointments, and the reminder cron excludes archived clients (MSG-ARCH-01, #1185)", () => {
     const archive = read(ACTIONS);
     const body = archive.slice(archive.indexOf("export async function archiveClientAction"), archive.indexOf("export async function unarchiveClientAction"));
@@ -76,7 +67,6 @@ describe("HON-14 current client lifecycle", () => {
     expect(cron).toContain('.select("archived_at")');
     expect(cron).toMatch(/if \(liveClient\?\.archived_at\) \{/);
   });
-
   it("public booking and quick-book exclude archived clients", () => {
     expect(read("app/book/[slug]/actions.ts")).toContain('.is("archived_at", null)');
     expect(read("lib/supabase/queries.ts")).toContain("loadStudioClientDirectory");

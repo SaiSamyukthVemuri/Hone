@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio } from "./helpers/seed";
-
 const T = 20_000;
 const SETTLE = 400;
 const look = (l: Locator) =>
@@ -10,7 +9,6 @@ const look = (l: Locator) =>
     return `${c.backgroundColor}|${c.color}|${c.textDecorationLine}`;
   });
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
-
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
   await page.waitForTimeout(SETTLE);
@@ -28,7 +26,6 @@ async function threeStates(page: Page, row: Locator, label: string) {
   expect(pressed, `${label}: pressed differs from hover`).not.toBe(hover);
   await page.mouse.move(1, 1);
 }
-
 async function focusRing(page: Page, row: Locator, label: string) {
   await row.evaluate((e) => (e as HTMLElement).blur());
   const rest = await ring(row);
@@ -38,18 +35,15 @@ async function focusRing(page: Page, row: Locator, label: string) {
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
-
 async function openSterile(page: Page): Promise<void> {
   const seed = await seedE2eStudio();
   await loginAsOwner(page, seed);
   await page.goto("/records?section=sterile");
   await expect(page.getByRole("heading", { name: "Record Keeping" })).toBeVisible({ timeout: T });
 }
-
 const sections = (page: Page) => page.getByRole("navigation", { name: "Record keeping sections" });
 const tabs = (page: Page) => page.getByRole("navigation", { name: "Stock status" });
 const traceButton = (page: Page) => page.getByRole("button", { name: "Trace usage" });
-
 async function walk(page: Page) {
   await openSterile(page);
   const url = page.url();
@@ -78,20 +72,16 @@ async function walk(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, "no horizontal scroll").toBeLessThanOrEqual(0);
 }
-
 test("desktop: the Record Keeping controls show hover, pressed and focus", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await walk(page);
 });
-
 test("390 px: the Record Keeping controls show hover, pressed and focus, and the page does not scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await walk(page);
 });
-
 test.describe("on a touch device", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-
   test("the Record Keeping controls are at least 44px tall where the pointer is coarse", async ({ page }) => {
     await openSterile(page);
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "touch emulation must be in effect").toBe(true);

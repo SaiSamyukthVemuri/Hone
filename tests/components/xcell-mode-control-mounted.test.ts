@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: nav.replace, push: nav.push, refresh: vi.fn() }),
@@ -22,22 +21,18 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({
   updateTreatmentAreaWithEntryAction: vi.fn(),
   createTreatmentAreaWithEntryAction: vi.fn(),
 }));
-
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { StudioDevice } from "@/lib/machines/selection";
 import { multiplexPill as multiplexPillOf, ensureThermolysis, modalitySelect } from "./helpers/multiplex-modality";
-
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
 const PUR: StudioDevice = { deviceId: "unit-pur", studioId: "studio-synthetic", profileId: "dectro-apilus:xcell-pur", profileVersion: 1, displayName: "Dectro xCell", installedOptions: [], retiredAt: null };
 const SENIOR: StudioDevice = { deviceId: "unit-senior", studioId: "studio-synthetic", profileId: "dectro-apilus:senior-3g", profileVersion: 3, displayName: "Senior room", installedOptions: [], retiredAt: null };
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 const { ChartingViewContext } = await import("@/components/charting-view-context");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const CTX = {
   scope: SCOPE, devices: [PUR, SENIOR], inventoryReason: null, remembered: null as unknown, rememberedUnavailable: null as unknown,
   persistence: { kind: "database", persisted: true }, catalogue: MACHINE_CATALOGUE, canManageMachines: false, priorSetup: [], recordedSetup: [],
@@ -51,11 +46,9 @@ const BLOCK = {
   probe_lot_confirmed: false, block_notes: null, machine_profile_id: null as string | null, studio_machine_id: null as string | null, machine_mode_key: null as string | null,
   updated_at: "2026-11-06T10:00:00.000Z", deleted_at: null,
 };
-
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; ctxBox.ctx = { ...CTX }; vi.clearAllMocks(); });
-
 async function mount(block: Record<string, unknown> | null, offer?: { deviceId: string } | null) {
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -92,9 +85,7 @@ const pressGivesNative = async () => {
 };
 const clickMultiplex = async () => { await ensureThermolysis(host!); await act(async () => { multiplexPill()!.click(); }); };
 const clickPill = (label: string) => act(async () => { pills().find((b) => pillName(b) === label)!.click(); });
-
 ctxBox.ctx = { ...CTX };
-
 describe("MultiPlex in the ONE Mode control (new area)", () => {
   it("no machine chosen and MultiPlex NOT offered to the studio: the form is today's (three pills, legacy fields), no MultiPlex and no second selector", async () => {
     ctxBox.ctx = { ...CTX, multiplexRoute: null };
@@ -105,7 +96,6 @@ describe("MultiPlex in the ONE Mode control (new area)", () => {
     expect(await pressGivesNative(), "route not offered: MultiPlex is only the legacy label, no native load").toBe(false);
     expect(host!.querySelector('[data-testid="xcell-mode-select"]')).toBeNull();
   });
-
   it("no machine chosen, MultiPlex offered: there is NO fourth pill; MultiPlex is under Thermolysis's Modality choice from the first visit, with the panel still closed and the option reading plain MultiPlex", async () => {
     await mount(null, { deviceId: "unspecified:xcell-pur" });
     expect(host!.querySelector('[data-testid="machine-first-open"]')).toBeTruthy();
@@ -118,7 +108,6 @@ describe("MultiPlex in the ONE Mode control (new area)", () => {
     expect(legacyFieldsShown()).toBe(true);
     expect(actions.loadMachineSetupContext).not.toHaveBeenCalled();
   });
-
   it("the option reads the same plain MultiPlex either way; only what a press DOES tells native from legacy", async () => {
     await mount(null, { deviceId: "unspecified:xcell-pur" });
     await ensureThermolysis(host!);
@@ -133,7 +122,6 @@ describe("MultiPlex in the ONE Mode control (new area)", () => {
     expect(await pressGivesNative()).toBe(false);
     expect(legacyFieldsShown()).toBe(true);
   });
-
   it("the xCell choice offers MultiPlex under Thermolysis only; Blend and Galvanic have none and the form is exactly today's", async () => {
     await mount(null);
     await openPanel();
@@ -150,7 +138,6 @@ describe("MultiPlex in the ONE Mode control (new area)", () => {
     expect(legacyFieldsShown()).toBe(true);
     expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
   });
-
   it("choosing MultiPlex binds the routed unit (the selector still reads xCell) and swaps the legacy fields for the structured ones", async () => {
     await mount(null);
     await openPanel();
@@ -169,7 +156,6 @@ describe("MultiPlex in the ONE Mode control (new area)", () => {
     expect(host!.querySelector('[data-testid="machine-chosen"]')?.textContent).toContain("Dectro xCell");
     expect(host!.querySelector('[data-testid="machine-chosen"]')?.textContent).not.toMatch(/xCell Pur/i);
   });
-
   it("choosing another pill afterwards returns to today's form, with MultiPlex off", async () => {
     await mount(null);
     await openPanel();
@@ -179,7 +165,6 @@ describe("MultiPlex in the ONE Mode control (new area)", () => {
     expect(legacyFieldsShown()).toBe(true);
     expect(multiplexOn()).toBe(false);
   });
-
   it(`Thermolysis typed, then MultiPlex, then Blend: BLEND is the mode, never the parked Thermolysis; Thermolysis keeps what was typed under it`, async () => {
       await mount(null);
       await openPanel();
@@ -199,7 +184,6 @@ describe("MultiPlex in the ONE Mode control (new area)", () => {
       expect(selected()).toEqual(["Thermolysis"]);
       expect(intensity().value, "Thermolysis keeps what was typed under it").toBe("42");
   });
-
   it("the same round trip with the studio's rollout ON (New view available): Thermolysis 42, MultiPlex, Blend, back to Thermolysis shows 42 and Blend is the selected mode", async () => {
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -227,7 +211,6 @@ describe("MultiPlex in the ONE Mode control (new area)", () => {
     expect(selected()).toEqual(["Thermolysis"]);
     expect(intensity().value).toBe("42");
   });
-
   it("parked 42, MultiPlex, machine cleared, 40 typed in the legacy fields, xCell chosen again: 40 stays (the parked 42 is never restored over it)", async () => {
     await mount(null);
     await openPanel();
@@ -250,7 +233,6 @@ describe("MultiPlex in the ONE Mode control (new area)", () => {
     await leaveMultiplex();
     expect(intensity().value, "and a MultiPlex round trip afterwards still returns what is typed now").toBe("40");
   });
-
   it("no route (contract not published, no unit): the xCell choice offers no MultiPlex", async () => {
     ctxBox.ctx = { ...CTX, multiplexRoute: null };
     await mount(null);
@@ -259,7 +241,6 @@ describe("MultiPlex in the ONE Mode control (new area)", () => {
     expect(pillLabels()).toEqual(["Thermolysis", "Blend", "Galvanic"]);
   });
 });
-
 describe("Junior and Senior are exactly what they were", () => {
   it("a Senior unit shows its structured form and neither the Mode group nor a MultiPlex pill; the route never touches it", async () => {
     await mount(null);
@@ -276,7 +257,6 @@ describe("Junior and Senior are exactly what they were", () => {
     expect(pillLabels()).toEqual([]);
   });
 });
-
 describe("the readings placement is for MultiPlex only", () => {
   const inReadings = () => host!.querySelector('section[aria-label="Treatment readings"] [data-testid="machine-setting-draft"]');
   const inPanel = () => host!.querySelector('[data-testid="machine-first-panel"] [data-testid="machine-setting-draft"]');
@@ -314,7 +294,6 @@ describe("the readings placement is for MultiPlex only", () => {
     expect(host!.querySelectorAll('[data-testid="machine-setting-draft"]')).toHaveLength(1);
   });
 });
-
 describe("saved areas", () => {
   it("an area already holding xCell values never offers MultiPlex (today's refusal stands)", async () => {
     await mount({ ...BLOCK, mode: "thermo", machine_profile_id: "dectro-apilus:xcell" });
@@ -323,7 +302,6 @@ describe("saved areas", () => {
     expect(pillLabels()).toEqual(["Thermolysis", "Blend", "Galvanic"]);
     expect(legacyFieldsShown()).toBe(true);
   });
-
   it("P2: after the machine of a saved MultiPlex area is changed and written, MultiPlex is no longer treated as saved", async () => {
     actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: true, identity: { profileId: "dectro-apilus:senior-3g", deviceId: "unit-senior", modeKey: "standard" } } as never);
     await mount({ ...BLOCK, studio_machine_id: "unit-pur", machine_mode_key: "multiplex" });
@@ -344,7 +322,6 @@ describe("saved areas", () => {
     expect(legacyFieldsShown()).toBe(false);
   });
 });
-
 describe("MultiPlex under Thermolysis: reopening what was saved", () => {
   it("a LEGACY entry that stored only the label 'Multiplex' reopens as a legacy label entry: Thermolysis, the Modality choice reading MultiPlex, legacy fields editable, no native load", async () => {
     await mount({ ...BLOCK, mode: "thermo", apilus_modality: "Multiplex", machine_frequency: "27.12 MHz", energy_level: 12 }, { deviceId: "unit-pur" });
@@ -357,7 +334,6 @@ describe("MultiPlex under Thermolysis: reopening what was saved", () => {
     expect(host!.querySelector('[data-testid="machine-setting-draft"]')).toBeNull();
     expect(actions.loadMachineSetupContext).not.toHaveBeenCalled();
   });
-
   it("the same label with NO route offered is the plain label it has always been", async () => {
     ctxBox.ctx = { ...CTX, multiplexRoute: null };
     await mount(null);
@@ -370,7 +346,6 @@ describe("MultiPlex under Thermolysis: reopening what was saved", () => {
     expect(legacyFieldsShown(), "still the legacy form, nothing native started").toBe(true);
     expect(host!.querySelector('[data-testid="machine-setting-draft"]')).toBeNull();
   });
-
   it("a saved NATIVE area (stored unit + mode key, no modality label at all) reopens as Thermolysis -> MultiPlex, frozen, with no standalone pill", async () => {
     await mount({ ...BLOCK, studio_machine_id: "unit-pur", machine_mode_key: "multiplex" });
     await act(async () => { await Promise.resolve(); });
@@ -381,7 +356,6 @@ describe("MultiPlex under Thermolysis: reopening what was saved", () => {
     expect(modalitySelect(host!)!.disabled).toBe(true);
     expect(pills().every((b) => b.disabled)).toBe(true);
   });
-
   it("a native area is recognised by identity, not by label: the label 'Multiplex' beside a Senior unit stays a legacy-style entry, and a native unit with no label is native", async () => {
     await mount({ ...BLOCK, mode: "thermo", apilus_modality: "Multiplex", studio_machine_id: "unit-senior", machine_mode_key: "standard" });
     await act(async () => { await Promise.resolve(); });
@@ -391,7 +365,6 @@ describe("MultiPlex under Thermolysis: reopening what was saved", () => {
     await act(async () => { await Promise.resolve(); });
     expect(multiplexOn()).toBe(true);
   });
-
   it("choosing another modality leaves MultiPlex on Thermolysis: the parked readings return, the chosen modality is set, the pill never moves", async () => {
     await mount(null);
     await openPanel();
@@ -411,14 +384,12 @@ describe("MultiPlex under Thermolysis: reopening what was saved", () => {
     expect(pills().filter((b) => b.className.includes("bg-neutral-900")).map(pillName)).toEqual(["Thermolysis"]);
   });
 });
-
 describe("MultiPlex in a studio with no registered machine", () => {
   const PLACEHOLDER: StudioDevice = {
     deviceId: "unspecified:xcell-pur", studioId: "studio-synthetic", profileId: "dectro-apilus:xcell-pur", profileVersion: 1,
     displayName: "Machine not specified", installedOptions: [], retiredAt: null, isUnspecified: true,
   };
   const ZERO = () => ({ ...CTX, devices: [PLACEHOLDER], legacyMachine: null, multiplexRoute: { deviceId: PLACEHOLDER.deviceId, modeKey: "multiplex", unspecified: true } });
-
   it("a click on the pill BEFORE the panel was ever opened opens it and applies that click: MultiPlex is selected, the eight inputs sit once under Treatment readings", async () => {
     ctxBox.ctx = ZERO();
     await mount(null, { deviceId: PLACEHOLDER.deviceId });
@@ -432,7 +403,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(host!.querySelectorAll('[data-testid="machine-setting-draft"]')).toHaveLength(1);
     expect(legacyFieldsShown()).toBe(false);
   });
-
   it("no machine is named as chosen but the placeholder's own wording; no legacy choice is shown; the picker never lists it; nothing is remembered", async () => {
     ctxBox.ctx = ZERO();
     await mount(null, { deviceId: PLACEHOLDER.deviceId });
@@ -446,7 +416,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
     expect(actions.clearMachineSelectionAction).not.toHaveBeenCalled();
   });
-
   it("leaving MultiPlex by choosing a legacy mode returns today's form and the placeholder is not chosen", async () => {
     ctxBox.ctx = ZERO();
     await mount(null, { deviceId: PLACEHOLDER.deviceId });
@@ -456,10 +425,8 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(legacyFieldsShown()).toBe(true);
     expect(host!.querySelector('[data-testid="machine-chosen"]')).toBeNull();
   });
-
   const saveButton = () => host!.querySelector<HTMLButtonElement>('[data-testid="save-treatment-area"]')!;
   const createAction = async () => (await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions")).createTreatmentAreaWithEntryAction as unknown as ReturnType<typeof vi.fn>;
-
   it("Save is HELD while the MultiPlex load is in flight: the button is disabled and says so, and no save request is sent; after release the area saves as MultiPlex, never legacy", async () => {
     const create = await createAction();
     create.mockClear();
@@ -472,7 +439,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(saveButton().textContent).toContain("Loading MultiPlex");
     await act(async () => { saveButton().click(); saveButton().form?.requestSubmit?.(); });
     expect(create, "no save request while the load is held").not.toHaveBeenCalled();
-
     await act(async () => { release(ZERO()); });
     expect(multiplexPill()!.getAttribute("aria-pressed")).toBe("true");
     expect(saveButton().disabled).toBe(false);
@@ -483,7 +449,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(sent).toContain("multiplex");
     expect(sent).not.toMatch(/"mode":"(thermo|blend|galv)"/);
   });
-
   it("a FAILED MultiPlex load never saves a legacy area: Save refuses with a plain message and the draft stays; picking a legacy mode clears it", async () => {
     const create = await createAction();
     create.mockClear();
@@ -496,12 +461,10 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(create, "no save request after a failed load").not.toHaveBeenCalled();
     expect(host!.textContent).toContain("MultiPlex could not be loaded");
     expect(host!.textContent).toContain("Machine frequency");
-
     await clickPill("Blend");
     await act(async () => { saveButton().click(); });
     expect(host!.textContent).not.toContain("MultiPlex could not be loaded");
   });
-
   it("a failed load is retried by a NEW click, not by the failure itself", async () => {
     actions.loadMachineSetupContext.mockClear();
     actions.loadMachineSetupContext.mockImplementationOnce((() => Promise.reject(new Error("network"))) as never);
@@ -514,7 +477,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(multiplexPill()!.getAttribute("aria-pressed")).toBe("true");
     expect(saveButton().disabled).toBe(false);
   });
-
   it("a load that REJECTS after a legacy mode was chosen does not strand Save: no refusal message, and the legacy area saves", async () => {
     const create = await createAction();
     create.mockClear();
@@ -533,7 +495,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(create, "the legacy area saves").toHaveBeenCalledTimes(1);
     expect(host!.textContent).not.toContain("MultiPlex could not be loaded");
   });
-
   it("a load that SUCCEEDS after a legacy mode was chosen does not select MultiPlex over it", async () => {
     let release: (v: unknown) => void = () => undefined;
     actions.loadMachineSetupContext.mockImplementationOnce(() => new Promise((r) => { release = r; }) as never);
@@ -545,13 +506,11 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(legacyFieldsShown()).toBe(true);
     expect(saveButton().disabled).toBe(false);
   });
-
   const chooseModality = (value: string) => act(async () => {
     const sel = modalitySelect(host!)!;
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(sel, value);
     sel.dispatchEvent(new Event("change", { bubbles: true }));
   });
-
   it("a load that SUCCEEDS after ANOTHER MODALITY was chosen does not apply MultiPlex over it, and the modality stays", async () => {
     let release: (v: unknown) => void = () => undefined;
     actions.loadMachineSetupContext.mockImplementationOnce(() => new Promise((r) => { release = r; }) as never);
@@ -566,7 +525,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(legacyFieldsShown()).toBe(true);
     expect(saveButton().disabled).toBe(false);
   });
-
   it("after a FAILED load, choosing another modality clears the refusal and Save is open", async () => {
     const create = await createAction();
     create.mockClear();
@@ -582,7 +540,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(create, "the legacy area saves").toHaveBeenCalledTimes(1);
     expect(modalitySelect(host!)!.value).toBe("Meloflash");
   });
-
   it("MultiPlex clicked again while the first load is pending still loads once and then selects MultiPlex", async () => {
     actions.loadMachineSetupContext.mockClear();
     let release: (v: unknown) => void = () => undefined;
@@ -596,7 +553,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(multiplexPill()!.getAttribute("aria-pressed")).toBe("true");
     expect(saveButton().disabled).toBe(false);
   });
-
   it("MultiPlex clicked while a 'Choose machine' load is running: when that load finishes the hold lifts, MultiPlex is applied and the area saves as MultiPlex", async () => {
     const create = await createAction();
     create.mockClear();
@@ -615,7 +571,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(create).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(create.mock.calls[0])).toContain("multiplex");
   });
-
   it("a load that resolves with NO MultiPlex route is a failed load: Save refuses with the plain message and sends nothing; choosing another mode clears it", async () => {
     const create = await createAction();
     create.mockClear();
@@ -631,7 +586,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     await act(async () => { saveButton().click(); });
     expect(create, "another mode is a deliberate choice and saves").toHaveBeenCalledTimes(1);
   });
-
   it("a ROUTE-LESS load keeps the MultiPlex pill: Save refuses, the pill is still there, and clicking it reloads and applies once the database recovers", async () => {
     const create = await createAction();
     create.mockClear();
@@ -653,7 +607,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(create).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(create.mock.calls[0])).toContain("multiplex");
   });
-
   it("a FAILED (rejected) load stays retryable the same way: the pill is there and the next click loads again", async () => {
     actions.loadMachineSetupContext.mockClear();
     actions.loadMachineSetupContext.mockImplementationOnce((() => Promise.reject(new Error("network"))) as never);
@@ -664,7 +617,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(actions.loadMachineSetupContext).toHaveBeenCalledTimes(2);
     expect(multiplexPill()!.getAttribute("aria-pressed")).toBe("true");
   });
-
   it("MultiPlex, a legacy mode, then MultiPlex again REUSES the loaded context: one load in total, and the second choice is applied", async () => {
     actions.loadMachineSetupContext.mockClear();
     await mount(null, { deviceId: PLACEHOLDER.deviceId });
@@ -679,7 +631,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(multiplexPill()!.getAttribute("aria-pressed")).toBe("true");
     expect(saveButton().disabled).toBe(false);
   });
-
   it("a SAVED MultiPlex area is never held by the panel's own load: Save stays enabled while it is still loading", async () => {
     let release: (v: unknown) => void = () => undefined;
     actions.loadMachineSetupContext.mockImplementationOnce(() => new Promise((r) => { release = r; }) as never);

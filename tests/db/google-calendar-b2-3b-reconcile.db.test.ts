@@ -10,17 +10,14 @@ import {
   type ReconcileLock,
   type ReconcileStore,
 } from "@/lib/google-calendar/sync/reconcile";
-
 const OWNED = "https://www.googleapis.com/auth/calendar.events.owned";
 const HEALTHY_SCOPES = [OWNED, "openid", "https://www.googleapis.com/auth/userinfo.profile"];
-
 let clock = 0;
 function slot(): { start: string; end: string } {
   clock += 1;
   const s = new Date(Date.now() + clock * 3_600_000);
   return { start: s.toISOString(), end: new Date(s.getTime() + 30 * 60_000).toISOString() };
 }
-
 async function seedConn(
   studio: SeededStudio,
   opts: { status?: string; owner?: boolean; writeCalendar?: string | null; scopes?: string[]; secret?: boolean; flag?: boolean } = {},
@@ -45,7 +42,6 @@ async function seedConn(
   }
   return id;
 }
-
 async function insertAppt(
   studio: SeededStudio,
   opts: { id?: string; status?: string; starts_at?: string; ends_at?: string; cancellation_kind?: string | null } = {},
@@ -61,7 +57,6 @@ async function insertAppt(
   );
   return aid;
 }
-
 async function outbox(apptId: string) {
   return (await adminQuery(`select * from public.calendar_sync_outbox where hone_entity_id=$1 order by created_at`, [apptId])).rows;
 }
@@ -77,7 +72,6 @@ async function setWorker(on: boolean) {
 async function claim(n = 25) {
   return adminQuery(`select * from public.claim_calendar_sync_op($1)`, [n]);
 }
-
 function pgStore(studioFilter?: string): ReconcileStore {
   return {
     async listEligibleStudioIds() {
@@ -210,7 +204,6 @@ function pgStore(studioFilter?: string): ReconcileStore {
     },
   };
 }
-
 function pgStoreForStudios(ids: string[]): ReconcileStore {
   const base = pgStore();
   return {
@@ -221,7 +214,6 @@ function pgStoreForStudios(ids: string[]): ReconcileStore {
     },
   };
 }
-
 function memContinuation(): ReconcileContinuationStore {
   const map = new Map<string, ReconcileContinuation>();
   return {
@@ -238,7 +230,6 @@ function memContinuation(): ReconcileContinuationStore {
     },
   };
 }
-
 function memCoordinator(): ReconcileCoordinator {
   let held = false;
   let token: string | null = null;
@@ -270,7 +261,6 @@ function memCoordinator(): ReconcileCoordinator {
     },
   };
 }
-
 const lockAlways: ReconcileLock = { acquire: async () => ({ ok: true, token: "t" }), release: async () => {}, renew: async () => true };
 function lockSingleSlot(): ReconcileLock {
   const held = new Map<string, string>();
@@ -290,7 +280,6 @@ function lockSingleSlot(): ReconcileLock {
 const NOW_AHEAD = () => Date.now() + 1000;
 const run = (studioId: string, over: Partial<Parameters<typeof runReconciliation>[0]> = {}) =>
   runReconciliation({ store: pgStore(studioId), lock: lockAlways, coordinator: memCoordinator(), continuation: memContinuation(), now: NOW_AHEAD, ...over });
-
 beforeEach(async () => {
   await adminQuery("delete from public.calendar_sync_outbox");
   await adminQuery("delete from public.calendar_event_links");
@@ -304,7 +293,6 @@ beforeEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 describe("sweep recovery — intent-off window", () => {
   it("outbound-off mutation -> restore flag -> sweep creates exactly one; repeat is a no-op", async () => {
     const a = await seedStudio("bo1");
@@ -312,7 +300,6 @@ describe("sweep recovery — intent-off window", () => {
     const appt = await insertAppt(a);
     expect(await outbox(appt)).toHaveLength(0);
     expect(await links(appt)).toHaveLength(0);
-
     await setFlag(a.studioId, true);
     const r1 = await run(a.studioId);
     expect(r1.enqueued).toBe(1);
@@ -320,34 +307,28 @@ describe("sweep recovery — intent-off window", () => {
     const o = await outbox(appt);
     expect(o.map((x) => x.op_type)).toEqual(["event.create"]);
     expect(await links(appt)).toHaveLength(1);
-
     const r2 = await run(a.studioId);
     expect(r2.enqueued).toBe(0);
     expect((await outbox(appt)).map((x) => x.op_type)).toEqual(["event.create"]);
   });
-
   it("no-owner then owner-restored -> sweep converges", async () => {
     const a = await seedStudio("bo2");
     const conn = await seedConn(a, { owner: false });
     const appt = await insertAppt(a);
     expect(await outbox(appt)).toHaveLength(0);
-
     await adminQuery(`update public.calendar_connections set is_studio_calendar_owner=true where id=$1`, [conn]);
     await run(a.studioId);
     expect((await outbox(appt)).map((x) => x.op_type)).toEqual(["event.create"]);
   });
-
   it("no write-target then target-selected -> sweep converges", async () => {
     const a = await seedStudio("bo3");
     const conn = await seedConn(a, { writeCalendar: null });
     const appt = await insertAppt(a);
     expect(await outbox(appt)).toHaveLength(0);
-
     await adminQuery(`update public.calendar_connections set write_calendar_id='primary' where id=$1`, [conn]);
     await run(a.studioId);
     expect((await outbox(appt)).map((x) => x.op_type)).toEqual(["event.create"]);
   });
-
   it("swallowed enqueue failure leaves the same gap -> sweep converges", async () => {
     const a = await seedStudio("bo4");
     await seedConn(a);
@@ -367,12 +348,10 @@ describe("sweep recovery — intent-off window", () => {
     expect(
       (await adminQuery(`select id from public.ops_alerts where event='calendar_enqueue_skipped' and appointment_id=$1`, [appt])).rowCount,
     ).toBe(1);
-
     await run(a.studioId);
     expect((await outbox(appt)).map((x) => x.op_type)).toEqual(["event.create"]);
     expect(await links(appt)).toHaveLength(1);
   });
-
   it("multiple mutations during the gap collapse to ONE create at the current state", async () => {
     const a = await seedStudio("bo5");
     await seedConn(a, { flag: false });
@@ -382,13 +361,11 @@ describe("sweep recovery — intent-off window", () => {
     const t3 = slot();
     await adminQuery(`update public.appointments set starts_at=$2, ends_at=$3 where id=$1`, [appt, t3.start, t3.end]);
     expect(await outbox(appt)).toHaveLength(0);
-
     await setFlag(a.studioId, true);
     await run(a.studioId);
     expect((await outbox(appt)).map((x) => x.op_type)).toEqual(["event.create"]);
   });
 });
-
 describe("sweep recovery — link-behind (Class 3)", () => {
   it("a link trailing the appointment with no current job -> one update; repeat is a no-op", async () => {
     const a = await seedStudio("lb1");
@@ -397,19 +374,16 @@ describe("sweep recovery — link-behind (Class 3)", () => {
     await adminQuery(`update public.calendar_event_links set google_event_id='ev', last_hone_version=1 where hone_entity_id=$1`, [appt]);
     await adminQuery(`update public.appointments set sync_version=4 where id=$1`, [appt]);
     await adminQuery(`delete from public.calendar_sync_outbox where hone_entity_id=$1`, [appt]);
-
     const r = await run(a.studioId);
     expect(r.byClass.link_version_behind).toBe(1);
     const o = await outbox(appt);
     expect(o.map((x) => x.op_type)).toEqual(["event.update"]);
     expect(o[0].idempotency_key).toBe(`appointment:${appt}:event.update:5`);
-
     await run(a.studioId);
     expect((await outbox(appt)).map((x) => x.op_type)).toEqual(["event.update"]);
     expect(Number((await adminQuery(`select sync_version from public.appointments where id=$1`, [appt])).rows[0].sync_version)).toBe(5);
   });
 });
-
 describe("sweep recovery — orphan / surplus delete (Classes 2 & 4)", () => {
   it("orphaned link (appointment gone) + real event -> one delete; repeat is delete_in_flight", async () => {
     const a = await seedStudio("or1");
@@ -425,11 +399,9 @@ describe("sweep recovery — orphan / surplus delete (Classes 2 & 4)", () => {
     const dels = (await adminQuery(`select * from public.calendar_sync_outbox where op_type='event.delete' and connection_id=$1`, [conn])).rows;
     expect(dels).toHaveLength(1);
     expect(dels[0].hone_entity_id).toBeNull();
-
     const r2 = await run(a.studioId);
     expect(r2.enqueued).toBe(0);
   });
-
   it("orphaned PLACEHOLDER link (no google_event_id) -> inert (no delete enqueued)", async () => {
     const a = await seedStudio("or2");
     const conn = await seedConn(a);
@@ -442,7 +414,6 @@ describe("sweep recovery — orphan / surplus delete (Classes 2 & 4)", () => {
     expect(r.enqueued).toBe(0);
     expect((await adminQuery(`select count(*)::int n from public.calendar_sync_outbox where connection_id=$1`, [conn])).rows[0].n).toBe(0);
   });
-
   it("withdrawn cancellation during the gap (Class 4) -> one delete; rescheduled + completed are left alone", async () => {
     const a = await seedStudio("or3");
     await seedConn(a);
@@ -458,7 +429,6 @@ describe("sweep recovery — orphan / surplus delete (Classes 2 & 4)", () => {
     await adminQuery(`update public.calendar_event_links set google_event_id='ev3' where hone_entity_id=$1`, [done]);
     await adminQuery(`update public.appointments set status='completed' where id=$1`, [done]);
     await adminQuery(`delete from public.calendar_sync_outbox where hone_entity_id in ($1,$2)`, [resched, done]);
-
     await setFlag(a.studioId, true);
     const r = await run(a.studioId);
     expect(r.byClass.surplus_event_delete).toBe(1);
@@ -467,7 +437,6 @@ describe("sweep recovery — orphan / surplus delete (Classes 2 & 4)", () => {
     expect(await outbox(done)).toHaveLength(0);
   });
 });
-
 describe("stable UUID pagination + snapshot boundary", () => {
   it("paginates every candidate exactly once across pages ordered by immutable id", async () => {
     const a = await seedStudio("pg1");
@@ -480,7 +449,6 @@ describe("stable UUID pagination + snapshot boundary", () => {
       expect((await outbox(appt)).map((x) => x.op_type)).toEqual(["event.create"]);
     }
   });
-
   it("rescheduling an already-processed appointment does not cause a second create (id cursor, not starts_at)", async () => {
     const a = await seedStudio("pg2");
     await seedConn(a, { flag: false });
@@ -499,7 +467,6 @@ describe("stable UUID pagination + snapshot boundary", () => {
     expect((await outbox(a2)).map((x) => x.op_type)).toEqual(["event.create"]);
   });
 });
-
 describe("no duplicate under repeat / concurrency", () => {
   it("concurrent sweeps under a single-slot per-studio lock -> exactly one create", async () => {
     const a = await seedStudio("cc1");
@@ -515,7 +482,6 @@ describe("no duplicate under repeat / concurrency", () => {
     expect((await outbox(appt)).filter((x) => x.op_type === "event.create")).toHaveLength(1);
   });
 });
-
 describe("existing health behaviour is NOT a sweep case", () => {
   it("an unhealthy-connection mutation makes PARKED pending work; the sweep never duplicates it; health restore makes it claimable", async () => {
     const a = await seedStudio("hp1");
@@ -525,19 +491,16 @@ describe("existing health behaviour is NOT a sweep case", () => {
     expect(before.map((x) => x.op_type)).toEqual(["event.create"]);
     expect(before[0].status).toBe("pending");
     expect(Number(before[0].attempts)).toBe(0);
-
     const r = await run(a.studioId);
     expect(r.enqueued).toBe(0);
     const after = await outbox(appt);
     expect(after).toHaveLength(1);
     expect(Number(after[0].attempts)).toBe(0);
-
     await adminQuery(`update public.calendar_connections set connection_status='connected' where id=$1`, [conn]);
     await setWorker(true);
     expect((await claim(25)).rows.map((x) => x.id)).toContain(before[0].id);
   });
 });
-
 describe("tenant isolation + dormancy", () => {
   it("the sweep only actuates within intent-eligible studios; an intent-off studio is untouched", async () => {
     const on = await seedStudio("ti_on");
@@ -546,20 +509,16 @@ describe("tenant isolation + dormancy", () => {
     const off = await seedStudio("ti_off");
     await seedConn(off, { flag: false });
     const apptOff = await insertAppt(off);
-
     await setFlag(on.studioId, true);
-
     const eligible = await pgStore().listEligibleStudioIds();
     expect(eligible).toContain(on.studioId);
     expect(eligible).not.toContain(off.studioId);
-
     await reconcileStudio(on.studioId, { store: pgStore(), lock: lockAlways, coordinator: memCoordinator(), continuation: memContinuation() }, new Date(NOW_AHEAD()).toISOString());
     expect((await outbox(apptOn)).map((x) => x.op_type)).toEqual(["event.create"]);
     expect(await outbox(apptOff)).toHaveLength(0);
     expect(Number((await adminQuery(`select sync_version from public.appointments where id=$1`, [apptOff])).rows[0].sync_version)).toBe(1);
   });
 });
-
 describe("privacy — operational metadata only", () => {
   it("sweep-produced outbox rows carry no client identity", async () => {
     const a = await seedStudio("pv1");
@@ -574,7 +533,6 @@ describe("privacy — operational metadata only", () => {
     expect(rows[0].payload).toMatchObject({ schema_version: 1 });
   });
 });
-
 describe("reconcileStudio result", () => {
   it("reports the immutable cursor + aggregate counts", async () => {
     const a = await seedStudio("rs1");
@@ -587,7 +545,6 @@ describe("reconcileStudio result", () => {
     expect(res.appointmentCursor).toBe(appt);
   });
 });
-
 describe("§2 stale open jobs (op + version model)", () => {
   it("a stale pending create + a newer appointment version -> one newer op; repeat no-op", async () => {
     const a = await seedStudio("stale1");
@@ -596,14 +553,12 @@ describe("§2 stale open jobs (op + version model)", () => {
     await adminQuery(`update public.appointments set sync_version=3 where id=$1`, [appt]);
     await adminQuery(`delete from public.calendar_sync_outbox where hone_entity_id=$1 and op_type='event.update'`, [appt]);
     expect((await outbox(appt)).map((x) => x.op_type)).toEqual(["event.create"]);
-
     const r1 = await run(a.studioId);
     expect(r1.enqueued).toBe(1);
     expect((await outbox(appt)).some((x) => x.op_type === "event.update")).toBe(true);
     const r2 = await run(a.studioId);
     expect(r2.enqueued).toBe(0);
   });
-
   it("a stale pending create + a now-withdrawn-cancelled appointment -> sweep adds no remote op", async () => {
     const a = await seedStudio("stale2");
     await seedConn(a);
@@ -616,7 +571,6 @@ describe("§2 stale open jobs (op + version model)", () => {
     expect((await outbox(appt)).length).toBe(before);
   });
 });
-
 describe("§3 placeholder-link semantics", () => {
   it("confirmed placeholder + no job -> re-drive", async () => {
     const a = await seedStudio("phc1");
@@ -626,7 +580,6 @@ describe("§3 placeholder-link semantics", () => {
     const r = await run(a.studioId);
     expect(r.enqueued).toBe(1);
   });
-
   it("confirmed placeholder + DEAD create -> manual review (no bump)", async () => {
     const a = await seedStudio("phc2");
     await seedConn(a);
@@ -636,7 +589,6 @@ describe("§3 placeholder-link semantics", () => {
     expect(r.enqueued).toBe(0);
     expect((await outbox(appt)).filter((x) => x.status !== "dead")).toHaveLength(0);
   });
-
   it("cancelled placeholder link -> inert (no remote delete without provider coords)", async () => {
     const a = await seedStudio("phc3");
     await seedConn(a);
@@ -650,7 +602,6 @@ describe("§3 placeholder-link semantics", () => {
     expect(await outbox(appt)).toHaveLength(0);
   });
 });
-
 describe("§4 resumable continuation across invocations", () => {
   it("a data set larger than one invocation's ceiling is covered exactly once", async () => {
     const a = await seedStudio("resume1");
@@ -672,7 +623,6 @@ describe("§4 resumable continuation across invocations", () => {
     }
   });
 });
-
 describe("§5 route deadline", () => {
   it("a passed deadline truncates + persists a continuation + actuates nothing", async () => {
     const a = await seedStudio("deadline1");
@@ -692,14 +642,12 @@ describe("§5 route deadline", () => {
     expect(c.ok && c.value).toBeTruthy();
   });
 });
-
 describe("§6 pre-actuation revalidation against the real DB", () => {
   it("a concurrent cancellation between classification and actuation cancels the create", async () => {
     const a = await seedStudio("reval1");
     await seedConn(a, { flag: false });
     const appt = await insertAppt(a);
     await setFlag(a.studioId, true);
-
     const base = pgStore(a.studioId);
     let fired = false;
     const wrapped: ReconcileStore = {
@@ -717,7 +665,6 @@ describe("§6 pre-actuation revalidation against the real DB", () => {
     expect((await adminQuery(`select status from public.appointments where id=$1`, [appt])).rows[0].status).toBe("cancelled");
   });
 });
-
 describe("§6 post-bump intent verification + pre-mutation recheck (real DB)", () => {
   it("a swallowed trigger enqueue after a bump -> intentVerifyFailed, not enqueued, degraded", async () => {
     const a = await seedStudio("verify1");
@@ -741,7 +688,6 @@ describe("§6 post-bump intent verification + pre-mutation recheck (real DB)", (
     const r2 = await run(a.studioId);
     expect(r2.enqueued).toBe(1);
   });
-
   it("intent turned off before the mutation -> intent_lost, no bump, degraded", async () => {
     const a = await seedStudio("verify2");
     await seedConn(a, { flag: false });
@@ -769,7 +715,6 @@ describe("§6 post-bump intent verification + pre-mutation recheck (real DB)", (
     expect(await outbox(appt)).toHaveLength(0);
   });
 });
-
 describe("§2 cross-studio anti-starvation (global cursor)", () => {
   it("processes each eligible studio over successive invocations without restarting at the first", async () => {
     const studios: SeededStudio[] = [];
@@ -802,7 +747,6 @@ describe("§2 cross-studio anti-starvation (global cursor)", () => {
     }
   });
 });
-
 describe("§8 dead-row inventory", () => {
   it("pageStudiosWithDeadOutbox reads the queue-health view (dead>0)", async () => {
     const a = await seedStudio("dead1");

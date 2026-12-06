@@ -3,7 +3,6 @@ import {
   SESSION_BLOCK_SIDE_OPTIONS,
   sessionBlockSideLabel,
 } from "@/lib/sessions/side-labels";
-
 describe("SESSION_BLOCK_SIDE_OPTIONS pins the five canonical values", () => {
   it("carries exactly five options in canonical order", () => {
     expect(SESSION_BLOCK_SIDE_OPTIONS.map((o) => o.value)).toEqual([
@@ -14,7 +13,6 @@ describe("SESSION_BLOCK_SIDE_OPTIONS pins the five canonical values", () => {
       "n/a",
     ]);
   });
-
   it("bilateral renders as 'Both sides' (Chloe's ask)", () => {
     const bilateral = SESSION_BLOCK_SIDE_OPTIONS.find(
       (o) => o.value === "bilateral",
@@ -25,7 +23,6 @@ describe("SESSION_BLOCK_SIDE_OPTIONS pins the five canonical values", () => {
       expect(opt.label).not.toBe("Bilateral");
     }
   });
-
   it("the other four labels are unchanged", () => {
     const byValue = new Map(
       SESSION_BLOCK_SIDE_OPTIONS.map((o) => [o.value, o.label] as const),
@@ -36,30 +33,24 @@ describe("SESSION_BLOCK_SIDE_OPTIONS pins the five canonical values", () => {
     expect(byValue.get("n/a")).toBe("n/a");
   });
 });
-
 describe("sessionBlockSideLabel maps stored values to user-facing labels", () => {
   it("maps bilateral -> Both sides", () => {
     expect(sessionBlockSideLabel("bilateral")).toBe("Both sides");
   });
-
   it("returns the canonical Title-case label for the other values", () => {
     expect(sessionBlockSideLabel("center")).toBe("Center");
     expect(sessionBlockSideLabel("left")).toBe("Left");
     expect(sessionBlockSideLabel("right")).toBe("Right");
     expect(sessionBlockSideLabel("n/a")).toBe("n/a");
   });
-
   it("returns null for null / undefined", () => {
     expect(sessionBlockSideLabel(null)).toBeNull();
     expect(sessionBlockSideLabel(undefined)).toBeNull();
   });
 });
-
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const REPO_ROOT = path.resolve(__dirname, "../../..");
-
 describe("internal 'bilateral' value is unchanged", () => {
   it("server validation in block-actions.ts still accepts bilateral", () => {
     const text = readFileSync(
@@ -71,7 +62,6 @@ describe("internal 'bilateral' value is unchanged", () => {
     );
     expect(text).toMatch(/"bilateral"/);
   });
-
   it("lib/types/database.ts SessionBlockSide union still includes bilateral", () => {
     const text = readFileSync(
       path.join(REPO_ROOT, "lib/types/database.ts"),
@@ -79,7 +69,6 @@ describe("internal 'bilateral' value is unchanged", () => {
     );
     expect(text).toMatch(/\|\s*"bilateral"/);
   });
-
   it("migration 0039 CHECK constraint still pins bilateral", () => {
     const text = readFileSync(
       path.join(
@@ -91,7 +80,6 @@ describe("internal 'bilateral' value is unchanged", () => {
     expect(text).toMatch(/'bilateral'/);
   });
 });
-
 describe("charting surfaces consume the shared side-labels helper", () => {
   it("block-setup-form imports SESSION_BLOCK_SIDE_OPTIONS from the shared helper", () => {
     const text = readFileSync(
@@ -108,7 +96,6 @@ describe("charting surfaces consume the shared side-labels helper", () => {
       /\{\s*value:\s*"bilateral",\s*label:\s*"Bilateral"\s*\}/,
     );
   });
-
   it("session-blocks-view uses sessionBlockSideLabel for block.side rendering", () => {
     const text = readFileSync(
       path.join(

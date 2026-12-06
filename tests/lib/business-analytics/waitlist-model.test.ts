@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { buildWaitlistAnalytics, parseWaitlistParams, summarizeWaitingPool } from "@/lib/business-analytics/waitlist-model";
 import type { CommandCounts, OutcomeCounts } from "@/lib/waitlist/invitation-booking-summary";
-
 const now = new Date("2026-11-22T12:00:00Z");
 const command: CommandCounts = { invitationsTotal: 10, peopleInvited: 8, bookedLinkedLive: 3, bookedThenCancelled: 1, convertedUnlinked: 1 };
 const outcomes: OutcomeCounts = { total: 10, linkUsed: 5, declined: 1, expiredRecorded: 1, deadlinePassed: 1, released: 1, open: 1 };
 const build = (over: Partial<Parameters<typeof buildWaitlistAnalytics>[0]> = {}) => buildWaitlistAnalytics({ now, timezone: "UTC", periodStartIso: "2026-10-23T12:00:00Z", command, outcomes, pool: null, delivery: { accepted: 10, refused: 0, unknown: 0, unrecorded: 0 }, ...over });
-
 describe("waitlist analytics counts what can be proved", () => {
   it("counts linked bookings including later cancellation, with all issued invitations as denominator", () => {
     expect(build().conversion).toEqual({ booked: 4, invitations: 10, percent: 40 });
@@ -32,7 +30,6 @@ describe("waitlist analytics counts what can be proved", () => {
     { command: { ...command, peopleInvited: 11 } },
   ])("withholds the rate when counts cannot reconcile: %j", (over) => expect(build(over).conversion).toBeNull());
 });
-
 describe("the current waiting pool", () => {
   const form = (status: "waiting" | "claimed" | "invited", joinedAt: string) => ({ status, joinedAt, provenance: "form" });
   it("keeps claimed/invited distinct and includes them in current wait ages", () => {
@@ -71,7 +68,6 @@ describe("the current waiting pool", () => {
     expect(pool).toMatchObject({ total: 2, waiting: 1, claimed: 1, agedCount: 0, medianDays: null, longestDays: null });
   });
 });
-
 describe("capacity filters", () => {
   const services = [{ id: "own-consult", name: "Consultation" }];
   it("defaults to a loaded eligible service and 7 days", () => expect(parseWaitlistParams({}, services)).toEqual({ serviceId: "own-consult", days: 7, notices: [] }));

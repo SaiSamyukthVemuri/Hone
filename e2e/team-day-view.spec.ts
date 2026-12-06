@@ -16,12 +16,9 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
-
 test.describe.configure({ mode: "serial" });
-
 const TZ = "America/Los_Angeles";
 const GRID_START_HOUR = 6;
-
 type Practitioner = {
   key: "ana" | "bo" | "cy" | "di" | "ed";
   id: string;
@@ -31,16 +28,13 @@ type Practitioner = {
   close: string;
   email?: string;
 };
-
 let seed: E2eSeed;
 let day: string;
 let nextDay: string;
 let roster: Practitioner[];
 const booking = new Map<string, { id: string; clientName: string }>();
 let late: { id: string; clientName: string };
-
 const byKey = (key: Practitioner["key"]) => roster.find((p) => p.key === key)!;
-
 async function insertAppointment(practitionerId: string, clientId: string, serviceId: string, date: string, local: string) {
   const [row] = await sql<{ id: string }>(
     "insert into public.appointments " +
@@ -51,12 +45,10 @@ async function insertAppointment(practitionerId: string, clientId: string, servi
   );
   return row.id;
 }
-
 async function clientName(clientId: string): Promise<string> {
   const [row] = await sql<{ name: string }>("select name from public.clients where studio_id=$1 and id=$2", [seed.studioId, clientId]);
   return row.name;
 }
-
 function column(page: Page, practitionerId: string): Locator {
   return page.locator(`[data-testid="team-day-column"][data-practitioner-id="${practitionerId}"]`);
 }
@@ -75,7 +67,6 @@ const offset = (hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);
   return (h - GRID_START_HOUR) * 60 + m;
 };
-
 test.beforeAll(async () => {
   seed = await seedE2eStudio();
   await setStudioTimezone(seed.studioId, TZ);
@@ -88,7 +79,6 @@ test.beforeAll(async () => {
   );
   day = d.day;
   nextDay = d.next;
-
   const ownerId = await getOwnerPractitionerId(seed.studioId);
   const members = [];
   for (let i = 0; i < 4; i++) members.push(await seedE2eMember(seed));
@@ -124,7 +114,6 @@ test.beforeAll(async () => {
     [seed.studioId, ownerId, day, TZ],
   );
 });
-
 test("the rows the view must show: five simultaneous, one late across UTC midnight, scoped block and break", async () => {
   const rows = await sql<{ practitioner_id: string; local: string; utc_date: string }>(
     "select practitioner_id, to_char(starts_at at time zone $2, 'YYYY-MM-DD HH24:MI') as local, " +
@@ -143,10 +132,8 @@ test("the rows the view must show: five simultaneous, one late across UTC midnig
   );
   expect(scope).toEqual({ block: byKey("di").id, brk: byKey("ed").id });
 });
-
 test.describe("desktop", () => {
   test.use({ viewport: { width: 1280, height: 1000 } });
-
   test("five practitioner columns with coloured headers, correct attribution, own off-time, LA times", async ({ page }) => {
     await loginAsOwner(page, seed);
     await page.goto(`/calendar?view=day&day=${day}`);
@@ -154,7 +141,6 @@ test.describe("desktop", () => {
     await expect(page.getByTestId("calendar-view-day")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("team-day-column")).toHaveCount(5);
     await expect(page.getByTestId("team-day-not-working")).toHaveCount(0);
-
     const backgrounds = new Set<string>();
     for (const p of roster) {
       const h = header(page, p.id);
@@ -165,7 +151,6 @@ test.describe("desktop", () => {
     expect(backgrounds.size).toBe(5);
     await expect(header(page, byKey("bo").id)).toContainText("12:00 PM – 10:00 PM");
     await expect(header(page, byKey("cy").id)).toContainText("7:00 AM – 1:00 PM");
-
     const tops: number[] = [];
     for (const p of roster) {
       const own = booking.get(p.id)!;
@@ -180,14 +165,12 @@ test.describe("desktop", () => {
       await expect(card(col, own.clientName).locator("[data-practitioner-tag]")).toHaveCount(0);
     }
     expect(new Set(tops)).toEqual(new Set([offset("12:00")]));
-
     const bo = column(page, byKey("bo").id);
     const lateCard = card(bo, late.clientName);
     await expect(lateCard).toHaveCount(1);
     await expect(lateCard).toContainText("9:00");
     const boBox = (await bo.boundingBox())!;
     expect(Math.round((await lateCard.boundingBox())!.y - boBox.y)).toBe(offset("21:00"));
-
     for (const p of roster) {
       const before = offset(p.open);
       const after = offset(p.close);
@@ -201,15 +184,12 @@ test.describe("desktop", () => {
       if (p.key === "ed") await expect(column(page, p.id).getByTitle(/^Sterilization/)).toHaveAttribute("title", `Sterilization · Only ${p.name}`);
       await expect(column(page, p.id).getByTitle("Unavailable · All practitioners", { exact: true })).toHaveCount(1);
     }
-
     await page.screenshot({ path: test.info().outputPath("team-day-desktop.png"), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-
     await page.getByTestId("calendar-next").click();
     await expect(page.getByTestId("team-day-view")).toHaveAttribute("data-date", nextDay);
     await expect(page.getByRole("button").filter({ hasText: late.clientName })).toHaveCount(0);
   });
-
   test("a conflicting booking for the same practitioner is refused; the other columns hold the same time", async ({ page }) => {
     const ana = byKey("ana");
     const serviceId = await getE2eServiceId(seed.studioId);
@@ -224,13 +204,11 @@ test.describe("desktop", () => {
     const { clientId: controlClient } = await seedE2eClient(seed);
     await insertAppointment(ana.id, controlClient, serviceId, day, "14:00");
     expect(await count()).toBe(before + 1);
-
     await loginAsOwner(page, seed);
     await page.goto(`/calendar?view=day&day=${day}`);
     await expect(card(column(page, ana.id), await clientName(clientId))).toHaveCount(0);
     for (const p of roster) await expect(card(column(page, p.id), booking.get(p.id)!.clientName)).toHaveCount(1);
   });
-
   test("a click in a practitioner's column drafts a booking for that practitioner", async ({ page }) => {
     const di = byKey("di");
     await loginAsOwner(page, seed);
@@ -244,7 +222,6 @@ test.describe("desktop", () => {
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole("combobox", { name: "Practitioner", exact: true })).toHaveValue(di.id);
   });
-
   test("a member sees the same columns and may create only in their own column", async ({ page }) => {
     const bo = byKey("bo");
     await loginByMagicLink(page, bo.email!);
@@ -256,11 +233,9 @@ test.describe("desktop", () => {
     }
   });
 });
-
 test.describe("initial view", () => {
   test.use({ viewport: { width: 1280, height: 1000 } });
   const todayLA = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
-
   test("a bare /calendar opens the team Day view for the owner and for a member", async ({ page }) => {
     await loginAsOwner(page, seed);
     await page.goto("/calendar");
@@ -268,7 +243,6 @@ test.describe("initial view", () => {
     await expect(page.getByTestId("calendar-view-day")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("team-day-column")).toHaveCount(5);
   });
-
   test("a member's bare /calendar shows the same five columns as the owner", async ({ page }) => {
     const bo = byKey("bo");
     await loginByMagicLink(page, bo.email!);
@@ -276,7 +250,6 @@ test.describe("initial view", () => {
     await expect(page.getByTestId("team-day-view")).toBeVisible();
     await expect(page.getByTestId("team-day-column")).toHaveCount(5);
   });
-
   test("explicit links keep their meaning: ?view=week, ?week=, ?day= and ?view=month are not sent to Day", async ({ page }) => {
     await loginAsOwner(page, seed);
     for (const url of ["/calendar?view=week", `/calendar?week=${day}`, `/calendar?day=${day}`, "/calendar?view=month"]) {
@@ -285,7 +258,6 @@ test.describe("initial view", () => {
       await expect(page.getByTestId("team-day-view"), url).toHaveCount(0);
     }
   });
-
   test("Day, then Week, then Today stays on the week (Today does not re-enter the default)", async ({ page }) => {
     await loginAsOwner(page, seed);
     await page.goto("/calendar");
@@ -296,7 +268,6 @@ test.describe("initial view", () => {
     await expect(page.getByTestId("calendar-view-week")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("team-day-view")).toHaveCount(0);
   });
-
   test("a studio that is not a team calendar still OPENS on the week, and a lone practitioner has a one-column Day view", async ({ page }) => {
     const solo = await seedE2eStudio();
     await loginAsOwner(page, solo);
@@ -313,10 +284,8 @@ test.describe("initial view", () => {
     await expect(page.getByTestId("team-day-view")).toHaveAttribute("data-column-count", "1");
   });
 });
-
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-
   test("columns scroll inside the day view, never the page; each card still opens", async ({ page }) => {
     await loginAsOwner(page, seed);
     await page.goto(`/calendar?view=day&day=${day}`);
@@ -326,7 +295,6 @@ test.describe("phone", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await view.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     await page.screenshot({ path: test.info().outputPath("team-day-phone.png") });
-
     const ed = byKey("ed");
     await header(page, ed.id).scrollIntoViewIfNeeded();
     await expect(header(page, ed.id)).toBeInViewport();
@@ -338,10 +306,8 @@ test.describe("phone", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 });
-
 test.describe("F1: quick block scope", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-
   const blockDrawer = (page: Page) => page.getByRole("dialog", { name: "Block time" });
   const blockAt = async (local: string) =>
     sql<{ id: string; practitioner_id: string | null }>(
@@ -357,7 +323,6 @@ test.describe("F1: quick block scope", () => {
     await expect(drawer.getByText(day, { exact: true })).toBeVisible();
     return drawer;
   }
-
   test("By practitioner week and Month: the owner can still block time, and must choose who it blocks", async ({ page }) => {
     await loginAsOwner(page, seed);
     for (const url of [`/calendar?view=week&day=${day}`, `/calendar?view=month&month=${day.slice(0, 8)}01&day=${day}`]) {
@@ -372,7 +337,6 @@ test.describe("F1: quick block scope", () => {
       await page.keyboard.press("Escape");
     }
   });
-
   test("the owner must choose; Only Di closes Di's time alone", async ({ page }) => {
     const di = byKey("di");
     await loginAsOwner(page, seed);
@@ -382,24 +346,20 @@ test.describe("F1: quick block scope", () => {
     const appliesTo = drawer.getByLabel("Applies to");
     await expect(appliesTo).toHaveValue("");
     await expect(appliesTo.locator("option")).toHaveText(["Choose who this blocks", "All practitioners", ...roster.map((p) => `Only ${p.name}`)]);
-
     await drawer.getByRole("button", { name: "Save block" }).tap();
     await expect(drawer.getByRole("alert")).toHaveText("Choose who this block applies to.");
     expect(await blockAt("17:00")).toHaveLength(0);
-
     await appliesTo.selectOption({ label: `Only ${di.name}` });
     await drawer.getByRole("button", { name: "Save block" }).tap();
     await expect(drawer).toHaveCount(0);
     await expect.poll(async () => (await blockAt("17:00")).map((r) => r.practitioner_id)).toEqual([di.id]);
     const [row] = await blockAt("17:00");
     expect(await getSourceReservationKeys("timed_block", row.id)).toEqual([di.id]);
-
     await page.goto(`/calendar?view=day&day=${day}`);
     for (const p of roster) {
       await expect(column(page, p.id).getByTitle(`Unavailable · Only ${di.name}`, { exact: true })).toHaveCount(p.key === "di" ? 1 : 0);
     }
   });
-
   test("a member's block closes only their own time; no studio-wide choice is offered", async ({ page }) => {
     const bo = byKey("bo");
     await loginByMagicLink(page, bo.email!);
@@ -413,14 +373,12 @@ test.describe("F1: quick block scope", () => {
     await expect.poll(async () => (await blockAt("18:00")).map((r) => r.practitioner_id)).toEqual([bo.id]);
     const [row] = await blockAt("18:00");
     expect(await getSourceReservationKeys("timed_block", row.id)).toEqual([bo.id]);
-
     await page.goto(`/calendar?view=day&day=${day}`);
     for (const p of roster) {
       await expect(column(page, p.id).getByTitle(`Unavailable · Only ${bo.name}`, { exact: true })).toHaveCount(p.key === "bo" ? 1 : 0);
     }
   });
 });
-
 async function blockFromButton(page: Page, url: string, local: string, tap: boolean) {
   const press = (l: Locator) => (tap ? l.tap() : l.click());
   await page.goto(url);
@@ -468,7 +426,6 @@ function blockButtonTests(tap: boolean, times: { member: string; owner: string; 
     await expect.poll(async () => (await rowsAt(times.owner)).map((r) => [r.practitioner_id, r.studio_id])).toEqual([[ed.id, seed.studioId]]);
   });
 }
-
 test.describe("Block time follows the phone time grid's selected day", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test("changing the weekday on the phone grid, then Block time, opens on THAT day (no stale-date button beside the grid)", async ({ page }) => {
@@ -489,7 +446,6 @@ test.describe("Block time follows the phone time grid's selected day", () => {
     await expect(drawer.getByText(other, { exact: true })).toBeVisible();
     await expect(drawer.getByText(day, { exact: true })).toHaveCount(0);
   });
-
   const mondayOnOrAfter = (from: string) => {
     const d = new Date(`${from}T12:00:00Z`);
     d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7));
@@ -541,7 +497,6 @@ test.describe("Block time follows the phone time grid's selected day", () => {
     await mondayToWednesdayBlock(page, { id: cy.id, name: cy.name }, false, "17:00");
   });
 });
-
 test.describe("Block time button on desktop", () => {
   test.use({ viewport: { width: 1280, height: 1000 } });
   blockButtonTests(false, { member: "19:00", owner: "19:30", day });
@@ -550,7 +505,6 @@ test.describe("Block time button on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   blockButtonTests(true, { member: "20:00", owner: "20:30", day });
 });
-
 test("finds a colleague's opening on another day and books the exact previewed slot", async ({ page }) => {
   const target = byKey("bo");
   const { clientId } = await seedE2eClient(seed);
@@ -575,14 +529,12 @@ test("finds a colleague's opening on another day and books the exact previewed s
     await sidebar.getByLabel("Through", { exact: true }).fill(nextDay);
     await sidebar.getByRole("button", { name: "Search availability" }).click();
     await sidebar.getByRole("button", { name: new RegExp(target.name) }).click();
-
     await expect(page).toHaveURL(url => url.searchParams.get("day") === nextDay);
     const preview = column(page, target.id).getByRole("button", { name: new RegExp(`^Book .* with ${target.name}`) });
     await expect(preview).toBeVisible();
     await expect(page.getByRole("dialog", { name: "New appointment" })).toHaveCount(0);
     return preview;
   }
-
   const otherPage = await page.context().newPage();
   const [preview, stalePreview] = await Promise.all([previewOpening(page), previewOpening(otherPage)]);
   const drawer = page.getByRole("dialog", { name: "New appointment" });
@@ -592,7 +544,6 @@ test("finds a colleague's opening on another day and books the exact previewed s
   await drawer.getByRole("button", { name: bookingClient }).click();
   await expect(drawer.getByRole("combobox").first()).toHaveValue(service);
   await expect(drawer.getByLabel("Practitioner")).toHaveValue(target.id);
-
   const appointments = () => sql<{ practitioner_id: string; service_id: string; local_start: string; duration_minutes: number }>(
     "select practitioner_id, service_id, to_char(starts_at at time zone $3, 'YYYY-MM-DD HH24:MI') as local_start, duration_minutes from public.appointments where studio_id = $1 and client_id = $2",
     [seed.studioId, clientId, TZ],
@@ -604,7 +555,6 @@ test("finds a colleague's opening on another day and books the exact previewed s
     practitioner_id: target.id, service_id: service,
     local_start: nextDay + " 13:00", duration_minutes: 45,
   }]);
-
   await stalePreview.dispatchEvent("click");
   const staleDrawer = otherPage.getByRole("dialog", { name: "New appointment" });
   await expect(staleDrawer.getByText(/opening is no longer available/i)).toBeVisible();
@@ -614,12 +564,10 @@ test("finds a colleague's opening on another day and books the exact previewed s
   expect(await appointments()).toHaveLength(1);
   await otherPage.close();
 });
-
 test.describe("Day option on a capacity-off studio with several practitioners", () => {
   let off: E2eSeed;
   let offDay: string;
   let people: Array<{ id: string; name: string; color: string; email?: string }>;
-
   test.beforeAll(async () => {
     off = await seedE2eStudio();
     await setStudioTimezone(off.studioId, TZ);
@@ -643,7 +591,6 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
     const [flag] = await sql<{ on: boolean }>("select practitioner_capacity_enabled as on from public.studios where id=$1", [off.studioId]);
     expect(flag.on).toBe(false);
   });
-
   async function expectColouredColumns(page: Page, shown: typeof people) {
     await expect(page.getByTestId("team-day-view")).toHaveAttribute("data-column-count", String(shown.length));
     await expect(page.getByTestId("team-day-column")).toHaveCount(shown.length);
@@ -668,14 +615,12 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
     expect(colours.size).toBe(shown.length);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
-
   for (const vp of [
     { label: "desktop", viewport: { width: 1280, height: 1000 }, touch: false },
     { label: "ipad", viewport: { width: 820, height: 1180 }, touch: true },
   ]) {
     test.describe(vp.label, () => {
       test.use({ viewport: vp.viewport, hasTouch: vp.touch });
-
       test(`${vp.label}: Day is visible beside Week and Month and shows every selected practitioner in colour`, async ({ page }) => {
         await loginAsOwner(page, off);
         await page.goto("/calendar");
@@ -686,24 +631,20 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
         await dayTab.click();
         await expect(page.getByTestId("calendar-view-day")).toHaveAttribute("aria-current", "page");
         await expect(page.getByTestId("team-day-view")).toBeVisible();
-
         await page.goto(`/calendar?view=day&day=${offDay}`);
         await expectColouredColumns(page, people);
         await page.screenshot({ path: test.info().outputPath(`hon48-day-several-${vp.label}.png`) });
-
         await page.getByTestId("calendar-view-week").click();
         await expect(page.getByTestId("calendar-view-week")).toHaveAttribute("aria-current", "page");
         await page.getByTestId("calendar-view-month").click();
         await expect(page.getByTestId("calendar-view-month")).toHaveAttribute("aria-current", "page");
       });
-
       test(`${vp.label}: one selected practitioner is one coloured column; zero selected stays explicit`, async ({ page }) => {
         await loginAsOwner(page, off);
         const one = people[1];
         await page.goto(`/calendar?view=day&day=${offDay}&people=${one.id}`);
         await expectColouredColumns(page, [one]);
         await page.screenshot({ path: test.info().outputPath(`hon48-day-one-${vp.label}.png`) });
-
         await page.goto(`/calendar?view=day&day=${offDay}&people=none`);
         await expect(page.getByTestId("calendar-empty-selection")).toBeVisible();
         await expect(page.getByTestId("team-day-column")).toHaveCount(0);
@@ -711,10 +652,8 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
       });
     });
   }
-
   test.describe("member", () => {
     test.use({ viewport: { width: 1280, height: 1000 } });
-
     test("a member creates only in their own column on a capacity-off Day", async ({ page }) => {
       const rae = people[1];
       await loginByMagicLink(page, rae.email!);
@@ -724,7 +663,6 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
         await expect(column(page, p.id).getByRole("button", { name: /^Open quick-book draft for / })).toHaveCount(p.id === rae.id ? 1 : 0);
       }
     });
-
     test("the owner creates in every practitioner's column on a capacity-off Day", async ({ page }) => {
       await loginAsOwner(page, off);
       await page.goto(`/calendar?view=day&day=${offDay}`);
@@ -743,13 +681,11 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
     });
   });
 });
-
 test.describe("capacity-off Day: each column shows that practitioner's own hours", () => {
   let own: E2eSeed;
   let ownDay: string;
   let team: Array<{ id: string; name: string; color: string; open: string; close: string; source: "own" | "studio"; text: string }>;
   let blockId: string;
-
   test.beforeAll(async () => {
     own = await seedE2eStudio();
     await setStudioTimezone(own.studioId, TZ);
@@ -787,14 +723,12 @@ test.describe("capacity-off Day: each column shows that practitioner's own hours
       "select count(*)::int as n from public.studio_availability_default where studio_id=$1 and practitioner_id is not null", [own.studioId]);
     expect(rows[0].n).toBe(2);
   });
-
   for (const vp of [
     { label: "desktop", viewport: { width: 1280, height: 1000 }, touch: false },
     { label: "ipad", viewport: { width: 820, height: 1180 }, touch: true },
   ]) {
     test.describe(vp.label, () => {
       test.use({ viewport: vp.viewport, hasTouch: vp.touch });
-
       test(`${vp.label}: each column's band and header match that practitioner's own hours; the tint stays booking's`, async ({ page }) => {
         await loginAsOwner(page, own);
         await page.goto(`/calendar?view=day&day=${ownDay}`);
@@ -808,7 +742,6 @@ test.describe("capacity-off Day: each column shows that practitioner's own hours
           if (p.source === "studio") await expect(h.getByTestId("team-day-column-hours-source")).toHaveText("Studio hours");
           await expect(h.getByTestId("team-day-booking-note")).toHaveCount(p.source === "own" ? 1 : 0);
           if (p.source === "own") await expect(h.getByTestId("team-day-booking-note")).toHaveText("Booking follows studio hours");
-
           const band = column(page, p.id).getByTestId("team-day-working-band");
           await expect(band).toHaveCount(1);
           const span = await band.evaluate((el) => `${(el as HTMLElement).style.top}+${(el as HTMLElement).style.height}`);
@@ -816,14 +749,12 @@ test.describe("capacity-off Day: each column shows that practitioner's own hours
           bands.add(span);
           const headerBg = await h.evaluate((el) => getComputedStyle(el).backgroundColor);
           expect(await band.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(headerBg);
-
           expect(await tints(column(page, p.id))).toEqual([
             `0px+${offset("09:00")}px`,
             `${offset("17:00")}px+${(23 - GRID_START_HOUR) * 60 - offset("17:00")}px`,
           ]);
         }
         expect(bands.size).toBe(team.length);
-
         const rae = team[1];
         for (const p of team) {
           await expect(column(page, p.id).getByTestId("team-day-unenforced-block")).toHaveCount(p.id === rae.id ? 1 : 0);
@@ -835,20 +766,17 @@ test.describe("capacity-off Day: each column shows that practitioner's own hours
         await expect(column(page, rae.id).locator('[role="button"][title^="Lunch"]')).toHaveCount(0);
         await expect(column(page, rae.id).getByRole("button", { name: `Open quick-book draft for ${rae.name} on ${ownDay}` })).toHaveCount(1);
         expect(blockId).toBeTruthy();
-
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await page.screenshot({ path: test.info().outputPath(`hon48-own-hours-${vp.label}.png`) });
       });
     });
   }
 });
-
 test.describe("five-column Day header: long names, studio hours, first hour row", () => {
   let five: E2eSeed;
   let fiveDay: string;
   let crew: Array<{ id: string; name: string; color: string; open: string | null; close: string | null }>;
   const FIRST_HOUR_LABEL = "7 AM";
-
   test.beforeAll(async () => {
     five = await seedE2eStudio();
     await setStudioTimezone(five.studioId, TZ);
@@ -875,13 +803,11 @@ test.describe("five-column Day header: long names, studio hours, first hour row"
       if (p.open && p.close) await seedPractitionerDefault(five.studioId, p.id, d.dow, true, p.open, p.close);
     }
   });
-
   async function setList(page: Page, open: boolean) {
     const toggle = page.getByTestId("calendar-sidebar-toggle");
     if ((await toggle.getAttribute("aria-expanded")) !== String(open)) await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", String(open));
   }
-
   async function headerBandLeaks(page: Page): Promise<string[]> {
     return page.getByTestId("team-day-view").evaluate((view) => {
       const row = view.querySelector('[data-testid="team-day-column-header"]')!.parentElement!;
@@ -899,14 +825,12 @@ test.describe("five-column Day header: long names, studio hours, first hour row"
       return leaks;
     });
   }
-
   for (const vp of [
     { label: "desktop", viewport: { width: 1280, height: 1000 }, touch: false },
     { label: "ipad", viewport: { width: 820, height: 1180 }, touch: true },
   ]) {
     test.describe(vp.label, () => {
       test.use({ viewport: vp.viewport, hasTouch: vp.touch });
-
       for (const listOpen of [true, false]) {
         const state = listOpen ? "open" : "collapsed";
         test(`${vp.label}, list ${state}: full names, the whole "Studio hours" label, and the first hour row below the header`, async ({ page }) => {
@@ -915,7 +839,6 @@ test.describe("five-column Day header: long names, studio hours, first hour row"
           await setList(page, listOpen);
           const view = page.getByTestId("team-day-view");
           await expect(view).toHaveAttribute("data-column-count", "5");
-
           const headerRow = page.getByTestId("team-day-column-header").first().locator("xpath=..");
           const headerBottom = (await headerRow.boundingBox())!.y + (await headerRow.boundingBox())!.height;
           const firstRow = view.getByText(FIRST_HOUR_LABEL, { exact: true });
@@ -924,7 +847,6 @@ test.describe("five-column Day header: long names, studio hours, first hour row"
           console.log(`[hon48 geometry] ${vp.label} ${state}: scrollTop=${scrollTop} headerBottom=${headerBottom.toFixed(1)} firstRowTop=${firstTop.toFixed(1)}`);
           expect.soft(firstTop, `the ${FIRST_HOUR_LABEL} row starts at or below the sticky header`).toBeGreaterThanOrEqual(headerBottom - 0.5);
           expect.soft(await headerBandLeaks(page), "nothing from the hour grid is painted over the header row").toEqual([]);
-
           for (const p of crew) {
             const h = header(page, p.id);
             await h.scrollIntoViewIfNeeded();
@@ -936,7 +858,6 @@ test.describe("five-column Day header: long names, studio hours, first hour row"
             const hb = (await h.boundingBox())!, nb = (await name.boundingBox())!;
             expect.soft(nb.x + nb.width, `${p.name} stays inside its column`).toBeLessThanOrEqual(hb.x + hb.width + 0.5);
           }
-
           const ed = crew[4];
           const edHeader = header(page, ed.id);
           await edHeader.scrollIntoViewIfNeeded();
@@ -949,7 +870,6 @@ test.describe("five-column Day header: long names, studio hours, first hour row"
           expect.soft(lb.x + lb.width, "the Studio hours label stays inside its column").toBeLessThanOrEqual(hb.x + hb.width + 0.5);
           const vb = (await view.boundingBox())!;
           expect.soft(lb.x + lb.width, "and inside the calendar box").toBeLessThanOrEqual(vb.x + vb.width + 0.5);
-
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
           await view.evaluate((el) => { el.scrollLeft = 0; });
           await page.screenshot({ path: test.info().outputPath(`hon48-five-${vp.label}-${state}.png`) });

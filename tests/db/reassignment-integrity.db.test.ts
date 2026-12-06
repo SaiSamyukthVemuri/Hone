@@ -2,14 +2,12 @@ import { afterAll, beforeEach, afterEach, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
 const owner = () => B.practitioners.find((p) => p.role === "owner")!.practitionerId;
 const T = (hhmm: string) => `2031-09-15T${hhmm}:00.000Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -31,7 +29,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 async function seedAppt(practitionerId: string, start: string) {
   const end = new Date(new Date(start).getTime() + 30 * 60_000).toISOString();
   const r = await adminQuery(
@@ -63,7 +60,6 @@ const audits = (id: string) =>
     `select action, details from public.appointment_audit where appointment_id=$1 order by created_at`,
     [id],
   ).then((r) => r.rows as { action: string; details: Record<string, unknown> }[]);
-
 describe("Item 7 — reassignment data integrity", () => {
   it("same-time A→B: same row + client/service/duration preserved, practitioner + shadow re-keyed, one 'reassigned' audit", async () => {
     const a = await seedAppt(P(1), T("10:00"));
@@ -83,7 +79,6 @@ describe("Item 7 — reassignment data integrity", () => {
     expect(reassign[0].details.previous_practitioner_id).toBe(P(1));
     expect(reassign[0].details.new_practitioner_id).toBe(P(2));
   });
-
   it("move + reassign in one op writes exactly one 'moved_and_reassigned' audit", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     expect(await move(a.id, P(2), a.exp, a.expEnd, T("12:00"))).toBe("moved_and_reassigned");
@@ -91,7 +86,6 @@ describe("Item 7 — reassignment data integrity", () => {
     expect(aud.filter((x) => x.action === "moved_and_reassigned")).toHaveLength(1);
     expect(aud.filter((x) => x.action === "reassigned")).toHaveLength(0);
   });
-
   it("a colliding reassignment rolls back appointment, shadow AND audit together", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     await seedAppt(P(2), T("10:00"));

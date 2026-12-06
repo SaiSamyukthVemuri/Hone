@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
 const PREVIEW = read("app/(app)/calendar/AppointmentPreviewDrawer.tsx");
 const MOBILE = read("app/(app)/calendar/MobileDayTimeline.tsx");
-
 describe("appointment card opens an in-context preview (not a navigation)", () => {
   it("the desktop card is a button that opens the preview, not a Link", () => {
     expect(DAYCOL).toMatch(/onClick=\{\(\) => setPreview\(a\)\}/);
@@ -22,7 +20,6 @@ describe("appointment card opens an in-context preview (not a navigation)", () =
     expect(DAYCOL).toMatch(/timeFormat=\{timeFormat\}/);
   });
 });
-
 describe("preview shows safe summary from existing data + the full-details link", () => {
   it("shows client, service, time range + duration, and status", () => {
     expect(PREVIEW).toMatch(/a\.client\?\.name/);
@@ -45,7 +42,6 @@ describe("preview shows safe summary from existing data + the full-details link"
     expect(PREVIEW.split("\n").length).toBeLessThan(200);
   });
 });
-
 describe("preview is READ-ONLY (no mutation / payment / portal / intake)", () => {
   it("has no server actions and no forbidden action surfaces", () => {
     expect(PREVIEW).not.toMatch(/"use server"/);
@@ -55,7 +51,6 @@ describe("preview is READ-ONLY (no mutation / payment / portal / intake)", () =>
     expect(PREVIEW).not.toMatch(/<form|startTransition|\baction=\{/);
   });
 });
-
 describe("other interactions unchanged", () => {
   it("blocked-time click still opens the block edit drawer in-place", () => {
     expect(DAYCOL).toMatch(/onClick=\{\(\) => setEditingBlock\(tb\)\}/);

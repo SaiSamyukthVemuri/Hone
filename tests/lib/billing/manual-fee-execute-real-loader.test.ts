@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { tierStudio, tierRules, tierFrozen, TIER_TIMING } from "./helpers/cancellation-tier-fixture";
 import { MANUAL_FEE_PRICE_CHANGED_MESSAGE, loadManualFeeExecuteHold } from "@/lib/billing/manual-fee-studio-setting";
-
 const STUDIO = "studio-1";
 const PCT_STUDIO = {
   late_cancel_fee_enabled: true, no_show_fee_enabled: false,
@@ -12,7 +11,6 @@ const PCT_STUDIO = {
 const ATTEMPT = { id: "att-1", studio_id: STUDIO, charge_reason: "late_cancellation_fee", amount_cents: 9000 };
 const FROZEN = { calc_mode: "percent", basis_cents: 12000, percent_bp: 7500, appointment_id: "appt-1" };
 const pricing = (cents: number, from = "2020-01-01") => ({ service_name: "Service", price_cents: cents, notes: null, effective_from: from });
-
 function fake(customRows: unknown[], menuCents: number | null = 12000) {
   const tables: Record<string, unknown> = {
     studios: tierStudio(PCT_STUDIO),
@@ -30,7 +28,6 @@ function fake(customRows: unknown[], menuCents: number | null = 12000) {
     },
   };
 }
-
 describe("EXECUTE hold through the REAL loader (percent fee prepared at a positive price)", () => {
   it("CONTROL: no custom row, positive menu price: not held", async () => {
     expect(await loadManualFeeExecuteHold(fake([]), ATTEMPT)).toBeNull();

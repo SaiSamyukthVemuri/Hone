@@ -1,9 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import fs from "node:fs";
 import { CODEX, HUMAN, CLOSED_REASONS, CHANNELS, ALL_VERDICTS, CI_OUTCOMES, EXTERNAL_STATES, review, deepClone } from "./oracle";
-
 type Decide = (c: any, p?: any) => any;
-
 const isPlain = (v: any) => v !== null && typeof v === "object";
 function tryClone(c: any): any {
   try {
@@ -16,7 +14,6 @@ const rowsOf = (x: any) => (isPlain(x) && x.ok === true && isPlain(x.evidence) &
 const okRow = (r: any) => isPlain(r) && r.ok === true && isPlain(r.value);
 const failRow = (r: any) => isPlain(r) && r.ok === false;
 const POL_TYPES = new Map<number, string>([[CODEX.id, CODEX.type], [HUMAN.id, HUMAN.type]]);
-
 const rewrite = (real: Decide, f: (x: any) => void): Decide => (c, p) => {
   const x = tryClone(c);
   if (x === undefined) return p === undefined ? real(c) : real(c, p);
@@ -27,7 +24,6 @@ const rewrite = (real: Decide, f: (x: any) => void): Decide => (c, p) => {
   }
   return p === undefined ? real(x) : real(x, p);
 };
-
 export function decideMutants(real: Decide): Record<string, Decide> {
   const call = (x: any, p: any) => (p === undefined ? real(x) : real(x, p));
   let counter = 0;

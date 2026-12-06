@@ -1,28 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
-
 function readDoc(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
 }
-
 const DOC_PATH = "docs/22_AGENTIC_READINESS_AND_SAFETY.md";
 const PLAN = readDoc(DOC_PATH);
 const HANDOFF = readDoc("docs/14_AI_HANDOFF.md");
 const DECISIONS = readDoc("docs/13_BACKLOG_AND_DECISIONS.md");
-
 describe("docs/22 exists and is a plan, not a runtime", () => {
   it("the file is at the expected path", () => {
     expect(
       existsSync(path.resolve(__dirname, "../..", DOC_PATH)),
     ).toBe(true);
   });
-
   it("states up front that no AI runtime is added", () => {
     expect(PLAN).toMatch(/No AI runtime is added by this document/);
     expect(PLAN).toMatch(/No model is called anywhere in the product/);
   });
-
   it("states the controlled live-payment posture accurately", () => {
     expect(PLAN).toMatch(/enabled for approved studios/i);
     expect(PLAN).toMatch(/production-exercised/i);
@@ -31,7 +26,6 @@ describe("docs/22 exists and is a plan, not a runtime", () => {
     expect(PLAN).not.toMatch(/Live payments remain disabled\./);
     expect(PLAN).not.toMatch(/Controlled live payment enablement has not started\./);
   });
-
   it("keeps the agentic payment prohibition absolute regardless of live posture", () => {
     expect(PLAN).toMatch(/Never auto-charge/);
     expect(PLAN).toMatch(/charge a card/);
@@ -41,7 +35,6 @@ describe("docs/22 exists and is a plan, not a runtime", () => {
     expect(PLAN).toMatch(/Require human confirmation before any external action/);
   });
 });
-
 describe("product principle", () => {
   it("carries the headline framing phrases", () => {
     expect(PLAN).toMatch(/Assistant, not decider/);
@@ -50,7 +43,6 @@ describe("product principle", () => {
     expect(PLAN).toMatch(/Summarize recorded history, do not invent/);
     expect(PLAN).toMatch(/Prepare the practitioner, do not prescribe/);
   });
-
   it("requires human confirmation and forbids silent mutation / auto actions", () => {
     expect(PLAN).toMatch(/Require human confirmation before any external action/);
     expect(PLAN).toMatch(/Never silently mutate clinical history/);
@@ -58,18 +50,15 @@ describe("product principle", () => {
     expect(PLAN).toMatch(/Never auto-message clients/);
   });
 });
-
 describe("hard prohibitions", () => {
   it("prohibits treatment-setting recommendations as medical advice", () => {
     expect(PLAN).toMatch(/recommend treatment settings as medical advice/);
   });
-
   it("prohibits diagnosis, causation, and safe/unsafe claims", () => {
     expect(PLAN).toMatch(/claim that anything is safe or unsafe/);
     expect(PLAN).toMatch(/diagnose a condition/);
     expect(PLAN).toMatch(/infer or assert causation/);
   });
-
   it("prohibits silent clinical record mutation, deletes, auto-send, auto-charge", () => {
     expect(PLAN).toMatch(/modify clinical records silently/);
     expect(PLAN).toMatch(/delete records/);
@@ -78,14 +67,12 @@ describe("hard prohibitions", () => {
     expect(PLAN).toMatch(/create or refund a payment/);
   });
 });
-
 describe("excluded sensitive surfaces", () => {
   it("excludes exposure incident details and audit payloads", () => {
     expect(PLAN).toMatch(/exposure incident details/);
     expect(PLAN).toMatch(/exposure incident audit payloads/);
     expect(PLAN).toMatch(/owner-tiered/);
   });
-
   it("excludes payment internals, Stripe ids, and raw tokens", () => {
     expect(PLAN).toMatch(/payment internals/);
     expect(PLAN).toMatch(/Stripe ids/);
@@ -93,13 +80,11 @@ describe("excluded sensitive surfaces", () => {
     expect(PLAN).toMatch(/raw calendar feed tokens/);
     expect(PLAN).toMatch(/auth and session data/);
   });
-
   it("excludes cross-studio data and anything outside RLS", () => {
     expect(PLAN).toMatch(/cross-studio data of any kind/);
     expect(PLAN).toMatch(/outside the current studio's RLS scope/);
   });
 });
-
 describe("human confirmation rules", () => {
   it("requires confirmation for client messages, appointments, records, exports, payments", () => {
     expect(PLAN).toMatch(/sending any client message/);
@@ -109,12 +94,10 @@ describe("human confirmation rules", () => {
     expect(PLAN).toMatch(/exporting or sending records/);
     expect(PLAN).toMatch(/any payment-related action/);
   });
-
   it("forbids a blanket approve-everything mode in V1", () => {
     expect(PLAN).toMatch(/blanket "approve everything" mode is not allowed/);
   });
 });
-
 describe("safe wording rules", () => {
   it("lists the recorded-history vocabulary to use and the clinical-advice words to avoid", () => {
     for (const use of [
@@ -130,7 +113,6 @@ describe("safe wording rules", () => {
     expect(PLAN).toMatch(/clinical advice/);
   });
 });
-
 describe("first agentic workflows", () => {
   it("names the first three, in order, read-and-draft only", () => {
     const brief = PLAN.indexOf("Daily Prep Brief V1");
@@ -142,7 +124,6 @@ describe("first agentic workflows", () => {
     expect(PLAN).toMatch(/never sent without practitioner approval/);
   });
 });
-
 describe("security and RLS posture", () => {
   it("inherits studio-scoped access with no broad service-role search and no public endpoints", () => {
     expect(PLAN).toMatch(/same studio-scoped access model/);
@@ -152,14 +133,12 @@ describe("security and RLS posture", () => {
     expect(PLAN).toMatch(/Stripe grep gates/);
   });
 });
-
 describe("roadmap docs updated", () => {
   it("docs/14 records the plan as current status with no AI runtime added", () => {
     expect(HANDOFF).toMatch(/Agentic readiness and safety plan/);
     expect(HANDOFF).toMatch(/No AI runtime, model call, endpoint, migration, schema, RLS change, or payment capability is added/);
     expect(HANDOFF).toMatch(/next possible PR is Daily Prep Brief V1/);
   });
-
   it("docs/13 records the decision that the roadmap starts with a safety plan", () => {
     expect(DECISIONS).toMatch(/Agentic readiness and safety plan \(PR #240, docs-only\)/);
     expect(DECISIONS).toMatch(/starts with a safety plan, not a runtime/);

@@ -2,26 +2,20 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
-
 const ACTION_REL = "app/portal/rebook-actions.ts";
 const FORM_REL = "app/portal/PortalRebookCard.tsx";
 const PORTAL_PAGE_REL = "app/portal/page.tsx";
 const PUBLIC_FORM_REL = "app/book/[slug]/PublicBookForm.tsx";
-
 const RAW = read(ACTION_REL);
-
 const codeOnly = (source: string) =>
   source
     .split("\n")
     .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
     .join("\n")
     .replace(/\/\*[\s\S]*?\*\//g, "");
-
 const CODE = codeOnly(RAW);
-
 function requiresTrue(node: ts.Node, name: string): boolean {
   if (ts.isParenthesizedExpression(node)) return requiresTrue(node.expression, name);
   if (ts.isIdentifier(node)) return node.text === name;
@@ -33,17 +27,13 @@ function requiresTrue(node: ts.Node, name: string): boolean {
   }
   return false;
 }
-
 function parse(source: string, kind: ts.ScriptKind): ts.SourceFile {
   return ts.createSourceFile("s", source, ts.ScriptTarget.Latest, true, kind);
 }
-
 const lineOf = (sf: ts.SourceFile, n: ts.Node) =>
   sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
-
 const within = (sf: ts.SourceFile, node: ts.Node, container: ts.Node) =>
   container.getStart(sf) <= node.getStart(sf) && node.getEnd() <= container.getEnd();
-
 function ungatedSlotLengthUses(
   source: string,
   predicate = "dayWasRead",
@@ -81,7 +71,6 @@ function ungatedSlotLengthUses(
   visit(sf);
   return out;
 }
-
 function callsOutsideTry(
   source: string,
   callee: string,
@@ -117,7 +106,6 @@ function callsOutsideTry(
   visit(sf);
   return out;
 }
-
 function callsNotWrappedBy(
   source: string,
   callee: string,
@@ -153,27 +141,22 @@ function callsNotWrappedBy(
   visit(sf);
   return out;
 }
-
 function slotLengthUseCount(source: string): number {
   return (source.match(/slots\.length/g) ?? []).length;
 }
 const FORM_CODE = codeOnly(read(FORM_REL));
-
 describe("the comment stripper itself", () => {
   it("keeps code and drops prose", () => {
     expect(CODE).toContain("export async function bookAnotherAppointmentAction");
     expect(RAW).toContain("It never supplies WHO");
     expect(CODE).not.toContain("It never supplies WHO");
   });
-
   it("does not eat code that follows a line comment containing a block opener", () => {
     const sample = ["// a note with /* inside it", "const kept = 1;"].join("\n");
     expect(codeOnly(sample)).toContain("const kept = 1;");
   });
 });
-
 const REASSIGNED_CLIENT_ID = /\bclientId\s*=(?!\s*session\.clientId\b)/;
-
 const SUBMITTED_IDENTITY = [
   /formData\.get\(\s*["']email["']\s*\)/,
   /formData\.get\(\s*["']clientId["']\s*\)/,
@@ -186,14 +169,12 @@ const SUBMITTED_IDENTITY = [
   /formData\.get\(\s*["']clientType["']\s*\)/,
   /formData\.get\(\s*["']client_type["']\s*\)/,
 ];
-
 describe("identity comes from the session, never from the form", () => {
   for (const shape of SUBMITTED_IDENTITY) {
     it(`never reads ${String(shape)}`, () => {
       expect(CODE).not.toMatch(shape);
     });
   }
-
   it("resolves the session before it reads anything submitted", () => {
     const session = CODE.search(/getCurrentPortalSession|requirePortalSessionForAction/);
     const firstForm = CODE.indexOf("formData.get");
@@ -205,29 +186,24 @@ describe("identity comes from the session, never from the form", () => {
         "refusal cannot depend on submitted data",
     ).toBeLessThan(firstForm);
   });
-
   it("takes both identity values straight off the session object", () => {
     expect(CODE).toMatch(/const\s+studioId\s*=\s*session\.studioId\s*;/);
     expect(CODE).toMatch(/const\s+clientId\s*=\s*session\.clientId\s*;/);
   });
-
   it("passes the SESSION's ids to the commit", () => {
     expect(CODE).toMatch(/p_studio_id:\s*studio\.id\b/);
     expect(CODE).toMatch(/p_client_id:\s*clientId\b/);
     expect(REASSIGNED_CLIENT_ID.test(CODE)).toBe(false);
   });
-
   it("NEGATIVE CONTROL: the rebinding rule fires on a real rebinding", () => {
     expect(REASSIGNED_CLIENT_ID.test(`clientId = formData.get("clientId");`)).toBe(true);
     expect(REASSIGNED_CLIENT_ID.test(`let clientId = winner.id;`)).toBe(true);
     expect(REASSIGNED_CLIENT_ID.test(`const clientId = session.clientId;`)).toBe(false);
   });
-
   it("scopes the client lookup by BOTH the session client and the session studio", () => {
     expect(CODE).toMatch(/\.eq\("id",\s*clientId\)/);
     expect(CODE).toMatch(/\.eq\("studio_id",\s*studioId\)/);
   });
-
   it("the form supplies ONLY choices", () => {
     const reads = [
       ...CODE.matchAll(/formData\.get\(\s*["']([a-zA-Z_]+)["']\s*\)/g),
@@ -239,7 +215,6 @@ describe("identity comes from the session, never from the form", () => {
         "contract's own optional note. Nothing else may be read.",
     ).toEqual(["notes", "serviceId", "startsAt"]);
   });
-
   it("the BROWSER sends only those three fields too", () => {
     const sent = [...FORM_CODE.matchAll(/fd\.set\(\s*["']([a-zA-Z_]+)["']/g)].map(
       (m) => m[1],
@@ -247,7 +222,6 @@ describe("identity comes from the session, never from the form", () => {
     expect(sent.length).toBeGreaterThan(0);
     expect([...new Set(sent)].sort()).toEqual(["notes", "serviceId", "startsAt"]);
   });
-
   describe("the guards are not vacuous", () => {
     it("SUBMITTED_IDENTITY fires on the shape it forbids", () => {
       const forged = [
@@ -258,13 +232,11 @@ describe("identity comes from the session, never from the form", () => {
       const fired = SUBMITTED_IDENTITY.filter((p) => p.test(forged));
       expect(fired.length).toBeGreaterThanOrEqual(3);
     });
-
     it("none of them fires on the shipped action", () => {
       for (const shape of SUBMITTED_IDENTITY) {
         expect(CODE, String(shape)).not.toMatch(shape);
       }
     });
-
     it("the ordering rule fails when the session is resolved late", () => {
       const inverted = codeOnly(
         [`const x = formData.get("serviceId");`, `await getCurrentPortalSession();`].join(
@@ -275,7 +247,6 @@ describe("identity comes from the session, never from the form", () => {
         inverted.indexOf("formData.get"),
       );
     });
-
     it("the allowed-field rule fails when a fourth field is read", () => {
       const widened = codeOnly(
         [
@@ -296,18 +267,15 @@ describe("identity comes from the session, never from the form", () => {
     });
   });
 });
-
 describe("the commit goes through the canonical command, not a raw insert", () => {
   it("calls create_public_appointment", () => {
     expect(CODE).toMatch(/\.rpc\(\s*\n?\s*["']create_public_appointment["']/);
   });
-
   it("never inserts into appointments directly", () => {
     const forbidden = /from\(\s*["']appointments["']\s*\)[\s\S]{0,200}\.insert\(/;
     expect(CODE).not.toMatch(forbidden);
     expect(`admin.from("appointments").insert({ starts_at })`).toMatch(forbidden);
   });
-
   it("requests no duration, end time, status, practitioner or override", () => {
     const FORBIDDEN_PARAMS = [
       /p_duration/,
@@ -324,26 +292,22 @@ describe("the commit goes through the canonical command, not a raw insert", () =
     const bad = `p_duration: 60, p_status: "confirmed", p_practitioner_id: x`;
     expect(FORBIDDEN_PARAMS.filter((p) => p.test(bad)).length).toBeGreaterThanOrEqual(3);
   });
-
   it("adds no migration dependency of its own", () => {
     const forbidden = /create_portal_appointment|p_portal_/;
     expect(CODE).not.toMatch(forbidden);
     expect(`admin.rpc("create_portal_appointment", {})`).toMatch(forbidden);
   });
 });
-
 describe("it does not reopen the unauthenticated existing-client path", () => {
   it("imports nothing from the public booking route", () => {
     const forbidden = /from\s+["']@\/app\/book\//;
     expect(CODE).not.toMatch(forbidden);
     expect(`import { x } from "@/app/book/[slug]/actions";`).toMatch(forbidden);
   });
-
   it("never sends or reads a client_type", () => {
     expect(CODE).not.toMatch(/client_type/);
     expect(FORM_CODE).not.toMatch(/client_type/);
   });
-
   it("never consults the new-client waitlist ADMISSION gate", () => {
     const forbidden = /isNewClientWaitlistEnabled|new-client-waitlist|NEW_CLIENT_WAITLIST/;
     expect(CODE).not.toMatch(forbidden);
@@ -351,34 +315,28 @@ describe("it does not reopen the unauthenticated existing-client path", () => {
       `import { isNewClientWaitlistEnabled } from "@/lib/booking/new-client-waitlist";`,
     ).toMatch(forbidden);
   });
-
   it("never consults an invitation, scope or capability", () => {
     const forbidden = /invitation_token|invitation_capability|authorizeInvitationForBooking/;
     expect(CODE).not.toMatch(forbidden);
     expect(`const t = formData.get("invitation_token");`).toMatch(forbidden);
   });
 });
-
 describe("L. the public existing-client email-binding path remains unreachable", () => {
   const PUBLIC_FORM = read(PUBLIC_FORM_REL);
-
   const EXISTING_SURFACES = [
     "existing_no_services",
     "existing_unavailable",
     "existing_portal",
   ] as const;
-
   it("the existing-client choice still early-returns to the portal", () => {
     const portal = PUBLIC_FORM.indexOf('if (surface === "existing_portal") {');
     expect(portal, "the existing-client portal surface must still exist").toBeGreaterThan(-1);
     const tail = PUBLIC_FORM.slice(portal, portal + 3000);
     expect(tail).toContain("/portal/login");
   });
-
   it("that early return happens BEFORE the booking form can be rendered", () => {
     const bookingForm = PUBLIC_FORM.indexOf("onSubmit={submit}");
     expect(bookingForm, "the submitting form must exist to be compared against").toBeGreaterThan(-1);
-
     for (const surface of EXISTING_SURFACES) {
       const branch = PUBLIC_FORM.indexOf(`if (surface === "${surface}") {`);
       expect(branch, `${surface} must still be a rendered surface`).toBeGreaterThan(-1);
@@ -388,27 +346,22 @@ describe("L. the public existing-client email-binding path remains unreachable",
       ).toBeLessThan(bookingForm);
     }
   });
-
   it("NEGATIVE CONTROL: the ordering check fails when the early return is gone", () => {
     const mutated = PUBLIC_FORM.replace('if (clientType === "existing") {', "if (false) {");
     expect(mutated.indexOf('if (clientType === "existing") {')).toBe(-1);
   });
-
   it("the portal never points a client back at the public existing-client form", () => {
     const portalPage = read(PORTAL_PAGE_REL);
     expect(portalPage).not.toMatch(/href=\{?["'`]\/book\//);
     expect(FORM_CODE).not.toMatch(/\/book\//);
   });
 });
-
 describe("M. the booking door renders independently of the pending-actions zone", () => {
   const portalPage = read(PORTAL_PAGE_REL);
-
   it("the portal offers 'Book another appointment' at all", () => {
     expect(portalPage).toContain("PortalRebookCard");
     expect(read(FORM_REL)).toContain("Book another appointment");
   });
-
   it("the card is rendered BEFORE the Needs-you branch, so it is outside it", () => {
     const card = portalPage.indexOf("<PortalRebookCard");
     const needsYou = portalPage.indexOf("{hasNeedsYou ?");
@@ -419,7 +372,6 @@ describe("M. the booking door renders independently of the pending-actions zone"
       "the rebooking card must not sit inside the pending-actions branch",
     ).toBeLessThan(needsYou);
   });
-
   it("`hasNeedsYou` does not gate the rebooking section at all", () => {
     const card = portalPage.indexOf("<PortalRebookCard");
     const section = portalPage.lastIndexOf("<section", card);
@@ -428,7 +380,6 @@ describe("M. the booking door renders independently of the pending-actions zone"
     expect(around).toContain("rebookReadFailed");
     expect(around).toContain("rebookServices.length === 0");
   });
-
   it("NEGATIVE CONTROL: the placement rule fires when the card moves inside", () => {
     const defective = portalPage.replace("<PortalRebookCard", "<PortalRebookCardMoved");
     const moved = `${defective}\n<PortalRebookCard services={x} />`;
@@ -436,16 +387,13 @@ describe("M. the booking door renders independently of the pending-actions zone"
       moved.indexOf("{hasNeedsYou ?"),
     );
   });
-
   it("the page does not render a card for a studio the gate would refuse", () => {
     expect(portalPage).toContain("getPortalBookingReadiness");
     expect(portalPage).toMatch(/!rebookBookable \|\| rebookServices\.length === 0/);
   });
-
   it("a failed READINESS read is a failed read, not a closed studio", () => {
     expect(portalPage).toMatch(/rebookBookable == null/);
   });
-
   it("a failed read and an empty menu are DIFFERENT states", () => {
     expect(portalPage).toContain("portal-rebook-unavailable");
     expect(portalPage).toContain("portal-rebook-no-services");
@@ -453,7 +401,6 @@ describe("M. the booking door renders independently of the pending-actions zone"
     const around = portalPage.slice(unavailable - 400, unavailable + 300);
     expect(around).not.toMatch(/isn.t taking online bookings/);
   });
-
   it("the card is handed a service menu and a date window, never an identity", () => {
     const card = portalPage.indexOf("<PortalRebookCard");
     const props = portalPage.slice(card, portalPage.indexOf("/>", card));
@@ -463,24 +410,20 @@ describe("M. the booking door renders independently of the pending-actions zone"
     expect(props).not.toMatch(/clientId|client_id|clientEmail|session\./);
   });
 });
-
 describe("P1-1. services come from the portal-authorized admin read", () => {
   const portalPage = read(PORTAL_PAGE_REL);
   const queries = read("lib/portal/queries.ts");
-
   it("neither the action nor the page uses the RLS-bound getActiveServices", () => {
     const forbidden = /getActiveServices/;
     expect(CODE).not.toMatch(forbidden);
     expect(codeOnly(portalPage)).not.toMatch(forbidden);
     expect(`const s = await getActiveServices(studio.id);`).toMatch(forbidden);
   });
-
   it("the ONE loader is scoped by studio_id AND active, as query filters", () => {
     const loader = queries.slice(queries.indexOf("export async function getPortalBookableServices"));
     expect(loader).toMatch(/\.eq\("studio_id",\s*studioId\)/);
     expect(loader).toMatch(/\.eq\("active",\s*true\)/);
   });
-
   it("the loader answers null on a read failure, never an empty menu", () => {
     const loader = queries.slice(
       queries.indexOf("export async function getPortalBookableServices"),
@@ -488,44 +431,37 @@ describe("P1-1. services come from the portal-authorized admin read", () => {
     );
     expect(loader).toMatch(/if\s*\(error\)\s*\{[\s\S]*?return null;/);
   });
-
   it("the menu, the validation and the duration all come from that one read", () => {
     expect(CODE).toContain("getPortalBookableServices");
     expect(CODE).toContain("pickPortalBookableService");
     expect(codeOnly(portalPage)).toContain("getPortalBookableServices");
     expect(CODE).toMatch(/service\.service\.default_duration_minutes/);
   });
-
   it("the action performs no services read of its own", () => {
     const forbidden = /from\(\s*["']services["']\s*\)/;
     expect(CODE).not.toMatch(forbidden);
     expect(`admin.from("services").select("*")`).toMatch(forbidden);
   });
 });
-
 describe("P2-1. the offered set is the public set", () => {
   const discovery = CODE.slice(
     CODE.indexOf("export async function loadPortalRebookSlotsAction"),
     CODE.indexOf("export async function loadPortalRebookNextAvailableAction"),
   );
-
   it("DISCOVERY uses the failure-aware loader, not the raw generator", () => {
     expect(discovery).toContain("loadPublicSlotsByDate");
     expect(discovery).not.toContain("getAvailableSlots");
   });
-
   it("DISCOVERY refuses when that read fails, rather than answering an empty day", () => {
     expect(discovery).toMatch(/if \(!range\.ok\)/);
     const guard = discovery.search(/if \(!range\.ok\)/);
     const after = discovery.slice(guard, guard + 400);
     expect(after).toMatch(/return refuse\("unavailable"/);
   });
-
   it("the past-time filter lives in that loader, and is still applied", () => {
     const range = read("lib/booking/public-slot-range.ts");
     expect(range).toContain("filterFutureSlots");
   });
-
   it("the PRE-COMMIT re-check deliberately keeps the raw generator", () => {
     const book = CODE.slice(CODE.indexOf("export async function bookAnotherAppointmentAction"));
     expect(book).toContain("getAvailableSlots");
@@ -533,35 +469,29 @@ describe("P2-1. the offered set is the public set", () => {
     expect(book).toMatch(/if \(!\(err instanceof Error\) \|\| !err\.message\.startsWith\("availability_read_failed:"\)\) throw err/);
     expect(book).toContain('logRebookError("portal_rebook_advisory_read_failed"');
   });
-
   it("NEGATIVE CONTROL: the discovery rule fires on the raw-generator shape", () => {
     const naive = "const slots = await getAvailableSlots(admin, shape, date, 45);";
     expect(naive).toContain("getAvailableSlots");
     expect(naive).not.toContain("loadPublicSlotsByDate");
   });
-
   it("bounds the requested date by the public booking horizon", () => {
     expect(CODE).toContain("horizonRangeInStudioTz");
     expect(CODE).toMatch(/minDateStr/);
     expect(CODE).toMatch(/maxDateStr/);
   });
-
   it("re-checks the submitted instant against the horizon and the clock", () => {
     expect(CODE).toContain("isWithinPublicBookingHorizon");
     expect(CODE).toMatch(/start\.getTime\(\)\s*<=\s*Date\.now\(\)/);
   });
-
   it("uses the STUDIO-LOCAL date for the re-check, never the UTC date", () => {
     expect(CODE).toMatch(/localDateString\(start,\s*studio\.timezone\)/);
   });
-
   it("builds the capacity-OFF studio shape the public loader is given", () => {
     const shape = CODE.slice(CODE.indexOf("function publicStudioShape"));
     expect(shape).not.toContain("practitioner_capacity_enabled");
     expect(CODE).not.toMatch(/getAvailableSlots\([\s\S]{0,400}?practitionerId/);
   });
 });
-
 describe("P2-2. the post-commit workflow is the established one", () => {
   const EFFECTS = [
     ["client confirmation email", /sendBookingConfirmationToClient/],
@@ -574,7 +504,6 @@ describe("P2-2. the post-commit workflow is the established one", () => {
     ["calendar revalidation", /revalidatePath\("\/calendar"\)/],
     ["portal revalidation", /revalidatePath\("\/portal"\)/],
   ] as const;
-
   const CONTAINED_EFFECTS = [
     ["client confirmation email", "sendBookingConfirmationToClient"],
     ["truthful email bookkeeping", "recordEmailAttempt"],
@@ -585,13 +514,11 @@ describe("P2-2. the post-commit workflow is the established one", () => {
     ["intake link", "ensureIntakeForClient"],
     ["cache revalidation", "revalidatePath"],
   ] as const;
-
   for (const [label, shape] of EFFECTS) {
     it(`runs the ${label}`, () => {
       expect(CODE, label).toMatch(shape);
     });
   }
-
   it("every post-commit effect is contained so it cannot fail the booking", () => {
     const ACTION_SRC = read(ACTION_REL);
     for (const [label, callee] of CONTAINED_EFFECTS) {
@@ -601,14 +528,12 @@ describe("P2-2. the post-commit workflow is the established one", () => {
       ).toEqual([]);
     }
   });
-
   it("NON-VACUITY: those effects are actually called", () => {
     const ACTION_SRC = read(ACTION_REL);
     for (const [label, callee] of CONTAINED_EFFECTS) {
       expect(ACTION_SRC, label).toContain(`${callee}(`);
     }
   });
-
   it("NEGATIVE CONTROL: a bare effect is found even beside a contained one", () => {
     const sneaky = `async function f() {
       await postCommit("e", undefined, () => recordEmailAttempt(a, b, c, d));
@@ -619,7 +544,6 @@ describe("P2-2. the post-commit workflow is the established one", () => {
       "proximity to a postCommit must not satisfy the rule",
     ).toBeGreaterThan(0);
   });
-
   it("NEGATIVE CONTROL: an EAGER argument is not deferred by the wrapper", () => {
     const eager = `async function f() {
       await postCommit("e", (sendBookingConfirmationToClient(args), undefined), () => undefined);
@@ -629,7 +553,6 @@ describe("P2-2. the post-commit workflow is the established one", () => {
       "being under the call is not the same as being deferred by it",
     ).toBeGreaterThan(0);
   });
-
   it("NEGATIVE CONTROL: the effect in the FALLBACK argument is not protected", () => {
     const wrongArg = `async function f() {
       await postCommit<unknown>("e", () => sendBookingConfirmationToClient(args), () => undefined);
@@ -639,7 +562,6 @@ describe("P2-2. the post-commit workflow is the established one", () => {
       "only the callback argument runs",
     ).toBeGreaterThan(0);
   });
-
   it("POSITIVE CONTROL: the generic call form counts as wrapped", () => {
     const good = `async function f() {
       await postCommit<{ ok: boolean }>("e", { ok: false }, () =>
@@ -647,7 +569,6 @@ describe("P2-2. the post-commit workflow is the established one", () => {
     }`;
     expect(callsNotWrappedBy(good, "sendBookingConfirmationToClient", "postCommit")).toEqual([]);
   });
-
   it("the raw management token is never logged", () => {
     const logCalls = [...CODE.matchAll(/logRebookError\([\s\S]*?\);/g)].map((m) => m[0]);
     expect(logCalls.length).toBeGreaterThan(0);
@@ -656,7 +577,6 @@ describe("P2-2. the post-commit workflow is the established one", () => {
       expect(call).not.toMatch(/clientEmail|clientName|clientPhone/);
     }
   });
-
   it("does not widen SMS eligibility, add consent, or change sender routing", () => {
     const forbidden = /sms_consent_at:\s*(?!clientSmsConsentAt)/;
     expect(CODE).not.toMatch(/sms_consent_source/);
@@ -665,34 +585,29 @@ describe("P2-2. the post-commit workflow is the established one", () => {
     expect(CODE).toMatch(/sms_opted_out_at:\s*clientSmsOptedOutAt/);
     expect(`sms_consent_at: nowIso`).toMatch(forbidden);
   });
-
   it("a committed booking is never reported as a failure", () => {
     const commitIdx = CODE.indexOf("const postCommit");
     const tail = CODE.slice(commitIdx);
     expect(tail).not.toMatch(/return\s+refuse\(/);
   });
 });
-
 describe("the one-press latch survives a REJECTED action", () => {
   const bookingBody = (() => {
     const start = FORM_CODE.indexOf("startBooking(async () =>");
     expect(start, "the booking transition must exist").toBeGreaterThan(-1);
     return FORM_CODE.slice(start, FORM_CODE.indexOf("if (services.length === 0)", start));
   })();
-
   it("awaits the action inside a try", () => {
     const call = bookingBody.indexOf("await bookAnotherAppointmentAction(fd)");
     expect(call).toBeGreaterThan(-1);
     expect(bookingBody.slice(0, call)).toMatch(/try\s*\{/);
   });
-
   it("releases the latch in the catch, not only on a structured refusal", () => {
     const catchIdx = bookingBody.search(/\}\s*catch\s*(\([^)]*\))?\s*\{/);
     expect(catchIdx, "the action call must be wrapped").toBeGreaterThan(-1);
     const catchBody = bookingBody.slice(catchIdx, catchIdx + 500);
     expect(catchBody).toMatch(/submittedRef\.current\s*=\s*false/);
   });
-
   it("the catch reports RETRYABLE copy — nothing was committed on that path", () => {
     const catchIdx = bookingBody.search(/\}\s*catch\s*(\([^)]*\))?\s*\{/);
     const end = bookingBody.indexOf("if (!res.ok)", catchIdx);
@@ -701,7 +616,6 @@ describe("the one-press latch survives a REJECTED action", () => {
     expect(catchBody).toMatch(/setError\(/);
     expect(catchBody).not.toMatch(/setDone\(/);
   });
-
   it("NEGATIVE CONTROL: the rule fires on the un-wrapped shape", () => {
     const naive = `startBooking(async () => {
       const res = await bookAnotherAppointmentAction(fd);
@@ -712,18 +626,15 @@ describe("the one-press latch survives a REJECTED action", () => {
     expect(naive.search(/\}\s*catch\s*(\([^)]*\))?\s*\{/)).toBe(-1);
   });
 });
-
 describe("there is exactly ONE slot loader, and it reads CURRENT state", () => {
   it("the action is called from one place only", () => {
     const calls = [...FORM_CODE.matchAll(/loadPortalRebookSlotsAction\(/g)];
     expect(calls, "only the effect may load slots").toHaveLength(1);
   });
-
   it("a refusal asks for a refresh through the nonce instead", () => {
     expect(FORM_CODE).toMatch(/setSlotReloadNonce\(\s*\(n\)\s*=>\s*n\s*\+\s*1\s*\)/);
     expect(FORM_CODE).toMatch(/\}, \[serviceId, date, slotReloadNonce, router\]\);/);
   });
-
   it("the loader keeps its cancellation flag, so a late answer is retired", () => {
     const effect = FORM_CODE.slice(
       FORM_CODE.indexOf("useEffect(() => {"),
@@ -733,7 +644,6 @@ describe("there is exactly ONE slot loader, and it reads CURRENT state", () => {
     expect(effect).toMatch(/if \(cancelled\) return;/);
     expect(effect).toMatch(/cancelled = true;/);
   });
-
   it("the loader does NOT clear the error it was asked to explain", () => {
     const effect = FORM_CODE.slice(
       FORM_CODE.indexOf("useEffect(() => {"),
@@ -742,13 +652,11 @@ describe("there is exactly ONE slot loader, and it reads CURRENT state", () => {
     expect(effect).not.toMatch(/setError\(null\)/);
     expect(FORM_CODE).toMatch(/onChange=\{\(e\) => \{\s*setError\(null\);/);
   });
-
   it("NEGATIVE CONTROL: two call sites would fail the single-loader rule", () => {
     const twoCalls = "loadPortalRebookSlotsAction({a});\nloadPortalRebookSlotsAction({b});";
     expect([...twoCalls.matchAll(/loadPortalRebookSlotsAction\(/g)]).toHaveLength(2);
   });
 });
-
 describe("the selection cannot move underneath an in-flight booking", () => {
   const CONTROLS = [
     ["service select", 'data-testid="portal-rebook-service"'],
@@ -756,13 +664,11 @@ describe("the selection cannot move underneath an in-flight booking", () => {
     ["next-available button", 'data-testid="portal-rebook-next-available"'],
     ["slot buttons", 'data-testid="portal-rebook-slot"'],
   ] as const;
-
   it("`inFlight` covers BOTH in-flight requests, not just the booking", () => {
     expect(FORM_CODE).toMatch(
       /const inFlight = booking \|\| findingNext;|const inFlight = findingNext \|\| booking;/,
     );
   });
-
   for (const [label, testid] of CONTROLS) {
     it(`${label} is inert while ANY request is in flight`, () => {
       const idx = FORM_CODE.indexOf(testid);
@@ -773,48 +679,40 @@ describe("the selection cannot move underneath an in-flight booking", () => {
       );
     });
   }
-
   it("NEGATIVE CONTROL: the rule fires on a control with no disabled prop", () => {
     const bare = 'data-testid="portal-rebook-service"\n value={serviceId}\n onChange={x}';
     expect(bare).not.toMatch(/disabled=\{[^}]*\binFlight\b[^}]*\}/);
   });
-
   it("NEGATIVE CONTROL: a booking-only binding no longer satisfies the rule", () => {
     expect('disabled={booking}').not.toMatch(/disabled=\{[^}]*\binFlight\b[^}]*\}/);
   });
-
   it("Next available is ALSO disabled when there is no date to search from", () => {
     const idx = FORM_CODE.indexOf('data-testid="portal-rebook-next-available"');
     const element = FORM_CODE.slice(idx, idx + 420);
     expect(element).toMatch(/disabled=\{[^}]*date\.length === 0[^}]*\}/);
   });
 });
-
 describe("a superseded next-available answer is discarded whole", () => {
   const handler = (() => {
     const start = FORM_CODE.indexOf("function onNextAvailable()");
     expect(start, "the next-available handler must exist").toBeGreaterThan(-1);
     return FORM_CODE.slice(start, FORM_CODE.indexOf("function submit(", start));
   })();
-
   it("captures the selection the search is ABOUT before starting", () => {
     expect(handler).toMatch(/const asked = \{ serviceId, date \};/);
     expect(handler).toMatch(/serviceId: asked\.serviceId/);
     expect(handler).toMatch(/fromDate,/);
   });
-
   it("refuses to search when there is no next day to search from", () => {
     expect(handler).toMatch(/const fromDate = nextCalendarDay\(date\);/);
     const guard = handler.search(/if \(fromDate === null\) return;/);
     expect(guard, "the null guard must exist").toBeGreaterThan(-1);
     expect(handler.indexOf("startFindingNext(")).toBeGreaterThan(guard);
   });
-
   it("the date step is a TESTABLE module, not a helper buried in the component", () => {
     expect(FORM_CODE).toContain('from "@/lib/portal/rebook-dates"');
     expect(FORM_CODE).not.toMatch(/function addOneDay/);
   });
-
   it("compares against the CURRENT selection and returns before applying", () => {
     expect(handler).toMatch(/selectionRef\.current/);
     const guard = handler.search(
@@ -825,13 +723,11 @@ describe("a superseded next-available answer is discarded whole", () => {
       expect(handler.indexOf(write), write).toBeGreaterThan(guard);
     }
   });
-
   it("the current-selection ref is written from an effect, not during render", () => {
     expect(FORM_CODE).toMatch(
       /useEffect\(\(\) => \{\s*selectionRef\.current = \{ serviceId, date \};\s*\}, \[serviceId, date\]\);/,
     );
   });
-
   it("NEGATIVE CONTROL: an unguarded handler writes the date with no comparison", () => {
     const naive = `startFindingNext(async () => {
       const res = await loadPortalRebookNextAvailableAction({ serviceId, fromDate });
@@ -840,10 +736,8 @@ describe("a superseded next-available answer is discarded whole", () => {
     expect(naive).not.toMatch(/selectionRef\.current/);
   });
 });
-
 describe("the public-readiness gate cannot be forgotten by a new action", () => {
   const queries = read("lib/portal/queries.ts");
-
   it("lives in the ONE resolver every portal action goes through", () => {
     const resolver = CODE.slice(
       CODE.indexOf("async function resolvePortalBookingContext"),
@@ -852,19 +746,16 @@ describe("the public-readiness gate cannot be forgotten by a new action", () => 
     expect(resolver).toContain("getPortalBookingReadiness");
     expect(resolver).toMatch(/if \(!bookable\)/);
   });
-
   it("asks the SHARED predicate rather than restating the rule", () => {
     expect(queries).toContain("isPubliclyBookable");
     const gate = queries.slice(queries.indexOf("export async function getPortalBookingReadiness"));
     expect(gate).toMatch(/isPubliclyBookable\(\{/);
   });
-
   it("reads the STRICTER studio-wide weekly form the command enforces", () => {
     const gate = queries.slice(queries.indexOf("export async function getPortalBookingReadiness"));
     expect(gate).toMatch(/\.is\("practitioner_id", null\)/);
     expect(gate).toMatch(/\.eq\("is_open", true\)/);
   });
-
   it("a failed readiness read is NOT reported as a closed studio", () => {
     const gate = queries.slice(
       queries.indexOf("export async function getPortalBookingReadiness"),
@@ -876,7 +767,6 @@ describe("the public-readiness gate cannot be forgotten by a new action", () => 
     );
     expect(resolver).toMatch(/if \(bookable === null\)/);
   });
-
   it("the unavailable sentence is the PUBLIC one, not a second copy", () => {
     const copy = read("lib/portal/rebook-copy.ts");
     expect(copy).toMatch(
@@ -884,26 +774,21 @@ describe("the public-readiness gate cannot be forgotten by a new action", () => 
     );
   });
 });
-
 describe("every action call is contained, not just the booking", () => {
   const CALLS = [
     ["slot discovery", "loadPortalRebookSlotsAction"],
     ["next available", "loadPortalRebookNextAvailableAction"],
     ["the booking", "bookAnotherAppointmentAction"],
   ] as const;
-
   const CARD_SRC = read(FORM_REL);
-
   for (const [label, fn] of CALLS) {
     it(`${label} is awaited inside a try`, () => {
       expect(callsOutsideTry(CARD_SRC, fn), `${label} must be inside a try`).toEqual([]);
     });
   }
-
   it("NON-VACUITY: those calls exist in the component", () => {
     for (const [label, fn] of CALLS) expect(CARD_SRC, label).toContain(`${fn}(`);
   });
-
   it("NEGATIVE CONTROL: an uncontained call is found even next to a try", () => {
     const sneaky = `async function f() {
       try { await somethingElse(); } catch {}
@@ -915,14 +800,12 @@ describe("every action call is contained, not just the booking", () => {
       "proximity to a try must not satisfy the rule",
     ).toBeGreaterThan(0);
   });
-
   it("NEGATIVE CONTROL: a call in the CATCH is not protected by its own try", () => {
     const inCatch = `async function f() {
       try { await other(); } catch { await bookAnotherAppointmentAction(fd); }
     }`;
     expect(callsOutsideTry(inCatch, "bookAnotherAppointmentAction").length).toBeGreaterThan(0);
   });
-
   it("NEGATIVE CONTROL: an await that does not CONSUME the call is found", () => {
     const notConsumed = `async function f() {
       try { await ignore(bookAnotherAppointmentAction(fd)); } catch { return null; }
@@ -932,33 +815,28 @@ describe("every action call is contained, not just the booking", () => {
       "a lexical await ancestor is not the same as consuming the promise",
     ).toBeGreaterThan(0);
   });
-
   it("POSITIVE CONTROL: a genuinely wrapped call passes", () => {
     const good = `async function f() {
       try { const r = await bookAnotherAppointmentAction(fd); return r; } catch { return null; }
     }`;
     expect(callsOutsideTry(good, "bookAnotherAppointmentAction")).toEqual([]);
   });
-
   it("NEGATIVE CONTROL: a call inside a try but NOT awaited is found", () => {
     const bare = `async function f() {
       try { bookAnotherAppointmentAction(fd); } catch { return null; }
     }`;
     expect(callsOutsideTry(bare, "bookAnotherAppointmentAction").length).toBeGreaterThan(0);
   });
-
   it("NEGATIVE CONTROL: try/finally with NO catch is found", () => {
     const noCatch = `async function f() {
       try { await bookAnotherAppointmentAction(fd); } finally { cleanup(); }
     }`;
     expect(callsOutsideTry(noCatch, "bookAnotherAppointmentAction").length).toBeGreaterThan(0);
   });
-
   it("there are as many catches as there are contained calls", () => {
     const catches = [...FORM_CODE.matchAll(/\}\s*catch\s*(\([^)]*\))?\s*\{/g)];
     expect(catches.length).toBeGreaterThanOrEqual(CALLS.length);
   });
-
   it("the slot catch honours the cancellation flag before writing state", () => {
     const call = FORM_CODE.indexOf("await loadPortalRebookSlotsAction(");
     const after = FORM_CODE.slice(call, call + 700);
@@ -968,7 +846,6 @@ describe("every action call is contained, not just the booking", () => {
     expect(body).toMatch(/if \(cancelled\) return;/);
     expect(body).toMatch(/setSlotLoad\("failed"\)/);
   });
-
   it("the next-available staleness guard covers the REJECTION branch too", () => {
     const handler = FORM_CODE.slice(
       FORM_CODE.indexOf("function onNextAvailable()"),
@@ -980,21 +857,18 @@ describe("every action call is contained, not just the booking", () => {
     expect(guard).toBeGreaterThan(-1);
     expect(handler.indexOf("if (rejected"), "rejection branch").toBeGreaterThan(guard);
   });
-
   it("NEGATIVE CONTROL: an uncontained await fails the wrapping rule", () => {
     const naive = "startLoadingSlots(async () => {\n const res = await loadPortalRebookSlotsAction({});\n});";
     const call = naive.indexOf("await loadPortalRebookSlotsAction(");
     expect(naive.slice(Math.max(0, call - 400), call)).not.toMatch(/try\s*\{/);
   });
 });
-
 describe("a failed read is never rendered as an empty day", () => {
   it("the load OUTCOME is tracked separately from the list", () => {
     expect(FORM_CODE).toMatch(/setSlotLoad\("loading"\)/);
     expect(FORM_CODE).toMatch(/setSlotLoad\("loaded"\)/);
     expect(FORM_CODE).toMatch(/setSlotLoad\("failed"\)/);
   });
-
   it("the no-times copy is suppressed when the read failed", () => {
     const copy = FORM_CODE.indexOf("portal-rebook-no-slots");
     expect(copy).toBeGreaterThan(-1);
@@ -1004,7 +878,6 @@ describe("a failed read is never rendered as an empty day", () => {
       'the "no times" branch must be gated on the day having been read',
     ).toMatch(/dayWasRead \? \(/);
   });
-
   it("the outcome is reset BEFORE each load, so a stale verdict cannot persist", () => {
     const effect = FORM_CODE.slice(
       FORM_CODE.indexOf("useEffect(() => {"),
@@ -1015,17 +888,14 @@ describe("a failed read is never rendered as an empty day", () => {
     expect(reset).toBeGreaterThan(-1);
     expect(reset, "reset must be synchronous, before the transition").toBeLessThan(start);
   });
-
   it("NEGATIVE CONTROL: an ungated branch fails the suppression rule", () => {
     const naive = ') : slots.length === 0 ? (\n <p data-testid="portal-rebook-no-slots">';
     const copy = naive.indexOf("portal-rebook-no-slots");
     expect(naive.slice(0, copy)).not.toMatch(/dayWasRead \? \(/);
   });
 });
-
 describe("the confirmation does not outrun the page behind it", () => {
   const SPEC = read("e2e/portal-rebook.spec.ts");
-
   it("the journey asserts the list inside the APPOINTMENTS section, not page-wide", () => {
     expect(SPEC).toMatch(
       /const appointments = page\s*\n?\s*\.locator\("section"\)/,
@@ -1033,23 +903,19 @@ describe("the confirmation does not outrun the page behind it", () => {
     expect(SPEC).toMatch(/appointments\.getByText\(seed\.serviceName\)/);
     expect(SPEC).toMatch(/appointments\.getByText\("No upcoming appointments"\)/);
   });
-
   it("the SCOPE ITSELF is pinned, because `section` also matches the page wrapper", () => {
     expect(SPEC).toMatch(
       /appointments\.getByTestId\("portal-rebook-confirmed"\)\)\.toHaveCount\(0\)/,
     );
   });
-
   it("NEGATIVE CONTROL: a page-wide assertion does not satisfy the rule", () => {
     const naive = 'await expect(page.getByText(seed.serviceName)).toBeVisible();';
     expect(naive).not.toMatch(/appointments\.getByText\(seed\.serviceName\)/);
   });
-
   it("the journey does not reload before asserting", () => {
     const body = SPEC.slice(SPEC.indexOf("THE JOURNEY CLOSES"));
     expect(body).not.toMatch(/await page\.reload\(\)/);
   });
-
   it("the submit control obeys the same in-flight window as the others", () => {
     const idx = FORM_CODE.indexOf('data-testid="portal-rebook-submit"');
     expect(idx).toBeGreaterThan(-1);
@@ -1057,7 +923,6 @@ describe("the confirmation does not outrun the page behind it", () => {
       /disabled=\{inFlight \|\| picked == null\}/,
     );
   });
-
   it("the submit HANDLER also refuses mid-flight, for a keyboard submit", () => {
     const handler = FORM_CODE.slice(
       FORM_CODE.indexOf("function submit("),
@@ -1069,14 +934,12 @@ describe("the confirmation does not outrun the page behind it", () => {
       guard,
     );
   });
-
   it("NEGATIVE CONTROL: a booking-only submit binding fails the rule", () => {
     expect("disabled={booking || picked == null}").not.toMatch(
       /disabled=\{inFlight \|\| picked == null\}/,
     );
   });
 });
-
 describe("an empty selection states NEITHER availability conclusion", () => {
   it("the early return leaves the state it skipped coherent", () => {
     const effect = FORM_CODE.slice(
@@ -1089,24 +952,20 @@ describe("an empty selection states NEITHER availability conclusion", () => {
     expect(body).toMatch(/setSlotLoad\("idle"\)/);
     expect(body).toMatch(/setNoneInHorizon\(false\)/);
   });
-
   it("both availability conclusions are suppressed unless the day was read", () => {
     expect(FORM_CODE).toMatch(/const dayWasRead = slotLoad === "loaded";/);
     expect(FORM_CODE).toMatch(/\{noneInHorizon && dayWasRead &&/);
     const copy = FORM_CODE.indexOf("portal-rebook-no-slots");
     expect(FORM_CODE.slice(Math.max(0, copy - 400), copy)).toMatch(/dayWasRead \? \(/);
   });
-
   it("NEGATIVE CONTROL: an early return without the resets fails the rule", () => {
     const naive = "if (!serviceId || !date) {\n setSlots([]);\n setPicked(null);\n return;\n}";
     const body = naive.slice(0, naive.indexOf("return;"));
     expect(body).not.toMatch(/setSlotLoad\("idle"\)/);
   });
 });
-
 describe("the card does not claim an empty horizon over bookable times", () => {
   const PUBLIC_FORM = read(PUBLIC_FORM_REL);
-
   it("branches the message on whether the displayed day HAS times", () => {
     const block = FORM_CODE.slice(
       FORM_CODE.indexOf("portal-rebook-none-in-horizon"),
@@ -1116,24 +975,20 @@ describe("the card does not claim an empty horizon over bookable times", () => {
     expect(block).toMatch(/No later availability is currently published/);
     expect(block).toMatch(/No availability within the current booking window/);
   });
-
   it("both sentences are the PUBLIC picker's own, not a second voice", () => {
     expect(PUBLIC_FORM).toContain("No later availability is currently published");
     expect(PUBLIC_FORM).toContain("No availability within the current booking window");
   });
-
   it("the state is exposed so a proof can tell the two apart", () => {
     expect(FORM_CODE).toMatch(
       /data-horizon-state=\{slots\.length > 0 \? "no-later" : "none-in-window"\}/,
     );
   });
-
   it("Next available stops offering a search that can only repeat itself", () => {
     const idx = FORM_CODE.indexOf('data-testid="portal-rebook-next-available"');
     const element = FORM_CODE.slice(idx, idx + 300);
     expect(element).toMatch(/disabled=\{[^}]*\bnoneInHorizon\b[^}]*\}/);
   });
-
   it("...and that control is re-armed when the selection moves", () => {
     const effect = FORM_CODE.slice(
       FORM_CODE.indexOf("useEffect(() => {"),
@@ -1141,28 +996,22 @@ describe("the card does not claim an empty horizon over bookable times", () => {
     );
     expect(effect).toMatch(/setNoneInHorizon\(false\)/);
   });
-
   it("the claim requires a SUCCESSFULLY READ day, not merely an empty list", () => {
     expect(FORM_CODE).toMatch(/\{noneInHorizon && dayWasRead &&/);
   });
-
   it("NEGATIVE CONTROL: gating on noneInHorizon alone fails that rule", () => {
     expect("{noneInHorizon && (").not.toMatch(/\{noneInHorizon && dayWasRead &&/);
   });
-
   it("INVARIANT: every conclusion drawn from `slots.length` sits inside a load gate", () => {
     expect(ungatedSlotLengthUses(read(FORM_REL))).toEqual([]);
   });
-
   it("NON-VACUITY: the component really does contain conclusions to check", () => {
     expect(slotLengthUseCount(read(FORM_REL))).toBeGreaterThan(0);
   });
-
   it("NEGATIVE CONTROL: it fires on an ungated conclusion", () => {
     const bad = `export function C() { return <>{a && <p>{slots.length > 0 ? "x" : "y"}</p>}</>; }`;
     expect(ungatedSlotLengthUses(bad).length).toBeGreaterThan(0);
   });
-
   it("NEGATIVE CONTROL: it fires when `slotLoad` is merely NEARBY, not gating", () => {
     const sneaky = `export function C() {
       return (
@@ -1178,56 +1027,48 @@ describe("the card does not claim an empty horizon over bookable times", () => {
       "proximity to slotLoad must not satisfy the rule",
     ).toBeGreaterThan(0);
   });
-
   it("POSITIVE CONTROL: a genuinely gated conclusion passes", () => {
     const good = `export function C() {
       return <>{noneInHorizon && dayWasRead && <p>{slots.length > 0 ? "later" : "none"}</p>}</>;
     }`;
     expect(ungatedSlotLengthUses(good)).toEqual([]);
   });
-
   it("POSITIVE CONTROL: the TRUE branch of a conditional gate passes", () => {
     const good = `export function C() {
       return <>{dayWasRead ? (slots.length === 0 ? <p>none</p> : <ul/>) : null}</>;
     }`;
     expect(ungatedSlotLengthUses(good)).toEqual([]);
   });
-
   it("NEGATIVE CONTROL: the ELSE branch of the predicate is NOT a gate", () => {
     const inverted = `export function C() {
       return <>{dayWasRead ? null : <p>{slots.length === 0 ? "none" : "some"}</p>}</>;
     }`;
     expect(ungatedSlotLengthUses(inverted).length).toBeGreaterThan(0);
   });
-
   it("NEGATIVE CONTROL: a NEGATED predicate is not a gate", () => {
     const negatedAnd = `export function C() {
       return <>{!dayWasRead && <p>{slots.length === 0 ? "none" : "some"}</p>}</>;
     }`;
     expect(ungatedSlotLengthUses(negatedAnd).length).toBeGreaterThan(0);
   });
-
   it("NEGATIVE CONTROL: the TRUE branch of a NEGATED condition is not a gate", () => {
     const negatedTernary = `export function C() {
       return <>{!dayWasRead ? <p>{slots.length === 0 ? "none" : "some"}</p> : null}</>;
     }`;
     expect(ungatedSlotLengthUses(negatedTernary).length).toBeGreaterThan(0);
   });
-
   it("NEGATIVE CONTROL: a comparison against false is not a gate", () => {
     const compared = `export function C() {
       return <>{dayWasRead === false && <p>{slots.length === 0 ? "a" : "b"}</p>}</>;
     }`;
     expect(ungatedSlotLengthUses(compared).length).toBeGreaterThan(0);
   });
-
   it("NEGATIVE CONTROL: `||` is NOT a gate", () => {
     const ored = `export function C() {
       return <>{dayWasRead || slots.length === 0 ? <p>x</p> : null}</>;
     }`;
     expect(ungatedSlotLengthUses(ored).length).toBeGreaterThan(0);
   });
-
   it("NEGATIVE CONTROL: one unconditional sentence fails the branching rule", () => {
     const naive = "{noneInHorizon && (<p>No open times left in the booking window.</p>)}";
     expect(naive).not.toMatch(/slots\.length > 0/);

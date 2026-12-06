@@ -4,7 +4,6 @@ import { XCELL_ONE_CHOICE_LABEL, machineModelLabel, registrableProfiles } from "
 import type { StudioDevice } from "../../../lib/machines/selection";
 import { xcellMultiplexRoute } from "../../../lib/machines/xcell-route";
 import { XCELL_PUR_PROFILE_ID } from "../../../lib/machines/xcell-pur";
-
 const unit = (over: Partial<StudioDevice> = {}): StudioDevice => ({
   deviceId: "unit-1", studioId: "s", profileId: XCELL_PUR_PROFILE_ID, profileVersion: 1, displayName: "Dectro xCell", installedOptions: [], retiredAt: null, ...over,
 });
@@ -15,7 +14,6 @@ const base = {
   legacyOffered: true, registeredUnitAllowed: true, catalogue: MACHINE_CATALOGUE, devices: [unit()], unspecifiedUnits: [] as StudioDevice[], studioId: "s",
   publishedModes: ["multiplex"] as string[] | null,
 };
-
 describe("MultiPlex is offered to EVERY studio once it can really be saved", () => {
   it("a studio with NO registered machine, NO xCell history and the rollout off still gets the route, on the placeholder", () => {
     const r = xcellMultiplexRoute({ ...base, legacyOffered: false, registeredUnitAllowed: false, devices: [] });
@@ -68,7 +66,6 @@ describe("MultiPlex is offered to EVERY studio once it can really be saved", () 
     expect(xcellMultiplexRoute({ ...base, devices: [unit({ deviceId: "b" }), unit({ deviceId: "a" })] })?.deviceId).toBe("a");
   });
 });
-
 describe("one xCell, one name", () => {
   const pur = MACHINE_CATALOGUE.find((p) => p.profileId === XCELL_PUR_PROFILE_ID)!;
   it("shows the xCell Pur contract as the studio's xCell everywhere a model is named", () => {

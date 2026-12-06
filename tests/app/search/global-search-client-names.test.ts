@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseOrFilter } from "./helpers/postgrest-or";
-
 type Row = Record<string, unknown>;
-
 const tables: Record<string, Row[]> = {};
 const ilikeCalls: Array<{ table: string; col: string; pattern: string }> = [];
 const server: { maxRows: number; failClientsAt: ((offset: number) => boolean) | null; hasPreferredColumn: boolean } = {
@@ -13,9 +11,7 @@ const server: { maxRows: number; failClientsAt: ((offset: number) => boolean) | 
 };
 const clientSelects: string[] = [];
 const orCalls: Array<{ table: string; col: string; pattern: string; arity: number }> = [];
-
 const RE_METACHARS = /[.*+?^${}()|[\]\\]/g;
-
 function likeToRegExp(pattern: string): RegExp {
   let out = "";
   for (let i = 0; i < pattern.length; i++) {
@@ -30,11 +26,9 @@ function likeToRegExp(pattern: string): RegExp {
   }
   return new RegExp(`^${out}$`, "is");
 }
-
 function matchesIlike(value: unknown, pattern: string): boolean {
   return typeof value === "string" && likeToRegExp(pattern).test(value);
 }
-
 function builder(table: string, selectList = "") {
   let namesPreferred = selectList.includes("preferred_name");
   const predicates: Array<(r: Row) => boolean> = [];
@@ -124,7 +118,6 @@ function builder(table: string, selectList = "") {
   };
   return chain;
 }
-
 const fakeSupabase = {
   from(table: string) {
     return {
@@ -135,17 +128,14 @@ const fakeSupabase = {
     };
   },
 };
-
 const STUDIO_A = "studio-a";
 const STUDIO_B = "studio-b";
-
 const { createClientSpy, getCurrentPractitionerWithStudio, getSessionBlockAreasByBlockIds } =
   vi.hoisted(() => ({
     createClientSpy: vi.fn(),
     getCurrentPractitionerWithStudio: vi.fn(),
     getSessionBlockAreasByBlockIds: vi.fn(),
   }));
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: createClientSpy }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: vi.fn(() => {
@@ -156,10 +146,8 @@ vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio,
   getSessionBlockAreasByBlockIds,
 }));
-
 import { globalSearchAction } from "@/app/(app)/global-search-actions";
 import { CLIENT_SCAN_CAP_PER_READ } from "@/lib/search/global-search";
-
 function client(id: string, name: string, extra: Partial<Row> = {}): Row {
   return {
     id,
@@ -171,7 +159,6 @@ function client(id: string, name: string, extra: Partial<Row> = {}): Row {
     ...extra,
   };
 }
-
 beforeEach(() => {
   for (const key of Object.keys(tables)) delete tables[key];
   ilikeCalls.length = 0;
@@ -197,7 +184,6 @@ beforeEach(() => {
   });
   getSessionBlockAreasByBlockIds.mockResolvedValue({});
 });
-
 async function clientIdsFor(query: string): Promise<string[]> {
   const res = await globalSearchAction(query);
   if (!res.ok) throw new Error("search failed");
@@ -205,7 +191,6 @@ async function clientIdsFor(query: string): Promise<string[]> {
     .filter((r) => r.type === "client")
     .map((r) => r.id.replace(/^client:/, ""));
 }
-
 describe("global search: one record, many ways in", () => {
   it.each([
     ["preferred name alone", "janie"],
@@ -217,7 +202,6 @@ describe("global search: one record, many ways in", () => {
   ])("%s (%j) finds the record", async (_label, query) => {
     expect(await clientIdsFor(query)).toContain("c-janie");
   });
-
   it.each([
     ["obrien", "c-obrien"],
     ["o brien", "c-obrien"],
@@ -227,22 +211,18 @@ describe("global search: one record, many ways in", () => {
   ])("%j finds %s across punctuation, diacritics and order", async (query, id) => {
     expect(await clientIdsFor(query)).toContain(id);
   });
-
   it("returns the record once, never a duplicate from two read paths", async () => {
     const ids = await clientIdsFor("smith");
     expect(ids.filter((id) => id === "c-janie")).toHaveLength(1);
   });
-
   it("does not widen past the studio or into archived clients", async () => {
     const ids = await clientIdsFor("janie smith");
     expect(ids).not.toContain("c-foreign");
     expect(await clientIdsFor("jane smith")).not.toContain("c-archived");
   });
-
   it("does not admit a candidate the shared matcher rejects", async () => {
     expect(await clientIdsFor("janie smith")).not.toContain("c-other");
   });
-
   it("builds candidate patterns from folded letters only", async () => {
     await clientIdsFor("O'Brien, (x%_)");
     const nameCandidates = [
@@ -255,28 +235,23 @@ describe("global search: one record, many ways in", () => {
     }
   });
 });
-
 describe("global search: candidates are confirmed before any cap", () => {
   const decoys = (n: number) =>
     Array.from({ length: n }, (_, i) => client(`c-decoy-${i}`, `Jan Ieva Smith ${String(i).padStart(4, "0")}`));
-
   it("finds the record behind 50 earlier unconfirmed candidates", async () => {
     tables.clients.push(...decoys(50), client("c-zoe", "Zoe (Janie) Smith"));
     expect(await clientIdsFor("janie smith")).toEqual(["c-janie", "c-zoe"]);
   });
-
   it("pages past a full page of unconfirmed candidates", async () => {
     tables.clients.push(...decoys(1200), client("c-zoe", "Zoe (Janie) Smith"));
     expect(await clientIdsFor("janie smith")).toEqual(["c-janie", "c-zoe"]);
   });
-
   it("a server row cap below the page size does not end the read early", async () => {
     server.maxRows = 7;
     tables.clients.push(...decoys(30), client("c-zoe", "Zoe (Janie) Smith"));
     expect(await clientIdsFor("janie smith")).toEqual(["c-janie", "c-zoe"]);
   });
 });
-
 describe("global search: every letter the matcher folds can be found", () => {
   it.each([
     ["simon", "Šimon Novák"],
@@ -290,7 +265,6 @@ describe("global search: every letter the matcher folds can be found", () => {
     tables.clients.push(client("c-accented", name));
     expect(await clientIdsFor(query)).toContain("c-accented");
   });
-
   it("agrees with the shared matcher for every stored name and query here", async () => {
     const { matchesClientSearch } = await import("@/lib/clients/name-search");
     const names = ["Šimon Novák", "Žaneta Dvořáková", "Ǆemal Ĳsselstein", "Ｊａｎｅ Ｓｍｉｔｈ", "José Álvarez", "Ana Ḃeth"];
@@ -302,14 +276,12 @@ describe("global search: every letter the matcher folds can be found", () => {
     }
   });
 });
-
 describe("global search: punctuation stays literal and direct rows are confirmed", () => {
   const recordIdsFor = async (query: string) => {
     const res = await globalSearchAction(query);
     if (!res.ok) throw new Error("search failed");
     return res.results.filter((r) => r.type === "record").map((r) => r.id);
   };
-
   it("five earlier wildcard near-misses do not crowd out the literal match", async () => {
     tables.clients.push(
       ...["A", "B", "C", "D", "E"].map((x) => client(`c-near-${x}`, `Jane${x}Smith${x}`)),
@@ -319,7 +291,6 @@ describe("global search: punctuation stays literal and direct rows are confirmed
     expect(ids).toContain("c-zoe-paren");
     expect(ids.filter((id) => id.startsWith("c-near-"))).toEqual([]);
   });
-
   it("an unconfirmed direct row cannot take a slot from a genuine match", async () => {
     tables.clients.push(
       ...["A", "B", "C", "D", "E"].map((x) => client(`c-dash-${x}`, `${x}nna--Lee`)),
@@ -327,7 +298,6 @@ describe("global search: punctuation stays literal and direct rows are confirmed
     );
     expect(await clientIdsFor("--")).toEqual(["c-dash-phone"]);
   });
-
   it("a comma, quote or backslash in the query is matched literally, never as syntax", async () => {
     tables.clients.push(
       client("c-quote", 'Ann "Nan" Lee'),
@@ -338,7 +308,6 @@ describe("global search: punctuation stays literal and direct rows are confirmed
     expect(await clientIdsFor("Bo\\Ko")).toContain("c-slash");
     expect(await clientIdsFor("Lee, Ann")).toContain("c-comma2");
   });
-
   it("the record reads match punctuation literally too", async () => {
     tables.record_keeping_sterile_items = [
       { id: "s-wild", studio_id: STUDIO_A, item_description: "Gauze aXb", lot_number: "L-1", date_purchased: "2026-01-02" },
@@ -349,16 +318,13 @@ describe("global search: punctuation stays literal and direct rows are confirmed
     expect(ids).not.toContain("record:sterile:s-wild");
   });
 });
-
 describe("global search: a failed client read is never shown as nothing", () => {
   const decoys = (n: number) =>
     Array.from({ length: n }, (_, i) => client(`c-decoy-${i}`, `Jan Ieva Smith ${String(i).padStart(4, "0")}`));
-
   it("a failed first page fails the search instead of returning no clients", async () => {
     server.failClientsAt = (offset) => offset === 0;
     expect(await globalSearchAction("janie smith")).toEqual({ ok: false });
   });
-
   it("a failed later page fails the search instead of returning a partial list", async () => {
     server.maxRows = 7;
     tables.clients.push(
@@ -369,22 +335,18 @@ describe("global search: a failed client read is never shown as nothing", () => 
     server.failClientsAt = (offset) => offset > 0;
     expect(await globalSearchAction("janie smith")).toEqual({ ok: false });
   });
-
   it("control: the same reads without a failure still succeed", async () => {
     server.maxRows = 7;
     tables.clients.push(...decoys(30), client("c-zoe", "Zoe (Janie) Smith"));
     expect(await clientIdsFor("janie smith")).toEqual(["c-janie", "c-zoe"]);
   });
 });
-
 describe("global search panel: an unanswered search is not an empty one", () => {
   const panel = readFileSync("app/(app)/GlobalSearch.tsx", "utf8");
-
   it("records a failed or rejected response as failed, not as zero results", () => {
     expect(panel).toMatch(/\.catch\(\(\) => null\)/);
     expect(panel).toMatch(/setFailed\(!response\?\.ok\)/);
   });
-
   it("renders the unavailable state ahead of the no-results state", () => {
     const unavailable = panel.indexOf("<p>Search could not be loaded.</p>");
     const empty = panel.indexOf("<p>No results found.</p>");
@@ -393,16 +355,13 @@ describe("global search panel: an unanswered search is not an empty one", () => 
     expect(unavailable).toBeLessThan(empty);
   });
 });
-
 describe("global search: the client scan is bounded and says so", () => {
   const CAP = 2000;
   const decoys = (n: number) =>
     Array.from({ length: n }, (_, i) => client(`c-decoy-${i}`, `Jan Ieva Smith ${String(i).padStart(4, "0")}`));
-
   it("pins the stated bound", () => {
     expect(CLIENT_SCAN_CAP_PER_READ).toBe(CAP);
   });
-
   it("a match at the last row inside the cap is found, with no truncation signal", async () => {
     tables.clients = tables.clients.filter((r) => r.id !== "c-other");
     tables.clients.push(...decoys(CAP - 1));
@@ -410,20 +369,17 @@ describe("global search: the client scan is bounded and says so", () => {
     expect(res.ok && res.results.filter((r) => r.type === "client").map((r) => r.id)).toEqual(["client:c-janie"]);
     expect(res.ok && res.clientsTruncated).toBeFalsy();
   });
-
   it("a match just past the cap is not scanned, and the search says it is incomplete", async () => {
     tables.clients.push(...decoys(CAP));
     const res = await globalSearchAction("janie smith");
     expect(res).toEqual({ ok: true, results: [], clientsTruncated: true });
   });
-
   it("a match inside the cap with more candidates past it is shown AND flagged", async () => {
     tables.clients.push(...decoys(CAP - 1), client("c-zoe", "Zoe (Janie) Smith"));
     const res = await globalSearchAction("janie smith");
     expect(res.ok && res.results.filter((r) => r.type === "client").map((r) => r.id)).toEqual(["client:c-janie"]);
     expect(res.ok && res.clientsTruncated).toBe(true);
   });
-
   it("CLIENT_CAP matches held but the scan reached its bound: the signal stays, a better match may lie beyond it", async () => {
     tables.clients.push(
       ...Array.from({ length: 5 }, (_, i) => client(`c-a${i}`, `Aaron (Janie) Smith ${i}`)),
@@ -433,28 +389,23 @@ describe("global search: the client scan is bounded and says so", () => {
     expect(res.ok && res.results.filter((r) => r.type === "client")).toHaveLength(5);
     expect(res.ok && res.clientsTruncated).toBe(true);
   });
-
   it("the bound holds under a server row cap smaller than the page", async () => {
     server.maxRows = 700;
     tables.clients.push(...decoys(CAP));
     expect(await globalSearchAction("janie smith")).toEqual({ ok: true, results: [], clientsTruncated: true });
   });
 });
-
 describe("global search panel: a bounded client scan is never shown as complete", () => {
   const panel = readFileSync("app/(app)/GlobalSearch.tsx", "utf8");
-
   it("keeps the truncation signal from the response", () => {
     expect(panel).toMatch(/setClientsTruncated\(response\?\.ok === true && response\.clientsTruncated === true\)/);
   });
-
   it("says the client list is partial, and never says No results found. while it is", () => {
     expect(panel).toContain("Showing the first client matches. Refine your search to find more.");
     expect(panel).toMatch(/groups\.length === 0 && !clientsTruncated && !referenceTruncated \? \(/);
     expect(panel).toContain("This appointment reference was not searched in full.");
   });
 });
-
 describe("global search: preferred name (fails soft before 0258)", () => {
   beforeEach(() => {
     tables.clients = [
@@ -464,7 +415,6 @@ describe("global search: preferred name (fails soft before 0258)", () => {
       client("c-foreign", "Jane Smith", { preferred_name: "Janie", studio_id: STUDIO_B }),
     ];
   });
-
   it("the preferred-name candidate patterns are built from folded letters only", async () => {
     await clientIdsFor("Janie, (x%_)");
     const pref = orCalls.filter((c) => c.table === "clients" && c.col === "preferred_name" && c.arity === 2);
@@ -486,7 +436,6 @@ describe("global search: preferred name (fails soft before 0258)", () => {
     const hit = res.results.filter((r) => r.type === "client");
     expect(hit.map((r) => r.title)).toEqual(["Janie"]);
   });
-
   describe("on a database without clients.preferred_name", () => {
     beforeEach(() => { server.hasPreferredColumn = false; });
     it("retries once without the column and finds by the stored name exactly as before", async () => {
@@ -510,7 +459,6 @@ describe("global search: preferred name (fails soft before 0258)", () => {
     });
   });
 });
-
 describe("global search: ranking sees every candidate in the scan, not the first five", () => {
   beforeEach(() => {
     tables.clients = [

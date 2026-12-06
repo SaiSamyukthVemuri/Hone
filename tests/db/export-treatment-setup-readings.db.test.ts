@@ -2,21 +2,17 @@ import { randomUUID } from "node:crypto";
 import { createServerClient } from "@supabase/ssr";
 import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL, E2E_WEB_SERVER_ENV } from "@/e2e/helpers/local-env";
 import { exportSpec } from "@/lib/export/resource-registry";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { planContractPublication } from "@/lib/machines/contract-publication";
 import { adminQuery, adminTx, asUser, closePool, RECORD_GROUP_SQL, seedSession, seedStudio, type SeededStudio } from "@/tests/db/helpers/harness";
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const jar = vi.hoisted(() => new Map<string, string>());
 const tamper = vi.hoisted(() => ({ dropLastReadingRow: false }));
-
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
@@ -25,7 +21,6 @@ vi.mock("next/headers", () => ({
   }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
-
 vi.mock("@/lib/supabase/server", async () => {
   const { createServerClient: make } = await import("@supabase/ssr");
   const tamperingFetch: typeof fetch = async (input, init) => {
@@ -51,10 +46,8 @@ vi.mock("@/lib/supabase/server", async () => {
       }),
   };
 });
-
 const PROFILE = `synthetic:hon118-${randomUUID().slice(0, 8)}`;
 const MODE = "multiplex";
-
 function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -82,7 +75,6 @@ function asTable(csv: string) {
   const headers = parsed[0] ?? [];
   return { headers, rows: parsed.slice(1).map((cells) => Object.fromEntries(headers.map((h, i) => [h, cells[i] ?? ""]))) as Array<Record<string, string>> };
 }
-
 async function recordNativeArea(studio: SeededStudio, items: unknown[]): Promise<string> {
   const { sessionId, blockId } = await seedSession(studio);
   await asUser(studio.userId, async (q) => {
@@ -92,7 +84,6 @@ async function recordNativeArea(studio: SeededStudio, items: unknown[]): Promise
   });
   return blockId;
 }
-
 const PUR = "dectro-apilus:xcell-pur";
 let purPublished = false;
 async function publishRealPurContract(): Promise<void> {
@@ -125,7 +116,6 @@ async function recordOnUnspecifiedMachine(studio: SeededStudio): Promise<{ block
   );
   return { blockId, machineId };
 }
-
 let studioA: SeededStudio;
 let blockA = "";
 let blockU = "";
@@ -133,7 +123,6 @@ let unspecifiedMachineId = "";
 let blockB = "";
 let loginEmail = "";
 let loginPassword = "";
-
 async function signInAsStudioAOwner() {
   jar.clear();
   const token = await fetch(`${E2E_SUPABASE_URL}/auth/v1/token?grant_type=password`, {
@@ -152,17 +141,14 @@ async function signInAsStudioAOwner() {
   await writer.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
   if (jar.size === 0) throw new Error("no auth cookie was written");
 }
-
 async function runExport() {
   const { exportStudioDataAction } = await import("@/app/(app)/settings/data/actions");
   return exportStudioDataAction();
 }
-
 beforeAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
   process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
-
   await adminQuery(`select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)`, [
     PROFILE, 1, MODE, 4, null,
     JSON.stringify([
@@ -174,7 +160,6 @@ beforeAll(async () => {
       { field_key: "big_count", native_unit: "count", decimals: 0, quantity: "count", optional: true },
     ]),
   ]);
-
   studioA = await seedStudio(`hon118-a-${randomUUID().slice(0, 6)}`);
   const studioB = await seedStudio(`hon118-b-${randomUUID().slice(0, 6)}`);
   blockA = await recordNativeArea(studioA, [
@@ -190,7 +175,6 @@ beforeAll(async () => {
     { field_key: "snap_count", value: "77", observation_source: "practitioner-entered" },
     { field_key: "intensity", value: "99.99", observation_source: "practitioner-entered" },
   ]);
-
   loginEmail = `hon118-${randomUUID().slice(0, 8)}@harness.local`;
   loginPassword = `Pw-${randomUUID()}`;
   const created = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
@@ -205,7 +189,6 @@ beforeAll(async () => {
     [randomUUID(), studioA.studioId, authUser.id, loginEmail],
   );
 }, 120_000);
-
 afterAll(async () => {
   try {
     tamper.dropLastReadingRow = false;
@@ -222,7 +205,6 @@ afterAll(async () => {
     await closePool();
   }
 });
-
 describe("the readings file carries this studio's native readings, as the machine showed them", () => {
   it("3 and 1.85 for the native area, 1.8 at two decimals is 1.80, a blank field is an absence not a 0, and no other studio's rows", async () => {
     tamper.dropLastReadingRow = false;
@@ -233,10 +215,8 @@ describe("the readings file carries this studio's native readings, as the machin
     const entry = archive.files[exportSpec("treatment_setup_readings").file];
     expect(entry, "the readings file is in the archive").toBeDefined();
     const t = asTable(await entry.async("string"));
-
     expect(t.headers).toEqual(exportSpec("treatment_setup_readings").csvHeaders);
     expect(t.headers, "the tenant key is not a column").not.toContain("studio_id");
-
     const own = t.rows.filter((r) => r.session_block_id === blockA);
     expect(own).toHaveLength(6);
     const by = (k: string) => own.find((r) => r.field_key === k)!;
@@ -248,12 +228,10 @@ describe("the readings file carries this studio's native readings, as the machin
     expect(by("blank_field").value_numeric, "a blank is never exported as 0").toBe("");
     expect(by("blank_field").absence_reason).toBe("not-recorded");
     expect(by("snap_count").native_unit).toBe("count");
-
     expect(t.rows.some((r) => r.session_block_id === blockB)).toBe(false);
     expect(t.rows.map((r) => r.value_numeric)).not.toContain("77");
     expect(t.rows.map((r) => r.value_numeric)).not.toContain("99.99");
     expect(t.rows).toHaveLength(6 + UNSPECIFIED_READINGS);
-
     const realMachineIds = (
       await adminQuery(`select id from public.studio_machines where studio_id=$1 and not is_unspecified`, [studioA.studioId])
     ).rows.map((r) => r.id as string);
@@ -264,13 +242,11 @@ describe("the readings file carries this studio's native readings, as the machin
     expect(unspecifiedRows.find((r) => r.field_key === "snap_count")!.value_numeric).toBe("3");
     expect(JSON.stringify(t.rows)).not.toContain(unspecifiedMachineId);
     for (const r of own) expect(r.studio_machine_id, "a registered machine keeps its id").toBe(realMachineIds[0]);
-
     const manifest = JSON.parse(await archive.files["manifest.json"].async("string")) as { source_count_checks: Array<Record<string, unknown>> };
     const check = manifest.source_count_checks.find((c) => c.table === "treatment_setup_readings")!;
     expect(check).toMatchObject({ status: "matched", exported_rows: 6 + UNSPECIFIED_READINGS, studio_row_count: 6 + UNSPECIFIED_READINGS });
   });
 });
-
 describe("the source-count check is real for this file (negative control)", () => {
   it("one reading row lost on the way is caught: the export is REFUSED and names the table, with no archive", async () => {
     tamper.dropLastReadingRow = true;

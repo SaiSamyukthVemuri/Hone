@@ -8,24 +8,18 @@ import {
   startOfWeek,
   utcInstantFromLocal,
 } from "@/lib/booking/tz";
-
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-
 function weekdayOf(dateStr: string): string {
   return DOW[new Date(`${dateStr}T12:00:00Z`).getUTCDay()];
 }
-
 function lastDayOf(r: { endLocalExclusive: string }): string {
   return addDays(r.endLocalExclusive, -1);
 }
-
 const week = (todayLocal: string) => resolvePeriodRange(todayLocal, "week");
-
 const SUN = "2026-08-09";
 const MON = "2026-08-10";
 const SAT = "2026-08-15";
 const NEXT_SUN = "2026-08-16";
-
 describe("dashboard week — the anchor is Sunday", () => {
   it("the fixture dates really are the weekdays this file claims", () => {
     expect(weekdayOf(SUN)).toBe("Sun");
@@ -33,7 +27,6 @@ describe("dashboard week — the anchor is Sunday", () => {
     expect(weekdayOf(SAT)).toBe("Sat");
     expect(weekdayOf(NEXT_SUN)).toBe("Sun");
   });
-
   it("SUNDAY starts a NEW week — it is the first day, not the last", () => {
     const r = week(SUN);
     expect(r.startLocal).toBe(SUN);
@@ -41,31 +34,26 @@ describe("dashboard week — the anchor is Sunday", () => {
     expect(lastDayOf(r)).toBe(SAT);
     expect(weekdayOf(lastDayOf(r))).toBe("Sat");
   });
-
   it("MONDAY still includes the IMMEDIATELY PRECEDING Sunday", () => {
     const r = week(MON);
     expect(r.startLocal).toBe(SUN);
     expect(addDays(r.startLocal, 1)).toBe(MON);
   });
-
   it("SATURDAY belongs to the same week as that Sunday", () => {
     expect(week(SAT).startLocal).toBe(SUN);
     expect(week(SAT).startLocal).toBe(week(SUN).startLocal);
     expect(week(SAT).startLocal).toBe(week(MON).startLocal);
   });
-
   it("every day Sunday..Saturday resolves to the SAME week", () => {
     const starts = Array.from({ length: 7 }, (_, i) => week(addDays(SUN, i)).startLocal);
     expect(new Set(starts)).toEqual(new Set([SUN]));
   });
-
   it("rollover happens at the Saturday -> Sunday boundary, not Sunday -> Monday", () => {
     expect(week(SAT).startLocal).toBe(SUN);
     expect(week(NEXT_SUN).startLocal).toBe(NEXT_SUN);
     expect(week(NEXT_SUN).startLocal).not.toBe(week(SAT).startLocal);
     expect(week(MON).startLocal).toBe(week(SUN).startLocal);
   });
-
   it("the range is exactly 7 days, half-open [start, end)", () => {
     for (const d of [SUN, MON, SAT]) {
       const r = week(d);
@@ -73,12 +61,10 @@ describe("dashboard week — the anchor is Sunday", () => {
       expect(weekdayOf(r.endLocalExclusive)).toBe("Sun");
     }
   });
-
   it("the label is unchanged", () => {
     expect(week(MON).label).toBe("this week");
   });
 });
-
 describe("dashboard week — boundaries that are not week boundaries", () => {
   it("crosses a MONTH boundary without truncating to the 1st", () => {
     expect(weekdayOf("2026-09-01")).toBe("Tue");
@@ -87,7 +73,6 @@ describe("dashboard week — boundaries that are not week boundaries", () => {
     expect(weekdayOf(r.startLocal)).toBe("Sun");
     expect(lastDayOf(r)).toBe("2026-09-05");
   });
-
   it("crosses a YEAR boundary without truncating to Jan 1", () => {
     expect(weekdayOf("2027-01-01")).toBe("Fri");
     const r = week("2027-01-01");
@@ -95,14 +80,12 @@ describe("dashboard week — boundaries that are not week boundaries", () => {
     expect(weekdayOf(r.startLocal)).toBe("Sun");
     expect(lastDayOf(r)).toBe("2027-01-02");
   });
-
   it("crosses a LEAP-DAY boundary", () => {
     expect(weekdayOf("2028-02-29")).toBe("Tue");
     const r = week("2028-02-29");
     expect(r.startLocal).toBe("2028-02-27");
     expect(lastDayOf(r)).toBe("2028-03-04");
   });
-
   it("resolves the DST weeks to the right Sundays", () => {
     for (const [inside, expectedStart] of [
       ["2026-03-11", "2026-03-08"],
@@ -114,7 +97,6 @@ describe("dashboard week — boundaries that are not week boundaries", () => {
       expect(r.endLocalExclusive).toBe(addDays(expectedStart, 7));
     }
   });
-
   it("the ACTUAL UTC window absorbs DST — 167h in spring, 169h in autumn", () => {
     const TZ = "America/Toronto";
     const H = 3_600_000;
@@ -131,7 +113,6 @@ describe("dashboard week — boundaries that are not week boundaries", () => {
       expect(localTimeString(endUtc, TZ), `${inside} end`).toBe("00:00");
     }
   });
-
   it("consecutive weeks abut exactly across a DST transition — no gap, no overlap", () => {
     const TZ = "America/Toronto";
     for (const sunday of ["2026-03-01", "2026-03-08", "2026-10-25", "2026-11-01"]) {
@@ -145,7 +126,6 @@ describe("dashboard week — boundaries that are not week boundaries", () => {
     }
   });
 });
-
 describe("dashboard week — it is the SAME boundary the calendar uses", () => {
   it("agrees with startOfWeek() on every day of a full year", () => {
     let d = "2026-01-01";
@@ -154,11 +134,9 @@ describe("dashboard week — it is the SAME boundary the calendar uses", () => {
       d = addDays(d, 1);
     }
   });
-
   it("agrees with the calendar ON A SUNDAY — the case that was broken", () => {
     expect(week(SUN).startLocal).toBe(startOfWeek(SUN));
   });
-
   it("the period contract DELEGATES to the shared helper instead of re-deriving it", () => {
     const src = readFileSync(
       join(process.cwd(), "lib/booking/reporting-period.ts"),
@@ -173,7 +151,6 @@ describe("dashboard week — it is the SAME boundary the calendar uses", () => {
     expect(code, "no hand-rolled day-of-week arithmetic").not.toMatch(/\(\s*dow\s*\+\s*6\s*\)\s*%\s*7/);
     expect(code).toMatch(/from "\.\/tz"/);
   });
-
   it("THE ALGORITHM HAS EXACTLY ONE HOME — no copy came back to the money module", () => {
     const metrics = readFileSync(
       join(process.cwd(), "lib/dashboard/practice-metrics.ts"),
@@ -187,7 +164,6 @@ describe("dashboard week — it is the SAME boundary the calendar uses", () => {
     expect(metrics).toMatch(/from "@\/lib\/booking\/reporting-period"/);
   });
 });
-
 describe("dashboard week — the other periods are untouched", () => {
   it("'today' is still a single day", () => {
     const r = resolvePeriodRange(MON, "today");
@@ -195,7 +171,6 @@ describe("dashboard week — the other periods are untouched", () => {
     expect(r.endLocalExclusive).toBe(addDays(MON, 1));
     expect(r.label).toBe("today");
   });
-
   it("'month' is still calendar-month anchored, including December rollover", () => {
     expect(resolvePeriodRange("2026-08-15", "month")).toEqual({
       startLocal: "2026-08-01",

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: vi.fn(),
@@ -27,7 +26,6 @@ vi.mock("next/navigation", () => ({
     throw new Error(`NEXT_REDIRECT:${to}`);
   }),
 }));
-
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { revalidatePath } from "next/cache";
@@ -40,15 +38,11 @@ import {
   releaseWaitlistEntryAction,
   requeueWaitlistEntryAction,
 } from "@/app/(app)/settings/waitlist/actions";
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const ACTOR = "22222222-2222-2222-2222-222222222222";
 const ENTRY = "33333333-3333-3333-3333-333333333333";
-
 type RpcCall = { name: string; args: Record<string, unknown> };
-
 let calls: RpcCall[] = [];
-
 function arrangeRpc(reply: { data?: unknown; error?: { code?: string } | null }) {
   vi.mocked(createAdminClient).mockReturnValue({
     rpc: (name: string, args: Record<string, unknown>) => {
@@ -57,20 +51,17 @@ function arrangeRpc(reply: { data?: unknown; error?: { code?: string } | null })
     },
   } as unknown as ReturnType<typeof createAdminClient>);
 }
-
 function arrangeActor(role: "owner" | "member" = "owner", userId: string | null = ACTOR) {
   vi.mocked(getCurrentPractitionerWithStudio).mockResolvedValue({
     practitioner: { role, user_id: userId },
     studio: { id: STUDIO },
   } as unknown as Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>);
 }
-
 function entryForm(entryId = ENTRY): FormData {
   const fd = new FormData();
   fd.set("entry_id", entryId);
   return fd;
 }
-
 async function expectNoticeRedirect(run: Promise<unknown>, key: string) {
   await expect(run).rejects.toThrow(/^NEXT_REDIRECT:\/waitlist$/);
   expect(flash.sets).toHaveLength(1);
@@ -80,7 +71,6 @@ async function expectNoticeRedirect(run: Promise<unknown>, key: string) {
     options: { httpOnly: true, sameSite: "lax", path: "/waitlist", maxAge: 5 },
   });
 }
-
 beforeEach(() => {
   flash.sets = [];
   flash.live = new Map();
@@ -88,7 +78,6 @@ beforeEach(() => {
   arrangeActor();
 });
 afterEach(() => vi.clearAllMocks());
-
 const SEAMS = [
   {
     name: "claim",
@@ -115,7 +104,6 @@ const SEAMS = [
     success: "requeued",
   },
 ] as const;
-
 describe("each action calls EXACTLY its own command, once", () => {
   for (const seam of SEAMS) {
     it(`${seam.name} calls ${seam.rpc} and nothing else`, async () => {
@@ -125,7 +113,6 @@ describe("each action calls EXACTLY its own command, once", () => {
       expect(calls[0]!.name).toBe(seam.rpc);
     });
   }
-
   it("claim-next calls the SET-RETURNING command, not the single one", async () => {
     arrangeRpc({ data: [{ result: "claimed", entry_id: ENTRY }] });
     const fd = new FormData();
@@ -137,7 +124,6 @@ describe("each action calls EXACTLY its own command, once", () => {
     expect(JSON.stringify(calls[0]!.args)).not.toContain(ENTRY);
   });
 });
-
 describe("the browser supplies identity, never authority", () => {
   for (const seam of SEAMS) {
     it(`${seam.name} sends the SESSION studio and actor, not anything posted`, async () => {
@@ -152,7 +138,6 @@ describe("the browser supplies identity, never authority", () => {
       expect(JSON.stringify(calls[0]!.args)).not.toContain("88888888");
     });
   }
-
   it("a cross-studio entry id is passed through and left to the command", async () => {
     arrangeRpc({ data: "not_found" });
     await expectNoticeRedirect(
@@ -162,7 +147,6 @@ describe("the browser supplies identity, never authority", () => {
     expect(calls[0]!.args.p_studio_id).toBe(STUDIO);
   });
 });
-
 describe("owner-only, and re-derived even so", () => {
   for (const seam of SEAMS) {
     it(`${seam.name} refuses a member before issuing anything`, async () => {
@@ -172,7 +156,6 @@ describe("owner-only, and re-derived even so", () => {
       expect(calls).toHaveLength(0);
     });
   }
-
   it("claim-next refuses a member before issuing anything", async () => {
     arrangeActor("member");
     arrangeRpc({ data: [] });
@@ -181,12 +164,10 @@ describe("owner-only, and re-derived even so", () => {
     await expect(claimNextWaitlistEntriesAction(fd)).rejects.toThrow(/Only studio owners/);
     expect(calls).toHaveLength(0);
   });
-
   it("a DATABASE-side owner refusal still surfaces as owner copy", async () => {
     arrangeRpc({ data: "not_owner" });
     await expect(claimWaitlistEntryAction(entryForm())).rejects.toThrow(/Only studio owners/);
   });
-
   it("an unresolvable practitioner is refused, not passed as null", async () => {
     arrangeActor("owner", null);
     arrangeRpc({ data: "claimed" });
@@ -194,7 +175,6 @@ describe("owner-only, and re-derived even so", () => {
     expect(calls).toHaveLength(0);
   });
 });
-
 describe("a refusal is never read as a success", () => {
   for (const seam of SEAMS) {
     it(`${seam.name} throws on any code that is not "${seam.success}"`, async () => {
@@ -202,12 +182,10 @@ describe("a refusal is never read as a success", () => {
       await expect(seam.run(entryForm())).rejects.toThrow();
       expect(vi.mocked(revalidatePath)).not.toHaveBeenCalled();
     });
-
     it(`${seam.name} throws on a transport error`, async () => {
       arrangeRpc({ data: null, error: { code: "57014" } });
       await expect(seam.run(entryForm())).rejects.toThrow();
     });
-
     it(`${seam.name} revalidates ONLY on success`, async () => {
       arrangeRpc({ data: seam.success });
       await seam.run(entryForm());
@@ -215,7 +193,6 @@ describe("a refusal is never read as a success", () => {
     });
   }
 });
-
 describe("a stale-state refusal redirects with a notice; every other refusal still throws", () => {
   const STALE: ReadonlyArray<[(fd: FormData) => Promise<void>, string, string]> = [
     [claimWaitlistEntryAction, "not_waiting", "claim.not_waiting"],
@@ -226,7 +203,6 @@ describe("a stale-state refusal redirects with a notice; every other refusal sti
     [requeueWaitlistEntryAction, "not_requeueable", "requeue.not_requeueable"],
     [requeueWaitlistEntryAction, "already_active", "requeue.already_active"],
   ];
-
   for (const [run, code, key] of STALE) {
     it(`${code} redirects with ${key}, revalidates, and moves nothing else`, async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -243,7 +219,6 @@ describe("a stale-state refusal redirects with a notice; every other refusal sti
       error.mockRestore();
     });
   }
-
   const THROWN: ReadonlyArray<[(fd: FormData) => Promise<void>, string, RegExp]> = [
     [releaseWaitlistEntryAction, "not_owner", /Only studio owners/],
     [releaseWaitlistEntryAction, "not_a_member", /Only studio owners/],
@@ -257,32 +232,27 @@ describe("a stale-state refusal redirects with a notice; every other refusal sti
       expect(flash.sets).toHaveLength(0);
     });
   }
-
   it("a transport error that carries a stale-looking code is still thrown", async () => {
     arrangeRpc({ data: "not_releasable", error: { code: "57014" } });
     await expect(releaseWaitlistEntryAction(entryForm())).rejects.toThrow(/^(?!NEXT_REDIRECT)/);
     expect(vi.mocked(redirect)).not.toHaveBeenCalled();
   });
-
   it("a stale code for ANOTHER action is not a notice for this one", async () => {
     arrangeRpc({ data: "not_releasable" });
     await expect(claimWaitlistEntryAction(entryForm())).rejects.toThrow(/Could not claim that entry/);
     expect(vi.mocked(redirect)).not.toHaveBeenCalled();
   });
 });
-
 describe("the notice table is the only text a notice can render", () => {
   it("every key resolves to its own fixed sentence", () => {
     for (const [key, copy] of Object.entries(STALE_STATE_NOTICES)) {
       expect(lifecycleNoticeCopy(key)).toEqual({ tone: "refusal", text: copy });
     }
   });
-
   it("the two outcome notices carry their own tone", () => {
     expect(lifecycleNoticeCopy("remove.removed")).toEqual({ tone: "success", text: "Removed from the waitlist." });
     expect(lifecycleNoticeCopy("remove.unconfirmed")?.tone).toBe("unconfirmed");
   });
-
   it("anything else renders nothing and is never echoed", () => {
     for (const hostile of [
       "<script>alert(1)</script>",
@@ -302,7 +272,6 @@ describe("the notice table is the only text a notice can render", () => {
       expect(lifecycleNoticeCopy(hostile), JSON.stringify(hostile)).toBeNull();
     }
   });
-
   it("each refusal map's copy for a stale code IS the notice table's (one source)", () => {
     const SRC = readFileSync(join(process.cwd(), "app/(app)/settings/waitlist/actions.ts"), "utf8");
     for (const key of Object.keys(STALE_STATE_NOTICES)) {
@@ -310,7 +279,6 @@ describe("the notice table is the only text a notice can render", () => {
     }
   });
 });
-
 describe("claim next N", () => {
   it("zero claimed is a NO-OP, not a failure", async () => {
     arrangeRpc({ data: [] });
@@ -319,14 +287,12 @@ describe("claim next N", () => {
     await expect(claimNextWaitlistEntriesAction(fd)).resolves.toBeUndefined();
     expect(vi.mocked(revalidatePath)).toHaveBeenCalledWith("/waitlist");
   });
-
   it("any non-claimed row in the set is a refusal", async () => {
     arrangeRpc({ data: [{ result: "claimed" }, { result: "invalid_count" }] });
     const fd = new FormData();
     fd.set("count", "5");
     await expect(claimNextWaitlistEntriesAction(fd)).rejects.toThrow(/Choose between/);
   });
-
   it("bounds the count before it becomes a query", async () => {
     arrangeRpc({ data: [] });
     for (const bad of ["0", "-1", "26", "abc", "2.5", ""]) {
@@ -337,20 +303,17 @@ describe("claim next N", () => {
     expect(calls).toHaveLength(0);
   });
 });
-
 describe("source contract", () => {
   const SRC = readFileSync(
     join(process.cwd(), "app/(app)/settings/waitlist/actions.ts"),
     "utf8",
   );
   const CODE = SRC.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-
   it("issues NO direct DML — every mutation is a command", () => {
     expect(CODE).not.toMatch(/\.from\(/);
     expect(CODE).not.toMatch(/\.insert\(|\.update\(|\.delete\(|\.upsert\(/);
     expect(CODE).toMatch(/export async function claimWaitlistEntryAction/);
   });
-
   it("wires exactly the eight permitted commands and no others", () => {
     const rpcs = [
       ...[...CODE.matchAll(/\.rpc\(\s*"([a-z_]+)"/g)].map((m) => m[1]!),
@@ -370,7 +333,6 @@ describe("source contract", () => {
       ]),
     );
   });
-
   it("does NOT wire issue, redeem or conversion — those await B1/B2", () => {
     for (const deferred of [
       "issue_new_client_waitlist_invitation",
@@ -380,7 +342,6 @@ describe("source contract", () => {
       expect(CODE, deferred).not.toContain(deferred);
     }
   });
-
   it("logs no prospect PII", () => {
     const logs = [...CODE.matchAll(/console\.(?:error|warn)\(([\s\S]*?)\);/g)].map((m) => m[1]!);
     expect(logs.length).toBeGreaterThanOrEqual(2);
@@ -393,7 +354,6 @@ describe("source contract", () => {
     }
   });
 });
-
 describe("the result vocabularies are the DATABASE's", () => {
   const read = (f: string) =>
     readFileSync(join(process.cwd(), "supabase/migrations", f), "utf8");
@@ -403,7 +363,6 @@ describe("the result vocabularies are the DATABASE's", () => {
     join(process.cwd(), "app/(app)/settings/waitlist/actions.ts"),
     "utf8",
   );
-
   function codesOf(sql: string, fn: string): string[] {
     const from = sql.indexOf(`create or replace function public.${fn}(`);
     expect(from, `${fn} not found`).toBeGreaterThan(-1);
@@ -411,7 +370,6 @@ describe("the result vocabularies are the DATABASE's", () => {
     const body = sql.slice(from, next === -1 ? sql.length : next);
     return [...body.matchAll(/return '([a-z_]+)'/g)].map((m) => m[1]!);
   }
-
   const EXPECTED: ReadonlyArray<[string, string, string[]]> = [
     ["claim_new_client_waitlist_entry", "0189", ["claimed", "not_found", "not_waiting"]],
     [
@@ -430,7 +388,6 @@ describe("the result vocabularies are the DATABASE's", () => {
       ["requeued", "already_active", "not_requeueable"],
     ],
   ];
-
   for (const [fn, migration, expected] of EXPECTED) {
     it(`${fn} still returns exactly what this file maps (${migration})`, () => {
       const sql = migration === "0189" ? M0189 : M0188;
@@ -443,14 +400,12 @@ describe("the result vocabularies are the DATABASE's", () => {
       }
     });
   }
-
   it("requeue is NOT redefined after 0188, so 0188 is still its authority", () => {
     expect(M0189).not.toContain(
       "create or replace function public.requeue_new_client_waitlist_entry(",
     );
   });
 });
-
 describe("an earlier outcome notice never re-shows after an unrelated action", () => {
   it("release after remove leaves no remove notice behind", async () => {
     flash.live.set("hone_waitlist_notice", "remove.removed");
@@ -458,7 +413,6 @@ describe("an earlier outcome notice never re-shows after an unrelated action", (
     await releaseWaitlistEntryAction(entryForm());
     expect(flash.live.has("hone_waitlist_notice")).toBe(false);
   });
-
   it("a stale-state refusal replaces the earlier notice with its own", async () => {
     flash.live.set("hone_waitlist_notice", "remove.removed");
     arrangeRpc({ data: "not_releasable" });

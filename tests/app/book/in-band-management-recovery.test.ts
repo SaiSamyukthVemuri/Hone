@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { hashAppointmentToken } from "@/lib/booking/appointment-token";
-
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const COMMIT_FN = "create_public_appointment_for_new_client";
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
@@ -10,10 +9,8 @@ const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const APPT_ID = "66666666-6666-4666-8666-666666666666";
 const ORIGIN = "https://studio.example.test";
 const EMAIL = "booker@example.test";
-
 const START = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 const START_ISO = START.toISOString();
-
 const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 const consoleErrors: string[] = [];
 const analyticsEvents: unknown[] = [];
@@ -25,7 +22,6 @@ const smsCalls: unknown[] = [];
 const confirmationEmails: unknown[] = [];
 const practitionerEmails: unknown[] = [];
 const clientUpdates: unknown[] = [];
-
 const scenario = {
   sendConfirmationEmails: true,
   emailOk: true,
@@ -45,10 +41,8 @@ const scenario = {
   emptySlots: false,
   commandError: null as null | { code: string },
 };
-
 const POISON = "POISONED-secret-token-A1b2C3d4E5f6G7h8I9j0K1l2/manage/LEAKED";
 const boom = (what: string) => new Error(`${what} exploded ${POISON}`);
-
 function makeChain(table: string) {
   const chain: Record<string, unknown> = {};
   const self = () => chain as never;
@@ -67,7 +61,6 @@ function makeChain(table: string) {
     }
     return { data: null, error: null, count: 0 };
   };
-
   Object.assign(chain, {
     select: self,
     eq: self,
@@ -117,7 +110,6 @@ function makeChain(table: string) {
   });
   return chain;
 }
-
 const admin = {
   from(table: string) {
     return makeChain(table);
@@ -148,7 +140,6 @@ const admin = {
     return { data: null, error: null };
   },
 };
-
 vi.mock("@/lib/booking/new-client-admission", async (orig) => ({
   ...(await orig<typeof import("@/lib/booking/new-client-admission")>()),
   getNewClientAdmissionMode: vi.fn(async () => ({ ok: true, mode: "open", source: "persisted" })),
@@ -271,7 +262,6 @@ vi.mock("@/lib/notifications/practitioner-notifications", () => ({
     if (scenario.practitionerNotificationThrows) throw boom("notification");
   },
 }));
-
 function form(overrides: Record<string, string> = {}): FormData {
   const fd = new FormData();
   fd.set("slug", "test-studio");
@@ -285,7 +275,6 @@ function form(overrides: Record<string, string> = {}): FormData {
   for (const [k, v] of Object.entries(overrides)) fd.set(k, v);
   return fd;
 }
-
 function allEmittedPayloads(): string {
   return JSON.stringify({
     rpcCalls,
@@ -298,9 +287,7 @@ function allEmittedPayloads(): string {
     clientUpdates,
   });
 }
-
 let errSpy: ReturnType<typeof vi.spyOn>;
-
 beforeEach(() => {
   rpcCalls.length = 0;
   consoleErrors.length = 0;
@@ -332,16 +319,13 @@ beforeEach(() => {
     consoleErrors.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
   });
 });
-
 afterEach(() => {
   errSpy.mockRestore();
 });
-
 async function book(overrides?: Record<string, string>) {
   const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
   return publicBookAppointmentAction(form(overrides));
 }
-
 describe("BOOK-01 T1 — a committed booking returns an in-band management path", () => {
   it("case A: email succeeds — manageUrl returned and status is `sent`", async () => {
     const r = await book();
@@ -354,7 +338,6 @@ describe("BOOK-01 T1 — a committed booking returns an in-band management path"
       { appointmentId: APPT_ID, emailType: "confirmation", success: true },
     ]);
   });
-
   it("case B/C: provider refuses — manageUrl STILL returned, status is `failed`", async () => {
     scenario.emailOk = false;
     const r = await book();
@@ -367,7 +350,6 @@ describe("BOOK-01 T1 — a committed booking returns an in-band management path"
     ]);
     expect(emailFailures.length).toBe(1);
   });
-
   it("case C: studio has confirmations disabled — manageUrl returned, status is `disabled`", async () => {
     scenario.sendConfirmationEmails = false;
     const r = await book();
@@ -379,7 +361,6 @@ describe("BOOK-01 T1 — a committed booking returns an in-band management path"
     expect(emailAttempts).toEqual([]);
     expect(emailFailures).toEqual([]);
   });
-
   it("status reflects the PROVIDER, not the bookkeeping write", async () => {
     scenario.emailOk = false;
     const failed = await book();
@@ -388,7 +369,6 @@ describe("BOOK-01 T1 — a committed booking returns an in-band management path"
     expect(failed.ok && failed.confirmationEmailStatus).toBe("failed");
     expect(sent.ok && sent.confirmationEmailStatus).toBe("sent");
   });
-
   it("case D: SMS is attempted with the same management URL and cannot change the verdict", async () => {
     scenario.emailOk = false;
     const r = await book();
@@ -398,7 +378,6 @@ describe("BOOK-01 T1 — a committed booking returns an in-band management path"
     expect((smsCalls[0] as { manageUrl: string }).manageUrl).toBe(r.manageUrl);
     expect(r.confirmationEmailStatus).toBe("failed");
   });
-
   it("case F: a pre-commit refusal returns NO management URL", async () => {
     const r = await book({ starts_at: "not-a-date" });
     expect(r.ok).toBe(false);
@@ -407,16 +386,13 @@ describe("BOOK-01 T1 — a committed booking returns an in-band management path"
     expect(rpcCalls.filter((c) => c.fn === COMMIT_FN)).toEqual([]);
   });
 });
-
 describe("BOOK-01 T1 — the returned URL is a real, route-shaped capability", () => {
   it("is the /manage entry point carrying the raw token whose SHA-256 the command stored", async () => {
     const r = await book();
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-
     const raw = String(r.manageUrl).slice(`${ORIGIN}/manage/`.length);
     expect(raw).toMatch(/^[A-Za-z0-9_-]{32}$/);
-
     const create = rpcCalls.find((c) => c.fn === COMMIT_FN);
     expect(create).toBeDefined();
     const storedHash = create!.args.p_cancellation_token_hash as string;
@@ -425,7 +401,6 @@ describe("BOOK-01 T1 — the returned URL is a real, route-shaped capability", (
     expect(JSON.stringify(create!.args)).not.toContain(raw);
   });
 });
-
 describe("BOOK-01 T1 — the secrecy wall", () => {
   for (const [label, setup] of [
     ["email sent", () => {}],
@@ -439,18 +414,15 @@ describe("BOOK-01 T1 — the secrecy wall", () => {
       if (!r.ok) return;
       const raw = String(r.manageUrl).slice(`${ORIGIN}/manage/`.length);
       const emitted = allEmittedPayloads();
-
       expect(emitted, "raw token leaked into an emitted payload").not.toContain(raw);
       expect(emitted, "manage URL leaked into an emitted payload").not.toContain(r.manageUrl);
       expect(emitted, "a /manage link leaked").not.toContain("/manage/");
       expect(emitted, "a /cancel link leaked").not.toContain("/cancel/");
       expect(emitted, "a /reschedule link leaked").not.toContain("/reschedule/");
-
       expect(JSON.stringify(analyticsEvents)).not.toContain(EMAIL);
       expect(consoleErrors.join(" ")).not.toContain(EMAIL);
     });
   }
-
   it("the practitioner notification carries no management capability", async () => {
     scenario.emailOk = false;
     const r = await book();
@@ -460,7 +432,6 @@ describe("BOOK-01 T1 — the secrecy wall", () => {
     expect(payload).not.toContain(String(r.manageUrl).slice(`${ORIGIN}/manage/`.length));
     expect(payload).not.toContain("/manage/");
   });
-
   it("the client's own delivery channels are the ONLY collaborators that receive the links", async () => {
     const r = await book();
     expect(r.ok).toBe(true);
@@ -469,43 +440,35 @@ describe("BOOK-01 T1 — the secrecy wall", () => {
     expect(JSON.stringify(confirmationEmails)).toContain(raw);
   });
 });
-
 describe("BOOK-01 T1 — confirmation surface structure", () => {
   const SRC = readFileSync(
     join(__dirname, "..", "..", "..", "app/book/[slug]/PublicBookForm.tsx"),
     "utf8",
   );
-
   it("renders the management anchor from the returned URL", () => {
     expect(SRC).toContain("href={confirmation.manageUrl}");
   });
-
   it("branches on the email outcome NOWHERE in the component", () => {
     expect(SRC).not.toMatch(/emailStatus\s*===/);
     expect(SRC).not.toMatch(/emailStatus\s*!==/);
     expect(SRC).not.toMatch(/emailStatus\s*\?/);
   });
-
   it("takes its next-step lines from the copy builder rather than hardcoding them", () => {
     expect(SRC).toContain("buildBookingConfirmationCopy");
     expect(SRC).toContain("copy.steps.map");
     expect(SRC).toContain("{copy.manageLabel}");
   });
-
   it("no longer hardcodes the unconditional email claims", () => {
     expect(SRC).not.toContain("We sent a confirmation to");
     expect(SRC).not.toContain("The email includes links to cancel or reschedule");
   });
-
   it("offers the client portal as a secondary path on an EXISTING route", () => {
     expect(SRC).toContain("/portal/login?studio=");
   });
 });
-
 function manageToken(url: string): string {
   return url.slice(`${ORIGIN}/manage/`.length);
 }
-
 async function expectSettledSuccess(overrides?: Record<string, string>) {
   const r = await book(overrides);
   expect(r.ok, `committed booking reported failure: ${r.ok ? "" : r.error}`).toBe(true);
@@ -515,11 +478,9 @@ async function expectSettledSuccess(overrides?: Record<string, string>) {
   expect(manageToken(String(r.manageUrl))).toMatch(/^[A-Za-z0-9_-]{32}$/);
   return r;
 }
-
 function expectCommitted() {
   expect(rpcCalls.filter((c) => c.fn === COMMIT_FN).length).toBe(1);
 }
-
 function expectSafeEvidence(event: string) {
   const joined = consoleErrors.join(" ");
   expect(joined, `no evidence recorded for ${event}`).toContain(event);
@@ -527,7 +488,6 @@ function expectSafeEvidence(event: string) {
   expect(joined).not.toContain("exploded");
   expect(joined).toContain("errorClass");
 }
-
 describe("BOOK-01 P2-A — a committed booking survives every post-commit failure", () => {
   it("CASE A: all post-commit dependencies succeed", async () => {
     const r = await expectSettledSuccess();
@@ -536,7 +496,6 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     expect(JSON.stringify(confirmationEmails)).toContain("/intake/abc");
     expect(consoleErrors.join(" ")).not.toContain("_threw");
   });
-
   it("CASE B: ensureIntakeForClient throws — booking succeeds, intake omitted", async () => {
     scenario.intakeThrows = true;
     const r = await expectSettledSuccess();
@@ -546,7 +505,6 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     expect((confirmationEmails[0] as { intakeUrl: string | null }).intakeUrl).toBeNull();
     expectSafeEvidence("public_booking_intake_threw");
   });
-
   it("CASE C: treatment-time context throws — booking succeeds, email still sent", async () => {
     scenario.showTreatmentTime = true;
     scenario.treatmentTimeThrows = true;
@@ -559,7 +517,6 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     ).toBeNull();
     expectSafeEvidence("public_booking_treatment_time_threw");
   });
-
   it("CASE D: email construction/send throws — booking succeeds, status is `failed`", async () => {
     scenario.emailThrows = true;
     const r = await expectSettledSuccess();
@@ -567,7 +524,6 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     expect(r.confirmationEmailStatus).toBe("failed");
     expectSafeEvidence("public_booking_confirmation_email_threw");
   });
-
   it("CASE E: provider returns failure normally — existing truthful path intact", async () => {
     scenario.emailOk = false;
     const r = await expectSettledSuccess();
@@ -577,7 +533,6 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
       { appointmentId: APPT_ID, emailType: "confirmation", success: false },
     ]);
   });
-
   it("CASE F: recordEmailAttempt throws after provider SUCCESS — status stays `sent`", async () => {
     scenario.attemptWriteThrows = true;
     const r = await expectSettledSuccess();
@@ -585,7 +540,6 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     expect(r.confirmationEmailStatus).toBe("sent");
     expectSafeEvidence("public_booking_email_attempt_write_threw");
   });
-
   it("CASE G: recordEmailAttempt throws after provider FAILURE — status stays `failed`", async () => {
     scenario.emailOk = false;
     scenario.attemptWriteThrows = true;
@@ -593,7 +547,6 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     expect(r.confirmationEmailStatus).toBe("failed");
     expectSafeEvidence("public_booking_email_attempt_write_threw");
   });
-
   it("CASE H: practitioner notification throws — client booking unaffected", async () => {
     scenario.practitionerNotificationThrows = true;
     const r = await expectSettledSuccess();
@@ -601,7 +554,6 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     expect(r.confirmationEmailStatus).toBe("sent");
     expectSafeEvidence("public_booking_practitioner_notification_threw");
   });
-
   it("CASE H1: a date/timezone FORMATTING failure while the notification text is made — the committed booking survives and only the notification is lost", async () => {
     scenario.formatThrows = true;
     const r = await expectSettledSuccess();
@@ -610,7 +562,6 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     expect(practitionerNotifications).toHaveLength(0);
     expectSafeEvidence("public_booking_practitioner_notification_threw");
   });
-
   it("CASE H2: the practitioner EMAIL throws — client booking unaffected", async () => {
     scenario.notifyPractitioner = true;
     scenario.practitionerEmailThrows = true;
@@ -619,14 +570,12 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     expect(practitionerEmails.length).toBe(1);
     expectSafeEvidence("public_booking_practitioner_email_threw");
   });
-
   it("CASE H3: revalidatePath throws — client booking unaffected", async () => {
     scenario.revalidateThrows = true;
     const r = await expectSettledSuccess();
     expect(r.confirmationEmailStatus).toBe("sent");
     expectSafeEvidence("public_booking_revalidate_threw");
   });
-
   it("CASE I: several post-commit failures together — still settles, still no leak", async () => {
     scenario.intakeThrows = true;
     scenario.showTreatmentTime = true;
@@ -637,11 +586,9 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     scenario.notifyPractitioner = true;
     scenario.practitionerEmailThrows = true;
     scenario.revalidateThrows = true;
-
     const r = await expectSettledSuccess();
     expectCommitted();
     expect(r.confirmationEmailStatus).toBe("failed");
-
     for (const event of [
       "public_booking_intake_threw",
       "public_booking_treatment_time_threw",
@@ -663,7 +610,6 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     expect(allEmittedPayloads()).not.toContain(raw);
   });
 });
-
 describe("BOOK-01 P2-B — required configuration resolves BEFORE the durability boundary", () => {
   it("CASE J: a missing app origin refuses with NOTHING committed", async () => {
     scenario.originThrows = true;
@@ -682,7 +628,6 @@ describe("BOOK-01 P2-B — required configuration resolves BEFORE the durability
     expect(logs).toContain("errorClass");
     expect(logs).not.toContain(POISON);
   });
-
   it("CASE K: the booking command itself refuses — normal failure, no management URL", async () => {
     scenario.commandRefuses = true;
     const r = await book();
@@ -693,7 +638,6 @@ describe("BOOK-01 P2-B — required configuration resolves BEFORE the durability
     expect(confirmationEmails).toEqual([]);
     expect(smsCalls).toEqual([]);
   });
-
   it("the origin is resolved before the command in the SOURCE order too", () => {
     const src = readFileSync(
       join(__dirname, "..", "..", "..", "app/book/[slug]/actions.ts"),
@@ -710,7 +654,6 @@ describe("BOOK-01 P2-B — required configuration resolves BEFORE the durability
     expect(src.match(/getRequiredAppOrigin\(\)/g) ?? []).toHaveLength(1);
   });
 });
-
 describe("SCH-002 public submit advisory availability failures", () => {
   it.each(["blockouts", "reservations", "window", "defaults"])("still reaches the locked command after %s read failure", async (stage) => {
     scenario.slotError = new Error(`availability_read_failed:${stage}`);

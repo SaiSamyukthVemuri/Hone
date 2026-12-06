@@ -2,7 +2,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { adminQuery, closePool, seedStudio } from "./helpers/harness";
-
 const REAPPLY_AFTER_ROUNDTRIP = ["0363_waitlist_batch_and_replace.sql"];
 afterAll(async () => {
   for (const f of REAPPLY_AFTER_ROUNDTRIP) {
@@ -10,7 +9,6 @@ afterAll(async () => {
   }
   await closePool();
 });
-
 const root = join(__dirname, "..", "..", "supabase");
 const up = readFileSync(join(root, "migrations", "0325_waitlist_decline_followups.sql"), "utf8");
 const down = readFileSync(join(root, "rollbacks", "0325_waitlist_decline_followups.down.sql"), "utf8");
@@ -20,7 +18,6 @@ const tables = () =>
   ('waitlist_followups','waitlist_decline_answers','waitlist_decline_owner_emails','waitlist_erase_records')`).then((r) => r[0].n);
 const admitSrc = () =>
   q(`select prosrc from pg_proc where proname='admit_new_client_waitlist_entry' and pronamespace='public'::regnamespace`).then((r) => r[0].prosrc as string);
-
 describe("0325 down file (T4, D2, D3)", () => {
   it("takes its table locks BEFORE the checks, refuses on open follow-ups and on answers, and asserts the restored bodies", () => {
     const lock = down.indexOf("lock table public.waitlist_followups, public.waitlist_decline_answers in access exclusive mode");
@@ -32,7 +29,6 @@ describe("0325 down file (T4, D2, D3)", () => {
     expect(down).toContain("md5(p.prosrc) = 'd22e76ad1c73f9c82e6e99af89e3232a'");
     expect(down).toContain("md5(p.prosrc) = '2cc3da6987e69ccd5a9204b1a2b7789c'");
   });
-
   it("D1: the down KEEPS waitlist_erase_records (it never drops it)", () => {
     expect(down).not.toMatch(/drop table[^;]*waitlist_erase_records/i);
     expect(down).toMatch(/drop table if exists public\.waitlist_decline_owner_emails;/);
@@ -40,7 +36,6 @@ describe("0325 down file (T4, D2, D3)", () => {
     expect(down).toMatch(/drop table if exists public\.waitlist_followups;/);
   });
 });
-
 describe("0325 up / down / up", () => {
   it("down REFUSES while an open follow-up or answer text exists, destroying nothing", async () => {
     await q(`delete from public.waitlist_decline_answers`);
@@ -62,7 +57,6 @@ describe("0325 up / down / up", () => {
       await q(`select 1`);
     }
   });
-
   it("with nothing open and no answers, down restores 0324's admit, keeps the erase records, and up re-applies (re-applied in finally)", async () => {
     await q(`update public.waitlist_followups set status = case kind when 'decline' then 'handled' else 'kept' end, closed_at = now() where status = 'open'`);
     await q(`delete from public.waitlist_decline_answers`);

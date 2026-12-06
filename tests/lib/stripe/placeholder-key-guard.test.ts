@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 const KEYS = ["AWS_REGION", "AWS_EXECUTION_ENV", "KUBERNETES_SERVICE_HOST", "STRIPE_SECRET_KEY", "HONE_E2E_FAKE_STRIPE", "HONE_E2E_RUN_ID", "VERCEL", "VERCEL_ENV", "STRIPE_ALLOW_LIVE_MODE"] as const;
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
@@ -15,9 +13,7 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
 });
-
 const REAL_SHAPED = "sk_test_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v2W3x4Y5z6";
-
 describe("isPlaceholderStripeKey", () => {
   it("recognises the harness and documentation placeholders and short bodies", async () => {
     const { isPlaceholderStripeKey } = await import("@/lib/stripe/server");
@@ -30,7 +26,6 @@ describe("isPlaceholderStripeKey", () => {
     expect(isPlaceholderStripeKey(REAL_SHAPED)).toBe(false);
   });
 });
-
 describe("getStripe with a placeholder key", () => {
   it("fake OFF: refuses, so no client that can reach api.stripe.com is built", async () => {
     process.env.STRIPE_SECRET_KEY = "sk_test_dummy";

@@ -2,20 +2,15 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { adminQuery, closePool, seedStudio } from "./helpers/harness";
-
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
-
 beforeAll(async () => {
   await adminQuery(readFileSync(join(__dirname, "..", "..", "supabase", "migrations", "0327_waitlist_followup_read_bound.sql"), "utf8"));
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 let seq = 0;
-
 async function seed(label: string) {
   const s = await seedStudio(`wb-${label}`);
   const svc = await q<{ id: string }>(
@@ -28,7 +23,6 @@ async function seed(label: string) {
   return { studioId: s.studioId, userId: s.userId, serviceId: svc[0].id };
 }
 type F = Awaited<ReturnType<typeof seed>>;
-
 async function entry(f: F, label: string) {
   const e = await q(`select * from public.create_practitioner_waitlist_entry($1,$2,$3,$4,null,null)`, [
     f.studioId, f.userId, `WbName ${label}`, `wb-${label}-${f.studioId.slice(0, 8)}@example.com`,
@@ -36,7 +30,6 @@ async function entry(f: F, label: string) {
   expect(e[0].result).toBe("created");
   return e[0].entry_id as string;
 }
-
 async function invite(f: F, entryId: string) {
   const days = 20 + seq++;
   const from = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
@@ -49,10 +42,8 @@ async function invite(f: F, entryId: string) {
   const c = await q(`select * from public.complete_waitlist_invitation_proof($1,$2)`, [a[0].raw_token, b[0].raw_challenge]);
   return { token: a[0].raw_token as string, cap: c[0].raw_capability as string };
 }
-
 const latest = async (entryId: string, kind: "decline" | "withdrawal") =>
   (await q<{ id: string }>(`select id from public.waitlist_followups where entry_id=$1 and kind=$2 order by opened_at desc, id desc limit 1`, [entryId, kind]))[0].id;
-
 async function declineThenHandle(f: F, entryId: string, label: string, handle = true) {
   const t = await invite(f, entryId);
   const d = await q(`select * from public.decline_waitlist_invitation_with_answers($1,$2,$3,$4)`, [t.token, t.cap, `WHY-${label}`, `TIMES-${label}`]);
@@ -61,7 +52,6 @@ async function declineThenHandle(f: F, entryId: string, label: string, handle = 
   if (handle) expect((await q(`select * from public.mark_waitlist_decline_handled($1,$2,$3)`, [f.studioId, f.userId, fid]))[0].result).toBe("handled");
   return fid;
 }
-
 async function withdraw(f: F, entryId: string, keep = true) {
   const t = await invite(f, entryId);
   expect((await q(`select * from public.request_waitlist_withdrawal($1,$2)`, [t.token, t.cap]))[0].result).toBe("recorded");
@@ -69,11 +59,9 @@ async function withdraw(f: F, entryId: string, keep = true) {
   if (keep) expect((await q(`select * from public.keep_waitlist_withdrawal($1,$2,$3)`, [f.studioId, f.userId, fid]))[0].result).toBe("kept");
   return fid;
 }
-
 const answerAt = (fid: string, ago: string) => q(`update public.waitlist_decline_answers set submitted_at = now() - $2::interval where followup_id=$1`, [fid, ago]);
 const openedAt = (fid: string, ago: string) => q(`update public.waitlist_followups set opened_at = now() - $2::interval where id=$1`, [fid, ago]);
 const closedAt = (fid: string, ago: string) => q(`update public.waitlist_followups set closed_at = now() - $2::interval where id=$1 and closed_at is not null`, [fid, ago]);
-
 const binding = async (withdrawalFid: string) =>
   (await q<{ followup_id: string }>(
     `select a3.followup_id
@@ -86,12 +74,10 @@ const binding = async (withdrawalFid: string) =>
       limit 1`,
     [withdrawalFid],
   ))[0]?.followup_id ?? null;
-
 const rowFor = async (f: F, fid: string) => {
   const inv = (await q<{ invitation_id: string }>(`select invitation_id from public.waitlist_followups where id=$1`, [fid]))[0].invitation_id;
   return (await q(`select * from public.read_waitlist_followups($1,$2,$3)`, [f.studioId, f.userId, inv])).find((r: any) => r.followup_id === fid);
 };
-
 async function expectBound(f: F, withdrawalFid: string) {
   const row = await rowFor(f, withdrawalFid);
   expect(row, "the withdrawal row was not returned").toBeTruthy();
@@ -107,13 +93,11 @@ async function expectBound(f: F, withdrawalFid: string) {
   expect(new Date(row.submitted_at).getTime()).toBe(new Date(a.submitted_at).getTime());
   expect(new Date(row.erase_by).getTime()).toBe(new Date(eb).getTime());
 }
-
 async function expectOwn(f: F, declineFid: string, label: string) {
   const row = await rowFor(f, declineFid);
   expect(row.why_not_work).toBe(`WHY-${label}`);
   expect(row.better_times).toBe(`TIMES-${label}`);
 }
-
 describe("0327: a withdrawal row shows the answer the retention helper binds it to", () => {
   it("1. THE BUG SEQUENCE: withdraw -> Keep -> invite again (new window) -> decline: the old withdrawal does NOT show the later answers", async () => {
     const f = await seed("s1");
@@ -130,7 +114,6 @@ describe("0327: a withdrawal row shows the answer the retention helper binds it 
     expect(list.map((r: any) => r.followup_id)).not.toContain(w);
     expect(list.map((r: any) => r.followup_id)).toContain(d);
   });
-
   it("2. two declines before one withdrawal: the withdrawal shows the LATER of the two, each decline its own", async () => {
     const f = await seed("s2");
     const e = await entry(f, "s2");
@@ -146,7 +129,6 @@ describe("0327: a withdrawal row shows the answer the retention helper binds it 
     await expectOwn(f, d1, "s2a");
     await expectOwn(f, d2, "s2b");
   });
-
   it("3. an equal submitted_at tie: the read and the helper pick the same answer (followup_id desc)", async () => {
     const f = await seed("s3");
     const e = await entry(f, "s3");
@@ -160,7 +142,6 @@ describe("0327: a withdrawal row shows the answer the retention helper binds it 
     await expectBound(f, w);
     expect((await rowFor(f, w)).why_not_work).toBe(b === d1 ? "WHY-s3a" : "WHY-s3b");
   });
-
   it("4. a withdrawal with no earlier decline: no answer, null submitted_at and erase_by (open row stays; closed row drops from the default list)", async () => {
     const f = await seed("s4");
     const e = await entry(f, "s4");
@@ -174,7 +155,6 @@ describe("0327: a withdrawal row shows the answer the retention helper binds it 
     list = await q(`select followup_id from public.read_waitlist_followups($1,$2,null)`, [f.studioId, f.userId]);
     expect(list.map((r: any) => r.followup_id)).not.toContain(w);
   });
-
   it("5. a decline submitted AFTER the withdrawal opened is not shown on it, while an earlier one is", async () => {
     const f = await seed("s5");
     const e = await entry(f, "s5");
@@ -191,7 +171,6 @@ describe("0327: a withdrawal row shows the answer the retention helper binds it 
     await expectOwn(f, d1, "s5late");
   });
 });
-
 describe("0327: erased answers and decline rows", () => {
   it("N3. the bound EARLIER answer is erased: the withdrawal shows the erased marker, never the later decline's answers", async () => {
     const f = await seed("n3");
@@ -213,7 +192,6 @@ describe("0327: erased answers and decline rows", () => {
     expect(new Date(row.submitted_at).getTime()).toBe(new Date((await q(`select submitted_at from public.waitlist_decline_answers where followup_id=$1`, [d0]))[0].submitted_at).getTime());
     await expectOwn(f, d1, "n3late");
   });
-
   it("N2. DECLINE rows are identical before and after 0327, on the same fixture (only withdrawal rows can change)", async () => {
     const f = await seed("n2");
     const e = await entry(f, "n2");
@@ -246,7 +224,6 @@ describe("0327: erased answers and decline rows", () => {
     expect(await all()).toEqual(after);
   });
 });
-
 const MIGRATIONS = join(__dirname, "..", "..", "supabase");
 const upSql = readFileSync(join(MIGRATIONS, "migrations", "0327_waitlist_followup_read_bound.sql"), "utf8");
 const downSql = readFileSync(join(MIGRATIONS, "rollbacks", "0327_waitlist_followup_read_bound.down.sql"), "utf8");
@@ -259,7 +236,6 @@ const fnOf = (text: string) => {
   return text.slice(a, b);
 };
 const readMd5 = async () => (await q(`select md5(prosrc) as m from pg_proc where proname='read_waitlist_followups' and pronamespace='public'::regnamespace`))[0].m as string;
-
 describe("0327 files", () => {
   it("the new body is 0326's body plus exactly one clause", () => {
     const a = fnOf(sql0326).split("\n");
@@ -270,14 +246,12 @@ describe("0327 files", () => {
     expect(changed[0][0]).toBe("           and (f.kind = 'decline' and d.id = f.id or f.kind = 'withdrawal')");
     expect(changed[0][1]).toBe("           and (f.kind = 'decline' and d.id = f.id or f.kind = 'withdrawal' and a2.submitted_at <= f.opened_at)");
   });
-
   it("the down restores 0326's function text byte for byte and pins its md5", () => {
     expect(fnOf(downSql)).toBe(fnOf(sql0326));
     expect(downSql).toContain(LIVE_0326_MD5);
     expect(upSql).toContain(LIVE_0326_MD5);
     expect(upSql).toContain(NEW_0327_MD5);
   });
-
   it("opens its own transaction with the lock timeout inside it, and restates the ACL by name (all four roles revoked, service_role granted)", () => {
     for (const text of [upSql, downSql]) {
       const begin = text.indexOf("\nbegin;");
@@ -292,7 +266,6 @@ describe("0327 files", () => {
       expect(text).toContain("grant execute on function public.read_waitlist_followups(uuid, uuid, uuid) to service_role;");
     }
   });
-
   it("statement inventory: one function replace, no DDL on tables, no DML, outside the function body", () => {
     const outside = upSql.replace(fnOf(upSql), "").replace(/do \$\$[\s\S]*?end \$\$;/, "");
     expect(outside).not.toMatch(/\b(insert|update|delete|truncate|alter\s+table|create\s+table|drop|create\s+index|create\s+trigger)\b/i);
@@ -301,7 +274,6 @@ describe("0327 files", () => {
     expect(upSql).not.toMatch(/create or replace function public\.waitlist_answer_erase_by/);
   });
 });
-
 describe("0327 up / down / up on the real database", () => {
   it("the live read is 0327's after up, 0326's byte for byte after down, and 0327's again after the re-up; the ACL survives each", async () => {
     const aclOk = async () => {

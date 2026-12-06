@@ -8,7 +8,6 @@ import {
   sanitizeFilename,
   buildTreatmentImagePath,
 } from "@/lib/images/treatment-images";
-
 describe("validateTreatmentImageUpload", () => {
   it("accepts jpeg/png/webp within the size limit (case-insensitive)", () => {
     for (const ct of ["image/jpeg", "image/png", "image/webp", "IMAGE/JPEG"]) {
@@ -16,14 +15,12 @@ describe("validateTreatmentImageUpload", () => {
       expect(r.ok).toBe(true);
     }
   });
-
   it("rejects SVG, PDF, gif, and other non-allowed types", () => {
     for (const ct of ["image/svg+xml", "application/pdf", "image/gif", "video/mp4", ""]) {
       const r = validateTreatmentImageUpload({ contentType: ct, sizeBytes: 1024 });
       expect(r.ok).toBe(false);
     }
   });
-
   it("rejects empty and oversize files", () => {
     expect(validateTreatmentImageUpload({ contentType: "image/png", sizeBytes: 0 }).ok).toBe(false);
     expect(
@@ -40,7 +37,6 @@ describe("validateTreatmentImageUpload", () => {
     ).toBe(true);
   });
 });
-
 describe("sanitizeFilename", () => {
   it("strips directory separators (keeps only the base name)", () => {
     expect(sanitizeFilename("../../etc/passwd.png")).toBe("passwd.png");
@@ -56,7 +52,6 @@ describe("sanitizeFilename", () => {
     expect(sanitizeFilename("a".repeat(500)).length).toBeLessThanOrEqual(120);
   });
 });
-
 describe("buildTreatmentImagePath", () => {
   it("builds a studio-prefixed, server-derived path with the right extension", () => {
     expect(
@@ -86,7 +81,6 @@ describe("buildTreatmentImagePath", () => {
     expect(path.split("/")[0]).toBe("STUDIO");
   });
 });
-
 describe("validateTreatmentImagePath (PR #276 signer trust boundary)", () => {
   const S = "11111111-1111-1111-1111-111111111111";
   const C = "22222222-2222-2222-2222-222222222222";
@@ -97,7 +91,6 @@ describe("validateTreatmentImagePath (PR #276 signer trust boundary)", () => {
     storageBucket: "treatment-images",
     storagePath: `${S}/${C}/abc-123.jpg`,
   };
-
   it("accepts a well-formed same-studio/client path (jpg/png/webp)", () => {
     expect(validateTreatmentImagePath(good).ok).toBe(true);
     for (const ext of ["jpg", "jpeg", "png", "webp"]) {
@@ -106,46 +99,38 @@ describe("validateTreatmentImagePath (PR #276 signer trust boundary)", () => {
       ).toBe(true);
     }
   });
-
   it("rejects a wrong bucket", () => {
     const r = validateTreatmentImagePath({ ...good, storageBucket: "public-bucket" });
     expect(r).toEqual({ ok: false, reason: "wrong_bucket" });
   });
-
   it("rejects a row studio that is not the caller's studio", () => {
     const r = validateTreatmentImagePath({ ...good, rowStudioId: C });
     expect(r).toEqual({ ok: false, reason: "studio_mismatch" });
   });
-
   it("rejects a path whose studio segment differs from the row studio", () => {
     const r = validateTreatmentImagePath({ ...good, storagePath: `${C}/${C}/x.jpg` });
     expect(r).toEqual({ ok: false, reason: "path_studio_mismatch" });
   });
-
   it("rejects a path whose client segment differs from the row client", () => {
     const r = validateTreatmentImagePath({ ...good, storagePath: `${S}/${S}/x.jpg` });
     expect(r).toEqual({ ok: false, reason: "path_client_mismatch" });
   });
-
   it("rejects raw and percent-encoded traversal", () => {
     expect(validateTreatmentImagePath({ ...good, storagePath: `${S}/${C}/../secret.jpg` }).ok).toBe(false);
     expect(validateTreatmentImagePath({ ...good, storagePath: `${S}/${C}/%2e%2e%2fsecret.jpg` }).ok).toBe(false);
     expect(validateTreatmentImagePath({ ...good, storagePath: `${S}/${C}/a%2fb.jpg` }).ok).toBe(false);
   });
-
   it("rejects extra-segment / wrong-segment-count / multi-slash paths", () => {
     expect(validateTreatmentImagePath({ ...good, storagePath: `${S}/${C}/sub/x.jpg` })).toEqual({ ok: false, reason: "segment_count" });
     expect(validateTreatmentImagePath({ ...good, storagePath: `${S}/${C}` })).toEqual({ ok: false, reason: "segment_count" });
     expect(validateTreatmentImagePath({ ...good, storagePath: "" }).ok).toBe(false);
   });
-
   it("rejects whitespace, backslashes, control chars, and a bad extension", () => {
     expect(validateTreatmentImagePath({ ...good, storagePath: `${S}/${C}/a b.jpg` })).toEqual({ ok: false, reason: "illegal_chars" });
     expect(validateTreatmentImagePath({ ...good, storagePath: `${S}\\${C}\\x.jpg` })).toEqual({ ok: false, reason: "illegal_chars" });
     expect(validateTreatmentImagePath({ ...good, storagePath: `${S}/${C}/x.svg` })).toEqual({ ok: false, reason: "bad_filename" });
     expect(validateTreatmentImagePath({ ...good, storagePath: `${S}/${C}/x` })).toEqual({ ok: false, reason: "bad_filename" });
   });
-
   it("a freshly built path validates against its own studio/client", () => {
     const path = buildTreatmentImagePath({
       studioId: S,
@@ -164,7 +149,6 @@ describe("validateTreatmentImagePath (PR #276 signer trust boundary)", () => {
     ).toBe(true);
   });
 });
-
 describe("constants", () => {
   it("uses a single private bucket name + short signed-URL TTL", () => {
     expect(TREATMENT_IMAGES_BUCKET).toBe("treatment-images");

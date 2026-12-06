@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { nativeFieldGroups, priorSetupView } from "@/lib/machines/charting";
 import type { FieldGroup, RecordedSetup } from "@/lib/machines/charting";
@@ -13,14 +12,12 @@ import {
   readingsForBlock,
   recordSetupGroup,
 } from "@/lib/machines/machine-queries";
-
 const runtimeCatalogue = vi.hoisted(() => ({ value: [] as MachineProfile[] }));
 vi.mock("@/lib/machines/synthetic-profile", async (orig) => ({
   ...(await orig<typeof import("@/lib/machines/synthetic-profile")>()),
   catalogueForRuntime: () => runtimeCatalogue.value,
 }));
 const { validateSubmittedReadings } = await import("@/lib/machines/validate-submitted-readings");
-
 function allGroups(): Array<{ profile: MachineProfile; modeKey: string; group: FieldGroup }> {
   const out: Array<{ profile: MachineProfile; modeKey: string; group: FieldGroup }> = [];
   for (const profile of MACHINE_CATALOGUE) {
@@ -33,7 +30,6 @@ function allGroups(): Array<{ profile: MachineProfile; modeKey: string; group: F
 const NUMERIC = allGroups().flatMap(({ profile, modeKey, group }) =>
   group.fields.filter((f) => f.valueKind !== "text" && f.valueKind !== "choice").map((f) => ({ profile, modeKey, group, f })),
 );
-
 describe("the catalogue is non-trivial, so the loops below are not vacuous", () => {
   it("covers many numeric fields, optional and required", () => {
     expect(NUMERIC.length).toBeGreaterThan(20);
@@ -41,7 +37,6 @@ describe("the catalogue is non-trivial, so the loops below are not vacuous", () 
     expect(NUMERIC.some(({ f }) => !f.optional)).toBe(true);
   });
 });
-
 describe("1. form text becomes a reading only when a number was typed", () => {
   it("parse: blank, whitespace and non-numbers are null; zero is a value", () => {
     for (const raw of ["", " ", "   ", "\t", "\n"]) expect(parse(raw)).toBeNull();
@@ -51,7 +46,6 @@ describe("1. form text becomes a reading only when a number was typed", () => {
     expect(parse(" 0 ")).toEqual({ kind: "value", value: 0 });
     expect(parse("0.043")).toEqual({ kind: "value", value: 0.043 });
   });
-
   it("EVERY numeric field in the catalogue: a blank draft submits nothing, and a typed 0 submits exactly 0", () => {
     for (const { group, f } of NUMERIC) {
       for (const blank of ["", "  ", "\t"]) {
@@ -66,7 +60,6 @@ describe("1. form text becomes a reading only when a number was typed", () => {
       ]);
     }
   });
-
   it("a blank next to a filled field leaves only the filled one", () => {
     const { group } = NUMERIC.find(({ group }) => group.fields.filter((x) => x.valueKind !== "text").length >= 2)!;
     const [a, b] = group.fields.filter((x) => x.valueKind !== "text" && x.valueKind !== "choice");
@@ -74,7 +67,6 @@ describe("1. form text becomes a reading only when a number was typed", () => {
     expect(out.map((r) => r.fieldKey)).toEqual([b!.key]);
   });
 });
-
 describe("2. validateSubmittedReadings sees only what it is given", () => {
   const first = MACHINE_CATALOGUE.find((p) => p.availability === "active" && p.modes.some((m) => m.availability === "active"))!;
   const mode = first.modes.find((m) => m.availability === "active")!;
@@ -88,7 +80,6 @@ describe("2. validateSubmittedReadings sees only what it is given", () => {
     runtimeCatalogue.value = [first];
     return validateSubmittedReadings(device, first, mode.key, readings, []);
   };
-
   it("anti-vacuity: the profile resolves and a real value is stored as that value", () => {
     const out = run([{ stageKey: field.stageKey, fieldKey: field.key, value: { kind: "value", value: 1 }, observationSource: field.expectedSource }]);
     expect("rows" in out && out.rows.map((r) => r.value)).toEqual([{ kind: "value", value: 1 }]);
@@ -104,7 +95,6 @@ describe("2. validateSubmittedReadings sees only what it is given", () => {
     expect(out.rows[0]!.value).toEqual({ kind: "value", value: 0 });
   });
 });
-
 describe("3. the write payload sends a value as its own text and invents nothing", () => {
   const sent: Array<Record<string, unknown>> = [];
   const db = {
@@ -137,7 +127,6 @@ describe("3. the write payload sends a value as its own text and invents nothing
     expect(sent[0]!.p_readings).toEqual([]);
   });
 });
-
 describe("4. recall: a row with no number is absent, and shown as 'not recorded'", () => {
   const dbRow = (over: Record<string, unknown>) => ({
     session_block_id: "b", machine_profile_id: "p", machine_profile_version: 1, mode_key: "k", group_key: "g1", channels: null,
@@ -145,7 +134,6 @@ describe("4. recall: a row with no number is absent, and shown as 'not recorded'
     revision: 1, capture_id: null, studio_machine_id: "m", observation_source: "practitioner-entered", recorded_at: "2031-01-01T00:00:00Z", ...over,
   });
   const dbOf = (rows: unknown[]) => ({ rpc: async () => ({ data: rows, error: null as never }) }) as unknown as MachineDb;
-
   it("readingsForBlock: numeric strings keep their digits, zero is zero, null is absent", async () => {
     const out = await readingsForBlock(dbOf([
       dbRow({ field_key: "a", value_numeric: "0.043" }),
@@ -162,7 +150,6 @@ describe("4. recall: a row with no number is absent, and shown as 'not recorded'
     expect(by.n).toEqual({ kind: "absent", reason: "not-recorded" });
     expect(by.na).toEqual({ kind: "absent", reason: "not-applicable" });
   });
-
   it("latestRecordedSetup: an absent row is never read back as a value, and a field with no row has no reading", async () => {
     const out = await latestRecordedSetup(dbOf([dbRow({ field_key: "present", value_numeric: "1.5" }), dbRow({ field_key: "blank", value_numeric: null })]), "studio", "client", "session");
     if (!out.ok) throw new Error("read failed");
@@ -170,7 +157,6 @@ describe("4. recall: a row with no number is absent, and shown as 'not recorded'
     expect(out.value.find((r) => r.fieldKey === "blank")!.value.kind).toBe("absent");
     expect(out.value.find((r) => r.fieldKey === "never-saved")).toBeUndefined();
   });
-
   it("priorSetupView: an absent reading shows 'not recorded', a zero shows 0, and a finer value keeps its own digits", () => {
     const profile = MACHINE_CATALOGUE.find((p) => p.modes.some((m) => nativeFieldGroups(p, m).some((g) => g.fields.some((f) => f.valueKind !== "text"))))!;
     const mode = profile.modes.find((m) => nativeFieldGroups(profile, m).some((g) => g.fields.length > 0))!;
@@ -190,7 +176,6 @@ describe("4. recall: a row with no number is absent, and shown as 'not recorded'
     expect(show({ kind: "value", value: 0.043 })).toContain("0.043");
   });
 });
-
 describe("5. the source: no number coercion of a blank, and the two `?? 0` calls are counts", () => {
   const read = (p: string) => readFileSync(p, "utf8");
   it("Number(...) is applied to a draft string only inside parse, after the blank check", () => {

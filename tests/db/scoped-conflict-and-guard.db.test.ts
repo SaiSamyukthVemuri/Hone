@@ -3,12 +3,10 @@ import { Client } from "pg";
 import { adminQuery, asRole, asUser, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
 let B: SynthStudio;
 const P = (i: number) => B.practitioners[i].practitionerId;
 const owner = () => B.practitioners.find((p) => p.role === "owner")!;
 const member = () => B.practitioners.find((p) => p.role === "practitioner")!;
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -22,12 +20,10 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const setCap = (v: boolean) =>
   adminQuery(`update public.studios set practitioner_capacity_enabled = $2 where id = $1`, [B.studioId, v]);
 const deactivate = (pid: string) =>
   adminQuery(`update public.practitioners set active = false where id = $1`, [pid]);
-
 async function insRule(
   practitionerId: string | null,
   active: boolean,
@@ -51,14 +47,12 @@ const updRule = (id: string, set: string, params: unknown[] = []) =>
   adminQuery(`update public.studio_recurring_break_rules set ${set} where id = $1`, [id, ...params])
     .then(() => ({ ok: true as const, code: undefined as string | undefined }))
     .catch((e) => ({ ok: false as const, code: (e as { code?: string }).code }));
-
 const insBlock = (practitionerId: string | null, starts: string, ends: string) =>
   adminQuery(
     `insert into public.studio_timed_blocks (id, studio_id, starts_at, ends_at, category, practitioner_id)
      values ($1,$2,$3,$4,'break',$5) returning id`,
     [randomUUID(), B.studioId, starts, ends, practitionerId],
   ).then((r) => r.rows[0].id as string);
-
 async function insAppointment(practitionerId: string, starts: string, ends: string): Promise<string> {
   const id = randomUUID();
   await adminQuery(
@@ -70,7 +64,6 @@ async function insAppointment(practitionerId: string, starts: string, ends: stri
   );
   return id;
 }
-
 const conflict = (
   practitionerId: string | null,
   starts: string,
@@ -82,13 +75,11 @@ const conflict = (
     `select * from public.find_scoped_calendar_conflict($1,$2,$3::timestamptz,$4::timestamptz,$5,$6)`,
     [B.studioId, practitionerId, starts, ends, exKind, exId],
   ).then((r) => r.rows as Array<{ source_kind: string; starts_at: string; ends_at: string; resource_key: string }>);
-
 describe("0139 defect #2, inactive-practitioner recurring-rule guard", () => {
   it("allows toggle-off, edit-disabled, reassign-to-active, studio-wide, delete; blocks re-enable + save-active + new-assign", async () => {
     const rule = await insRule(P(1), true);
     expect(rule.id).toBeTruthy();
     await deactivate(P(1));
-
     expect((await updRule(rule.id, "active = false")).ok).toBe(true);
     expect((await updRule(rule.id, "label = 'dinner'")).ok).toBe(true);
     const reEnable = await updRule(rule.id, "active = true");
@@ -101,7 +92,6 @@ describe("0139 defect #2, inactive-practitioner recurring-rule guard", () => {
     expect((await updRule(rule.id, "label = 'y'")).ok).toBe(true);
     await adminQuery(`delete from public.studio_recurring_break_rules where id = $1`, [rule.id]);
   });
-
   it("blocks assigning ANY new rule (even disabled) to an inactive practitioner", async () => {
     await deactivate(P(2));
     const activeNew = await insRule(P(2), true);
@@ -111,17 +101,14 @@ describe("0139 defect #2, inactive-practitioner recurring-rule guard", () => {
     expect((await insRule(null, true)).id).toBeTruthy();
     expect((await insRule(P(1), true)).id).toBeTruthy();
   });
-
   it("still blocks a scoped rule while capacity is OFF (42501) on INSERT", async () => {
     await setCap(false);
     expect((await insRule(P(1), true)).code).toBe("42501");
   });
 });
-
 describe("0139 3E-7 — find_scoped_calendar_conflict is resource-aware + PII-free", () => {
   const S = "2031-06-10T10:00:00Z";
   const E = "2031-06-10T11:00:00Z";
-
   it("an appointment for P1 never conflicts a P2-only block, but does for a P1 or studio-wide block", async () => {
     const appt = await insAppointment(P(1), S, E);
     expect((await conflict(P(2), S, E))).toHaveLength(0);
@@ -135,7 +122,6 @@ describe("0139 3E-7 — find_scoped_calendar_conflict is resource-aware + PII-fr
     expect(await conflict(P(1), S, E, "appointment", appt)).toHaveLength(0);
     expect(Object.keys(p1[0]).sort()).toEqual(["ends_at", "resource_key", "source_kind", "starts_at"]);
   });
-
   it("returns only source kind/interval/resource_key — never client identity", async () => {
     await insAppointment(P(1), S, E);
     const rows = await conflict(P(1), S, E);
@@ -144,7 +130,6 @@ describe("0139 3E-7 — find_scoped_calendar_conflict is resource-aware + PII-fr
       expect(row[banned]).toBeUndefined();
     }
   });
-
   it("dedupes a fanned studio-wide source and returns the earliest deterministically", async () => {
     await insBlock(null, "2031-06-11T09:00:00Z", "2031-06-11T09:30:00Z");
     await insBlock(null, "2031-06-11T15:00:00Z", "2031-06-11T15:30:00Z");
@@ -152,7 +137,6 @@ describe("0139 3E-7 — find_scoped_calendar_conflict is resource-aware + PII-fr
     expect(hit).toHaveLength(1);
     expect(new Date(hit[0].starts_at).toISOString()).toBe("2031-06-11T09:00:00.000Z");
   });
-
   it("Legacy (capacity OFF) matches on the studio resource key", async () => {
     await insAppointment(P(1), S, E);
     await setCap(false);
@@ -160,7 +144,6 @@ describe("0139 3E-7 — find_scoped_calendar_conflict is resource-aware + PII-fr
     expect(hit).toHaveLength(1);
     expect(hit[0].resource_key).toBe(B.studioId);
   });
-
   it("is revoked from the browser roles (anon / authenticated get permission denied)", async () => {
     const anon = await asRole("anon", (q) =>
       q(`select * from public.find_scoped_calendar_conflict($1,$2,$3::timestamptz,$4::timestamptz,null,null)`, [
@@ -173,7 +156,6 @@ describe("0139 3E-7 — find_scoped_calendar_conflict is resource-aware + PII-fr
     expect(anon).toBe("42501");
   });
 });
-
 describe("0139 §10 — find_recurring_break_conflict projects the pattern + excludes the edited rule", () => {
   const soon = new Date(Date.now() + 21 * 86_400_000);
   const dateStr = soon.toISOString().slice(0, 10);
@@ -189,7 +171,6 @@ describe("0139 §10 — find_recurring_break_conflict projects the pattern + exc
       `select * from public.find_recurring_break_conflict($1,$2,$3::int[],$4,$5,$6::date,$7)`,
       [B.studioId, practitionerId, `{${dow}}`, start, end, horizon, excludeRuleId],
     ).then((r) => r.rows as Array<{ source_kind: string; starts_at: string; resource_key: string }>);
-
   it("projects onto an appointment for the scoped practitioner, but not another", async () => {
     await insAppointment(P(1), `${dateStr}T12:00:00Z`, `${dateStr}T13:00:00Z`);
     const p1 = await recur(P(1), "12:00", "13:00");
@@ -197,7 +178,6 @@ describe("0139 §10 — find_recurring_break_conflict projects the pattern + exc
     expect(p1[0].source_kind).toBe("appointment");
     expect(await recur(P(2), "12:00", "13:00")).toHaveLength(0);
   });
-
   it("excludes the edited rule's OWN future occurrences", async () => {
     const r = await adminQuery(
       `select public.create_recurring_break_rule_and_materialize($1,'lunch',$2::int[],'14:00','15:00',true,$3,$4::date,$5) id`,
@@ -210,7 +190,6 @@ describe("0139 §10 — find_recurring_break_conflict projects the pattern + exc
     expect(await recur(P(1), "14:00", "15:00", ruleId)).toHaveLength(0);
   });
 });
-
 describe("0139 defect #1 — practitioner-scoped ALL-DAY block reserves only that practitioner", () => {
   const DAY_START = "2031-07-14T00:00:00Z";
   const DAY_END = "2031-07-15T00:00:00Z";
@@ -219,21 +198,18 @@ describe("0139 defect #1 — practitioner-scoped ALL-DAY block reserves only tha
       `select resource_key from public.studio_calendar_reservations where source_kind='timed_block' and source_id=$1 order by resource_key`,
       [sourceId],
     ).then((r) => (r.rows as Array<{ resource_key: string }>).map((x) => x.resource_key).sort());
-
   it("an A-scoped all-day block reserves ONLY A; a studio-wide all-day block reserves everyone", async () => {
     const scoped = await insBlock(P(1), DAY_START, DAY_END);
     expect(await resKeys(scoped)).toEqual([P(1)]);
     const wide = await insBlock(null, "2031-07-16T00:00:00Z", "2031-07-17T00:00:00Z");
     expect(await resKeys(wide)).toEqual([P(0), P(1), P(2)].sort());
   });
-
   it("Legacy: an all-day block collapses to a single studio-keyed reservation", async () => {
     await setCap(false);
     const wide = await insBlock(null, DAY_START, DAY_END);
     expect(await resKeys(wide)).toEqual([B.studioId]);
   });
 });
-
 describe("0139 §6 — full privilege matrix; the readers are no cross-tenant surface", () => {
   const S = "2031-06-10T10:00:00Z";
   const E = "2031-06-10T11:00:00Z";
@@ -248,7 +224,6 @@ describe("0139 §6 — full privilege matrix; the readers are no cross-tenant su
     );
   const code = (p: Promise<unknown>) =>
     p.then(() => "ok").catch((e) => (e as { code?: string }).code ?? "err");
-
   it("anon is denied (42501) even for a foreign studio id", async () => {
     expect(await code(asRole("anon", (q) => callAs(q, FOREIGN)))).toBe("42501");
   });
@@ -276,7 +251,6 @@ describe("0139 §6 — full privilege matrix; the readers are no cross-tenant su
     expect((await asRole("service_role", callRecur)).rowCount).toBe(0);
   });
 });
-
 describe("0139 item #1 — the migration's transaction is atomic (no partial apply)", () => {
   it("after apply, both readers exist and are NOT executable by public/anon/authenticated", async () => {
     const fns = await adminQuery(
@@ -296,7 +270,6 @@ describe("0139 item #1 — the migration's transaction is atomic (no partial app
     );
     expect(priv.rows[0]).toMatchObject({ anon: false, auth: false, svc: true });
   });
-
   it("an induced failure inside the transaction leaves NO function and NO leaked privilege", async () => {
     const c = new Client({ connectionString: resolveLocalDbUrl() });
     await c.connect();

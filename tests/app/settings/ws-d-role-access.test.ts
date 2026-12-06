@@ -1,21 +1,16 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-
 const ensure = vi.fn(async () => ({ deduped: false }));
 const alert = vi.fn(async (..._a: unknown[]) => undefined);
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: (...a: unknown[]) => alert(...a) }));
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({ ensurePractitionerNotification: (...a: unknown[]) => ensure(...(a as [])) }));
-
 import { OWNER_ONLY_NOTIFICATION_EVENT_TYPES, scopeNotificationsToViewer } from "@/lib/notifications/owner-only-events";
 import { ensureCardChangeNotification } from "@/lib/billing/card-change-notification";
-
 const read = (p: string) => readFileSync(p, "utf8");
-
 describe("owner-only notification scope", () => {
   const VIEWER = "00000000-0000-4000-8000-0000000000b1";
   const spy = () => { const calls: unknown[][] = []; const q = { not: (...a: unknown[]) => { calls.push(a); return q; }, or: () => q }; return { q, calls }; };
-
   it("lists exactly the card-on-file event types and the waitlist decline", () => {
     expect([...OWNER_ONLY_NOTIFICATION_EVENT_TYPES]).toEqual(["card_added", "card_replaced", "waitlist_offer_declined", "waitlist_withdrawal_requested"]);
   });
@@ -36,7 +31,6 @@ describe("owner-only notification scope", () => {
     }
   });
 });
-
 describe("card-change notification DELIVERY is owner-only", () => {
   const OWNER = "00000000-0000-4000-8000-0000000000a1";
   function fakeAdmin(owner: { id: string } | null) {
@@ -54,7 +48,6 @@ describe("card-change notification DELIVERY is owner-only", () => {
   }
   const params = { studioId: "s", clientId: "c", livemode: false, setupIntentId: "seti_1" };
   beforeEach(() => ensure.mockClear());
-
   it("targets the owner's practitioner row, never studio-wide", async () => {
     await ensureCardChangeNotification(fakeAdmin({ id: OWNER }) as never, params as never);
     expect(ensure).toHaveBeenCalledTimes(1);
@@ -90,7 +83,6 @@ describe("card-change notification DELIVERY is owner-only", () => {
     expect(alert).not.toHaveBeenCalled();
   });
 });
-
 describe("owner-only pages and surfaces refuse before any read", () => {
   it("Practice Snapshot renders for the owner only", () => {
     const s = read("app/(app)/dashboard/secondary-stack.tsx");
@@ -149,9 +141,7 @@ describe("owner-only pages and surfaces refuse before any read", () => {
     expect(guard).toBeLessThan(fn.indexOf("birthday_reminder_color"));
   });
 });
-
 import { isLaunchComplete, launchDestinationVisible } from "@/lib/settings/launch-completion";
-
 describe("launch completion predicate (decision D4): derived, owner-only 'Setup' while incomplete", () => {
   const done = { send_confirmation_emails: true, postcare_aftercare_text: "Keep it dry.", cancellation_policy_text: "24h", no_show_policy_text: "Fee" };
   const ready = { status: "ready" } as const;

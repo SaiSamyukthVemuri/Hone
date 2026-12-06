@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runBatchChunk, SPACING_MS, type WorkerDeps } from "@/lib/waitlist/over-invite-worker";
 import type { ClaimedItem, ClaimMode } from "@/lib/waitlist/over-invite-port";
-
 type Q = Record<string, number>;
 function queue(pending: Q) {
   const left: Q = { ...pending };

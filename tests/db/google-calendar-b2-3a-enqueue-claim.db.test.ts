@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
-
 const OWNED = "https://www.googleapis.com/auth/calendar.events.owned";
 const PHASE_A = [
   "openid",
@@ -9,14 +8,12 @@ const PHASE_A = [
   "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
 ];
 const HEALTHY_SCOPES = [OWNED, ...PHASE_A, "https://www.googleapis.com/auth/userinfo.profile"];
-
 let clock = 0;
 function slot(): { start: string; end: string } {
   clock += 1;
   const s = new Date(Date.now() + clock * 3_600_000);
   return { start: s.toISOString(), end: new Date(s.getTime() + 30 * 60_000).toISOString() };
 }
-
 async function seedConn(
   studio: SeededStudio,
   opts: {
@@ -59,7 +56,6 @@ async function seedConn(
   }
   return id;
 }
-
 async function insertAppt(
   studio: SeededStudio,
   opts: { id?: string; status?: string; starts_at?: string; ends_at?: string; rescheduled_from?: string | null; cancellation_kind?: string | null } = {},
@@ -76,7 +72,6 @@ async function insertAppt(
   );
   return aid;
 }
-
 async function outbox(apptId: string) {
   return (await adminQuery(`select * from public.calendar_sync_outbox where hone_entity_id=$1 order by created_at`, [apptId])).rows;
 }
@@ -90,7 +85,6 @@ async function setWorker(on: boolean) {
   await adminQuery(`update public.calendar_sync_control set worker_enabled=$1`, [on]);
 }
 const past = () => new Date(Date.now() - 60_000).toISOString();
-
 beforeEach(async () => {
   await adminQuery("delete from public.calendar_sync_outbox");
   await adminQuery("delete from public.calendar_event_links");
@@ -104,7 +98,6 @@ beforeEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 describe("dormancy (flags OFF, worker OFF)", () => {
   it("a confirmed booking with NO product intent creates zero outbox/link rows", async () => {
     const a = await seedStudio("dorm1");
@@ -112,7 +105,6 @@ describe("dormancy (flags OFF, worker OFF)", () => {
     expect(await outbox(appt)).toHaveLength(0);
     expect(await links(appt)).toHaveLength(0);
   });
-
   it("an owner connection + write calendar but flag OFF still enqueues nothing", async () => {
     const a = await seedStudio("dorm2");
     await seedConn(a, { flag: false });
@@ -120,7 +112,6 @@ describe("dormancy (flags OFF, worker OFF)", () => {
     expect(await outbox(appt)).toHaveLength(0);
     expect(await links(appt)).toHaveLength(0);
   });
-
   it("claim is inert while the global worker control is OFF (no dead, no claim)", async () => {
     const a = await seedStudio("dorm3");
     const conn = await seedConn(a);
@@ -139,7 +130,6 @@ describe("dormancy (flags OFF, worker OFF)", () => {
     expect(Number(row.attempts)).toBe(8);
   });
 });
-
 describe("enqueue transition matrix (product intent ON)", () => {
   it("INSERT confirmed -> one pending link + event.create:1", async () => {
     const a = await seedStudio("mx1");
@@ -154,7 +144,6 @@ describe("enqueue transition matrix (product intent ON)", () => {
     expect(o[0].op_type).toBe("event.create");
     expect(o[0].idempotency_key).toBe(`appointment:${appt}:event.create:1`);
   });
-
   it("INSERT non-confirmed -> nothing", async () => {
     const a = await seedStudio("mx2");
     await seedConn(a);
@@ -162,7 +151,6 @@ describe("enqueue transition matrix (product intent ON)", () => {
     expect(await outbox(appt)).toHaveLength(0);
     expect(await links(appt)).toHaveLength(0);
   });
-
   it("confirmed timing change -> event.update:2 (sync_version bumped)", async () => {
     const a = await seedStudio("mx3");
     await seedConn(a);
@@ -173,7 +161,6 @@ describe("enqueue transition matrix (product intent ON)", () => {
     expect(o.map((x) => x.op_type)).toEqual(["event.create", "event.update"]);
     expect(o[1].idempotency_key).toBe(`appointment:${appt}:event.update:2`);
   });
-
   it("notes-only change -> no new outbox (sync_version preserved)", async () => {
     const a = await seedStudio("mx4");
     await seedConn(a);
@@ -183,7 +170,6 @@ describe("enqueue transition matrix (product intent ON)", () => {
     const v = (await adminQuery(`select sync_version from public.appointments where id=$1`, [appt])).rows[0];
     expect(Number(v.sync_version)).toBe(1);
   });
-
   it("withdrawn cancellation -> event.delete", async () => {
     const a = await seedStudio("mx5");
     await seedConn(a);
@@ -193,7 +179,6 @@ describe("enqueue transition matrix (product intent ON)", () => {
     expect(o.map((x) => x.op_type)).toEqual(["event.create", "event.delete"]);
     expect(o[1].idempotency_key).toBe(`appointment:${appt}:event.delete:2`);
   });
-
   it("completed / no_show -> no outbound op", async () => {
     const a = await seedStudio("mx6");
     await seedConn(a);
@@ -204,7 +189,6 @@ describe("enqueue transition matrix (product intent ON)", () => {
     expect((await outbox(appt)).map((x) => x.op_type)).toEqual(["event.create"]);
     expect((await outbox(b)).map((x) => x.op_type)).toEqual(["event.create"]);
   });
-
   it("cancelled -> confirmed (defensive un-cancel) -> event.update", async () => {
     const a = await seedStudio("mx7");
     await seedConn(a);
@@ -215,7 +199,6 @@ describe("enqueue transition matrix (product intent ON)", () => {
     expect(o.map((x) => x.op_type)).toEqual(["event.create", "event.delete", "event.update"]);
     expect(o[2].idempotency_key).toBe(`appointment:${appt}:event.update:3`);
   });
-
   it("reschedule successor WITH predecessor link -> rebinds link + resets last_hone_version to pending/0, preserving provider coordinates", async () => {
     const a = await seedStudio("mx8");
     await seedConn(a);
@@ -233,7 +216,6 @@ describe("enqueue transition matrix (product intent ON)", () => {
     expect(o[0].op_type).toBe("event.update");
     expect(o[0].idempotency_key).toBe(`appointment:${succ}:event.update:1`);
   });
-
   it("reschedule successor WITHOUT a predecessor active link -> event.create + new link", async () => {
     const a = await seedStudio("mx9");
     await seedConn(a);
@@ -243,7 +225,6 @@ describe("enqueue transition matrix (product intent ON)", () => {
     expect((await links(succ)).filter((l) => l.deleted_at === null)).toHaveLength(1);
     expect((await outbox(succ))[0].op_type).toBe("event.create");
   });
-
   it("reschedule predecessor (cancelled, kind=rescheduled) -> delete is SUPPRESSED", async () => {
     const a = await seedStudio("mx10");
     await seedConn(a);
@@ -252,7 +233,6 @@ describe("enqueue transition matrix (product intent ON)", () => {
     expect((await outbox(pred)).map((x) => x.op_type)).toEqual(["event.create"]);
     expect(await links(pred)).toHaveLength(1);
   });
-
   it("hard delete WITH an active synced link -> event.delete tombstone from the link", async () => {
     const a = await seedStudio("mx11");
     await seedConn(a);
@@ -263,27 +243,23 @@ describe("enqueue transition matrix (product intent ON)", () => {
     expect(o.map((x) => x.op_type)).toEqual(["event.create", "event.delete"]);
     expect(o[1].idempotency_key).toBe(`appointment:${appt}:event.delete:1`);
   });
-
   it("hard delete WITHOUT an active link -> no-op", async () => {
     const a = await seedStudio("mx12");
     const appt = await insertAppt(a);
     await adminQuery(`delete from public.appointments where id=$1`, [appt]);
     expect(await outbox(appt)).toHaveLength(0);
   });
-
   it("intent gate requires OWNER + write_calendar (not just the flag)", async () => {
     const a = await seedStudio("mx13");
     await seedConn(a, { owner: false });
     const appt = await insertAppt(a);
     expect(await outbox(appt)).toHaveLength(0);
-
     const b = await seedStudio("mx14");
     await seedConn(b, { writeCalendar: null });
     const appt2 = await insertAppt(b);
     expect(await outbox(appt2)).toHaveLength(0);
   });
 });
-
 describe("intent vs health: intent survives a connection outage; claim holds it", () => {
   it("a change during an outage enqueues (intent) and drains only when health returns", async () => {
     const a = await seedStudio("ih1");
@@ -292,19 +268,16 @@ describe("intent vs health: intent survives a connection outage; claim holds it"
     const o = await outbox(appt);
     expect(o).toHaveLength(1);
     expect(o[0].status).toBe("pending");
-
     await setWorker(true);
     expect((await claim(25)).rowCount).toBe(0);
     const held = (await adminQuery(`select status, attempts from public.calendar_sync_outbox where id=$1`, [o[0].id])).rows[0];
     expect(held.status).toBe("pending");
     expect(Number(held.attempts)).toBe(0);
-
     await adminQuery(`update public.calendar_connections set connection_status='connected' where id=$1`, [conn]);
     const r = await claim(25);
     expect(r.rows.map((x) => x.id)).toContain(o[0].id);
   });
 });
-
 describe("genuine never-raise (a sync fault never aborts a booking)", () => {
   async function withFailingTrigger(table: string, fn: () => Promise<void>) {
     const fname = `_t_fail_${table}_${randomUUID().slice(0, 8)}`;
@@ -318,7 +291,6 @@ describe("genuine never-raise (a sync fault never aborts a booking)", () => {
       await adminQuery(`drop function if exists public.${fname}()`);
     }
   }
-
   it("an outbox-insert failure does not abort the booking; a marker is recorded", async () => {
     const a = await seedStudio("nr1");
     await seedConn(a);
@@ -335,7 +307,6 @@ describe("genuine never-raise (a sync fault never aborts a booking)", () => {
     expect(marker.rowCount).toBe(1);
     expect(JSON.stringify(marker.rows[0].safe_details)).not.toMatch(/@|client|name|email|phone/i);
   });
-
   it("a marker-insert failure ALSO does not abort the booking (nested guard, marker-write sabotage)", async () => {
     const a = await seedStudio("nr2");
     await seedConn(a);
@@ -349,7 +320,6 @@ describe("genuine never-raise (a sync fault never aborts a booking)", () => {
     expect(await outbox(appt)).toHaveLength(0);
     expect((await adminQuery(`select id from public.ops_alerts where appointment_id=$1`, [appt])).rowCount).toBe(0);
   });
-
   it("marker DEDUP: repeated enqueue failure for the same appointment keeps ONE unresolved marker", async () => {
     const a = await seedStudio("nr3");
     await seedConn(a);
@@ -375,7 +345,6 @@ describe("genuine never-raise (a sync fault never aborts a booking)", () => {
       (await adminQuery(`select id from public.ops_alerts where event='calendar_enqueue_skipped' and studio_id=$1 and resolved_at is null`, [a.studioId])).rowCount,
     ).toBe(1);
   });
-
   it("DELETE-trigger marker is guarded + deduped (no appointment_id; PHI-free)", async () => {
     const a = await seedStudio("nr4");
     await seedConn(a);
@@ -396,7 +365,6 @@ describe("genuine never-raise (a sync fault never aborts a booking)", () => {
     expect(JSON.stringify(marker.rows[0].safe_details)).not.toMatch(/@|client|name|email|phone/i);
   });
 });
-
 describe("condition 2: health-aware expired-lease reaper", () => {
   async function seedProcessing(studio: SeededStudio, conn: string, attempts: number) {
     const id = randomUUID();
@@ -409,7 +377,6 @@ describe("condition 2: health-aware expired-lease reaper", () => {
     );
     return id;
   }
-
   it("UNHEALTHY expired-at-max -> RELEASED to pending (attempts-1), never dead; drains on recovery", async () => {
     const a = await seedStudio("rp1");
     const conn = await seedConn(a);
@@ -426,7 +393,6 @@ describe("condition 2: health-aware expired-lease reaper", () => {
     await adminQuery(`update public.calendar_connections set connection_status='connected' where id=$1`, [conn]);
     expect((await claim(25)).rows.map((x) => x.id)).toContain(id);
   });
-
   it("HEALTHY expired-at-max -> dead (deployed contract)", async () => {
     const a = await seedStudio("rp2");
     const conn = await seedConn(a);
@@ -437,7 +403,6 @@ describe("condition 2: health-aware expired-lease reaper", () => {
     expect(row.status).toBe("dead");
     expect(row.processed_at).toBeNull();
   });
-
   it("HEALTHY expired-below-max -> reclaimed (attempts+1)", async () => {
     const a = await seedStudio("rp3");
     const conn = await seedConn(a);
@@ -448,7 +413,6 @@ describe("condition 2: health-aware expired-lease reaper", () => {
     expect(row).toBeTruthy();
     expect(Number(row!.attempts)).toBe(4);
   });
-
   it("a missing control row is fail-safe disabled: claim mutates nothing", async () => {
     const a = await seedStudio("rp4");
     const conn = await seedConn(a);
@@ -462,7 +426,6 @@ describe("condition 2: health-aware expired-lease reaper", () => {
       await adminQuery(`insert into public.calendar_sync_control (id, worker_enabled) values (true,false) on conflict (id) do nothing`);
     }
   });
-
   it("single-health-read: exactly ONE transition per stale row (never released AND deaded)", async () => {
     const a = await seedStudio("rp5");
     const conn = await seedConn(a);
@@ -474,7 +437,6 @@ describe("condition 2: health-aware expired-lease reaper", () => {
     expect(row.status).toBe("pending");
     expect(Number(row.attempts)).toBe(7);
   });
-
   it("two concurrent claim calls do not process the same stale row twice (FOR UPDATE SKIP LOCKED)", async () => {
     const a = await seedStudio("rp6");
     const conn = await seedConn(a);
@@ -487,7 +449,6 @@ describe("condition 2: health-aware expired-lease reaper", () => {
     expect(Number(row.attempts)).toBe(7);
   });
 });
-
 describe("claim eligibility (superset scope + usable secret + intent)", () => {
   async function seedPendingJob(studio: SeededStudio, conn: string) {
     const id = randomUUID();
@@ -499,7 +460,6 @@ describe("claim eligibility (superset scope + usable secret + intent)", () => {
     );
     return id;
   }
-
   it("required-plus-extra scopes are healthy; missing .owned / missing secret / flag OFF are not", async () => {
     await setWorker(true);
     const a = await seedStudio("el1");
@@ -514,7 +474,6 @@ describe("claim eligibility (superset scope + usable secret + intent)", () => {
     const d = await seedStudio("el4");
     const cD = await seedConn(d, { flag: false });
     const jD = await seedPendingJob(d, cD);
-
     const claimed = (await claim(25)).rows.map((x) => x.id);
     expect(claimed).toContain(jA);
     expect(claimed).not.toContain(jB);
@@ -524,7 +483,6 @@ describe("claim eligibility (superset scope + usable secret + intent)", () => {
       expect(Number((await adminQuery(`select attempts from public.calendar_sync_outbox where id=$1`, [j])).rows[0].attempts)).toBe(0);
     }
   });
-
   it("two concurrent claimers of one eligible job: exactly one wins (SKIP LOCKED)", async () => {
     await setWorker(true);
     const a = await seedStudio("el5");
@@ -534,7 +492,6 @@ describe("claim eligibility (superset scope + usable secret + intent)", () => {
     expect((r1.rowCount ?? 0) + (r2.rowCount ?? 0)).toBe(1);
   });
 });
-
 describe("repair primitives (full-unique-safe; a dead/done row never blocks a repair)", () => {
   it("a genuine sync_version bump mints a NEW organic key past a prior done/dead row", async () => {
     for (const terminal of ["done", "dead"] as const) {
@@ -553,7 +510,6 @@ describe("repair primitives (full-unique-safe; a dead/done row never blocks a re
       expect(repair!.status).toBe("pending");
     }
   });
-
   it("orphan-link delete: entity-less #reconcile key; deduped in a generation; re-issued on a new one", async () => {
     const a = await seedStudio("orp");
     const conn = await seedConn(a);
@@ -578,7 +534,6 @@ describe("repair primitives (full-unique-safe; a dead/done row never blocks a re
     expect((await adminQuery(`select count(*)::int as n from public.calendar_sync_outbox where idempotency_key like $1`, [`connection:${conn}:link:${linkId}:event.delete#reconcile:1`])).rows[0].n).toBe(1);
   });
 });
-
 describe("entity CHECK relaxation (tombstone delete only)", () => {
   it("event.delete may be entity-less; create/update may not; full.resync unchanged", async () => {
     const a = await seedStudio("ec");
@@ -596,7 +551,6 @@ describe("entity CHECK relaxation (tombstone delete only)", () => {
     await expect(ins("full.resync", true)).rejects.toThrow();
     await expect(ins("full.resync", false)).resolves.toBeTruthy();
   });
-
   it("invalid PARTIAL entity shapes fail (type xor id) for create/update/resync", async () => {
     const a = await seedStudio("ecp");
     const conn = await seedConn(a);
@@ -614,7 +568,6 @@ describe("entity CHECK relaxation (tombstone delete only)", () => {
     await expect(insPartial("full.resync", null, randomUUID())).rejects.toThrow();
   });
 });
-
 describe("queue-health view + append-only suppression telemetry", () => {
   it("a studio with ZERO outbox rows but an open skip marker still appears", async () => {
     const a = await seedStudio("hv1");
@@ -627,7 +580,6 @@ describe("queue-health view + append-only suppression telemetry", () => {
     expect(Number(v.pending)).toBe(0);
     expect(Number(v.skip_markers_open)).toBe(1);
   });
-
   it("splits ELIGIBLE vs PARKED pending; parked still counts in total pending + oldest_pending_due", async () => {
     const elig = await seedStudio("hvElig");
     const cElig = await seedConn(elig);
@@ -642,7 +594,6 @@ describe("queue-health view + append-only suppression telemetry", () => {
     expect(Number(vElig.parked_pending)).toBe(0);
     expect(vElig.oldest_eligible_pending_due).not.toBeNull();
     expect(vElig.oldest_parked_pending_due).toBeNull();
-
     const park = await seedStudio("hvPark");
     const cPark = await seedConn(park, { status: "reconnect_required" });
     await adminQuery(
@@ -658,7 +609,6 @@ describe("queue-health view + append-only suppression telemetry", () => {
     expect(vPark.oldest_eligible_pending_due).toBeNull();
     expect(vPark.oldest_parked_pending_due).not.toBeNull();
   });
-
   it("suppression telemetry is append-only (no shared counter row; no (studio,metric,day) unique)", async () => {
     const a = await seedStudio("hv2");
     const conn = await seedConn(a);

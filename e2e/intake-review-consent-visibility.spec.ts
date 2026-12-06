@@ -9,11 +9,8 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { INTAKE_CONSENT_RESPONSES } from "@/lib/intake/consent-forms";
-
 const DESKTOP = { width: 1280, height: 800 };
-
 const PHOTO_BODY = "WILLOW PHOTO CONSENT. We photograph treatment areas to track progress.";
-
 async function seedPhotoTemplate(
   studioId: string,
   opts: { title?: string; isLive?: boolean; body?: string } = {},
@@ -33,9 +30,7 @@ async function seedPhotoTemplate(
   );
   return id;
 }
-
 const seedLivePhotoTemplate = (studioId: string) => seedPhotoTemplate(studioId);
-
 async function seedPortalSignature(
   seed: E2eSeed,
   clientId: string,
@@ -55,7 +50,6 @@ async function seedPortalSignature(
     [seed.studioId, clientId, templateId, response],
   );
 }
-
 function submittedResponses() {
   return {
     has_allergies: "no",
@@ -89,7 +83,6 @@ function submittedResponses() {
     },
   };
 }
-
 test.describe("practitioner View intake shows recorded consent", () => {
   test("Health & Forms -> View intake: health answers, historical intake consent, and CURRENT portal photo status", async ({
     page,
@@ -98,28 +91,22 @@ test.describe("practitioner View intake shows recorded consent", () => {
     const seed = await seedE2eStudio();
     const { clientId } = await seedE2eClient(seed);
     await seedE2eIntake(seed.studioId, clientId, "submitted", submittedResponses());
-
     const photoTemplateId = await seedLivePhotoTemplate(seed.studioId);
     await seedPortalSignature(seed, clientId, photoTemplateId, "accepted");
-
     await loginAsOwner(page, seed);
-
     await page.goto(`/clients/${clientId}`);
     await page.getByRole("button", { name: "Health & Forms" }).click();
     await expect(page).toHaveURL(/tab=health/);
     await page.getByRole("link", { name: /View intake/ }).click();
     await page.waitForURL(`**/clients/${clientId}/intake`);
-
     await expect(page.getByText("Consent forms").first()).toBeVisible();
     const grid = page.locator("dl");
     await expect(grid.first()).toBeVisible();
-
     const recorded = page.getByTestId("intake-review-consent-form");
     await expect(recorded).toHaveCount(1);
     await expect(recorded.filter({ hasText: "Treatment Consent" })).toContainText(
       "Acknowledged",
     );
-
     const portal = page.getByTestId("review-portal-photo-consent");
     await expect(portal).toBeVisible();
     await expect(page.getByTestId("review-portal-photo-status")).toHaveText(
@@ -127,7 +114,6 @@ test.describe("practitioner View intake shows recorded consent", () => {
     );
     await expect(portal).toContainText("Current portal response");
     await expect(portal).not.toContainText("Recorded with this intake");
-
     const history = page.getByTestId("consent-history-block");
     await history.locator("> summary").click();
     const historyEntry = page.getByTestId("consent-history-entry");
@@ -141,15 +127,12 @@ test.describe("practitioner View intake shows recorded consent", () => {
     await expect(historyEntry).toContainText(
       "The photo consent text the client read at the time.",
     );
-
     await portal.getByRole("button", { name: "View signed form" }).click();
     await expect(portal).toContainText(PHOTO_BODY);
-
     await expect(
       page.getByTestId("intake-review-consent-form").first(),
     ).not.toContainText("Signed");
   });
-
   test("portal DENY reads as a completed denial, never as missing", async ({
     page,
   }) => {
@@ -161,10 +144,8 @@ test.describe("practitioner View intake shows recorded consent", () => {
     });
     const photoTemplateId = await seedLivePhotoTemplate(seed.studioId);
     await seedPortalSignature(seed, clientId, photoTemplateId, "denied");
-
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}/intake`);
-
     await expect(page.getByTestId("review-portal-photo-status")).toHaveText(
       "Consent denied",
     );
@@ -172,7 +153,6 @@ test.describe("practitioner View intake shows recorded consent", () => {
     await expect(portal).not.toContainText("Not completed");
     await expect(portal).not.toContainText("Not signed");
   });
-
   test("no portal answer reads as Not completed — never as denied", async ({
     page,
   }) => {
@@ -183,10 +163,8 @@ test.describe("practitioner View intake shows recorded consent", () => {
       has_allergies: "no",
     });
     await seedLivePhotoTemplate(seed.studioId);
-
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}/intake`);
-
     await expect(page.getByTestId("review-portal-photo-status")).toHaveText(
       "Not completed",
     );
@@ -195,7 +173,6 @@ test.describe("practitioner View intake shows recorded consent", () => {
     ).not.toContainText("Consent denied");
   });
 });
-
 test.describe("View intake reports only forms the client can reach", () => {
   test("an ACTIVE but NOT LIVE photo form produces no portal status at all", async ({
     page,
@@ -207,17 +184,14 @@ test.describe("View intake reports only forms the client can reach", () => {
       has_allergies: "no",
     });
     await seedPhotoTemplate(seed.studioId, { isLive: false });
-
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}/intake`);
-
     await expect(page.getByText("Consent forms").first()).toBeVisible();
     await expect(
       page.getByTestId("review-portal-photo-consent"),
     ).toHaveCount(0);
     await expect(page.getByTestId("review-portal-photo-status")).toHaveCount(0);
   });
-
   test("TWO live photo forms render independently, with their own answers", async ({
     page,
   }) => {
@@ -235,10 +209,8 @@ test.describe("View intake reports only forms the client can reach", () => {
     });
     await seedPortalSignature(seed, clientId, first, "denied");
     await seedPortalSignature(seed, clientId, second, "accepted");
-
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}/intake`);
-
     const rows = page.getByTestId("review-portal-photo-consent");
     await expect(rows).toHaveCount(2);
     await expect(
@@ -251,7 +223,6 @@ test.describe("View intake reports only forms the client can reach", () => {
       rows.filter({ hasText: "Photo use consent" }),
     ).not.toContainText("Consent granted");
   });
-
   test("a hidden form alongside a live one leaves only the live one", async ({
     page,
   }) => {
@@ -266,17 +237,14 @@ test.describe("View intake reports only forms the client can reach", () => {
       isLive: false,
     });
     await seedPhotoTemplate(seed.studioId, { title: "Photo use consent" });
-
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}/intake`);
-
     const rows = page.getByTestId("review-portal-photo-consent");
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText("Photo use consent");
     await expect(rows).not.toContainText("Retired photo form");
   });
 });
-
 const LONG_TREATMENT_BODY = [
   "TREATMENT CONSENT AND RISK DISCLOSURE.",
   "1. NATURE OF TREATMENT. Electrolysis permanently destroys the hair follicle.",
@@ -284,7 +252,6 @@ const LONG_TREATMENT_BODY = [
   "3. AFTERCARE. Avoid sun exposure and heat for 48 hours following treatment.",
   "4. RESULTS. Multiple sessions are required; individual outcomes vary.",
 ].join("\n\n");
-
 const LONG_PHOTO_BODY = [
   "PHOTOGRAPHIC CONSENT AND MEDIA RELEASE AGREEMENT.",
   "1. PURPOSE. Clinical photographs document treatment progress over time.",
@@ -293,7 +260,6 @@ const LONG_PHOTO_BODY = [
   "4. WITHDRAWAL. You may withdraw this consent at any time in writing.",
   "5. MARKETING. Separate written permission is required for promotional use.",
 ].join("\n\n");
-
 async function seedIntakeWithPhotoAnswer(
   seed: E2eSeed,
   clientId: string,
@@ -326,13 +292,11 @@ async function seedIntakeWithPhotoAnswer(
     [INTAKE_CONSENT_RESPONSES.id]: { version: 1, forms: [photo] },
   });
 }
-
 async function openReview(page: import("@playwright/test").Page, seed: E2eSeed, clientId: string) {
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/intake`);
   await expect(page.getByText("Consent forms").first()).toBeVisible();
 }
-
 test.describe("one unmistakable CURRENT consent answer", () => {
   test("CASE 1 — historical ACCEPT + current DENY: the screen says DENIED, once", async ({
     page,
@@ -347,9 +311,7 @@ test.describe("one unmistakable CURRENT consent answer", () => {
       respondedAt: "2026-08-09T15:56:00.000Z",
     });
     await seedPortalSignature(seed, clientId, templateId, "denied");
-
     await openReview(page, seed, clientId);
-
     const current = page.getByTestId("consent-current-block");
     await expect(current).toBeVisible();
     await expect(page.getByTestId("review-portal-photo-status")).toHaveText(
@@ -357,7 +319,6 @@ test.describe("one unmistakable CURRENT consent answer", () => {
     );
     await expect(current).toContainText("Current portal response");
     await expect(current).not.toContainText("Accepted");
-
     const history = page.getByTestId("consent-history-block");
     await history.locator("> summary").click();
     const entry = page.getByTestId("consent-history-entry");
@@ -370,7 +331,6 @@ test.describe("one unmistakable CURRENT consent answer", () => {
     );
     await expect(entry).toContainText("Superseded by a newer portal response");
   });
-
   test("CASE 2 — historical DENY + current ACCEPT: the screen says GRANTED", async ({
     page,
   }) => {
@@ -383,21 +343,17 @@ test.describe("one unmistakable CURRENT consent answer", () => {
       response: "denied",
     });
     await seedPortalSignature(seed, clientId, templateId, "accepted");
-
     await openReview(page, seed, clientId);
-
     const current = page.getByTestId("consent-current-block");
     await expect(page.getByTestId("review-portal-photo-status")).toHaveText(
       "Consent granted",
     );
     await expect(current).not.toContainText("Denied");
-
     await page.getByTestId("consent-history-block").locator("> summary").click();
     await expect(page.getByTestId("consent-history-entry")).toContainText(
       "Denied",
     );
   });
-
   test("CASE 3 — same answer twice still yields exactly ONE current answer", async ({
     page,
   }) => {
@@ -410,9 +366,7 @@ test.describe("one unmistakable CURRENT consent answer", () => {
       response: "accepted",
     });
     await seedPortalSignature(seed, clientId, templateId, "accepted");
-
     await openReview(page, seed, clientId);
-
     await expect(page.getByTestId("review-portal-photo-consent")).toHaveCount(1);
     await expect(page.getByTestId("review-portal-photo-status")).toHaveText(
       "Consent granted",
@@ -420,7 +374,6 @@ test.describe("one unmistakable CURRENT consent answer", () => {
     await page.getByTestId("consent-history-block").locator("> summary").click();
     await expect(page.getByTestId("consent-history-entry")).toHaveCount(1);
   });
-
   test("CASE 4 — a live portal form with NO answer is Not completed, not inherited consent", async ({
     page,
   }) => {
@@ -432,23 +385,19 @@ test.describe("one unmistakable CURRENT consent answer", () => {
       photoTemplateId: templateId,
       response: "accepted",
     });
-
     await openReview(page, seed, clientId);
-
     await expect(page.getByTestId("review-portal-photo-status")).toHaveText(
       "Not completed",
     );
     const current = page.getByTestId("consent-current-block");
     await expect(current).not.toContainText("Consent granted");
     await expect(current).not.toContainText("Accepted");
-
     await page.getByTestId("consent-history-block").locator("> summary").click();
     const entry = page.getByTestId("consent-history-entry");
     await expect(entry).toContainText("Accepted");
     await expect(entry).toHaveAttribute("data-provenance", "no_longer_collected");
     await expect(entry).not.toContainText("Superseded");
   });
-
   test("CASE 5 — no live photo form at all invents no portal requirement", async ({
     page,
   }) => {
@@ -459,9 +408,7 @@ test.describe("one unmistakable CURRENT consent answer", () => {
       photoTemplateId: "legacy-photo-template",
       response: "accepted",
     });
-
     await openReview(page, seed, clientId);
-
     await expect(page.getByTestId("review-portal-photo-consent")).toHaveCount(0);
     await expect(page.getByTestId("review-portal-photo-status")).toHaveCount(0);
     await page.getByTestId("consent-history-block").locator("> summary").click();
@@ -469,7 +416,6 @@ test.describe("one unmistakable CURRENT consent answer", () => {
       "Accepted",
     );
   });
-
   test("CASE 6 — two live photo templates keep two independent current answers", async ({
     page,
   }) => {
@@ -488,9 +434,7 @@ test.describe("one unmistakable CURRENT consent answer", () => {
     });
     await seedPortalSignature(seed, clientId, docs, "denied");
     await seedPortalSignature(seed, clientId, marketing, "accepted");
-
     await openReview(page, seed, clientId);
-
     const rows = page.getByTestId("review-portal-photo-consent");
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: "Photo documentation" })).toContainText(
@@ -502,7 +446,6 @@ test.describe("one unmistakable CURRENT consent answer", () => {
     await expect(
       rows.filter({ hasText: "Photo documentation" }),
     ).not.toContainText("Consent granted");
-
     await page.getByTestId("consent-history-block").locator("> summary").click();
     const entry = page.getByTestId("consent-history-entry");
     await expect(entry).toHaveCount(1);
@@ -511,7 +454,6 @@ test.describe("one unmistakable CURRENT consent answer", () => {
       "superseded_by_portal",
     );
   });
-
   test("CASE 7 — long legal text never dominates the scan view", async ({
     page,
   }) => {
@@ -550,9 +492,7 @@ test.describe("one unmistakable CURRENT consent answer", () => {
       },
     });
     await seedPortalSignature(seed, clientId, templateId, "denied");
-
     await openReview(page, seed, clientId);
-
     await expect(page.getByTestId("review-portal-photo-status")).toBeVisible();
     await expect(page.getByTestId("review-portal-photo-status")).toHaveText(
       "Consent denied",
@@ -560,7 +500,6 @@ test.describe("one unmistakable CURRENT consent answer", () => {
     await expect(page.getByTestId("consent-current-status")).toHaveText(
       "Acknowledged",
     );
-
     const bodies = page.getByTestId("intake-consent-record-body");
     await expect(bodies).not.toHaveCount(0);
     const count = await bodies.count();
@@ -573,7 +512,6 @@ test.describe("one unmistakable CURRENT consent answer", () => {
     await expect(
       page.getByText("TREATMENT CONSENT AND RISK DISCLOSURE"),
     ).not.toBeVisible();
-
     await page.getByTestId("consent-history-block").locator("> summary").click();
     await page
       .getByTestId("consent-history-entry")
@@ -586,7 +524,6 @@ test.describe("one unmistakable CURRENT consent answer", () => {
     ).toContainText("PHOTOGRAPHIC CONSENT AND MEDIA RELEASE");
   });
 });
-
 test.describe("mobile — the current answer is reachable without hunting", () => {
   test("current photo status renders above any historical consent text at 390px", async ({
     page,
@@ -601,13 +538,10 @@ test.describe("mobile — the current answer is reachable without hunting", () =
       body: LONG_PHOTO_BODY,
     });
     await seedPortalSignature(seed, clientId, templateId, "denied");
-
     await openReview(page, seed, clientId);
-
     const status = page.getByTestId("review-portal-photo-status");
     await expect(status).toBeVisible();
     await expect(status).toHaveText("Consent denied");
-
     const statusBox = await status.boundingBox();
     const historyBox = await page
       .getByTestId("consent-history-block")
@@ -615,12 +549,10 @@ test.describe("mobile — the current answer is reachable without hunting", () =
     expect(statusBox).not.toBeNull();
     expect(historyBox).not.toBeNull();
     expect(statusBox!.y).toBeLessThan(historyBox!.y);
-
     const overflows = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 1,
     );
     expect(overflows).toBe(false);
-
     const section = await page.getByTestId("consent-current-block").boundingBox();
     expect(section).not.toBeNull();
     expect(statusBox!.y - section!.y).toBeLessThan(844);

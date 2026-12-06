@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("@/app/(app)/settings/waitlist/follow-up-actions", () => ({
   markHandledAction: vi.fn(),
   keepWithdrawalAction: vi.fn(),
@@ -12,7 +11,6 @@ vi.mock("@/app/(app)/settings/waitlist/follow-up-actions", () => ({
 import { DeclineFollowUpSection } from "@/components/waitlist/decline-follow-up-section";
 import { emptyOutboxCounts } from "@/lib/waitlist/decline-status-lines";
 import type { FollowUpRow } from "@/lib/waitlist/followups-owner";
-
 const row = (o: Partial<FollowUpRow> = {}): FollowUpRow => ({
   followupId: "33333333-3333-4333-8333-333333333333",
   kind: "decline",
@@ -41,7 +39,6 @@ const render = (rows: FollowUpRow[], over: Record<string, unknown> = {}) =>
       ...over,
     }),
   );
-
 describe("the owner follow-up section", () => {
   it("is the #follow-up anchor and shows the answers and the erase date", () => {
     const html = render([row()]);
@@ -203,7 +200,6 @@ describe("the owner follow-up section", () => {
     expect(render([])).toContain("No responses need follow-up");
   });
 });
-
 describe('what "Mark handled" means is said on the card', () => {
   it("an open decline card says handled closes the response only: no booking recorded, nobody removed from the list", () => {
     const html = render([row()]);

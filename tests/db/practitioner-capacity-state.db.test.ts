@@ -7,10 +7,8 @@ import {
   type SynthStudio,
 } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
 let B: SynthStudio;
 let clientB: string;
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(`update public.studios set buffer_minutes = 0 where id = $1`, [B.studioId]);
@@ -26,12 +24,10 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const setCap = (v: boolean) =>
   adminQuery(`update public.studios set practitioner_capacity_enabled = $2 where id = $1`, [B.studioId, v]);
 const setBook = (v: boolean) =>
   adminQuery(`update public.studios set practitioner_capacity_booking_enabled = $2 where id = $1`, [B.studioId, v]);
-
 function insertAppt(
   practitionerId: string,
   startsAt: string,
@@ -46,15 +42,12 @@ function insertAppt(
     [randomUUID(), B.studioId, clientB, practitionerId, startsAt, endsAt, status],
   );
 }
-
 const T10 = "2031-04-10T10:00:00Z";
 const T11 = "2031-04-10T11:00:00Z";
 const T1030 = "2031-04-10T10:30:00Z";
 const T1130 = "2031-04-10T11:30:00Z";
-
 const ownerUser = () => B.practitioners.find((p) => p.role === "owner")!.userId;
 const memberUser = () => B.practitioners.find((p) => p.role === "practitioner")!.userId;
-
 describe("Part 3B-0: both flags are operator-controlled", () => {
   it("owner cannot flip the booking flag directly (guard 42501)", async () => {
     await setCap(true);
@@ -64,7 +57,6 @@ describe("Part 3B-0: both flags are operator-controlled", () => {
       ),
     ).rejects.toMatchObject({ code: "42501" });
   });
-
   it("a non-owner practitioner and anon cannot flip the booking flag", async () => {
     await setCap(true);
     const member = await asUser(memberUser(), (q) =>
@@ -83,7 +75,6 @@ describe("Part 3B-0: both flags are operator-controlled", () => {
     );
     expect(s.rows[0].b).toBe(false);
   });
-
   it("service_role can perform the reviewed transition", async () => {
     await setCap(true);
     const r = await asRole("service_role", (q) =>
@@ -92,12 +83,10 @@ describe("Part 3B-0: both flags are operator-controlled", () => {
     expect(r.rowCount).toBe(1);
   });
 });
-
 describe("Part 3B-0: state validity", () => {
   it("booking cannot be enabled while capacity is disabled (CHECK 23514)", async () => {
     await expect(setBook(true)).rejects.toMatchObject({ code: "23514" });
   });
-
   it("Legacy -> Configuring -> Live is valid", async () => {
     await expect(setCap(true)).resolves.toBeTruthy();
     await expect(setBook(true)).resolves.toBeTruthy();
@@ -108,7 +97,6 @@ describe("Part 3B-0: state validity", () => {
     expect(s.rows[0]).toMatchObject({ c: true, b: true });
   });
 });
-
 describe("Part 3B-0: emergency pause vs structural retirement", () => {
   it("emergency pause (Live -> Draining) succeeds even with overlapping practitioner appointments", async () => {
     await setCap(true);
@@ -127,14 +115,12 @@ describe("Part 3B-0: emergency pause vs structural retirement", () => {
     );
     expect(appts.rows[0].n).toBe(2);
   });
-
   it("structural retirement is blocked by overlaps, then succeeds once resolved", async () => {
     await setCap(true);
     await setBook(true);
     const a1 = (await insertAppt(B.practitioners[0].practitionerId, T10, T11)).rows[0].id;
     await insertAppt(B.practitioners[1].practitionerId, T1030, T1130);
     await setBook(false);
-
     await expect(
       adminQuery(`select public.retire_practitioner_capacity($1)`, [B.studioId]),
     ).rejects.toMatchObject({
@@ -146,7 +132,6 @@ describe("Part 3B-0: emergency pause vs structural retirement", () => {
       [B.studioId],
     );
     expect(mid.rows[0].c).toBe(true);
-
     await adminQuery(`update public.appointments set status = 'cancelled' where id = $1`, [a1]);
     await expect(
       adminQuery(`select public.retire_practitioner_capacity($1)`, [B.studioId]),
@@ -157,7 +142,6 @@ describe("Part 3B-0: emergency pause vs structural retirement", () => {
     );
     expect(done.rows[0].c).toBe(false);
   });
-
   it("retirement is blocked while booking is still enabled", async () => {
     await setCap(true);
     await setBook(true);
@@ -165,7 +149,6 @@ describe("Part 3B-0: emergency pause vs structural retirement", () => {
       adminQuery(`select public.retire_practitioner_capacity($1)`, [B.studioId]),
     ).rejects.toMatchObject({ message: expect.stringContaining("booking_still_enabled") });
   });
-
   it("the retirement RPCs are not callable by browser roles (42501)", async () => {
     await expect(
       asRole("authenticated", (q) => q(`select public.retire_practitioner_capacity($1)`, [B.studioId])),
@@ -175,13 +158,11 @@ describe("Part 3B-0: emergency pause vs structural retirement", () => {
     ).rejects.toMatchObject({ code: "42501" });
   });
 });
-
 describe("Part 3B-2: capacity-participation predicate (preflight == rematerialize)", () => {
   it("retirement is NOT blocked by expired (historical) completed parallel appointments", async () => {
     await setCap(true);
     await insertAppt(B.practitioners[0].practitionerId, "2020-01-01T10:00:00Z", "2020-01-01T11:00:00Z", "completed");
     await insertAppt(B.practitioners[1].practitionerId, "2020-01-01T10:30:00Z", "2020-01-01T11:30:00Z", "completed");
-
     const bl = await adminQuery(
       `select overlapping_appointments o from public.practitioner_capacity_retirement_blockers($1)`,
       [B.studioId],
@@ -196,7 +177,6 @@ describe("Part 3B-2: capacity-participation predicate (preflight == rematerializ
     );
     expect(s.rows[0].c).toBe(false);
   });
-
   it("a FUTURE confirmed parallel pair still blocks (predicate includes confirmed)", async () => {
     await setCap(true);
     await insertAppt(B.practitioners[0].practitionerId, T10, T11);
@@ -208,7 +188,6 @@ describe("Part 3B-2: capacity-participation predicate (preflight == rematerializ
     expect(bl.rows[0].o).toBe(1);
   });
 });
-
 describe("Part 3B-3: nonexistent-studio preflight is not a safe zero", () => {
   it("blockers reports studio_exists=false for an unknown studio", async () => {
     const r = await adminQuery(
@@ -223,7 +202,6 @@ describe("Part 3B-3: nonexistent-studio preflight is not a safe zero", () => {
     ).rejects.toMatchObject({ message: expect.stringContaining("studio_not_found") });
   });
 });
-
 describe("Part 3B-4: retirement serializes per studio via the advisory lock", () => {
   it("a second transaction cannot acquire the studio capacity lock while held", async () => {
     const a = new Client({ connectionString: resolveLocalDbUrl() });

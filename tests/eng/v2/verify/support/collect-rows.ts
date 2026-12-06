@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the collector's results and the fake's answers are untyped on purpose */
-
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { POLICY } from "../../../../../scripts/eng/v2/adapter/internal/github/index.mjs";
@@ -9,15 +8,12 @@ import { classify } from "../../../../../scripts/classify-changes.mjs";
 import { BLOB_CI, BLOB_CLASSIFY, fakeTransport, goldenC, historicalLocal, malformFor, normalizeKinds, passKinds, type CWorld, type FakeOptions, type KeyVals } from "./collector";
 import { clone, noThrow } from "./deep";
 import { PRODUCTION_REF, RUN_810, allGreenJobs, ownRun, sha40 } from "./world";
-
 export interface CollectSut {
   collect: (opts: any) => any;
   createReaders: (opts: any) => any;
 }
-
 export const NOW = "2026-10-07T21:00:00Z";
 export const LOCAL = () => historicalLocal(classify);
-
 export async function runWith(sut: CollectSut, w: CWorld, opts: FakeOptions = {}, extra: { now?: () => any; local?: any } = {}) {
   const fake = fakeTransport(w, opts);
   const readers = sut.createReaders({ request: fake.request, policy: POLICY });
@@ -26,7 +22,6 @@ export async function runWith(sut: CollectSut, w: CWorld, opts: FakeOptions = {}
   const v: any = out.value;
   return { r: v && typeof v.then === "function" ? await v : v, fake };
 }
-
 const ALLOWED_FAILURE_KEYS = ["ok", "reason", "detail", "stage", "diagnostics"];
 function failure(r: any, reason: string, stage: string): string | null {
   if (r?.ok !== false) return `expected failure ${reason}@${stage}, got ok=${r?.ok}`;
@@ -38,7 +33,6 @@ function failure(r: any, reason: string, stage: string): string | null {
 }
 const fromRead = (n: number, over: Partial<KeyVals>, upTo = 12): Record<number, Partial<KeyVals>> =>
   Object.fromEntries(Array.from({ length: upTo - n + 1 }, (_, i) => [n + i, over]));
-
 export function mixedRunsWorld(): CWorld {
   const w = goldenC();
   w.base.runs = [
@@ -53,7 +47,6 @@ export function mixedRunsWorld(): CWorld {
   w.base.jobs = { [RUN_810]: allGreenJobs(), 37_700_000_005: allGreenJobs() };
   return w;
 }
-
 const unstable =
   (f: (w: CWorld) => void) =>
   async (sut: CollectSut): Promise<string | null> => {
@@ -77,7 +70,6 @@ const mismatch =
     if (r?.ok !== true) return `collection failed: ${r?.reason}`;
     return r.evidence?.rows?.ci?.ok === false && r.evidence.rows.ci.reason === "ci_definition_mismatch" ? null : `ci row ${JSON.stringify(r.evidence?.rows?.ci).slice(0, 120)}`;
   };
-
 export const COLLECT_ROWS: Record<string, { clause: string; check: (sut: CollectSut) => Promise<string | null> }> = {
   golden: {
     clause: "§5.3 1-2, §5.4: two passes in the fixed order, every row bound",

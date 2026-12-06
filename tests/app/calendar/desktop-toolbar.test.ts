@@ -2,14 +2,12 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { weekRangeLabel } from "@/app/(app)/calendar/calendar-format";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 const PAGE = read("app/(app)/calendar/page.tsx");
 const TOOLBAR = read("app/(app)/calendar/CalendarToolbar.tsx");
 const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
-
 describe("weekRangeLabel — Google-style visible date range", () => {
   it("same month", () => {
     expect(weekRangeLabel("2026-07-07", "2026-07-13")).toBe("Jul 7 – 13, 2026");
@@ -25,7 +23,6 @@ describe("weekRangeLabel — Google-style visible date range", () => {
     );
   });
 });
-
 describe("toolbar renders Today, prev/next, date range, and the view toggle", () => {
   it("shows Today + accessible previous/next controls", () => {
     expect(TOOLBAR).toMatch(/>\s*Today\s*</);
@@ -43,7 +40,6 @@ describe("toolbar renders Today, prev/next, date range, and the view toggle", ()
     expect(TOOLBAR).toMatch(/hideStepNavOnMobile \? "hidden md:flex" : "flex"/);
   });
 });
-
 describe("page wires the toolbar for both views with existing params", () => {
   it("week view passes the week range + week/month hrefs + hides step nav on mobile", () => {
     expect(PAGE).toMatch(
@@ -60,7 +56,6 @@ describe("page wires the toolbar for both views with existing params", () => {
     expect(PAGE).toMatch(/hideStepNavOnMobile=\{false\}/);
   });
 });
-
 describe("nothing else changed", () => {
   it("mobile #380 day view + desktop week grid + month still render", () => {
     expect(PAGE).toMatch(/<CalendarMobileDayView/);

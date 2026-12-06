@@ -3,7 +3,6 @@ import path from "node:path";
 import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const queries = vi.hoisted(() => ({
   requirePractitionerWithStudio: vi.fn(),
 }));
@@ -16,7 +15,6 @@ const nav = vi.hoisted(() => ({
     throw new Error(`REDIRECT:${to}`);
   }),
 }));
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/queries", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -31,9 +29,7 @@ vi.mock("next/navigation", async (orig) => ({
     throw new Error("NOT_FOUND");
   }),
 }));
-
 import { OWNER_ONLY_BACK_HREF, OWNER_ONLY_HEADING } from "@/components/settings/view-heading";
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type PageModule = { default: (p: any) => unknown };
 const loaders: Record<string, () => Promise<PageModule>> = {
@@ -79,7 +75,6 @@ const loaders: Record<string, () => Promise<PageModule>> = {
   "calendar/display/page.tsx": () => import("@/app/(app)/settings/calendar/display/page"),
 };
 const ROOT = path.join(process.cwd(), "app/(app)/settings");
-
 const OWNER_ONLY_ROUTES: Record<string, string> = {
   "/settings/launch": "launch/page.tsx",
   "/settings/studio": "studio/page.tsx",
@@ -122,14 +117,12 @@ const OWNER_ONLY_ROUTES: Record<string, string> = {
   "/settings/data": "data/page.tsx",
   "/settings/calendar/display": "calendar/display/page.tsx",
 };
-
 const PRACTITIONER_ROUTES = [
   "settings/page.tsx",
   "profile/page.tsx",
   "calendar/page.tsx",
   "calendar/[view]/page.tsx",
 ].map((p) => p.replace(/^settings\//, ""));
-
 function pages(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name);
@@ -137,14 +130,12 @@ function pages(dir: string): string[] {
     return name === "page.tsx" ? [path.relative(ROOT, full)] : [];
   });
 }
-
 describe("owner-only settings routes refuse a practitioner in place", () => {
   it("every settings page is classified as owner-only or practitioner-open", () => {
     const all = pages(ROOT).sort();
     const classified = [...Object.values(OWNER_ONLY_ROUTES), ...PRACTITIONER_ROUTES].sort();
     expect(all).toEqual(classified);
   });
-
   it("the owner-only list is the rail's owner-only entries plus their doorways and return routes", () => {
     const registry = readFileSync(path.join(process.cwd(), "lib/settings/nav-registry.ts"), "utf8");
     const calendar = readFileSync(path.join(ROOT, "calendar/nav.ts"), "utf8");
@@ -162,7 +153,6 @@ describe("owner-only settings routes refuse a practitioner in place", () => {
     expect(ownerHrefs.size).toBeGreaterThan(15);
     for (const href of ownerHrefs) expect(Object.keys(OWNER_ONLY_ROUTES), href).toContain(href);
   });
-
   it("no refusal path in an owner-only page redirects a practitioner", () => {
     for (const [route, file] of Object.entries(OWNER_ONLY_ROUTES)) {
       const src = readFileSync(path.join(ROOT, file), "utf8");
@@ -170,7 +160,6 @@ describe("owner-only settings routes refuse a practitioner in place", () => {
       expect(src, route).not.toMatch(/role !== "owner"\) \{\s*redirect\(/);
     }
   });
-
   describe("rendered as a practitioner", () => {
     beforeEach(() => {
       vi.clearAllMocks();
@@ -180,7 +169,6 @@ describe("owner-only settings routes refuse a practitioner in place", () => {
         user: { id: "u-1" },
       });
     });
-
     async function resolve(node: unknown, depth = 0): Promise<unknown> {
       if (depth > 6) return node;
       if (isValidElement(node) && typeof node.type === "function") {
@@ -189,7 +177,6 @@ describe("owner-only settings routes refuse a practitioner in place", () => {
       }
       return node;
     }
-
     it.each(Object.entries(OWNER_ONLY_ROUTES))("%s shows the shared access-denied state", async (route, file) => {
       const mod = await loaders[file]();
       const out = await resolve(
@@ -206,7 +193,6 @@ describe("owner-only settings routes refuse a practitioner in place", () => {
       expect(clients.createAdminClient, route).not.toHaveBeenCalled();
     });
   });
-
   it("the shared component is the one every refusal uses", () => {
     for (const [route, file] of Object.entries(OWNER_ONLY_ROUTES)) {
       const src = readFileSync(path.join(ROOT, file), "utf8");

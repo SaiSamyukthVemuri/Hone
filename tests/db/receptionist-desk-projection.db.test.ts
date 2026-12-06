@@ -2,20 +2,17 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 import { closeOlderContactCommands, reopenOlderContactCommands } from "./helpers/older-contact-commands";
-
 const LEGAL = "Zyxwq";
 const DIR = "public.receptionist_client_directory(uuid,text,text[],text,integer,integer)";
 const CAL2 = "public.receptionist_calendar_v2(uuid,timestamptz,timestamptz)";
 const TZFN = "public.receptionist_studio_timezone(uuid)";
 const CAL1 = "public.receptionist_calendar(uuid,timestamptz,timestamptz)";
-
 let a: SeededStudio;
 let b: SeededStudio;
 let aDesk: string;
 let bDesk: string;
 let aPrac: { userId: string; practitionerId: string };
 const ids: Record<string, string> = {};
-
 async function seedDesk(studio: SeededStudio, label: string): Promise<string> {
   const userId = randomUUID();
   await adminQuery("insert into auth.users(id,email) values ($1,$2)", [userId, `${label}-${userId.slice(0, 8)}@harness.local`]);
@@ -37,7 +34,6 @@ async function addAppt(studio: SeededStudio, clientId: string, status: string, s
 }
 const dir = (uid: string, studio: string, q: string | null = null, filters: string[] | null = null, sort = "name", offset = 0, limit = 25) =>
   asUser(uid, (x) => x(`select * from public.receptionist_client_directory($1,$2,$3,$4,$5,$6)`, [studio, q, filters, sort, offset, limit]));
-
 beforeAll(async () => {
   await reopenOlderContactCommands();
   a = await seedStudio("desk-proj-a");
@@ -57,12 +53,10 @@ beforeAll(async () => {
   await addAppt(a, ids.plain, "cancelled", "2025-06-01T15:00:00Z");
   await addAppt(a, ids.plain, "confirmed", "2023-01-01T15:00:00Z");
 });
-
 afterAll(async () => {
   await closeOlderContactCommands();
   await closePool();
 });
-
 describe("who may call it", () => {
   it("anon, service_role, owner, practitioner and another studio's desk are refused", async () => {
     for (const role of ["anon", "service_role"] as const) {
@@ -78,7 +72,6 @@ describe("who may call it", () => {
     await adminQuery("update public.studio_receptionists set active=true, deactivated_at=null where user_id=$1", [aDesk]);
   });
 });
-
 describe("the payload", () => {
   it("returns exactly the allow-listed columns", async () => {
     const r = await dir(aDesk, a.studioId);
@@ -143,7 +136,6 @@ describe("the payload", () => {
     expect((await dir(aDesk, a.studioId, "maggie")).rows[0].consent_signed).toBe(true);
   });
 });
-
 describe("Insurance D1-D3 (peer review of #1303)", () => {
   const sign = (client: string, tpl: string, version: number, response: string, at: string, hash: string) =>
     adminQuery(
@@ -152,7 +144,6 @@ describe("Insurance D1-D3 (peer review of #1303)", () => {
       [a.studioId, client, tpl, version, hash.repeat(64).slice(0, 64), response, at],
     );
   const consentOf = async (q: string) => (await dir(aDesk, a.studioId, q)).rows[0].consent_signed;
-
   it("D1: a superseded version, a later denial, and a template that is no longer live never read as signed", async () => {
     const plain = "555 0102";
     await adminQuery("update public.consent_form_templates set is_live = false where studio_id = $1 and form_type = 'treatment_consent'", [a.studioId]);
@@ -169,7 +160,6 @@ describe("Insurance D1-D3 (peer review of #1303)", () => {
     await adminQuery("update public.consent_form_templates set is_live = false where id = $1", [tpl]);
     expect(await consentOf(plain)).toBe(false);
   });
-
   it("D1: with two live treatment templates, a client signed on only one is NOT signed (the 'every' rule)", async () => {
     const plain = "555 0102";
     await adminQuery("update public.consent_form_templates set is_live = false where studio_id = $1 and form_type = 'treatment_consent'", [a.studioId]);
@@ -184,7 +174,6 @@ describe("Insurance D1-D3 (peer review of #1303)", () => {
     expect(await consentOf(plain)).toBe(true);
     await adminQuery("update public.consent_form_templates set is_live = false where id in ($1,$2)", [t1, t2]);
   });
-
   it("D2: last visit is the STUDIO-local date (a UTC-next-day visit does not show tomorrow)", async () => {
     const day = async () =>
       (await asUser(aDesk, (x) => x(`select to_char(last_visit_on,'YYYY-MM-DD') as d from public.receptionist_client_directory($1,'555 0102',null,'name',0,25)`, [a.studioId]))).rows[0].d;
@@ -198,14 +187,12 @@ describe("Insurance D1-D3 (peer review of #1303)", () => {
       await adminQuery("update public.studios set timezone = $2 where id = $1", [a.studioId, original]);
     }
   });
-
   it("D3: a too-long term and a too-short term are refused with different messages", async () => {
     await expect(dir(aDesk, a.studioId, "x".repeat(81))).rejects.toMatchObject({ code: "22023", message: expect.stringContaining("query_too_long") });
     await expect(dir(aDesk, a.studioId, "x")).rejects.toMatchObject({ code: "22023", message: expect.stringContaining("query_too_short") });
     expect((await dir(aDesk, a.studioId, "x".repeat(80))).rowCount).toBe(0);
   });
 });
-
 describe("R2: no enumeration", () => {
   it("page 2 with an empty query is refused (control: page 1 works)", async () => {
     expect((await dir(aDesk, a.studioId)).rowCount).toBeGreaterThan(0);
@@ -232,7 +219,6 @@ describe("R2: no enumeration", () => {
     await expect(asUser(bDesk, (x) => x(`select client_id from public.receptionist_client_directory($1,'Walk',null,'name',200,50)`, [b.studioId]))).rejects.toMatchObject({ code: "22023" });
   });
 });
-
 describe("R1: the schedule", () => {
   const cal = (uid: string, studio: string) =>
     asUser(uid, (x) => x(`select * from public.receptionist_calendar_v2($1,'2031-03-01T00:00:00Z','2031-03-10T00:00:00Z')`, [studio]));
@@ -255,12 +241,10 @@ describe("R1: the schedule", () => {
     await expect(asUser(aDesk, (x) => x(`select * from public.receptionist_calendar($1,'2031-03-01T00:00:00Z','2031-03-10T00:00:00Z')`, [a.studioId]))).rejects.toMatchObject({ code: "42501" });
   });
 });
-
 describe("Privacy C2 and Insurance L7 (reviews of 0274 at 236e34d6)", () => {
   const MARK = ["MARK-APPT-NOTE", "MARK-CANCEL-REASON", "MARK-ADDRESS", "MARK-DOB"];
   const cal = (uid: string, studio: string) =>
     asUser(uid, (x) => x(`select * from public.receptionist_calendar_v2($1,'2031-03-01T00:00:00Z','2031-03-10T00:00:00Z')`, [studio]));
-
   it("neither function returns a planted note, cancellation reason, address or date of birth (owner control: the staff path DOES read them)", async () => {
     await adminQuery("update public.appointments set notes = $2 where studio_id = $1 and client_id = $3 and status = 'confirmed' and starts_at > now()", [a.studioId, MARK[0], ids.maggie]);
     await addAppt(a, ids.maggie, "cancelled", "2031-03-05T15:00:00Z");
@@ -278,7 +262,6 @@ describe("Privacy C2 and Insurance L7 (reviews of 0274 at 236e34d6)", () => {
     expect(v2.rows.length).toBeGreaterThan(0);
     expect(directory.rows.length).toBeGreaterThan(0);
   });
-
   it("cross-studio, both directions, for both functions", async () => {
     await expect(dir(bDesk, a.studioId)).rejects.toMatchObject({ code: "42501" });
     await expect(dir(aDesk, b.studioId)).rejects.toMatchObject({ code: "42501" });
@@ -291,7 +274,6 @@ describe("Privacy C2 and Insurance L7 (reviews of 0274 at 236e34d6)", () => {
     expect(bRows).not.toContain(ids.plain);
     expect(aRows).not.toContain(ids.other);
   });
-
   it("an archived client is absent from the directory and from search (positive control: the same client is found when active)", async () => {
     expect((await dir(aDesk, a.studioId)).rows.map((x) => x.client_id)).not.toContain(ids.archived);
     expect((await dir(aDesk, a.studioId, "Archived")).rows).toHaveLength(0);
@@ -302,7 +284,6 @@ describe("Privacy C2 and Insurance L7 (reviews of 0274 at 236e34d6)", () => {
       await adminQuery("update public.clients set archived_at = now() where id = $1", [ids.archived]);
     }
   });
-
   it("L7: a client with ONLY a live session and no completed appointment reads an empty desk last visit (the narrowing, pinned)", async () => {
     const only = await addClient(a, "sessiononly", "Session Only", "Session Only", null, null);
     await adminQuery(
@@ -318,7 +299,6 @@ describe("Privacy C2 and Insurance L7 (reviews of 0274 at 236e34d6)", () => {
     expect((await dir(aDesk, a.studioId, "Session Only")).rows[0].last_visit_on).not.toBeNull();
   });
 });
-
 describe("studio clock and duration (Sam decision 4, Privacy C1)", () => {
   const tz = (uid: string, studio: string) => asUser(uid, (x) => x("select public.receptionist_studio_timezone($1) as tz", [studio]));
   it("the clock returns the studio zone (an unknown zone cannot be stored), and refuses other roles and studios", async () => {
@@ -344,7 +324,6 @@ describe("studio clock and duration (Sam decision 4, Privacy C1)", () => {
     }
   });
 });
-
 describe("grants", () => {
   it("the three new functions are executable by authenticated only", async () => {
     for (const fn of [DIR, CAL2, TZFN]) {

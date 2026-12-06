@@ -1,28 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TwilioVerifyProvider } from "@/lib/waitlist/mobile-verification/twilio-verify-provider";
-
 const ENV_KEYS = [
   "HONE_MOBILE_VERIFICATION_LIVE",
   "TWILIO_ACCOUNT_SID",
   "TWILIO_AUTH_TOKEN",
   "TWILIO_VERIFY_SERVICE_SID",
 ] as const;
-
 const SAVED: Record<string, string | undefined> = {};
 const TO = "+15555550123";
 const CODE = "123456";
-
 function configure(): void {
   process.env.HONE_MOBILE_VERIFICATION_LIVE = "true";
   process.env.TWILIO_ACCOUNT_SID = "ACtest0000000000000000000000000000";
   process.env.TWILIO_AUTH_TOKEN = "authtoken-not-real";
   process.env.TWILIO_VERIFY_SERVICE_SID = "VAtest0000000000000000000000000000";
 }
-
 type Reply = { status: number; body?: unknown; throws?: "abort" | "network" };
-
 let calls: { url: string; init: RequestInit }[] = [];
-
 function stubFetch(reply: Reply): void {
   vi.stubGlobal(
     "fetch",
@@ -44,13 +38,11 @@ function stubFetch(reply: Reply): void {
     }),
   );
 }
-
 beforeEach(() => {
   calls = [];
   for (const k of ENV_KEYS) SAVED[k] = process.env[k];
   configure();
 });
-
 afterEach(() => {
   vi.unstubAllGlobals();
   for (const k of ENV_KEYS) {
@@ -58,9 +50,7 @@ afterEach(() => {
     else process.env[k] = SAVED[k];
   }
 });
-
 const provider = () => new TwilioVerifyProvider();
-
 describe("start — mapping", () => {
   const cases: ReadonlyArray<[string, Reply, string]> = [
     ["201 pending is the success case", { status: 201, body: { status: "pending" } }, "started"],
@@ -80,14 +70,12 @@ describe("start — mapping", () => {
     ["a non-JSON 201 is an outage", { status: 201 }, "unavailable"],
     ["a 201 with no status field is an outage", { status: 201, body: { sid: "VE1" } }, "unavailable"],
   ];
-
   for (const [name, reply, expected] of cases) {
     it(name, async () => {
       stubFetch(reply);
       expect(await provider().start({ e164: TO })).toBe(expected);
     });
   }
-
   it("NEVER reports an approval, whatever the start endpoint says", () => {
     return (async () => {
       stubFetch({ status: 201, body: { status: "approved" } });
@@ -97,7 +85,6 @@ describe("start — mapping", () => {
     })();
   });
 });
-
 describe("check — mapping", () => {
   const cases: ReadonlyArray<[string, Reply, string]> = [
     ["200 approved is the ONLY approval", { status: 200, body: { status: "approved" } }, "approved"],
@@ -116,19 +103,16 @@ describe("check — mapping", () => {
     ["a non-JSON 200 is an outage", { status: 200 }, "unavailable"],
     ["an unrecognised status string is an outage", { status: 200, body: { status: "weird" } }, "unavailable"],
   ];
-
   for (const [name, reply, expected] of cases) {
     it(name, async () => {
       stubFetch(reply);
       expect(await provider().check({ e164: TO }, CODE)).toBe(expected);
     });
   }
-
   it("a timeout is never reported as a rejection", async () => {
     stubFetch({ status: 0, throws: "abort" });
     expect(await provider().check({ e164: TO }, CODE)).not.toBe("rejected");
   });
-
   it("only the literal string 'approved' approves", async () => {
     for (const status of ["Approved", "APPROVED", "approved_", "pending", "", "ok"]) {
       stubFetch({ status: 200, body: { status } });
@@ -139,7 +123,6 @@ describe("check — mapping", () => {
     }
   });
 });
-
 describe("the request it actually sends", () => {
   it("start posts To and a CONSTANT sms channel, and nothing else", async () => {
     stubFetch({ status: 201, body: { status: "pending" } });
@@ -153,7 +136,6 @@ describe("the request it actually sends", () => {
     expect(body.get("Channel")).toBe("sms");
     expect([...body.keys()].sort()).toEqual(["Channel", "To"]);
   });
-
   it("check posts To and Code, and the code is passed through untouched", async () => {
     stubFetch({ status: 200, body: { status: "approved" } });
     await provider().check({ e164: TO }, " 0042 ");
@@ -162,7 +144,6 @@ describe("the request it actually sends", () => {
     expect([...body.keys()].sort()).toEqual(["Code", "To"]);
     expect(calls[0].url).toMatch(/\/VerificationCheck$/);
   });
-
   it("authenticates with Basic auth over the account credentials", async () => {
     stubFetch({ status: 201, body: { status: "pending" } });
     await provider().start({ e164: TO });
@@ -172,14 +153,12 @@ describe("the request it actually sends", () => {
       "ACtest0000000000000000000000000000:authtoken-not-real",
     );
   });
-
   it("every request is bounded by an abort signal", async () => {
     stubFetch({ status: 201, body: { status: "pending" } });
     await provider().start({ e164: TO });
     expect(calls[0].init.signal).toBeTruthy();
   });
 });
-
 describe("configuration is read per call, and its absence performs no request", () => {
   for (const missing of ENV_KEYS) {
     it(`${missing} absent -> unavailable, with NO request made`, async () => {
@@ -190,7 +169,6 @@ describe("configuration is read per call, and its absence performs no request", 
       expect(calls, "an unconfigured adapter must not call out").toHaveLength(0);
     });
   }
-
   it("one instance follows a LATER env change, because config is not cached", async () => {
     const p = provider();
     delete process.env.TWILIO_VERIFY_SERVICE_SID;
@@ -200,7 +178,6 @@ describe("configuration is read per call, and its absence performs no request", 
     expect(await p.start({ e164: TO })).toBe("started");
   });
 });
-
 describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
   it("no secret, code or number appears in any returned value", async () => {
     for (const reply of [
@@ -220,9 +197,7 @@ describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
     }
   });
 });
-
 describe("the check path cannot re-expose what the contract coarsened", () => {
-
   it("every terminal outcome is indistinguishable from a wrong code", async () => {
     const terminal: Reply[] = [
       { status: 200, body: { status: "pending" } },   // wrong code
@@ -240,7 +215,6 @@ describe("the check path cannot re-expose what the contract coarsened", () => {
       new Set(["rejected"]),
     );
   });
-
   it("rate_limited on check is reachable ONLY from a genuine window limit", async () => {
     for (const reply of [
       { status: 429, body: {} } as Reply,
@@ -250,7 +224,6 @@ describe("the check path cannot re-expose what the contract coarsened", () => {
       expect(await provider().check({ e164: TO }, CODE)).toBe("rate_limited");
     }
   });
-
   it("start and check do not share a code set", async () => {
     stubFetch({ status: 400, body: { code: 60203 } });
     expect(await provider().start({ e164: TO })).toBe("rate_limited");
@@ -258,23 +231,19 @@ describe("the check path cannot re-expose what the contract coarsened", () => {
     expect(await provider().start({ e164: TO })).toBe("refused");
   });
 });
-
 describe("the error code decides before the status class", () => {
-
   it("a terminal code wins over a 429, on the check path", async () => {
     stubFetch({ status: 429, body: { code: 60202 } });
     const outcome = await provider().check({ e164: TO }, CODE);
     expect(outcome).toBe("rejected");
     expect(outcome, "the generic 429 branch answered first").not.toBe("rate_limited");
   });
-
   it("a bare 429 with no code is still a window limit", async () => {
     stubFetch({ status: 429, body: {} });
     expect(await provider().check({ e164: TO }, CODE)).toBe("rate_limited");
     stubFetch({ status: 429, body: { code: 99999 } });
     expect(await provider().check({ e164: TO }, CODE)).toBe("rate_limited");
   });
-
   it("a start limit code wins over its status class too", async () => {
     for (const reply of [
       { status: 429, body: { code: 60203 } } as Reply,
@@ -286,7 +255,6 @@ describe("the error code decides before the status class", () => {
       expect(await provider().start({ e164: TO })).toBe("rate_limited");
     }
   });
-
   it("a 401 still outranks an unrecognised code, because it is not the person's fault", async () => {
     stubFetch({ status: 401, body: { code: 20003 } });
     expect(await provider().check({ e164: TO }, CODE)).toBe("unavailable");

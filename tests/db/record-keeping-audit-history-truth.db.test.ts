@@ -7,14 +7,11 @@ import {
   E2E_WEB_SERVER_ENV,
 } from "@/e2e/helpers/local-env";
 import { adminQuery, seedStudio } from "@/tests/db/helpers/harness";
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const jar = vi.hoisted(() => new Map<string, string>());
-
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
@@ -22,7 +19,6 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string) => jar.set(name, value),
   }),
 }));
-
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useRouter: () => ({
@@ -38,21 +34,15 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useParams: () => ({}),
   useSelectedLayoutSegment: () => null,
 }));
-
 const UNAVAILABLE = "could not be loaded";
-
 const CONFIDENT_ABSENCE = "No history recorded yet.";
-
 const HISTORY_PATH = "/rest/v1/record_keeping_audit_events";
-
 const ITEMS = 60;
-
 let studioA = "";
 let studioB = "";
 let itemIds: string[] = [];
 let emptyHistoryItemId = "";
 let studioBItemIds: string[] = [];
-
 let getAuditEventsByRecord: typeof import("@/lib/record-keeping/queries").getAuditEventsByRecord;
 let AUDIT_HISTORY_ID_CHUNK = 0;
 let AUDIT_EVENT_READ_LIMIT = 0;
@@ -62,9 +52,7 @@ let renderPage: (props: {
 let renderPrint: (props: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) => Promise<unknown>;
-
 const seenHistoryUrls: string[] = [];
-
 function injectHistoryFailure(failIdsContaining: string | null): {
   restore: () => void;
   failed: () => number;
@@ -100,7 +88,6 @@ function injectHistoryFailure(failIdsContaining: string | null): {
     failed: () => failed,
   };
 }
-
 function visibleText(html: string): string {
   return html
     .replace(/<script[\s\S]*?<\/script>/g, " ")
@@ -113,11 +100,9 @@ function visibleText(html: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
-
 async function renderRecords(): Promise<string> {
   return toHtml(await renderPage({ searchParams: Promise.resolve({}) }));
 }
-
 async function toHtml(el: unknown): Promise<string> {
   const { renderToPipeableStream } = await import("react-dom/server");
   const { Writable } = await import("node:stream");
@@ -141,14 +126,12 @@ async function toHtml(el: unknown): Promise<string> {
     });
   });
 }
-
 async function renderPrintWithHistory(): Promise<string> {
   const el = await renderPrint({
     searchParams: Promise.resolve({ section: "sterile", history: "1" }),
   });
   return toHtml(el);
 }
-
 async function seedItems(studioId: string, count: number): Promise<string[]> {
   await adminQuery(
     `insert into public.record_keeping_sterile_items
@@ -165,20 +148,17 @@ async function seedItems(studioId: string, count: number): Promise<string[]> {
   );
   return rows.rows.map((r: { id: string }) => r.id);
 }
-
 describe("record-keeping audit history — a failed read is never an absence", () => {
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
     process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
-
     const a = await seedStudio(`rkhist-a-${randomUUID().slice(0, 6)}`);
     const b = await seedStudio(`rkhist-b-${randomUUID().slice(0, 6)}`);
     studioA = a.studioId;
     studioB = b.studioId;
     await seedItems(studioA, ITEMS);
     studioBItemIds = await seedItems(studioB, 2);
-
     const ordered = await adminQuery(
       `select id from public.record_keeping_sterile_items
         where studio_id = $1 order by date_purchased desc, created_at desc`,
@@ -186,14 +166,12 @@ describe("record-keeping audit history — a failed read is never an absence", (
     );
     itemIds = ordered.rows.map((r: { id: string }) => r.id);
     expect(itemIds.length).toBe(ITEMS);
-
     emptyHistoryItemId = itemIds[itemIds.length - 1];
     await adminQuery(
       `delete from public.record_keeping_audit_events
         where studio_id = $1 and record_id = $2`,
       [studioA, emptyHistoryItemId],
     );
-
     const email = `rkhist-${randomUUID().slice(0, 8)}@harness.local`;
     const password = `Pw-${randomUUID()}`;
     const created = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
@@ -211,7 +189,6 @@ describe("record-keeping audit history — a failed read is never an absence", (
       "update public.practitioners set user_id = $2, email = $3 where id = $1",
       [a.practitionerId, authUser.id, email],
     );
-
     const token = await fetch(`${E2E_SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: { apikey: ANON, "Content-Type": "application/json" },
@@ -234,7 +211,6 @@ describe("record-keeping audit history — a failed read is never an absence", (
       refresh_token: session.refresh_token,
     });
     if (jar.size === 0) throw new Error("no auth cookie was written");
-
     const mod = await import("@/lib/record-keeping/queries");
     getAuditEventsByRecord = mod.getAuditEventsByRecord;
     AUDIT_HISTORY_ID_CHUNK = mod.AUDIT_HISTORY_ID_CHUNK;
@@ -244,25 +220,21 @@ describe("record-keeping audit history — a failed read is never an absence", (
     renderPrint = (await import("@/app/(app)/records/print/page"))
       .default as typeof renderPrint;
   }, 180_000);
-
   it("baseline: the healthy read returns real history and reports nothing missing", async () => {
     const out = await getAuditEventsByRecord(studioA, "sterile_item", itemIds);
     expect(out.byRecord.size).toBe(ITEMS - 1);
     expect(out.unavailableRecordIds.size).toBe(0);
     expect(out.byRecord.get(itemIds[0])?.length).toBeGreaterThan(0);
   });
-
   it("a record that genuinely has no history is EMPTY, not unavailable", async () => {
     const out = await getAuditEventsByRecord(studioA, "sterile_item", itemIds);
     expect(out.byRecord.has(emptyHistoryItemId)).toBe(false);
     expect(out.unavailableRecordIds.has(emptyHistoryItemId)).toBe(false);
   });
-
   it("one chunk fails: only that chunk is UNKNOWN, every other chunk keeps its real events", async () => {
     expect(ITEMS).toBeGreaterThan(AUDIT_HISTORY_ID_CHUNK);
     const doomed = itemIds.slice(0, AUDIT_HISTORY_ID_CHUNK);
     const survivors = itemIds.slice(AUDIT_HISTORY_ID_CHUNK);
-
     const gate = injectHistoryFailure(doomed[0]);
     let out: Awaited<ReturnType<typeof getAuditEventsByRecord>>;
     try {
@@ -270,9 +242,7 @@ describe("record-keeping audit history — a failed read is never an absence", (
     } finally {
       gate.restore();
     }
-
     expect(gate.failed()).toBe(1);
-
     for (const id of doomed) {
       expect(out.unavailableRecordIds.has(id)).toBe(true);
       expect(out.byRecord.has(id)).toBe(false);
@@ -282,15 +252,12 @@ describe("record-keeping audit history — a failed read is never an absence", (
     }
     expect(out.byRecord.size).toBe(survivors.length - 1);
   });
-
   it("THE UI: a failed chunk never adds an absence claim, and says what happened", async () => {
     const count = (hay: string, needle: string) => hay.split(needle).length - 1;
-
     const healthy = visibleText(await renderRecords());
     const healthyAbsence = count(healthy, CONFIDENT_ABSENCE);
     expect(healthyAbsence).toBe(1);
     expect(count(healthy.toLowerCase(), UNAVAILABLE)).toBe(0);
-
     const doomed = itemIds.slice(0, AUDIT_HISTORY_ID_CHUNK);
     const gate = injectHistoryFailure(doomed[0]);
     let failingHtml = "";
@@ -300,21 +267,17 @@ describe("record-keeping audit history — a failed read is never an absence", (
       gate.restore();
     }
     expect(gate.failed()).toBe(1);
-
     const failing = visibleText(failingHtml);
     expect(count(failing, CONFIDENT_ABSENCE)).toBe(healthyAbsence);
     expect(count(failing.toLowerCase(), UNAVAILABLE)).toBe(
       AUDIT_HISTORY_ID_CHUNK,
     );
   }, 120_000);
-
   it("THE PRINTED DOCUMENT: an unreadable history prints a line, it does not vanish", async () => {
     const count = (hay: string, needle: string) => hay.split(needle).length - 1;
-
     const healthy = visibleText(await renderPrintWithHistory());
     expect(count(healthy.toLowerCase(), UNAVAILABLE)).toBe(0);
     expect(healthy).toContain("History");
-
     const doomed = itemIds.slice(0, AUDIT_HISTORY_ID_CHUNK);
     const gate = injectHistoryFailure(doomed[0]);
     let failing = "";
@@ -324,12 +287,10 @@ describe("record-keeping audit history — a failed read is never an absence", (
       gate.restore();
     }
     expect(gate.failed()).toBe(1);
-
     expect(count(failing.toLowerCase(), UNAVAILABLE)).toBe(
       AUDIT_HISTORY_ID_CHUNK,
     );
   }, 120_000);
-
   it("chunking does not widen tenancy: another studio's ids return nothing, and leak nothing", async () => {
     const proof = await adminQuery(
       `select count(*)::int n from public.record_keeping_audit_events
@@ -337,7 +298,6 @@ describe("record-keeping audit history — a failed read is never an absence", (
       [studioB, studioBItemIds],
     );
     expect(proof.rows[0].n).toBeGreaterThan(0);
-
     seenHistoryUrls.length = 0;
     const gate = injectHistoryFailure(null);
     let out: Awaited<ReturnType<typeof getAuditEventsByRecord>>;
@@ -346,10 +306,8 @@ describe("record-keeping audit history — a failed read is never an absence", (
     } finally {
       gate.restore();
     }
-
     expect(out.byRecord.size).toBe(0);
     expect(out.unavailableRecordIds.size).toBe(0);
-
     expect(seenHistoryUrls.length).toBeGreaterThan(0);
     for (const url of seenHistoryUrls) {
       expect(url).toContain(`studio_id=eq.${studioA}`);
@@ -357,7 +315,6 @@ describe("record-keeping audit history — a failed read is never an absence", (
       expect(url).not.toContain(`studio_id=eq.${studioB}`);
     }
   });
-
   it("every chunked request carries the studio filter, at full caller size", async () => {
     seenHistoryUrls.length = 0;
     const gate = injectHistoryFailure(null);
@@ -373,7 +330,6 @@ describe("record-keeping audit history — a failed read is never an absence", (
       expect(url).toContain(`studio_id=eq.${studioA}`);
     }
   });
-
   it("THE THRESHOLD, measured: the gateway refuses an over-long id list with HTTP 414", async () => {
     const url = (n: number) => {
       const qs = new URLSearchParams();
@@ -400,13 +356,10 @@ describe("record-keeping audit history — a failed read is never an absence", (
           },
         })
       ).status;
-
     expect(await call(205)).toBe(200);
     expect(await call(206)).toBe(414);
-
     expect(await call(AUDIT_HISTORY_ID_CHUNK)).toBe(200);
   }, 60_000);
-
   it("a response cut off at the row ceiling leaves its record-less ids UNKNOWN, not empty", async () => {
     await adminQuery(
       `insert into public.record_keeping_disinfectants
@@ -423,7 +376,6 @@ describe("record-keeping audit history — a failed read is never an absence", (
     const ids = rows.rows.map((r: { id: string }) => r.id);
     expect(ids.length).toBe(2);
     const [loud, quiet] = ids;
-
     await adminQuery(
       `update public.record_keeping_audit_events
           set created_at = now() - interval '10 years'
@@ -438,7 +390,6 @@ describe("record-keeping audit history — a failed read is never an absence", (
          from generate_series(1, $3::int) g`,
       [studioA, loud, AUDIT_EVENT_READ_LIMIT],
     );
-
     const out = await getAuditEventsByRecord(studioA, "disinfectant", ids);
     expect(out.byRecord.get(loud)?.length).toBe(AUDIT_EVENT_READ_LIMIT);
     expect(out.byRecord.has(quiet)).toBe(false);

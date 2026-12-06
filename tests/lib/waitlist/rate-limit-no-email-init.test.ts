@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-
 describe("a rate-limited action's module graph is free of email initialization", () => {
   it("importing lib/rate-limit/public emits no Resend initialization warning", async () => {
     const warnings: string[] = [];
@@ -15,7 +14,6 @@ describe("a rate-limited action's module graph is free of email initialization",
     }
     expect(warnings.join("\n")).not.toContain("RESEND_API_KEY not set");
   });
-
   it("the email client is not in the graph at all", async () => {
     let clientLoaded = false;
     vi.doMock("@/lib/email/client", () => {

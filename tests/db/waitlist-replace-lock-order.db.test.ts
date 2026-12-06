@@ -2,10 +2,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl, seedStudio } from "./helpers/harness";
-
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> => (await adminQuery(text, params)).rows as T[];
 afterAll(async () => { await closePool(); });
-
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 let n = 0;
 async function seedLive() {
@@ -46,7 +44,6 @@ async function seedInserted(o: Inserted = {}): Promise<L> {
 }
 const replace = (l: L, expected: string = l.invId) =>
   q(`select * from public.replace_waitlist_invitation($1,$2,$3,$4)`, [l.studioId, l.userId, l.entryId, expected]);
-
 describe("a replace is for a LIVE invitation only", () => {
   it("an invitation whose time has run out (status still invited) is refused: invitation_expired, nothing written, no new invitation", async () => {
     const l = await seedInserted({ expiresInSeconds: 2 });
@@ -76,7 +73,6 @@ describe("a replace is for a LIVE invitation only", () => {
     expect(await live()).toBe(before);
   });
 });
-
 describe("a replace and a redemption on one invitation never deadlock", () => {
   it("D holds the round, R (replace) starts, D then takes the invitation: no 40P01, D proceeds, R completes after D commits", async () => {
     const l = await seedLive();
@@ -104,7 +100,6 @@ describe("a replace and a redemption on one invitation never deadlock", () => {
     }
   }, 30_000);
 });
-
 describe("lock order with the other takers", () => {
   it("a legacy invitation (no round) and a redemption-style invitation lock: no deadlock, the replace completes after the lock is released", async () => {
     const l = await seedInserted({ withRound: false });
@@ -142,7 +137,6 @@ describe("lock order with the other takers", () => {
     } finally { try { await D.query("rollback"); } catch { /* ended */ } await D.end(); await R.end(); }
   }, 30_000);
 });
-
 describe("a replaced item starts a new attempt", () => {
   async function withItem() {
     const l = await seedLive();

@@ -6,9 +6,7 @@ import {
   seedServiceEligibility, setPractitionerActive, setStudioCapacityBookingEnabled, setStudioCapacityEnabled, setStudioTimezone, sql, type E2eSeed,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.skip(process.env.CAL_LAYOUT_E2E !== "1", "opt-in HON-48 day-layout matrix; set CAL_LAYOUT_E2E=1");
-
 const TZ = "America/Los_Angeles";
 const GRID_START_HOUR = 6;
 const SHOTS = process.env.CAL_SHOTS_DIR ?? "test-results/cal-shots";
@@ -23,7 +21,6 @@ const KINDS = {
   B6: { capacity: false, extra: 0, personal: "scoped-block" },
 } as const;
 type Kind = keyof typeof KINDS;
-
 type S = { seed: E2eSeed; day: string; ownerId: string; serviceId: string; clientId: string; clientName: string };
 const cache = new Map<Kind, Promise<S>>();
 function getStudio(kind: Kind): Promise<S> {
@@ -58,12 +55,10 @@ function getStudio(kind: Kind): Promise<S> {
   })());
   return cache.get(kind)!;
 }
-
 async function shot(page: Page, vp: string, kind: string, state: string): Promise<void> {
   mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: path.join(SHOTS, `${PHASE}-${vp}-single-${kind}-${state}.png`) });
 }
-
 async function scroller(page: Page, from: Locator): Promise<"element" | "window"> {
   return from.evaluate((el) => {
     let n: HTMLElement | null = el as HTMLElement;
@@ -77,7 +72,6 @@ async function scroller(page: Page, from: Locator): Promise<"element" | "window"
 }
 const pos = (page: Page, _kind: "element" | "window") =>
   page.evaluate(() => (document.querySelector("[data-cal-scroller]")?.scrollTop ?? 0) + window.scrollY);
-
 async function scrollBy(page: Page, hasTouch: boolean, at: { x: number; y: number }, px: number): Promise<void> {
   if (hasTouch) {
     const cdp: CDPSession = await page.context().newCDPSession(page);
@@ -100,14 +94,12 @@ async function scrollBy(page: Page, hasTouch: boolean, at: { x: number; y: numbe
   }
   await page.waitForTimeout(300);
 }
-
 for (const vpName of ["desktop", "mobile"] as const) {
   const vp = VPS[vpName];
   for (const kind of ["B1", "B2", "B3", "B4", "B5", "B6"] as Kind[]) {
     test.describe(`single-path ${vpName} / ${kind}`, () => {
       test.use({ viewport: vp.viewport, hasTouch: vp.hasTouch, isMobile: vp.isMobile });
       test.setTimeout(240_000);
-
       test(`${kind}: where ?view=day lands, that the grid has slot lines, that it scrolls, and that a later time can be booked`, async ({ page }) => {
         const s = await getStudio(kind);
         const tg = kind === "B6" ? { target: vpName === "desktop" ? "15:00" : "15:30", label: vpName === "desktop" ? "3:00 PM" : "3:30 PM", rx: /^(3\s?PM|15:00)$/i } : { target: vp.target, label: vpName === "desktop" ? "4:00 PM" : "5:00 PM", rx: vp.rx };
@@ -122,7 +114,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
         };
         const surface = present.teamDayView ? "team-day-view" : present.weekDayColumns && vpName === "desktop" ? "week grid" : present.mobileTimeline ? "mobile day timeline" : "unknown";
         await shot(page, vpName, kind, "landed");
-
         const dayCol = page.locator(`[data-testid="week-day-column"][data-date="${s.day}"], [data-testid="team-day-column"]`).first();
         const timeline = page.getByTestId("mobile-day-timeline");
         const gridHost = vpName === "mobile" && !present.teamDayView ? timeline : dayCol;
@@ -137,7 +128,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
         const moved = (await pos(page, kindOfScroller)) - start;
         await shot(page, vpName, kind, "scrolled");
         console.log("CAL_PATH_B " + JSON.stringify({ viewport: vpName, studio: kind, finalUrl: url.pathname + url.search, surface, present, slotLines: lineCount, scroller: kindOfScroller, scrolledPx: Math.round(moved) }));
-
         expect(surface, "which component renders (recorded)").not.toBe("unknown");
         await expect(page.getByText(/No practitioner is working/i), "no false 'nobody is working' message").toHaveCount(0);
         await expect(page.getByTestId("team-day-empty"), "no empty state: one practitioner IS working").toHaveCount(0);
@@ -146,9 +136,7 @@ for (const vpName of ["desktop", "mobile"] as const) {
         expect(lineCount, "the grid draws its slot lines").toBeGreaterThan(0);
         expect(moved, `${vp.hasTouch ? "touch" : "wheel"} scrolling moves the ${kindOfScroller}`).toBeGreaterThan(100);
         await expect(page.getByText(tg.rx).locator("visible=true").first(), `the ${tg.target} time label becomes visible`).toBeInViewport();
-
         if (kind === "B6") await expect(page.getByTestId("team-day-column").first().getByText(/lunch/i), "a dormant scoped block is not drawn").toHaveCount(0);
-
         if (vpName === "desktop") {
           const col = present.teamDayView ? page.getByTestId("team-day-column").first() : page.locator(`[data-testid="week-day-column"][data-date="${s.day}"]`);
           const btn = col.getByRole("button", { name: /Open quick-book draft for/ });
@@ -168,7 +156,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
         const opened = await page.getByRole("dialog").first().isVisible().catch(() => false);
         const chooser = await page.getByRole("dialog", { name: /Choose action|New appointment|Add/ }).first().isVisible().catch(() => false);
         expect(opened || chooser, "selecting a slot (or the add button on a phone) opens a booking dialog").toBe(true);
-
         if (KINDS[kind].personal) {
           const drawer = page.getByRole("dialog", { name: "New appointment" });
           await expect(drawer).toBeVisible({ timeout: 20_000 });

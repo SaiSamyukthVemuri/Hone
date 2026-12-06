@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { isUuid, validateProbeLotId } from "@/lib/sessions/probe-lot-validation";
-
 const OK_UUID = "11111111-2222-3333-4444-555555555555";
-
 function fakeSupabase(opts: { found: boolean; dbError?: boolean }) {
   const filters: Record<string, unknown> = {};
   const chain = {
@@ -25,7 +23,6 @@ function fakeSupabase(opts: { found: boolean; dbError?: boolean }) {
     __filters: Record<string, unknown>;
   };
 }
-
 describe("isUuid", () => {
   it("accepts a well-formed UUID; rejects junk/empty", () => {
     expect(isUuid(OK_UUID)).toBe(true);
@@ -34,7 +31,6 @@ describe("isUuid", () => {
     expect(isUuid(null)).toBe(false);
   });
 });
-
 describe("validateProbeLotId", () => {
   it("empty/null -> ok null (manual/free-text lot is fine; no query)", async () => {
     const sb = fakeSupabase({ found: false });
@@ -68,7 +64,6 @@ describe("validateProbeLotId", () => {
     expect(r.ok).toBe(false);
   });
 });
-
 describe("write path + autofill (source pins)", () => {
   function read(rel: string): string {
     return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
@@ -76,7 +71,6 @@ describe("write path + autofill (source pins)", () => {
   const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/actions.ts");
   const BLOCK = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts");
   const QUERIES = read("lib/supabase/queries.ts");
-
   it("addElectrolysisEntryAction verifies probe_lot_id BEFORE insert + uses the checked value", () => {
     expect(ACTIONS).toMatch(/validateProbeLotId\(\s*supabase,\s*studio\.id,/);
     expect(ACTIONS).toMatch(/if \(!lotCheck\.ok\) throw new Error\(lotCheck\.error\)/);

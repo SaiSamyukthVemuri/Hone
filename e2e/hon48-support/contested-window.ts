@@ -4,7 +4,6 @@ export type ContestedWindowOutcome = {
   occurrenceReservations: number;
   overlappingReservations: number;
 };
-
 export function contestedWindowFailures(o: ContestedWindowOutcome): string[] {
   const failures: string[] = [];
   if (o.rules > 1) failures.push(`${o.rules} rules were saved for one submit`);

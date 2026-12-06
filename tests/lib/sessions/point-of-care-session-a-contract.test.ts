@@ -12,7 +12,6 @@ import {
   SAFETY_RESPONSE_LABELS,
   isClinicalResponseLabel,
 } from "@/lib/sessions/clinical-response";
-
 function entry(over: Partial<PointOfCareEntry> = {}): PointOfCareEntry {
   return {
     created_at: "2026-01-01T10:00:00Z",
@@ -21,7 +20,6 @@ function entry(over: Partial<PointOfCareEntry> = {}): PointOfCareEntry {
     ...over,
   };
 }
-
 function memoryWith(
   chips: string[],
   over: Partial<PointOfCareBlock> = {},
@@ -43,30 +41,25 @@ function memoryWith(
     ],
   });
 }
-
 describe("the three Session 1A safety-response chips reach point-of-care memory", () => {
   it("Redness (erythema) appears in the response line", () => {
     const m = memoryWith(["Redness (erythema)"]);
     expect(m.areas[0].responseLine).toBe("Redness (erythema)");
   });
-
   it("Redness (erythema) does NOT become notable merely because it is displayed", () => {
     const chips = ["Redness (erythema)"];
     const m = memoryWith(chips);
     expect(m.areas[0].responseLine).toBe("Redness (erythema)");
     expect(notableReactionLabel(null, [chips])).toBeNull();
   });
-
   it("Slight swelling (edema) appears in the response line", () => {
     const m = memoryWith(["Slight swelling (edema)"]);
     expect(m.areas[0].responseLine).toBe("Slight swelling (edema)");
   });
-
   it("Sensitive skin appears in the response line", () => {
     const m = memoryWith(["Sensitive skin"]);
     expect(m.areas[0].responseLine).toBe("Sensitive skin");
   });
-
   it("all three arrive together, in chip order, none collapsed away", () => {
     const m = memoryWith([
       "Redness (erythema)",
@@ -77,7 +70,6 @@ describe("the three Session 1A safety-response chips reach point-of-care memory"
       "Redness (erythema), Slight swelling (edema), Sensitive skin",
     );
   });
-
   it("covers the WHOLE of Session 1A's declared safety-response set", () => {
     for (const label of SAFETY_RESPONSE_LABELS) {
       const m = memoryWith([label]);
@@ -85,14 +77,12 @@ describe("the three Session 1A safety-response chips reach point-of-care memory"
     }
   });
 });
-
 describe("ordinary morphology chips stay out of the response line", () => {
   it("Coarse hair is not a response", () => {
     expect(isClinicalResponseLabel("Coarse hair")).toBe(false);
     const m = memoryWith(["Coarse hair"]);
     expect(m.areas[0].responseLine).toBeNull();
   });
-
   it("a mixed chip set keeps only the response members", () => {
     const m = memoryWith([
       "Coarse hair",
@@ -102,33 +92,28 @@ describe("ordinary morphology chips stay out of the response line", () => {
     ]);
     expect(m.areas[0].responseLine).toBe("Sensitive skin");
   });
-
   it("never substring-matches a clinically distinct chip", () => {
     expect(isClinicalResponseLabel("Follicular erythema")).toBe(false);
     const m = memoryWith(["Follicular erythema"]);
     expect(m.areas[0].responseLine).toBeNull();
   });
 });
-
 describe("a legacy 'none' never suppresses a real recorded response", () => {
   it("legacy reaction_type='none' + Sensitive skin chip surfaces the real response", () => {
     const m = memoryWith(["Sensitive skin"], { reaction_type: "none" });
     expect(m.areas[0].responseLine).toContain("Sensitive skin");
     expect(m.areas[0].responseLine).not.toBe("No visible reaction");
   });
-
   it("the real response is still the NOTABLE one despite the legacy 'none'", () => {
     const chips = ["Sensitive skin"];
     expect(notableReactionLabel("none", [chips])).toBe("Sensitive skin");
   });
-
   it("legacy 'none' with only ordinary chips stays a plain no-reaction record", () => {
     const m = memoryWith(["Coarse hair"], { reaction_type: "none" });
     expect(m.areas[0].responseLine).toBe("No visible reaction");
     expect(notableReactionLabel("none", [["Coarse hair"]])).toBeNull();
   });
 });
-
 describe("the memory card consumes the shared helper, it does not fork it", () => {
   it("the card's response line is exactly unifiedReactionLabels, joined", () => {
     const chips = ["Redness (erythema)", "Coarse hair", "Sensitive skin"];
@@ -137,7 +122,6 @@ describe("the memory card consumes the shared helper, it does not fork it", () =
       unifiedReactionLabels("irritation", [chips]).join(", "),
     );
   });
-
   it("a widened classifier flows through without touching the memory module", () => {
     for (const label of SAFETY_RESPONSE_LABELS) {
       expect(isClinicalResponseLabel(label)).toBe(true);
@@ -145,7 +129,6 @@ describe("the memory card consumes the shared helper, it does not fork it", () =
       expect(memoryWith([label]).areas[0].responseLine).toBe(label);
     }
   });
-
   it("soft-deleted passes still contribute nothing, safety chips included", () => {
     const m = buildPointOfCareMemory({
       session: {

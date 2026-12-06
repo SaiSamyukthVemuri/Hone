@@ -3,7 +3,6 @@ import {
   absorbTransportFailure,
   isServerActionTransportFailure,
 } from "@/lib/reliability/server-action-transport";
-
 describe("isServerActionTransportFailure — the browser's own transport failure", () => {
   it.each([
     ["Chromium", "Failed to fetch"],
@@ -15,7 +14,6 @@ describe("isServerActionTransportFailure — the browser's own transport failure
     expect(isServerActionTransportFailure(new TypeError(message))).toBe(true);
   });
 });
-
 describe("isServerActionTransportFailure — everything else stays a real failure", () => {
   it.each<[string, unknown]>([
     [
@@ -51,20 +49,17 @@ describe("isServerActionTransportFailure — everything else stays a real failur
     expect(isServerActionTransportFailure(value)).toBe(false);
   });
 });
-
 describe("absorbTransportFailure — a rejection handler for best-effort writes", () => {
   it("settles a lost write instead of leaving it to reject unhandled", async () => {
     await expect(
       Promise.reject(new TypeError("Failed to fetch")).catch(absorbTransportFailure),
     ).resolves.toBeUndefined();
   });
-
   it("keeps every other rejection REJECTED, with the very same value", async () => {
     const real = Object.assign(new Error("An error occurred in the Server Components render."), {
       digest: "42",
     });
     await expect(Promise.reject(real).catch(absorbTransportFailure)).rejects.toBe(real);
-
     const bug = new TypeError("Cannot read properties of undefined (reading 'ok')");
     await expect(Promise.reject(bug).catch(absorbTransportFailure)).rejects.toBe(bug);
   });

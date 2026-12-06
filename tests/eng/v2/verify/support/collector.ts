@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- raw GitHub answers and transport requests are untyped JSON on purpose */
-
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -19,7 +18,6 @@ import {
   rawRunsFor,
   type World,
 } from "./world";
-
 export const OWNER = "SaiSamyukthVemuri";
 export const NAME = "Hone";
 const PREFIX = `repos/${OWNER}/${NAME}/`;
@@ -29,7 +27,6 @@ export const PROD_BLOBS: Record<string, string> = {
   [BLOB_CI]: REAL.verify("blob-ci.yml-6cdd830b.json").sha, // e69cefa9…, real
   [BLOB_CLASSIFY]: REAL.verify("blob-classify-changes.mjs-6cdd830b.json").sha, // cacc8fe4…, real
 };
-
 type Node = { key: string; children: Node[] };
 function tokenize(q: string): string[] {
   const out: string[] = [];
@@ -131,7 +128,6 @@ export function selection(document: string): string {
   const tokens = tokenize(body);
   return canonTree(parseSelection(tokens, { i: 1 }));
 }
-
 const ACTOR = "author{__typename login ... on Bot{databaseId} ... on User{databaseId}}";
 export const SPEC_QUERIES = {
   key: selection(
@@ -155,7 +151,6 @@ export const SPEC_QUERIES = {
     "{repository(owner:$owner,name:$name){ object(oid:H){ __typename ... on Commit{ oid statusCheckRollup{ contexts(first:100){ totalCount pageInfo{hasNextPage} nodes{ __typename ... on CheckRun{ name status conclusion checkSuite{app{slug}} } ... on StatusContext{ context state } } } } } } }}",
   ),
 } as const;
-
 export interface KeyVals {
   number: number;
   state: "OPEN" | "CLOSED" | "MERGED";
@@ -174,7 +169,6 @@ export interface CWorld {
   rollup: any;
   prodBlobs: Record<string, string>;
 }
-
 export function keyOf(w: CWorld): KeyVals {
   const p = w.base.pr;
   return {
@@ -208,7 +202,6 @@ export function rawKeyOf(k: KeyVals, liveBaseTip: string): any {
     },
   };
 }
-
 export function goldenC(): CWorld {
   const base = golden();
   const review = REAL.builder("review-809.json");
@@ -221,7 +214,6 @@ export function terminalC(state: "CLOSED" | "MERGED", headRepoId: number | null 
   w.base.pr.headRepoId = headRepoId as number;
   return w;
 }
-
 export type Kind =
   | "key"
   | "compare"
@@ -236,7 +228,6 @@ export type Kind =
   | "rollup"
   | `blob:${string}`
   | `jobs:${number}`;
-
 function restRoutes(k: KeyVals, runIds: number[]): Record<string, Kind> {
   const r: Record<string, Kind> = {
     [`${PREFIX}rules/branches/${PRODUCTION_REF}`]: "rules",
@@ -252,28 +243,24 @@ function restRoutes(k: KeyVals, runIds: number[]): Record<string, Kind> {
   for (const id of runIds) r[`${PREFIX}actions/runs/${id}/jobs?filter=latest&per_page=100`] = `jobs:${id}`;
   return r;
 }
-
 export type Fault =
   | { kind: "fail"; reason?: string; detail?: string }
   | { kind: "body"; body: unknown }
   | { kind: "mutate"; f: (body: any) => any }
   | { kind: "throw" }
   | { kind: "raw"; value: unknown };
-
 export interface FakeOptions {
   keys?: Record<number, Partial<KeyVals>>;
   passWorlds?: Record<number, CWorld>;
   faults?: Record<number, Fault>;
   kindFaults?: Partial<Record<string, Fault>>;
 }
-
 export interface LogEntry {
   index: number;
   kind: Kind | "UNKNOWN";
   pass: number;
   label: unknown;
 }
-
 export function fakeTransport(w: CWorld, opts: FakeOptions = {}) {
   const log: LogEntry[] = [];
   const violations: string[] = [];
@@ -281,7 +268,6 @@ export function fakeTransport(w: CWorld, opts: FakeOptions = {}) {
   let pass = -1;
   let k0: KeyVals | null = null;
   const worldFor = (p: number) => opts.passWorlds?.[p] ?? w;
-
   const answer = (kind: Kind, cw: CWorld, k: KeyVals): any => {
     const bw: World = cw.base;
     switch (true) {
@@ -324,7 +310,6 @@ export function fakeTransport(w: CWorld, opts: FakeOptions = {}) {
     }
     throw new Error(`no answer for ${kind}`);
   };
-
   const request = (req: any) => {
     const index = log.length + 1;
     let kind: Kind | "UNKNOWN" = "UNKNOWN";
@@ -364,7 +349,6 @@ export function fakeTransport(w: CWorld, opts: FakeOptions = {}) {
       violations.push(`#${index}: fake crashed: ${String(e)}`);
     }
     log.push({ index, kind, pass, label: req?.label });
-
     let body: any;
     if (kind === "key") {
       const base = keyOf(current());
@@ -379,7 +363,6 @@ export function fakeTransport(w: CWorld, opts: FakeOptions = {}) {
         return { ok: false, reason: "read_failed", detail: `fake: ${String(e)}` };
       }
     } else return { ok: false, reason: "read_failed", detail: "fake: unknown request" };
-
     const fault = opts.faults?.[index] ?? opts.kindFaults?.[kind];
     if (fault) {
       if (fault.kind === "throw") throw new Error(`fake transport exploded at request ${index}`);
@@ -392,9 +375,7 @@ export function fakeTransport(w: CWorld, opts: FakeOptions = {}) {
   };
   return { request, log, violations, kinds: () => log.map((e) => e.kind) };
 }
-
 const canon = (x: unknown) => JSON.stringify(x, (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
-
 export function jobRunIds(w: CWorld, k: KeyVals = keyOf(w)): number[] {
   return w.base.runs
     .filter(
@@ -410,7 +391,6 @@ export function jobRunIds(w: CWorld, k: KeyVals = keyOf(w)): number[] {
     .map((r) => r.id)
     .sort((a, b) => a - b);
 }
-
 export function passKinds(w: CWorld, k: KeyVals = keyOf(w)): Kind[] {
   if (k.state !== "OPEN") return ["key", "key"];
   return [
@@ -444,7 +424,6 @@ export function normalizeKinds(ks: (Kind | "UNKNOWN")[]): string[] {
   }
   return out;
 }
-
 export const gitBlob = (bytes: Buffer | string) => {
   const b = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
   return createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${b.length}\0`), b])).digest("hex");
@@ -452,7 +431,6 @@ export const gitBlob = (bytes: Buffer | string) => {
 export function historicalLocal(classify: (files: string[]) => any, over: Partial<{ blobs: Record<string, string>; tablePinned: boolean; classify: any }> = {}) {
   return { classify: over.classify ?? classify, blobs: over.blobs ?? { ...PROD_BLOBS }, tablePinned: over.tablePinned ?? true };
 }
-
 export function localFrom(root: string, classify: (files: string[]) => any, over: Partial<{ blobs: Record<string, string>; tablePinned: boolean; classify: any }> = {}) {
   const blobs = {
     [BLOB_CI]: gitBlob(readFileSync(path.join(root, BLOB_CI))),
@@ -460,7 +438,6 @@ export function localFrom(root: string, classify: (files: string[]) => any, over
   };
   return { classify: over.classify ?? classify, blobs: over.blobs ?? blobs, tablePinned: over.tablePinned ?? true };
 }
-
 export const MALFORM: Record<string, (b: any) => any> = {
   key: (b) => ((b.data.repository.pullRequest.headRefOid = String(b.data.repository.pullRequest.headRefOid).toUpperCase()), b),
   compare: (b) => ((b.status = "Ahead"), b),

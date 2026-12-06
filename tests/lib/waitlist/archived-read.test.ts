@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({ eqs: [] as Array<[string, unknown]>, result: { data: [] as unknown, error: null as unknown } }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({
@@ -18,12 +17,9 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 const { listArchivedEntries } = await import("@/lib/waitlist/entry-search");
 const read = (p: string) => readFileSync(join(__dirname, "..", "..", "..", p), "utf8");
-
 beforeEach(() => { h.eqs = []; h.result = { data: [], error: null }; });
-
 describe("the Archived read lists ONLY removed entries, ONLY of this studio", () => {
   it("filters on status 'removed' and on the studio id, from the entries table", async () => {
     await listArchivedEntries("studio-1");
@@ -41,7 +37,6 @@ describe("the Archived read lists ONLY removed entries, ONLY of this studio", ()
     expect(fn).not.toMatch(/\.in\("status"|\.neq\(|\.or\(/);
   });
 });
-
 describe("the Archived page never links to a queue anchor", () => {
   it("passes showEntryLink={false}, because a removed entry is not in the queue and the anchor would land on nothing", () => {
     const page = read("app/(app)/settings/waitlist/archived/page.tsx");

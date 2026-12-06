@@ -9,7 +9,6 @@ import {
   horizonRangeInStudioTz,
   isWithinPublicBookingHorizon,
 } from "@/lib/booking/horizon";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -19,7 +18,6 @@ function daysBetween(a: string, b: string): number {
   return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86_400_000);
 }
 const TZ = "America/Toronto";
-
 describe("horizon presets widened to 1..12", () => {
   it("exposes every whole month 1..12 (drives the UI + validation + type)", () => {
     expect([...PUBLIC_BOOKING_HORIZON_MONTHS_VALUES]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
@@ -31,7 +29,6 @@ describe("horizon presets widened to 1..12", () => {
     expect(horizonDaysForMonths(1)).toBe(31);
   });
 });
-
 describe("horizonRangeInStudioTz respects 1..12 and is timezone-correct", () => {
   it("a 12-month horizon spans 372 days; a 1-month horizon spans 31", () => {
     const r12 = horizonRangeInStudioTz(TZ, 12);
@@ -54,14 +51,12 @@ describe("horizonRangeInStudioTz respects 1..12 and is timezone-correct", () => 
     expect(minDateStr <= maxDateStr).toBe(true);
   });
 });
-
 describe("downstream bounds derive from the max horizon (no truncation)", () => {
   const BOOK = read("app/book/[slug]/actions.ts");
   const RESCHED = read("app/reschedule/[token]/actions.ts");
   const CRON = read("app/api/cron/materialize-recurring-breaks/route.ts");
   const RFORM = read("app/reschedule/[token]/RescheduleForm.tsx");
   const SETTINGS = read("app/(app)/settings/booking/BookingView.tsx");
-
   it("next-available scan caps derive from maxPublicBookingHorizonDays() (cover 12 months)", () => {
     expect(BOOK).toMatch(/MAX_NEXT_AVAILABLE_SCAN_DAYS = maxPublicBookingHorizonDays\(\) \+ 14/);
     expect(RESCHED).toMatch(/MAX_NEXT_AVAILABLE_SCAN_DAYS = maxPublicBookingHorizonDays\(\) \+ 14/);

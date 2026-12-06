@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const state = vi.hoisted(() => ({ currentVersion: 3, updateMatches: true, updates: [] as Record<string, unknown>[], filters: [] as [string, unknown][], dbError: null as unknown }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: "owner", active: true }, studio: { id: "studio-1" } }) }));
@@ -25,13 +24,11 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const form = (over: Record<string, string> = {}) => {
   const f = new FormData();
   for (const [k, v] of Object.entries({ id: "t1", title: "Title", description: "", body: "Body text", form_type: "general", ...over })) f.set(k, v);
   return f;
 };
-
 beforeEach(() => {
   state.currentVersion = 3;
   state.updateMatches = true;
@@ -39,7 +36,6 @@ beforeEach(() => {
   state.filters = [];
   state.dbError = null;
 });
-
 describe("updateConsentTemplateAction compares the version it read", () => {
   it("names the version it read in the update and bumps by one", async () => {
     const { updateConsentTemplateAction } = await import("@/app/(app)/settings/consent/actions");

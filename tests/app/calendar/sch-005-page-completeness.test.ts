@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-
 const state = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
   fail: false,
@@ -8,7 +7,6 @@ const state = vi.hoisted(() => ({
   role: "owner" as "owner" | "practitioner",
   calls: [] as Array<[string, string]>,
 }));
-
 vi.mock("@/lib/appointments/review-link", () => ({ shouldShowReviewLink: async () => false }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({
@@ -20,7 +18,6 @@ vi.mock("@/lib/supabase/queries", () => ({
     { id: "p-owner", display_name: "Owner" }, { id: "p-member", display_name: "Member" },
   ] : [],
 }));
-
 vi.mock("@/lib/booking/queries", () => ({
   getActiveServices: async () => [],
   getAppointmentsForRange: async (_studio: string, start: string, end: string) => {
@@ -34,15 +31,11 @@ vi.mock("@/lib/booking/queries", () => ({
   getRecurringBreakOccurrencesForRange: async () => [],
   getTimedBlocksForRange: async () => [],
 }));
-
 const { default: CalendarPage } = await import("@/app/(app)/calendar/page");
 const { DayColumn } = await import("@/app/(app)/calendar/DayColumn");
 const { MonthView } = await import("@/app/(app)/calendar/MonthView");
-
 const { PractitionerWeek } = await import("@/app/(app)/calendar/PractitionerWeek");
-
 type Props = Record<string, unknown>;
-
 function elements(node: ReactNode, out: ReactElement<Props>[] = []): ReactElement<Props>[] {
   if (node === null || node === undefined || typeof node === "boolean") return out;
   if (Array.isArray(node)) { node.forEach((n) => elements(n, out)); return out; }
@@ -52,7 +45,6 @@ function elements(node: ReactNode, out: ReactElement<Props>[] = []): ReactElemen
   }
   return out;
 }
-
 function appt(i: number, startsAt: string, status = "confirmed") {
   return {
     id: `a-${String(i).padStart(5, "0")}`, studio_id: "studio-1", status,
@@ -61,13 +53,10 @@ function appt(i: number, startsAt: string, status = "confirmed") {
     client: { id: "c-1", name: "Synthetic" }, service: { id: "s-1", name: "Service", modality: "electrolysis", calendar_color: null },
   };
 }
-
 const at = (day: number) => `2026-10-${String(day).padStart(2, "0")}T16:00:00Z`;
-
 beforeEach(() => {
   state.rows = []; state.fail = false; state.calls = []; state.team = false; state.role = "owner";
 });
-
 describe("SCH-005 the real views receive every loaded appointment", () => {
   it("week view: 1,100 appointments in one week all reach the day columns (none re-capped at 1,000)", async () => {
     state.rows = Array.from({ length: 1100 }, (_, i) => appt(i, at(18 + (i % 7))));
@@ -78,7 +67,6 @@ describe("SCH-005 the real views receive every loaded appointment", () => {
     expect(shown).toHaveLength(1100);
     expect(new Set(shown.map((a) => a.id)).size).toBe(1100);
   });
-
   it("week view: a cancelled appointment is the only thing left off the grid", async () => {
     state.rows = [appt(0, at(19)), appt(1, at(19), "cancelled"), appt(2, at(20), "completed"), appt(3, at(21), "no_show")];
     const tree = await CalendarPage({ searchParams: Promise.resolve({ week: "2026-10-18" }) });
@@ -86,7 +74,6 @@ describe("SCH-005 the real views receive every loaded appointment", () => {
       .flatMap((c) => c.props.appts as Array<{ id: string }>);
     expect(shown.map((a) => a.id).sort()).toEqual(["a-00000", "a-00002", "a-00003"]);
   });
-
   it("month view: 1,100 appointments in one month all reach the month grid", async () => {
     state.rows = Array.from({ length: 1100 }, (_, i) => appt(i, at(1 + (i % 28))));
     const tree = await CalendarPage({ searchParams: Promise.resolve({ view: "month", month: "2026-10-01" }) });
@@ -98,7 +85,6 @@ describe("SCH-005 the real views receive every loaded appointment", () => {
     expect(new Set(shown.map((a) => a.id)).size).toBe(1100);
   });
 });
-
 describe("team Week adapts to the selected practitioners", () => {
   it.each(["owner", "practitioner"] as const)("%s sees both appointments separately in the team overview and only the selected person's visit in a single time grid", async role => {
     state.role = role;
@@ -111,32 +97,27 @@ describe("team Week adapts to the selected practitioners", () => {
     const board = team.find(el => el.type === PractitionerWeek);
     const dayRows = board?.props.days as Array<{ appts: Array<{ id: string }> }>;
     expect(dayRows.flatMap(day => day.appts.map(visit => visit.id))).toEqual(["a-00001", "a-00002"]);
-
     const single = await render("p-member");
     expect(single.some(el => el.type === PractitionerWeek)).toBe(false);
     const ownGrid = single.filter(el => el.type === DayColumn);
     expect(ownGrid).toHaveLength(7);
     expect(ownGrid.flatMap(day => (day.props.appts as Array<{ id: string }>).map(visit => visit.id))).toEqual(["a-00002"]);
-
     const explicitGrid = await render("p-member,p-owner", "grid");
     expect(explicitGrid.filter(el => el.type === DayColumn)).toHaveLength(7);
     expect(explicitGrid.some(el => el.type === PractitionerWeek)).toBe(false);
   });
 });
-
 describe("SCH-005 a failed read throws to the error boundary, never an empty calendar", () => {
   const cases: Array<[string, Record<string, string>]> = [
     ["week", { week: "2026-10-18" }],
     ["month", { view: "month", month: "2026-10-01" }],
   ];
-
   it.each(cases)("%s view: the page rejects and returns no tree", async (_view, search) => {
     state.rows = [appt(0, at(19))];
     state.fail = true;
     await expect(CalendarPage({ searchParams: Promise.resolve(search) })).rejects.toThrow("Failed to load appointments");
     expect(state.calls.length).toBeGreaterThan(0);
   });
-
   it.each(cases)("%s view control: the same page renders normally when the read succeeds", async (_view, search) => {
     state.rows = [appt(0, at(19))];
     const tree = await CalendarPage({ searchParams: Promise.resolve(search) });

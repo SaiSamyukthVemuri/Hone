@@ -2,19 +2,16 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-
 const LOG_CALLEE_RE =
   /^(console\.(log|info|warn|error|debug)|safeLog\.(info|warn|error)|log|log[A-Z_]\w*)$/;
 const CLASSIFIERS = new Set(["dbErrorCode", "thrownErrorClass", "safeDbCode", "stripeErrorFields"]);
 const ERROR_ACCEPTING_FORWARDERS = new Set(["logBackendUnavailable"]);
 const BAD_PROPS = new Set(["message", "stack", "details", "hint", "cause", "body", "response", "text", "code"]);
 const ERROR_NAME_RE = /^(e|err|error|exception|ex|thrown|caught|\w+Err|\w+Error)$/;
-
 function bindingNames(name: ts.BindingName, out: Set<string>): void {
   if (ts.isIdentifier(name)) out.add(name.text);
   else for (const el of name.elements) if (!ts.isOmittedExpression(el)) bindingNames(el.name, out);
 }
-
 function rootIdentifier(node: ts.Expression): string | null {
   let cur: ts.Expression = node;
   for (;;) {
@@ -24,12 +21,10 @@ function rootIdentifier(node: ts.Expression): string | null {
   }
   return ts.isIdentifier(cur) ? cur.text : null;
 }
-
 export function rawErrorLogViolations(file: string, source: string): string[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const out: string[] = [];
   const at = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
-
   const errorNames = new Set<string>();
   const forwarders = new Set<string>();
   const writesToLog = (node: ts.Node): boolean => {
@@ -67,7 +62,6 @@ export function rawErrorLogViolations(file: string, source: string): string[] {
   };
   collect(sf);
   const errorLike = (name: string) => errorNames.has(name) || ERROR_NAME_RE.test(name);
-
   function inspect(node: ts.Node, sink: string): void {
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node)) {
       return inspect(node.expression, sink);
@@ -112,7 +106,6 @@ export function rawErrorLogViolations(file: string, source: string): string[] {
       if (errorLike(node.text)) out.push(`${file}:${at(node)} ${sink}: bare "${node.text}"`);
     }
   }
-
   function visit(node: ts.Node): void {
     if (ts.isCallExpression(node)) {
       const callee = node.expression.getText(sf);
@@ -125,7 +118,6 @@ export function rawErrorLogViolations(file: string, source: string): string[] {
   visit(sf);
   return out;
 }
-
 describe("the analyzer: RED on every way an error's text reaches a log line", () => {
   const RED: Array<[string, string]> = [
     ["a message in a JSON line", 'console.error(JSON.stringify({ event: "x", message: err.message }));'],
@@ -164,7 +156,6 @@ describe("the analyzer: RED on every way an error's text reaches a log line", ()
   it.each(RED)("flags %s", (_name, source) => {
     expect(rawErrorLogViolations("fixture.ts", source).length).toBeGreaterThan(0);
   });
-
   const CLEAN: Array<[string, string]> = [
     ["a database code", 'console.error(JSON.stringify({ event: "x", code: dbErrorCode(error) }));'],
     ["a thrown class", 'logError("x", { errorClass: thrownErrorClass(err) });'],
@@ -184,7 +175,6 @@ describe("the analyzer: RED on every way an error's text reaches a log line", ()
     expect(rawErrorLogViolations("fixture.ts", source)).toEqual([]);
   });
 });
-
 const ROOT = process.cwd();
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -197,11 +187,9 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 const TREE = ["app", "lib"].flatMap((d) => walk(path.join(ROOT, d))).map((f) => path.relative(ROOT, f)).sort();
-
 const KNOWN_VIOLATIONS: Readonly<Record<string, number>> = {
   // (empty) every writer in app/ and lib/ is classified.
 };
-
 describe("the contract over ALL of app/ and lib/", () => {
   const all = new Map<string, string[]>();
   it("scans the whole tree (a broken walk cannot pass vacuously)", () => {
@@ -213,21 +201,18 @@ describe("the contract over ALL of app/ and lib/", () => {
     expect(TREE).toContain("lib/logging/error-class.ts");
     expect(TREE).toContain("app/api/stripe/webhook/route.ts");
   }, 120_000);
-
   it("no file exceeds its allowance: no raw error object, message or code reaches a log call", () => {
     const over = [...all.entries()]
       .filter(([f, v]) => v.length > (KNOWN_VIOLATIONS[f] ?? 0))
       .map(([f, v]) => `${f} (allowed ${KNOWN_VIOLATIONS[f] ?? 0}, found ${v.length}):\n    ${v.join("\n    ")}`);
     expect(over, over.join("\n")).toEqual([]);
   });
-
   it("no allowance is stale: the allow-list can only shrink", () => {
     const stale = Object.entries(KNOWN_VIOLATIONS)
       .filter(([f, n]) => (all.get(f)?.length ?? 0) < n)
       .map(([f, n]) => `${f}: allowed ${n}, found ${all.get(f)?.length ?? 0}`);
     expect(stale, "lower or delete these allowances").toEqual([]);
   });
-
   it("the allow-list names only real files", () => {
     for (const f of Object.keys(KNOWN_VIOLATIONS)) expect(TREE, f).toContain(f);
   });

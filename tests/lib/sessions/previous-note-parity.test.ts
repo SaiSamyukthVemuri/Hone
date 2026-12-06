@@ -8,15 +8,12 @@ import {
   pickPreClientWatchPlanSource,
 } from "@/lib/sessions/clinical-summary";
 import { FromLastVisitForToday } from "@/components/last-session-summary";
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const CLIENT = "22222222-2222-2222-2222-222222222222";
 const APPOINTMENT = "33333333-3333-3333-3333-333333333333";
 const APPT_STARTS_AT = "2026-08-06T14:00:00.000Z";
 const DOXYCYCLINE = "Client started doxycycline, do not treat";
-
 type Row = Record<string, unknown>;
-
 function sessionRows(n: number, over: (i: number) => Partial<Row> = () => ({})): Row[] {
   return Array.from({ length: n }, (_, i) => ({
     id: `s-${String(i).padStart(3, "0")}`,
@@ -32,11 +29,9 @@ function sessionRows(n: number, over: (i: number) => Partial<Row> = () => ({})):
     ...over(i),
   }));
 }
-
 type Outcome = { data: unknown; error: unknown };
 let sessionsOutcome: Outcome;
 let blocksOutcome: Outcome;
-
 function makeClient() {
   const chain = (outcome: Outcome) => {
     const self: Record<string, unknown> = {};
@@ -53,16 +48,13 @@ function makeClient() {
     from: (table: string) => chain(table === "sessions" ? sessionsOutcome : blocksOutcome),
   };
 }
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => makeClient(),
 }));
-
 const { loadLastChartedTreatmentForClient } = await import(
   "@/lib/sessions/last-treatment-loader"
 );
 const { DEFAULT_CHARTED_SESSION_LIMIT } = await import("@/lib/sessions/charted-session");
-
 function load() {
   return loadLastChartedTreatmentForClient({
     studioId: STUDIO,
@@ -71,13 +63,11 @@ function load() {
     excludeAppointmentId: APPOINTMENT,
   });
 }
-
 beforeEach(() => {
   sessionsOutcome = { data: [], error: null };
   blocksOutcome = { data: [], error: null };
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
-
 describe("HON-10 row 7: a full candidate window with nothing charted is not proof of absence", () => {
   it("25 uncharted sessions (the window is full) report UNAVAILABLE, not 'no previous treatment'", async () => {
     sessionsOutcome = { data: sessionRows(DEFAULT_CHARTED_SESSION_LIMIT), error: null };
@@ -85,7 +75,6 @@ describe("HON-10 row 7: a full candidate window with nothing charted is not proo
     expect(r.treatment).toBeNull();
     expect(r.unavailable).toBe(true);
   });
-
   it("a full window spent on THIS visit's own sessions is unavailable too", async () => {
     sessionsOutcome = {
       data: sessionRows(DEFAULT_CHARTED_SESSION_LIMIT, () => ({ appointment_id: APPOINTMENT })),
@@ -95,7 +84,6 @@ describe("HON-10 row 7: a full candidate window with nothing charted is not proo
     expect(r.treatment).toBeNull();
     expect(r.unavailable).toBe(true);
   });
-
   it("the narrative already loaded survives the unavailable answer", async () => {
     sessionsOutcome = {
       data: sessionRows(DEFAULT_CHARTED_SESSION_LIMIT, (i) => (i === 3 ? { next_session_note: DOXYCYCLINE } : {})),
@@ -105,20 +93,17 @@ describe("HON-10 row 7: a full candidate window with nothing charted is not proo
     expect(r.unavailable).toBe(true);
     expect(r.narrative.plan?.text).toBe(DOXYCYCLINE);
   });
-
   it("control: a window that is NOT full is a genuine 'none' (unchanged)", async () => {
     sessionsOutcome = { data: sessionRows(DEFAULT_CHARTED_SESSION_LIMIT - 1), error: null };
     const r = await load();
     expect(r.treatment).toBeNull();
     expect(r.unavailable).toBe(false);
   });
-
   it("control: a first-visit client is a genuine 'none' (unchanged)", async () => {
     const r = await load();
     expect(r.treatment).toBeNull();
     expect(r.unavailable).toBe(false);
   });
-
   it("control: a full window that DOES hold a charted session still selects it", async () => {
     sessionsOutcome = {
       data: sessionRows(DEFAULT_CHARTED_SESSION_LIMIT, (i) =>
@@ -131,7 +116,6 @@ describe("HON-10 row 7: a full candidate window with nothing charted is not proo
     expect(r.treatment?.session.id).toBe("s-024");
   });
 });
-
 describe("HON-10 row 3: the client overview shows an uncharted visit's plan", () => {
   it("the watch/plan source is found when no session is charted", () => {
     const only = { id: "s-only", record_status: "draft", started_at: "2026-08-01T10:00:00.000Z", next_session_note: DOXYCYCLINE };
@@ -141,7 +125,6 @@ describe("HON-10 row 3: the client overview shows an uncharted visit's plan", ()
     const html = renderToStaticMarkup(createElement(FromLastVisitForToday, { summary }));
     expect(html).toContain(DOXYCYCLINE);
   });
-
   const page = readFileSync(path.resolve(__dirname, "../../../app/(app)/clients/[id]/page.tsx"), "utf8");
   const tab = page.slice(page.indexOf('{activeTab === "sessions"'), page.indexOf('{activeTab === "treatment"'));
   const unavailable = tab.indexOf('testId="sessions-last-treatment-unavailable"');
@@ -150,20 +133,16 @@ describe("HON-10 row 3: the client overview shows an uncharted visit's plan", ()
   );
   const innerElse = tab.search(/\) : \(\s*<p[^>]*>No charted treatments yet\.<\/p>\s*\)\}/);
   const band = tab.indexOf("<FromLastVisitForToday");
-
   it("the card opens for a plan-only history, not only for a charted treatment", () => {
     expect(cardGuard).toBeGreaterThan(0);
   });
-
   it("inside it, an uncharted history still says 'No charted treatments yet.' (true) before the band", () => {
     expect(innerElse).toBeGreaterThan(cardGuard);
     expect(band).toBeGreaterThan(innerElse);
   });
-
   it("the band is still rendered exactly once on the Sessions tab", () => {
     expect(tab.match(/<FromLastVisitForToday/g)?.length).toBe(1);
   });
-
   it("the unavailable check still comes first (a failed read is never 'nothing charted')", () => {
     expect(unavailable).toBeGreaterThan(0);
     expect(unavailable).toBeLessThan(cardGuard);

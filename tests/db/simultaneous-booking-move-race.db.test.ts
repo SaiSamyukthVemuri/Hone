@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
-
 let B: SynthStudio;
 let serviceId: string;
 let deskUserId: string;
@@ -12,14 +11,12 @@ const DATE = "2031-09-16";
 const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay();
 const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 type Outcome = { kind: "created" | "moved" | "refused" | "error"; detail: string };
 const HONEST_REFUSALS = new Set(["buffer_conflict", "23P01"]);
 const classify = (e: unknown): Outcome => {
   const code = (e as { code?: string }).code ?? "unknown";
   return { kind: HONEST_REFUSALS.has(code) ? "refused" : "error", detail: code };
 };
-
 async function setup(capacity: boolean) {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -42,7 +39,6 @@ async function setup(capacity: boolean) {
   await adminQuery("insert into auth.users(id,email) values ($1,$2)", [deskUserId, `desk-${deskUserId.slice(0, 8)}@harness.local`]);
   await adminQuery("insert into public.studio_receptionists(studio_id,user_id,display_name,active) values ($1,$2,'Synthetic Front Desk',true)", [B.studioId, deskUserId]);
 }
-
 async function existing(practitionerId: string, start: string): Promise<{ id: string; startsAt: string; endsAt: string }> {
   const r = await adminQuery(
     `select * from public.create_internal_appointment_v2($1,$2,$3,$4,$5,$6::timestamptz,$7,null,null,false)`,
@@ -55,7 +51,6 @@ async function existing(practitionerId: string, start: string): Promise<{ id: st
   );
   return { id: a.rows[0].id as string, startsAt: a.rows[0].s as string, endsAt: a.rows[0].e as string };
 }
-
 const mover = (appt: { id: string; startsAt: string; endsAt: string }, newStart: string) => async (): Promise<Outcome> => {
   try {
     const r = await adminQuery(
@@ -92,7 +87,6 @@ const bookerDesk = (target: () => string, start: string) => async (): Promise<Ou
     return classify(e);
   }
 };
-
 const confirmedAt = async (start: string, practitionerId?: string) =>
   (await adminQuery(
     `select count(*)::int n from public.appointments where studio_id=$1 and status='confirmed' and starts_at=$2::timestamptz and ($3::uuid is null or practitioner_id=$3::uuid)`,
@@ -100,19 +94,15 @@ const confirmedAt = async (start: string, practitionerId?: string) =>
   )).rows[0].n as number;
 const totalConfirmed = async () =>
   (await adminQuery(`select count(*)::int n from public.appointments where studio_id=$1 and status='confirmed'`, [B.studioId])).rows[0].n as number;
-
 afterEach(async () => { if (B) await dropSynthStudio(B); });
 afterAll(async () => { await closePool(); });
-
 const ROUNDS = 6;
 const ORIGIN = ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00"];
 const TARGET = ["02:00", "06:00", "10:00", "14:00", "18:00", "22:00"];
-
 for (const capacity of [false, true]) {
   const mode = capacity ? "capacity ON (one resource per practitioner)" : "capacity OFF (the studio is one resource)";
   describe(`HON-48 move versus book: ${mode}`, () => {
     beforeEach(async () => { await setup(capacity); });
-
     it("the owner moves an appointment into a time while the front desk books that same time for the same practitioner: one holds it", async () => {
       for (let i = 0; i < ROUNDS; i += 1) {
         const appt = await existing(owner(), T(ORIGIN[i]));
@@ -127,7 +117,6 @@ for (const capacity of [false, true]) {
         expect(results.filter((o) => o.kind === "refused"), tag).toHaveLength(1);
       }
     });
-
     it("a move and a service booking by the owner into the same time for the owner: one holds it, the other is refused honestly", async () => {
       for (let i = 0; i < ROUNDS; i += 1) {
         const appt = await existing(owner(), T(ORIGIN[i]));
@@ -138,7 +127,6 @@ for (const capacity of [false, true]) {
         expect(results.filter((o) => o.kind === "moved" || o.kind === "created"), tag).toHaveLength(1);
       }
     });
-
     it("two moves into the same time (the owner's appointment and the second practitioner's): the contested time is held per the capacity mode", async () => {
       for (let i = 0; i < 4; i += 1) {
         const base = i * 6;
@@ -155,7 +143,6 @@ for (const capacity of [false, true]) {
         expect(await totalConfirmed(), tag).toBe((i + 1) * 2);
       }
     });
-
     it("a refused racer leaves no duplicate and no lost appointment", async () => {
       const appt = await existing(owner(), T("00:00"));
       const results = await Promise.all([mover(appt, T("06:00"))(), bookerDesk(owner, T("06:00"))(), bookerService(owner, owner, T("06:00"))()]);

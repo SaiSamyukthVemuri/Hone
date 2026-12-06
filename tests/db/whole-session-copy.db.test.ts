@@ -10,16 +10,13 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 let a: SeededStudio;
-
 beforeAll(async () => {
   a = await seedStudio("wsc");
 });
 afterAll(async () => {
   await closePool();
 });
-
 async function seedSession(
   studio: SeededStudio,
   opts: {
@@ -50,7 +47,6 @@ async function seedSession(
   }
   return id;
 }
-
 async function seedSourceWithBlock(studio: SeededStudio, sessionId: string): Promise<string> {
   const blockId = randomUUID();
   await adminQuery(
@@ -70,7 +66,6 @@ async function seedSourceWithBlock(studio: SeededStudio, sessionId: string): Pro
   );
   return blockId;
 }
-
 async function fingerprintOf(sessionId: string): Promise<string> {
   const r = await adminQuery("select public._whole_session_copy_fingerprint($1) as fp", [sessionId]);
   return r.rows[0].fp as string;
@@ -79,7 +74,6 @@ async function canonicalSourceId(target: string): Promise<string | null> {
   const r = await adminQuery("select public._whole_session_copy_source_id($1,$2) as id", [a.studioId, target]);
   return (r.rows[0].id as string | null) ?? null;
 }
-
 function validSpec(withInjectedOutcomes = false) {
   const block: Record<string, unknown> = {
     mode: "blend",
@@ -141,7 +135,6 @@ function validSpec(withInjectedOutcomes = false) {
     },
   ];
 }
-
 async function callCopy(opts: {
   target: string;
   specs: unknown;
@@ -169,7 +162,6 @@ async function callCopy(opts: {
     idempotent_replay: boolean;
   };
 }
-
 async function freshClient(): Promise<string> {
   const id = randomUUID();
   await adminQuery("insert into public.clients (id, studio_id, name) values ($1,$2,$3)", [
@@ -179,7 +171,6 @@ async function freshClient(): Promise<string> {
   ]);
   return id;
 }
-
 async function seedScenario(
   targetOpts: { modality?: string; status?: string; deletedAt?: string | null } = {},
 ) {
@@ -193,7 +184,6 @@ async function seedScenario(
 async function seedPair() {
   return seedScenario();
 }
-
 describe("copy_session_setup — atomic batch create (setup-only, no minutes)", () => {
   it("creates the block + areas + first entry; injected outcomes AND minutes are dropped", async () => {
     const { source, target, fp } = await seedPair();
@@ -201,7 +191,6 @@ describe("copy_session_setup — atomic batch create (setup-only, no minutes)", 
     expect(res.created_block_ids).toHaveLength(1);
     expect(res.copied_block_count).toBe(1);
     expect(res.idempotent_replay).toBe(false);
-
     const blk = (
       await adminQuery(
         "select mode, energy_level, machine_frequency, primary_area, side, minutes_performed, numbing_status, tolerance_rating, reaction_type, probe_lot_number, probe_label from public.session_blocks where id=$1",
@@ -215,7 +204,6 @@ describe("copy_session_setup — atomic batch create (setup-only, no minutes)", 
     expect(blk.tolerance_rating).toBeNull();
     expect(blk.reaction_type).toBeNull();
     expect(blk.probe_lot_number).toBeNull();
-
     const areas = await adminQuery(
       "select area, laterality from public.session_block_areas where session_block_id=$1 order by display_order",
       [res.created_block_ids[0]],
@@ -224,7 +212,6 @@ describe("copy_session_setup — atomic batch create (setup-only, no minutes)", 
       { area: "Chin", laterality: "left" },
       { area: "Upper lip", laterality: "bilateral" },
     ]);
-
     const entry = (
       await adminQuery(
         "select minutes_performed, thermolysis_intensity_percent, thermolysis_duration_seconds, galvanic_ma, galvanic_duration_seconds, galvanic_intensity_percent, units_of_lye, pulse_count, comments, hairs_treated from public.electrolysis_entries where block_id=$1",
@@ -241,7 +228,6 @@ describe("copy_session_setup — atomic batch create (setup-only, no minutes)", 
     expect(Number(entry.galvanic_duration_seconds)).toBe(10);
     expect(entry.galvanic_intensity_percent).toBeNull();
   });
-
   it("records truthful ledger provenance (source, target, practitioner, hash, fingerprint, count)", async () => {
     const { source, target, fp } = await seedPair();
     await callCopy({ target, specs: validSpec(), key: "k-ledger", fp, sourceId: source });
@@ -261,14 +247,12 @@ describe("copy_session_setup — atomic batch create (setup-only, no minutes)", 
     expect(led.copied_block_count).toBe(1);
   });
 });
-
 describe("copy_session_setup — galvanic intensity retired + exact PicoBlend round-trip", () => {
   it("(8/9) the source fingerprint IGNORES galvanic_intensity_percent but reflects a valid reusable change", async () => {
     const clientId = await freshClient();
     const source = await seedSession(a, { startedAt: "2026-02-01T10:00:00Z", clientId });
     const blockId = await seedSourceWithBlock(a, source);
     const fp1 = await fingerprintOf(source);
-
     await adminTx(async q => {
       await q("select set_config('request.jwt.claims', $1, true)", [
         JSON.stringify({ sub: a.userId, role: "authenticated" }),
@@ -279,7 +263,6 @@ describe("copy_session_setup — galvanic intensity retired + exact PicoBlend ro
       );
     });
     expect(await fingerprintOf(source)).toBe(fp1);
-
     await adminTx(async q => {
       await q("select set_config('request.jwt.claims', $1, true)", [
         JSON.stringify({ sub: a.userId, role: "authenticated" }),
@@ -291,7 +274,6 @@ describe("copy_session_setup — galvanic intensity retired + exact PicoBlend ro
     });
     expect(await fingerprintOf(source)).not.toBe(fp1);
   });
-
   it("(5/6/7/10) a spec carrying galvanic_intensity_percent stores NULL; source stays exact; PicoBlend decimals round-trip", async () => {
     const { source, target, fp } = await seedPair();
     const spec = validSpec();
@@ -322,7 +304,6 @@ describe("copy_session_setup — galvanic intensity retired + exact PicoBlend ro
     expect(Number(dest.energy_level)).toBe(144);
     expect(dest.galvanic_intensity_percent).toBeNull();
     expect(dest.minutes_performed).toBeNull();
-
     const src = (
       await adminQuery(
         "select thermolysis_intensity_percent, galvanic_intensity_percent from public.electrolysis_entries where session_id=$1",
@@ -332,7 +313,6 @@ describe("copy_session_setup — galvanic intensity retired + exact PicoBlend ro
     expect(Number(src.thermolysis_intensity_percent)).toBe(40);
   });
 });
-
 describe("copy_session_setup — idempotency & session-wide serialization", () => {
   it("same key + same request → replay (no new rows); ledger stays at 1", async () => {
     const { source, target, fp } = await seedPair();
@@ -345,7 +325,6 @@ describe("copy_session_setup — idempotency & session-wide serialization", () =
     const led = (await adminQuery("select count(*)::int n from public.session_copy_operations where target_session_id=$1", [target])).rows[0].n;
     expect(led).toBe(1);
   });
-
   it("same key + DIFFERENT payload → rejected as ambiguous (HN006)", async () => {
     const { source, target, fp } = await seedPair();
     await callCopy({ target, specs: validSpec(), key: "k-amb", fp, sourceId: source });
@@ -353,7 +332,6 @@ describe("copy_session_setup — idempotency & session-wide serialization", () =
     other[0].areas.push({ area: "Neck", laterality: "left", display_order: 2 });
     await expect(callCopy({ target, specs: other, key: "k-amb", fp, sourceId: source })).rejects.toMatchObject({ code: "HN006" });
   });
-
   it("a NEW key after a successful commit is rejected (target no longer empty, HN003)", async () => {
     const { source, target, fp } = await seedPair();
     await callCopy({ target, specs: validSpec(), key: "k-first", fp, sourceId: source });
@@ -362,7 +340,6 @@ describe("copy_session_setup — idempotency & session-wide serialization", () =
     expect(n).toBe(1);
   });
 });
-
 describe("copy_session_setup — source authority & stale detection", () => {
   it("rejects a wrong fingerprint (HN005), creating nothing", async () => {
     const { source, target } = await seedPair();
@@ -370,7 +347,6 @@ describe("copy_session_setup — source authority & stale detection", () => {
     const n = (await adminQuery("select count(*)::int n from public.session_blocks where session_id=$1", [target])).rows[0].n;
     expect(n).toBe(0);
   });
-
   it("rejects when the source changed since the preview (edited source block → HN005)", async () => {
     const { source, target, fp } = await seedPair();
     await adminTx(async q => {
@@ -381,7 +357,6 @@ describe("copy_session_setup — source authority & stale detection", () => {
     });
     await expect(callCopy({ target, specs: validSpec(), key: "k-changed", fp, sourceId: source })).rejects.toMatchObject({ code: "HN005" });
   });
-
   it("rejects when a source area changed since the preview (HN005)", async () => {
     const { source, target, fp } = await seedPair();
     await adminQuery(
@@ -390,7 +365,6 @@ describe("copy_session_setup — source authority & stale detection", () => {
     );
     await expect(callCopy({ target, specs: validSpec(), key: "k-areachg", fp, sourceId: source })).rejects.toMatchObject({ code: "HN005" });
   });
-
   it("fails closed (zero rows) when the source became ineligible after preview (source deleted)", async () => {
     const { source, target, fp } = await seedPair();
     await adminQuery("update public.sessions set deleted_at = now() where id=$1", [source]);
@@ -398,12 +372,10 @@ describe("copy_session_setup — source authority & stale detection", () => {
     const n = (await adminQuery("select count(*)::int n from public.session_blocks where session_id=$1", [target])).rows[0].n;
     expect(n).toBe(0);
   });
-
   it("rejects when the browser's source id disagrees with the canonical source (HN005)", async () => {
     const { target, fp } = await seedPair();
     await expect(callCopy({ target, specs: validSpec(), key: "k-wrongsrc", fp, sourceId: randomUUID() })).rejects.toMatchObject({ code: "HN005" });
   });
-
   it("rejects when there is NO eligible source (HN004)", async () => {
     const lonelyClient = randomUUID();
     await adminQuery("insert into public.clients (id, studio_id, name) values ($1,$2,'Lonely')", [lonelyClient, a.studioId]);
@@ -411,7 +383,6 @@ describe("copy_session_setup — source authority & stale detection", () => {
     const fp = "whatever";
     await expect(callCopy({ target, specs: validSpec(), key: "k-nosrc", fp })).rejects.toMatchObject({ code: "HN004" });
   });
-
   it("does NOT pick a source from a DIFFERENT client, a LATER session, or a LASER session", async () => {
     const cMain = await freshClient();
     const cOther = await freshClient();
@@ -425,29 +396,24 @@ describe("copy_session_setup — source authority & stale detection", () => {
     expect(await canonicalSourceId(target)).toBeNull();
   });
 });
-
 describe("copy_session_setup — target eligibility", () => {
   it("rejects a LASER target (HN002)", async () => {
     const { source, target, fp } = await seedScenario({ modality: "laser" });
     await expect(callCopy({ target, specs: validSpec(), key: "k-laser", fp, sourceId: source })).rejects.toMatchObject({ code: "HN002" });
   });
-
   it("rejects a FINALIZED target (HN002)", async () => {
     const { source, target, fp } = await seedScenario({ status: "finalized" });
     await expect(callCopy({ target, specs: validSpec(), key: "k-final", fp, sourceId: source })).rejects.toMatchObject({ code: "HN002" });
   });
-
   it("rejects a DELETED target (HN002 not found)", async () => {
     const { source, target, fp } = await seedScenario({ deletedAt: "2026-06-02T10:00:00Z" });
     await expect(callCopy({ target, specs: validSpec(), key: "k-deltarget", fp, sourceId: source })).rejects.toMatchObject({ code: "HN002" });
   });
-
   it("rejects a target that already has a block (HN003)", async () => {
     const { source, target, fp } = await seedPair();
     await seedSourceWithBlock(a, target);
     await expect(callCopy({ target, specs: validSpec(), key: "k-nonempty", fp, sourceId: source })).rejects.toMatchObject({ code: "HN003" });
   });
-
   it("rejects a target that has a live orphan entry (HN003)", async () => {
     const { source, target, fp } = await seedPair();
     await adminQuery(
@@ -457,7 +423,6 @@ describe("copy_session_setup — target eligibility", () => {
     await expect(callCopy({ target, specs: validSpec(), key: "k-orphan", fp, sourceId: source })).rejects.toMatchObject({ code: "HN003" });
   });
 });
-
 describe("copy_session_setup — authorization & atomicity", () => {
   it("rejects a non-member practitioner (HN001)", async () => {
     const b = await seedStudio("wsc-other");
@@ -466,7 +431,6 @@ describe("copy_session_setup — authorization & atomicity", () => {
       callCopy({ target, specs: validSpec(), key: "k-nonmember", fp, sourceId: source, practitionerId: b.practitionerId }),
     ).rejects.toMatchObject({ code: "HN001" });
   });
-
   it("rejects an INACTIVE practitioner (HN001)", async () => {
     const inactiveUser = randomUUID();
     await adminQuery("insert into auth.users (id, email) values ($1,$2)", [inactiveUser, `inactive-${inactiveUser}@harness.local`]);
@@ -480,7 +444,6 @@ describe("copy_session_setup — authorization & atomicity", () => {
       callCopy({ target, specs: validSpec(), key: "k-inactive", fp, sourceId: source, practitionerId: inactivePrac }),
     ).rejects.toMatchObject({ code: "HN001" });
   });
-
   it("the authenticated role CANNOT execute copy_session_setup (service_role-only grant)", async () => {
     const { source, target, fp } = await seedPair();
     await expect(
@@ -491,14 +454,12 @@ describe("copy_session_setup — authorization & atomicity", () => {
       ),
     ).rejects.toThrow(/permission denied/i);
   });
-
   it("anon CANNOT execute the source descriptor (grant)", async () => {
     const { target } = await seedPair();
     await expect(
       asRole("anon", (q) => q("select public.whole_session_copy_source_descriptor($1,$2)", [a.studioId, target])),
     ).rejects.toThrow(/permission denied/i);
   });
-
   it("a bad spec mid-batch rolls back the WHOLE copy (no partial blocks, no ledger row)", async () => {
     const { source, target, fp } = await seedPair();
     const specs = [
@@ -512,7 +473,6 @@ describe("copy_session_setup — authorization & atomicity", () => {
     expect(led).toBe(0);
   });
 });
-
 describe("whole_session_copy_source_descriptor — member-gated preview", () => {
   it("returns the SERVER-derived source id + fingerprint for an eligible empty target", async () => {
     const { source, target, fp } = await seedPair();
@@ -524,7 +484,6 @@ describe("whole_session_copy_source_descriptor — member-gated preview", () => 
     expect(d.source_session_id).toBe(source);
     expect(d.source_fingerprint).toBe(fp);
   });
-
   it("reports not-eligible for a non-empty target", async () => {
     const { target } = await seedPair();
     await seedSourceWithBlock(a, target);
@@ -533,7 +492,6 @@ describe("whole_session_copy_source_descriptor — member-gated preview", () => 
     );
     expect((r.rows[0].d as { eligible: boolean }).eligible).toBe(false);
   });
-
   it("a non-member is rejected (HN001)", async () => {
     const b = await seedStudio("wsc-desc-other");
     const { target } = await seedPair();
@@ -542,7 +500,6 @@ describe("whole_session_copy_source_descriptor — member-gated preview", () => 
     ).rejects.toMatchObject({ code: "HN001" });
   });
 });
-
 describe("source resolver — void exclusion", () => {
   it("skips a VOID newer session and selects the older valid source", async () => {
     const clientId = await freshClient();
@@ -554,7 +511,6 @@ describe("source resolver — void exclusion", () => {
     const target = await seedSession(a, { startedAt: "2026-06-01T10:00:00Z", clientId });
     expect(await canonicalSourceId(target)).toBe(older);
   });
-
   it("reports no source when the only prior session is VOID", async () => {
     const clientId = await freshClient();
     const voided = await seedSession(a, { startedAt: "2026-01-01T10:00:00Z", clientId });
@@ -563,7 +519,6 @@ describe("source resolver — void exclusion", () => {
     const target = await seedSession(a, { startedAt: "2026-06-01T10:00:00Z", clientId });
     expect(await canonicalSourceId(target)).toBeNull();
   });
-
   it("commit fails closed (HN004) if the source is voided after preview", async () => {
     const { source, target, fp } = await seedPair();
     await seedLegacyRecordStatus(source, "void");
@@ -572,7 +527,6 @@ describe("source resolver — void exclusion", () => {
     expect(n).toBe(0);
   });
 });
-
 describe("source resolver — legacy-only sessions + copyability", () => {
   it("selects a legacy-only source (primary_area, no structured areas) with a valid mode", async () => {
     const clientId = await freshClient();
@@ -585,7 +539,6 @@ describe("source resolver — legacy-only sessions + copyability", () => {
     const target = await seedSession(a, { startedAt: "2026-06-01T10:00:00Z", clientId });
     expect(await canonicalSourceId(target)).toBe(legacy);
   });
-
   it("does NOT select a session whose only block has no copyable mode (and it can't mask an older valid source)", async () => {
     const clientId = await freshClient();
     const older = await seedSession(a, { startedAt: "2026-01-01T10:00:00Z", clientId });
@@ -600,7 +553,6 @@ describe("source resolver — legacy-only sessions + copyability", () => {
     expect(await canonicalSourceId(target)).toBe(older);
   });
 });
-
 describe("canonical-source parity", () => {
   it("the preview descriptor and the resolver return the SAME source id", async () => {
     const { source, target } = await seedPair();
@@ -613,33 +565,27 @@ describe("canonical-source parity", () => {
     expect(await canonicalSourceId(target)).toBe(source);
   });
 });
-
 describe("session_copy_operations ledger — least-privilege table grants", () => {
   const PRIVS = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"] as const;
   const TABLE = "public.session_copy_operations";
-
   async function hasPriv(role: string, priv: string): Promise<boolean> {
     const r = await adminQuery("select has_table_privilege($1,$2,$3) as ok", [role, TABLE, priv]);
     return r.rows[0].ok as boolean;
   }
-
   it("anon has NO table privilege of any kind (SELECT/INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER = false)", async () => {
     for (const p of PRIVS) {
       expect(await hasPriv("anon", p), `anon ${p}`).toBe(false);
     }
   });
-
   it("authenticated has SELECT only; every other table privilege is false (incl. TRUNCATE/REFERENCES/TRIGGER)", async () => {
     expect(await hasPriv("authenticated", "SELECT")).toBe(true);
     for (const p of PRIVS.filter((p) => p !== "SELECT")) {
       expect(await hasPriv("authenticated", p), `authenticated ${p}`).toBe(false);
     }
   });
-
   it("service_role retains write access (its ONLY write path is the security-definer RPC); the RPC owner can append the ledger", async () => {
     expect(await hasPriv("service_role", "INSERT")).toBe(true);
   });
-
   it("an authenticated session CANNOT TRUNCATE the ledger, and an existing row survives the attempt", async () => {
     const { source, target, fp } = await seedPair();
     await callCopy({ target, specs: validSpec(), key: "k-trunc-denial", fp, sourceId: source });
@@ -647,17 +593,14 @@ describe("session_copy_operations ledger — least-privilege table grants", () =
       await adminQuery("select count(*)::int n from public.session_copy_operations where target_session_id=$1", [target])
     ).rows[0].n;
     expect(before).toBe(1);
-
     await expect(
       asRole("authenticated", (q) => q("truncate table public.session_copy_operations")),
     ).rejects.toThrow(/permission denied|must be owner/i);
-
     const after = (
       await adminQuery("select count(*)::int n from public.session_copy_operations where target_session_id=$1", [target])
     ).rows[0].n;
     expect(after).toBe(1);
   });
-
   it("copy_session_setup executes for service_role ONLY; the descriptor for authenticated (never anon)", async () => {
     const rpcSig = "public.copy_session_setup(uuid, uuid, uuid, jsonb, text, text, uuid)";
     const descSig = "public.whole_session_copy_source_descriptor(uuid, uuid)";

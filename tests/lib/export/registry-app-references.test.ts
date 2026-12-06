@@ -2,19 +2,14 @@ import { describe, expect, it } from "vitest";
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
-
 import { EXPORT_RESOURCE_REGISTRY, STORAGE_RESOURCE_PREFIX, type ResourceDisposition } from "@/lib/export/resource-registry";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { buildSchemaSnapshot, serialise, SNAPSHOT_PATH } from "../../../scripts/schema-snapshot.mjs";
-
 type Snapshot = { migrations: { count: number; last: string | null; sha256: string }; public: { tables: string[]; functions: string[] } };
 type Source = { rel: string; code: string };
-
 const SNAPSHOT = JSON.parse(readFileSync(SNAPSHOT_PATH, "utf8")) as Snapshot;
-
 const APP_ROOTS = ["app", "lib", "components"] as const;
 const NOT_A_REFERENCE = new Set(["lib/export/resource-registry.ts", "lib/types/database.ts"]);
-
 function walkTs(dir: string): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir)) {
@@ -25,7 +20,6 @@ function walkTs(dir: string): string[] {
   }
   return out;
 }
-
 function stripComments(raw: string): string {
   return raw
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -33,16 +27,13 @@ function stripComments(raw: string): string {
     .filter((line) => !/^\s*\/\//.test(line))
     .join("\n");
 }
-
 function appSources(): Source[] {
   return APP_ROOTS.flatMap((root) => walkTs(root))
     .filter((rel) => !NOT_A_REFERENCE.has(rel))
     .map((rel) => ({ rel, code: stripComments(readFileSync(rel, "utf8")) }));
 }
-
 const uses = (code: string, symbol: string) =>
   code.includes(`"${symbol}"`) || code.includes(`'${symbol}'`) || code.includes(`\`${symbol}\``);
-
 const EXPORT_ACTION = "app/(app)/settings/data/actions.ts";
 const EXPORT_MODULES = [
   EXPORT_ACTION,
@@ -50,20 +41,14 @@ const EXPORT_MODULES = [
     .filter((f) => /\.tsx?$/.test(f) && f !== "resource-registry.ts")
     .map((f) => `lib/export/${f}`),
 ];
-
 const readsTable = (code: string, table: string) =>
   new RegExp(String.raw`\.from\(\s*["'\`]${table}["'\`]\s*\)`).test(code);
-
 const callsRpc = (code: string, fn: string) => new RegExp(String.raw`\.rpc\(\s*["'\`]${fn}["'\`]`).test(code);
-
 const MIGRATION_PENDING_RPC_EXPORTS: Readonly<Record<string, string>> = {};
-
 const NAMED_FILE = /\b(?:app|lib|components)\/[\w\-[\]().\/]*?\.tsx?\b/g;
-
 function citedFunctions(reason: string, snapshot: Snapshot): string[] {
   return snapshot.public.functions.filter((fn) => new RegExp(String.raw`\b${fn}\b`).test(reason));
 }
-
 function appReferenceFaults(
   registry: Record<string, ResourceDisposition>,
   snapshot: Snapshot,
@@ -113,14 +98,11 @@ function appReferenceFaults(
   }
   return faults;
 }
-
 describe("the export registry's application claims hold against application source", () => {
   const sources = appSources();
-
   it("every claim holds", () => {
     expect(appReferenceFaults(EXPORT_RESOURCE_REGISTRY, SNAPSHOT, sources, existsSync)).toEqual([]);
   });
-
   it("is not vacuous: real tables, real cited functions, real sources", () => {
     const exported = Object.entries(EXPORT_RESOURCE_REGISTRY).filter(
       ([r, d]) => d.kind === "exported" && !r.startsWith(STORAGE_RESOURCE_PREFIX),
@@ -133,7 +115,6 @@ describe("the export registry's application claims hold against application sour
     expect(sources.length).toBeGreaterThan(200);
     expect(SNAPSHOT.public.functions.filter((fn) => sources.some((s) => uses(s.code, fn))).length).toBeGreaterThan(50);
   });
-
   const snapshot: Snapshot = { migrations: { count: 1, last: "x.sql", sha256: "0" }, public: { tables: ["widgets", "ledger"], functions: ["claim_ledger", "other_fn"] } };
   const registry = {
     widgets: { kind: "exported" } as unknown as ResourceDisposition,
@@ -145,11 +126,9 @@ describe("the export registry's application claims hold against application sour
   ];
   const exists = (rel: string) => good.some((s) => s.rel === rel);
   const fixtureExport = ["lib/export/build.ts"];
-
   it("CONTROL: the fixture is clean", () => {
     expect(appReferenceFaults(registry, snapshot, good, exists, fixtureExport)).toEqual([]);
   });
-
   it("RED when the export stops reading an exported table, even though another app file still names it (Photos C)", () => {
     const sources: Source[] = [
       ...good.map((s) => (s.rel === "lib/export/build.ts" ? { ...s, code: "export {};" } : s)),
@@ -159,14 +138,12 @@ describe("the export registry's application claims hold against application sour
       'exported widgets is not read by the export (no .from("widgets") in lib/export/build.ts)',
     ]);
   });
-
   it("RED when the export only NAMES an exported table without reading it", () => {
     const sources = good.map((s) => (s.rel === "lib/export/build.ts" ? { ...s, code: 'const label = "widgets";' } : s));
     expect(appReferenceFaults(registry, snapshot, sources, exists, fixtureExport)).toEqual([
       'exported widgets is not read by the export (no .from("widgets") in lib/export/build.ts)',
     ]);
   });
-
   describe("an rpc-sourced export (a table no browser role can read)", () => {
     const rpcRegistry = {
       ...registry,
@@ -192,27 +169,23 @@ describe("the export registry's application claims hold against application sour
       expect(appReferenceFaults(rpcRegistry, snap, withRpc, () => true, fixtureExport, { answers: "0325" }).join()).toMatch(/delete the allowance/);
     });
   });
-
   it("RED when an export module is gone", () => {
     expect(appReferenceFaults(registry, snapshot, good, exists, [...fixtureExport, "lib/export/moved.ts"])).toContain(
       "export module lib/export/moved.ts does not exist",
     );
   });
-
   it("RED when the cited RPC is no longer called (the published 'NOT dead' reason is now false)", () => {
     const sources = good.map((s) => (s.rel === "lib/pay/ledger.ts" ? { ...s, code: "export {};" } : s));
     expect(appReferenceFaults(registry, snapshot, sources, exists, fixtureExport)).toEqual([
       "ledger: its reason cites claim_ledger, which no application source calls",
     ]);
   });
-
   it("RED when the call moves to a file the reason does not name", () => {
     const sources: Source[] = [good[0], { rel: "lib/pay/elsewhere.ts", code: 'rpc("claim_ledger")' }];
     expect(appReferenceFaults(registry, snapshot, sources, () => true, fixtureExport)).toEqual([
       "ledger: its reason pairs claim_ledger with lib/pay/ledger.ts, which does not call it",
     ]);
   });
-
   it("RED when a call moves to the OTHER file the same reason names (Photos F4)", () => {
     const two = {
       ...registry,
@@ -225,26 +198,21 @@ describe("the export registry's application claims hold against application sour
       "ledger: its reason pairs claim_ledger with lib/pay/ledger.ts, which does not call it",
     ]);
   });
-
   it("RED when the file a reason names is gone", () => {
     expect(appReferenceFaults(registry, snapshot, good, () => false, fixtureExport)).toContain("ledger: its reason names lib/pay/ledger.ts, which does not exist");
   });
-
   it("RED when an exported table is not in the schema snapshot", () => {
     const shrunk = { ...snapshot, public: { ...snapshot.public, tables: ["ledger"] } };
     expect(appReferenceFaults(registry, shrunk, good, exists, fixtureExport)).toEqual(["exported widgets is not a table in the schema snapshot"]);
   });
-
   it("a mention in a COMMENT is not a reference", () => {
     expect(uses(stripComments('// supabase.rpc("claim_ledger")\n/* "widgets" */'), "claim_ledger")).toBe(false);
   });
 });
-
 describe("the schema snapshot is fresh against supabase/migrations", () => {
   it(`${SNAPSHOT_PATH} is exactly what the generator derives (regenerate: npm run schema:snapshot -- --write)`, () => {
     expect(readFileSync(SNAPSHOT_PATH, "utf8")).toBe(serialise(buildSchemaSnapshot()));
   });
-
   it("RED on a new migration that was not followed by --write", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-schema-snapshot-"));
     try {
@@ -267,7 +235,6 @@ describe("the schema snapshot is fresh against supabase/migrations", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-
   const parse = (...files: string[]) => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-schema-snapshot-"));
     try {
@@ -277,14 +244,12 @@ describe("the schema snapshot is fresh against supabase/migrations", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   };
-
   it("P1: a schema-qualified non-public object is excluded, never recorded under its SCHEMA name", () => {
     expect(
       parse('create table private.zz (id int);\ncreate function auth.zz_fn() returns int language sql as $$ select 1 $$;\ncreate table "extensions"."zz2" (id int);\n'),
     ).toEqual({ tables: [], functions: [] });
     expect(parse('create table public.kept (id int);\ncreate table "public"."kept2" (id int);\n').tables).toEqual(["kept", "kept2"]);
   });
-
   it("P2: dropping ONE overload keeps the name while another overload is live", () => {
     const fn = (sig: string) => `create or replace function public.f(${sig}) returns int language sql as $$ select 1 $$;\n`;
     expect(parse(fn("p_id integer"), fn("p_label text"), "drop function public.f(int);\n").functions).toEqual(["f"]);
@@ -293,7 +258,6 @@ describe("the schema snapshot is fresh against supabase/migrations", () => {
     expect(parse(fn("p_s varchar(10)"), "drop function public.f(character varying);\n").functions).toEqual([]);
     expect(parse(fn("p_id integer"), "drop function public.f;\n").functions).toEqual([]);
   });
-
   it("P3/P6/P7: UNLOGGED tables, multi-table DROP, and renames", () => {
     expect(parse("create unlogged table public.u (id int);\n").tables).toEqual(["u"]);
     expect(parse("create temporary table t (id int);\n").tables).toEqual([]);
@@ -304,12 +268,10 @@ describe("the schema snapshot is fresh against supabase/migrations", () => {
     ).toEqual(["new_f"]);
     expect(parse("create table t2 (a int);\n", "alter table t2 rename column a to b;\n").tables).toEqual(["t2"]);
   });
-
   it("P5: a '--' inside a string literal does not hide DDL after it", () => {
     expect(parse("select '--'; create table public.hidden (id int);\nselect 'it''s -- fine'; create table public.also (id int);\n").tables).toEqual(["also", "hidden"]);
     expect(parse("-- create table public.commented (id int);\n/* create table public.blocked (id int); */\n").tables).toEqual([]);
   });
-
   it("a DROP removes what an earlier migration created", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-schema-snapshot-"));
     try {

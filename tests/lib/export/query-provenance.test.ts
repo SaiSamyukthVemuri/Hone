@@ -8,7 +8,6 @@ import {
   EXPORT_PROVENANCE,
   readFinalSelect,
 } from "@/lib/export/provenance";
-
 function page<T>(table: string, select: string, rows: T[], perPage?: string[]) {
   let call = 0;
   return () => {
@@ -17,17 +16,14 @@ function page<T>(table: string, select: string, rows: T[], perPage?: string[]) {
     return Object.assign(Promise.resolve({ data: rows, error: null }), { url });
   };
 }
-
 const CLIENT_ROWS = [{ id: "c1", name: "Ada" }];
 const SESSION_ROWS = [{ id: "s1", client_id: "c1" }];
-
 async function clientsRead() {
   return fetchExportRows("clients", page("clients", "id, name", CLIENT_ROWS));
 }
 async function sessionsRead() {
   return fetchExportRows("sessions", page("sessions", "id, client_id", SESSION_ROWS));
 }
-
 describe("query provenance: rows are bound to the query that produced them", () => {
   it("CONTROL A — swapping results between two exported resources is caught", async () => {
     const clients = await clientsRead();
@@ -41,7 +37,6 @@ describe("query provenance: rows are bound to the query that produced them", () 
       /rows produced for sessions cannot be written as clients/,
     );
   });
-
   it("CONTROL B — transforming rows and writing them back is unaffected", async () => {
     const clients = await clientsRead();
     const joined = mapExportRows(clients, (rows) =>
@@ -51,7 +46,6 @@ describe("query provenance: rows are bound to the query that produced them", () 
       { id: "c1", name: "Ada", display: "ADA" },
     ]);
   });
-
   it("CONTROL C — transforming rows does NOT launder them into another resource", async () => {
     const clients = await clientsRead();
     const joined = mapExportRows(clients, (rows) => rows.map((r) => ({ ...r })));
@@ -59,7 +53,6 @@ describe("query provenance: rows are bound to the query that produced them", () 
       /rows produced for clients cannot be written as sessions/,
     );
   });
-
   it("CONTROL D — an EMPTY result still carries enough provenance to detect a swap", async () => {
     const empty = await fetchExportRows("clients", page("clients", "id, name", []));
     expect(rowsForResource("clients", empty)).toEqual([]);
@@ -68,7 +61,6 @@ describe("query provenance: rows are bound to the query that produced them", () 
     );
     expect(provenanceOf(empty)?.select).toBe("id, name");
   });
-
   it("CONTROL E — arbitrary plain rows cannot satisfy another query's contract", () => {
     expect(() =>
       rowsForResource("clients", [{ id: "c1" }] as never),
@@ -83,7 +75,6 @@ describe("query provenance: rows are bound to the query that produced them", () 
       /carry no query provenance/,
     );
   });
-
   it("CONTROL F — an auxiliary lookup cannot be written as an exported resource", async () => {
     const lookup = { data: [{ id: "p1", display_name: "Ada" }], error: null };
     expect(() => rowsForResource("practitioners", lookup as never)).toThrow(
@@ -91,7 +82,6 @@ describe("query provenance: rows are bound to the query that produced them", () 
     );
   });
 });
-
 describe("query provenance: the select is read off the request", () => {
   it("captures the FINAL select, not the first one handed over", () => {
     const url = new URL("http://stub/clients");
@@ -99,7 +89,6 @@ describe("query provenance: the select is read off the request", () => {
     url.searchParams.set("select", "id");
     expect(readFinalSelect({ url })).toBe("id");
   });
-
   it("refuses when the request cannot be inspected, rather than auditing nothing", async () => {
     const opaque = await fetchExportRows("clients", () =>
       Promise.resolve({ data: [], error: null }),
@@ -107,7 +96,6 @@ describe("query provenance: the select is read off the request", () => {
     expect(opaque.data).toBeNull();
     expect(opaque.error?.message).toMatch(/could not read the executed SELECT/);
   });
-
   it("refuses when pages disagree about what they selected", async () => {
     const rows = Array.from({ length: 1000 }, (_, i) => ({ id: `r${i}` }));
     const read = await fetchExportRows(
@@ -117,7 +105,6 @@ describe("query provenance: the select is read off the request", () => {
     );
     expect(read.error?.message).toMatch(/page selects disagree/);
   });
-
   it("feeds the registry audit in the shape it consumes", async () => {
     const clients = await clientsRead();
     const sessions = await sessionsRead();
@@ -126,7 +113,6 @@ describe("query provenance: the select is read off the request", () => {
       sessions: ["id", "client_id"],
     });
   });
-
   it("counts a column read under a PostgREST cast as that column, and nothing else", () => {
     const read = {
       data: [],

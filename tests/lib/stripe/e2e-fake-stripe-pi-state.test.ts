@@ -1,17 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { feeExecuteBlock, feePrepareBlock, type OneFeeAttempt } from "@/lib/billing/manual-fee-one-per-appointment";
-
 const RUN = "run-pistate01";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
 const REPLACEMENT = "44444444-4444-4444-8444-444444444444";
 const ACCOUNT = "acct_test_fake";
-
 const h = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
   updates: [] as Array<Record<string, unknown>>,
 }));
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 vi.mock("@/lib/stripe/session-payment-stripe", async () => {
@@ -44,12 +41,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const fakeMod = await import("@/lib/stripe/e2e-fake-stripe");
 const ledger = await import("@/lib/stripe/e2e-fake-ledger");
 const { closeDeclinedFeeAttempt } = await import("@/lib/billing/close-declined-fee-attempt");
 const { feeAttemptState } = await import("@/lib/billing/manual-fee-attempt-state");
-
 const saved: Record<string, string | undefined> = {};
 beforeAll(() => {
   for (const k of ["HONE_E2E_FAKE_STRIPE", "HONE_E2E_RUN_ID", "VERCEL", "VERCEL_ENV"]) saved[k] = process.env[k];
@@ -72,7 +67,6 @@ beforeEach(() => {
   h.row = null;
   h.updates = [];
 });
-
 const key = (attempt: string) => `hone:no_show_fee:${attempt}:v1`;
 const create = (attempt: string, amount = 5000) =>
   (fakeMod.createFakeStripe() as unknown as { paymentIntents: Record<string, (...a: unknown[]) => Promise<Record<string, unknown>>> })
@@ -92,7 +86,6 @@ const createDeclined = async (attempt: string, amount = 5000): Promise<Record<st
 };
 const pis = () =>
   (fakeMod.createFakeStripe() as unknown as { paymentIntents: Record<string, (...a: unknown[]) => Promise<Record<string, unknown>>> }).paymentIntents;
-
 describe("retrieve states the stored PaymentIntent", () => {
   it("a declined create is retrieved as requires_payment_method with its metadata, money, mode and nothing received", async () => {
     ledger.setFakeStripeBehavior(RUN, key(ATTEMPT), "decline");
@@ -125,7 +118,6 @@ describe("retrieve states the stored PaymentIntent", () => {
     expect(b.status).toBe("requires_payment_method");
   });
 });
-
 describe("cancel moves the SAME PaymentIntent to canceled, as Stripe does", () => {
   it("a declined PaymentIntent is canceled with its money, metadata and amount_received 0 intact; a later retrieve says canceled", async () => {
     ledger.setFakeStripeBehavior(RUN, key(ATTEMPT), "decline");
@@ -145,7 +137,6 @@ describe("cancel moves the SAME PaymentIntent to canceled, as Stripe does", () =
     expect(await pis().retrieve(paid.id as string)).toMatchObject({ status: "succeeded" });
   });
 });
-
 describe("END TO END against the fake: decline, Close declined attempt, then the replacement fee", () => {
   const asAttempt = (id: string, status: string, over: Partial<OneFeeAttempt> = {}): OneFeeAttempt => ({
     id, charge_type: "no_show", status, created_at: id === ATTEMPT ? "2026-11-14T10:00:00.000Z" : "2026-11-14T11:00:00.000Z", updated_at: new Date().toISOString(), ...over,

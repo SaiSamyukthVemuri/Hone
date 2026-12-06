@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const PATH = path.resolve(
   __dirname,
   "../../components/confirm-dialog.tsx",
 );
 const SRC = readFileSync(PATH, "utf8");
-
 function codeOnly(src: string): string {
   return src
     // Strip JSX {/* ... */} and /* ... */ block comments, then // line
@@ -21,17 +19,14 @@ function codeOnly(src: string): string {
     .join("\n");
 }
 const CODE = codeOnly(SRC);
-
 describe("ConfirmDialog: client component + accessible roles", () => {
   it("declares 'use client'", () => {
     expect(SRC).toMatch(/^"use client";/);
   });
-
   it("uses role=alertdialog + aria-modal for a confirmation dialog", () => {
     expect(SRC).toMatch(/role="alertdialog"/);
     expect(SRC).toMatch(/aria-modal="true"/);
   });
-
   it("labels + describes the dialog via useId (title + description)", () => {
     expect(SRC).toMatch(/const titleId = useId\(\)/);
     expect(SRC).toMatch(/const descId = useId\(\)/);
@@ -39,17 +34,14 @@ describe("ConfirmDialog: client component + accessible roles", () => {
     expect(SRC).toMatch(/aria-describedby=\{descId\}/);
   });
 });
-
 describe("ConfirmDialog: focus management", () => {
   it("captures the opener and restores focus to it on close", () => {
     expect(SRC).toMatch(/openerRef\.current = document\.activeElement/);
     expect(SRC).toMatch(/opener instanceof HTMLElement.*opener\.focus\(\)/s);
   });
-
   it("moves focus into the dialog on open", () => {
     expect(SRC).toMatch(/confirmRef\.current\?\.focus\(\)/);
   });
-
   it("implements a focus trap (cycles Tab/Shift+Tab; parks on the panel when all disabled)", () => {
     expect(SRC).toMatch(/const FOCUSABLE =/);
     expect(SRC).toMatch(/e\.key !== "Tab"/);
@@ -57,40 +49,33 @@ describe("ConfirmDialog: focus management", () => {
     expect(SRC).toMatch(/panel\.focus\(\)/);
   });
 });
-
 describe("ConfirmDialog: idle-gated dismissal (never abandons an in-flight request)", () => {
   it("Escape closes only when NOT pending", () => {
     expect(SRC).toMatch(/e\.key === "Escape"/);
     expect(SRC).toMatch(/if \(!pending\) onCancel\(\)/);
   });
-
   it("backdrop mousedown closes only when NOT pending", () => {
     expect(SRC).toMatch(/e\.target === e\.currentTarget && !pending.*onCancel\(\)/s);
   });
 });
-
 describe("ConfirmDialog: buttons, submit-lock, mobile targets", () => {
   it("renders explicit Confirm and Cancel buttons", () => {
     expect(SRC).toMatch(/data-testid="confirm-dialog-confirm"/);
     expect(SRC).toMatch(/data-testid="confirm-dialog-cancel"/);
   });
-
   it("both buttons meet the 44px mobile target minimum", () => {
     const buttons = SRC.match(/<button[\s\S]*?<\/button>/g) ?? [];
     expect(buttons.length).toBeGreaterThanOrEqual(2);
     for (const b of buttons) expect(b).toMatch(/min-h-\[44px\]/);
   });
-
   it("disables both buttons while pending (one request per confirmation)", () => {
     const buttons = SRC.match(/<button[\s\S]*?<\/button>/g) ?? [];
     for (const b of buttons) expect(b).toMatch(/disabled=\{pending\}/);
   });
-
   it("surfaces a caller-supplied error in an assertive alert region", () => {
     expect(SRC).toMatch(/role="alert"/);
   });
 });
-
 describe("ConfirmDialog: presentational only (owns no mutation)", () => {
   it("never calls a server action, Stripe, email, SMS, or window.confirm", () => {
     expect(CODE).not.toMatch(/window\.confirm/);
@@ -99,7 +84,6 @@ describe("ConfirmDialog: presentational only (owns no mutation)", () => {
     expect(CODE).not.toMatch(/Action\(/);
   });
 });
-
 describe("ConfirmDialog: iOS Safari paint hardening", () => {
   it("header/footer are shrink-0 (never position:sticky) with safe-area footer padding", () => {
     expect(CODE).toMatch(/shrink-0/);

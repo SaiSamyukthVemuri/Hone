@@ -1,10 +1,8 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 const INJECT_SQLSTATE = "HB999";
-
 type Fixture = {
   studioId: string;
   ownerId: string;
@@ -14,14 +12,12 @@ type Fixture = {
   originalHash: string;
   originalStart: string;
 };
-
 function at(days: number, hh: number, mm = 0): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + days);
   d.setUTCHours(hh, mm, 0, 0);
   return d.toISOString();
 }
-
 async function seed(
   label: string,
   opts: { policy?: string | null } = {},
@@ -34,7 +30,6 @@ async function seed(
   const originalId = randomUUID();
   const originalHash = hash64();
   const email = `${label}-${studioId.slice(0, 8)}@harness.local`;
-
   await adminQuery(`insert into auth.users (id, email) values ($1,$2)`, [userId, email]);
   await adminQuery(
     `insert into public.studios
@@ -75,7 +70,6 @@ async function seed(
   );
   return { studioId, ownerId, clientId, serviceId, originalId, originalHash, originalStart };
 }
-
 async function call(f: Fixture, newStart: string, ack = true, presented: string | null = null) {
   const r = await adminQuery(
     `select * from public.reschedule_appointment_v2($1,$2,$3,$4,$5,$6)`,
@@ -83,9 +77,7 @@ async function call(f: Fixture, newStart: string, ack = true, presented: string 
   );
   return r.rows[0];
 }
-
 const injected: string[] = [];
-
 async function inject(
   name: string,
   table: string,
@@ -109,7 +101,6 @@ async function inject(
   );
   injected.push(`${name}|${table}`);
 }
-
 afterEach(async () => {
   for (const entry of injected.splice(0)) {
     const [name, table] = entry.split("|");
@@ -117,11 +108,9 @@ afterEach(async () => {
     await adminQuery(`drop function if exists public.${name}_fn()`);
   }
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 async function expectFullRollback(f: Fixture): Promise<void> {
   const orig = (
     await adminQuery(`select * from public.appointments where id = $1`, [f.originalId])
@@ -132,19 +121,16 @@ async function expectFullRollback(f: Fixture): Promise<void> {
   expect(orig.cancelled_by).toBeNull();
   expect(orig.rescheduled_to_appointment_id).toBeNull();
   expect(orig.cancellation_token_hash).toBe(f.originalHash);
-
   const successors = await adminQuery(
     `select count(*)::int n from public.appointments where rescheduled_from_appointment_id = $1`,
     [f.originalId],
   );
   expect(successors.rows[0].n).toBe(0);
-
   const total = await adminQuery(
     `select count(*)::int n from public.appointments where studio_id = $1`,
     [f.studioId],
   );
   expect(total.rows[0].n).toBe(1);
-
   const audits = await adminQuery(
     `select count(*)::int n from public.appointment_audit aa
        join public.appointments a on a.id = aa.appointment_id
@@ -152,13 +138,11 @@ async function expectFullRollback(f: Fixture): Promise<void> {
     [f.studioId],
   );
   expect(audits.rows[0].n).toBe(0);
-
   const acks = await adminQuery(
     `select count(*)::int n from public.appointment_policy_acknowledgements where studio_id = $1`,
     [f.studioId],
   );
   expect(acks.rows[0].n).toBe(0);
-
   const res = await adminQuery(
     `select source_id from public.studio_calendar_reservations
       where source_kind = 'appointment' and studio_id = $1`,
@@ -166,14 +150,12 @@ async function expectFullRollback(f: Fixture): Promise<void> {
   );
   expect(res.rows).toHaveLength(1);
   expect(res.rows[0].source_id).toBe(f.originalId);
-
   const outbox = await adminQuery(
     `select count(*)::int n from public.calendar_sync_outbox where studio_id = $1`,
     [f.studioId],
   );
   expect(outbox.rows[0].n).toBe(0);
 }
-
 describe("0171 — mandatory-step failure injection rolls the whole command back", () => {
   it("STEP D — original cancellation UPDATE fails", async () => {
     const f = await seed("stepD");
@@ -187,7 +169,6 @@ describe("0171 — mandatory-step failure injection rolls the whole command back
     await expect(call(f, at(11, 10, 0))).rejects.toThrow(/injected failure: t_fail_cancel/);
     await expectFullRollback(f);
   });
-
   it("STEP E — successor INSERT fails AFTER the original was already cancelled", async () => {
     const f = await seed("stepE");
     await inject(
@@ -200,7 +181,6 @@ describe("0171 — mandatory-step failure injection rolls the whole command back
     await expect(call(f, at(11, 10, 0))).rejects.toThrow(/injected failure: t_fail_insert/);
     await expectFullRollback(f);
   });
-
   it("STEP G(1) — the original's cancellation audit fails", async () => {
     const f = await seed("stepG1");
     await inject(
@@ -213,7 +193,6 @@ describe("0171 — mandatory-step failure injection rolls the whole command back
     await expect(call(f, at(11, 10, 0))).rejects.toThrow(/injected failure: t_fail_audit_cancel/);
     await expectFullRollback(f);
   });
-
   it("STEP G(2) — the successor's creation audit fails, after the first audit succeeded", async () => {
     const f = await seed("stepG2");
     await inject(
@@ -227,7 +206,6 @@ describe("0171 — mandatory-step failure injection rolls the whole command back
     await expect(call(f, at(11, 10, 0))).rejects.toThrow(/injected failure: t_fail_audit_create/);
     await expectFullRollback(f);
   });
-
   it("STEP F — the reverse-lineage UPDATE fails", async () => {
     const f = await seed("stepF");
     await inject(
@@ -240,7 +218,6 @@ describe("0171 — mandatory-step failure injection rolls the whole command back
     await expect(call(f, at(11, 10, 0))).rejects.toThrow(/injected failure: t_fail_reverse_lineage/);
     await expectFullRollback(f);
   });
-
   it("STEP H — the policy acknowledgement INSERT fails", async () => {
     const f = await seed("stepH", { policy: "Cancel 24h ahead." });
     const presented = (
@@ -252,7 +229,6 @@ describe("0171 — mandatory-step failure injection rolls the whole command back
         [f.studioId],
       )
     ).rows[0].h;
-
     await inject(
       "t_fail_ack",
       "appointment_policy_acknowledgements",
@@ -265,7 +241,6 @@ describe("0171 — mandatory-step failure injection rolls the whole command back
     );
     await expectFullRollback(f);
   });
-
   it("TRIGGER — successor reservation synchronisation fails", async () => {
     const f = await seed("stepRes");
     await inject(
@@ -278,16 +253,13 @@ describe("0171 — mandatory-step failure injection rolls the whole command back
     await expect(call(f, at(11, 10, 0))).rejects.toThrow(/injected failure: t_fail_reservation/);
     await expectFullRollback(f);
   });
-
   it("CONTROL — with no injection the same fixture succeeds", async () => {
     const f = await seed("stepControl");
     const out = await call(f, at(11, 10, 0));
     expect(out.result).toBe("success");
   });
 });
-
 type GoogleFixture = Fixture & { connectionId: string; linkId: string | null };
-
 async function seedGoogle(
   label: string,
   opts: { withPredecessorLink: boolean },
@@ -308,7 +280,6 @@ async function seedGoogle(
              'cal_harness', 1, 1)`,
     [connectionId, f.studioId, f.ownerId],
   );
-
   let linkId: string | null = null;
   if (opts.withPredecessorLink) {
     linkId = randomUUID();
@@ -322,7 +293,6 @@ async function seedGoogle(
   }
   return { ...f, connectionId, linkId };
 }
-
 describe("0171 Google — G1: the predecessor link is REBOUND onto the successor", () => {
   it("rebinds in place, keeps the provider identity, and enqueues no delete", async () => {
     const f = await seedGoogle("g1", { withPredecessorLink: true });
@@ -331,10 +301,8 @@ describe("0171 Google — G1: the predecessor link is REBOUND onto the successor
     ).rows[0];
     expect(before.hone_entity_id).toBe(f.originalId);
     expect(before.google_event_id).toBe("hone1evt_predecessor");
-
     const out = await call(f, at(11, 10, 0));
     expect(out.result).toBe("success");
-
     const orig = (
       await adminQuery(
         `select status, cancellation_kind from public.appointments where id = $1`,
@@ -343,14 +311,12 @@ describe("0171 Google — G1: the predecessor link is REBOUND onto the successor
     ).rows[0];
     expect(orig.status).toBe("cancelled");
     expect(orig.cancellation_kind).toBe("rescheduled");
-
     const deletes = await adminQuery(
       `select count(*)::int n from public.calendar_sync_outbox
         where studio_id = $1 and op_type = 'event.delete'`,
       [f.studioId],
     );
     expect(deletes.rows[0].n).toBe(0);
-
     const links = await adminQuery(
       `select * from public.calendar_event_links where studio_id = $1`,
       [f.studioId],
@@ -365,13 +331,11 @@ describe("0171 Google — G1: the predecessor link is REBOUND onto the successor
     expect(after.connection_id).toBe(f.connectionId);
   });
 });
-
 describe("0171 Google — G2: the exact successor operation", () => {
   it("enqueues exactly one event.update for the successor, with no delete+create pair", async () => {
     const f = await seedGoogle("g2", { withPredecessorLink: true });
     const out = await call(f, at(11, 10, 0));
     expect(out.result).toBe("success");
-
     const ops = await adminQuery(
       `select op_type, hone_entity_id, idempotency_key, payload
          from public.calendar_sync_outbox where studio_id = $1 order by created_at`,
@@ -380,7 +344,6 @@ describe("0171 Google — G2: the exact successor operation", () => {
     expect(ops.rows).toHaveLength(1);
     expect(ops.rows[0].op_type).toBe("event.update");
     expect(ops.rows[0].hone_entity_id).toBe(out.new_appointment_id);
-
     const succ = (
       await adminQuery(`select sync_version from public.appointments where id = $1`, [
         out.new_appointment_id,
@@ -390,7 +353,6 @@ describe("0171 Google — G2: the exact successor operation", () => {
       `appointment:${out.new_appointment_id}:event.update:${succ.sync_version}`,
     );
     expect(ops.rows[0].payload.sync_version).toBe(succ.sync_version);
-
     const kinds = await adminQuery(
       `select op_type, count(*)::int n from public.calendar_sync_outbox
         where studio_id = $1 group by op_type`,
@@ -401,13 +363,11 @@ describe("0171 Google — G2: the exact successor operation", () => {
     ]);
   });
 });
-
 describe("0171 Google — G3: no predecessor link", () => {
   it("follows the normal create path with no phantom rebind and no delete", async () => {
     const f = await seedGoogle("g3", { withPredecessorLink: false });
     const out = await call(f, at(11, 10, 0));
     expect(out.result).toBe("success");
-
     const links = await adminQuery(
       `select hone_entity_id, google_event_id, last_hone_version, sync_status
          from public.calendar_event_links where studio_id = $1`,
@@ -416,7 +376,6 @@ describe("0171 Google — G3: no predecessor link", () => {
     expect(links.rows).toHaveLength(1);
     expect(links.rows[0].hone_entity_id).toBe(out.new_appointment_id);
     expect(links.rows[0].google_event_id).toBeNull();
-
     const ops = await adminQuery(
       `select op_type from public.calendar_sync_outbox where studio_id = $1`,
       [f.studioId],
@@ -424,11 +383,9 @@ describe("0171 Google — G3: no predecessor link", () => {
     expect(ops.rows.map((r: { op_type: string }) => r.op_type)).toEqual(["event.create"]);
   });
 });
-
 describe("0171 Google — G4: rollback AFTER the rebind has happened", () => {
   it("restores the predecessor link and the outbox when a later mandatory step fails", async () => {
     const f = await seedGoogle("g4", { withPredecessorLink: true });
-
     await inject(
       "t_fail_after_rebind",
       "appointment_audit",
@@ -437,7 +394,6 @@ describe("0171 Google — G4: rollback AFTER the rebind has happened", () => {
       `new.action = 'created' and new.details->>'original_appointment_id' = '${f.originalId}'`,
     );
     await expect(call(f, at(11, 10, 0))).rejects.toThrow(/injected failure: t_fail_after_rebind/);
-
     const link = (
       await adminQuery(`select * from public.calendar_event_links where id = $1`, [f.linkId])
     ).rows[0];
@@ -445,23 +401,19 @@ describe("0171 Google — G4: rollback AFTER the rebind has happened", () => {
     expect(Number(link.last_hone_version)).toBe(1);
     expect(link.sync_status).toBe("synced");
     expect(link.google_event_id).toBe("hone1evt_predecessor");
-
     const outbox = await adminQuery(
       `select count(*)::int n from public.calendar_sync_outbox where studio_id = $1`,
       [f.studioId],
     );
     expect(outbox.rows[0].n).toBe(0);
-
     await expectFullRollback(f);
   });
 });
-
 describe("0171 Google — G5: outbound intent OFF", () => {
   it("creates no outbox row and no link", async () => {
     const f = await seed("g5");
     const out = await call(f, at(11, 10, 0));
     expect(out.result).toBe("success");
-
     const outbox = await adminQuery(
       `select count(*)::int n from public.calendar_sync_outbox where studio_id = $1`,
       [f.studioId],

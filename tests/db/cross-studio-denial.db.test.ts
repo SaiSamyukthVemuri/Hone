@@ -9,14 +9,11 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 let A: SeededStudio;
 let B: SeededStudio;
 let memberA: { userId: string; practitionerId: string };
-
 type Row = Record<string, unknown>;
 const RLS = "42501";
-
 async function attempt(userId: string, sql: string, params: unknown[] = []) {
   try {
     const r = await asUser(userId, (q) => q(sql, params));
@@ -26,14 +23,12 @@ async function attempt(userId: string, sql: string, params: unknown[] = []) {
   }
 }
 const denied = (r: { rowCount: number; code: string | null }) => r.code !== null || r.rowCount === 0;
-
 type TableSpec = {
   table: string;
   ownerOnly: boolean;
   seed: (s: SeededStudio) => Promise<string>;
   insert: (s: SeededStudio) => { sql: string; params: unknown[] };
 };
-
 const TABLES: TableSpec[] = [
   {
     table: "clients",
@@ -117,20 +112,16 @@ const TABLES: TableSpec[] = [
     }),
   },
 ];
-
 const seeded = new Map<string, { a: string; b: string }>();
-
 beforeAll(async () => {
   A = await seedStudio("denial-a");
   B = await seedStudio("denial-b");
   memberA = await seedMember(A, "denial-a-member");
   for (const t of TABLES) seeded.set(t.table, { a: await t.seed(A), b: await t.seed(B) });
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("HON-44 cross-studio: an owner of studio A cannot read or write studio B's rows (direct table access)", () => {
   for (const t of TABLES) {
     describe(t.table, () => {
@@ -170,7 +161,6 @@ describe("HON-44 cross-studio: an owner of studio A cannot read or write studio 
       });
     });
   }
-
   it("the owner of A cannot update studio B's settings row, and the owner of B can (positive control)", async () => {
     const no = await attempt(A.userId, `update public.studios set name = name where id = $1`, [B.studioId]);
     expect(no.rowCount).toBe(0);
@@ -178,7 +168,6 @@ describe("HON-44 cross-studio: an owner of studio A cannot read or write studio 
     expect(yes.rowCount).toBe(1);
   });
 });
-
 describe("HON-44 role: a non-owner practitioner of the same studio cannot write owner-only tables", () => {
   for (const t of TABLES.filter((x) => x.ownerOnly)) {
     const ownerControl = async () => {
@@ -204,13 +193,11 @@ describe("HON-44 role: a non-owner practitioner of the same studio cannot write 
       expect(memberIns.code).toBe(RLS);
     });
   }
-
   it("a non-owner practitioner CAN write the shared clinical table clients in their own studio (positive control for the matrix)", async () => {
     const r = await attempt(memberA.userId, `update public.clients set name = name where id = $1`, [A.clientId]);
     expect(r.rowCount).toBe(1);
   });
 });
-
 describe("HON-44 direct API: service-role-only commands are not callable by a signed-in user", () => {
   const CASES: [string, string][] = [
     ["practitioner_cancel_appointment", `select public.practitioner_cancel_appointment($1::uuid, $2::uuid, $3::uuid, 'x')`],
@@ -231,7 +218,6 @@ describe("HON-44 direct API: service-role-only commands are not callable by a si
     expect(r.rows[0].r).toBe("wrong_status");
   });
 });
-
 describe("HON-44 cross-studio RPCs that a signed-in user CAN execute", () => {
   let sessB: { sessionId: string; blockId: string };
   let sessA: { sessionId: string; blockId: string };
@@ -239,7 +225,6 @@ describe("HON-44 cross-studio RPCs that a signed-in user CAN execute", () => {
     sessB = await seedSession(B);
     sessA = await seedSession(A);
   });
-
   it("set_next_session_note: B's owner can; A's owner cannot touch B's session", async () => {
     const ok = await attempt(B.userId, `select public.set_next_session_note($1::uuid, $2::uuid, 'ok')`, [sessB.sessionId, B.clientId]);
     expect(ok.code).toBeNull();
@@ -248,7 +233,6 @@ describe("HON-44 cross-studio RPCs that a signed-in user CAN execute", () => {
     const after = await adminQuery(`select next_session_note from public.sessions where id = $1`, [sessB.sessionId]);
     expect(after.rows[0].next_session_note).toBe("ok");
   });
-
   it("set_session_aftercare_explained: B's owner can; A's owner cannot", async () => {
     const ok = await attempt(B.userId, `select public.set_session_aftercare_explained($1::uuid, true)`, [sessB.sessionId]);
     expect(ok.code).toBeNull();
@@ -257,7 +241,6 @@ describe("HON-44 cross-studio RPCs that a signed-in user CAN execute", () => {
     const after = await adminQuery(`select aftercare_and_risks_explained_at is not null as set from public.sessions where id = $1`, [sessB.sessionId]);
     expect(after.rows[0].set).toBe(true);
   });
-
   it("set_session_performer: cross-studio session and cross-studio performer are both refused; the rightful call works", async () => {
     const ok = await attempt(A.userId, `select public.set_session_performer($1::uuid, $2::uuid, $3::uuid)`, [sessA.sessionId, A.clientId, memberA.practitionerId]);
     expect(ok.code).toBeNull();
@@ -268,7 +251,6 @@ describe("HON-44 cross-studio RPCs that a signed-in user CAN execute", () => {
     const after = await adminQuery(`select performed_by_practitioner_id as p from public.sessions where id = $1`, [sessA.sessionId]);
     expect(after.rows[0].p).toBe(memberA.practitionerId);
   });
-
   it("set_session_price is owner-only: A's member is refused on A's own session, A's owner is accepted, A's owner is refused on B's", async () => {
     const owner = await attempt(A.userId, `select public.set_session_price($1::uuid, $2::uuid, 5000)`, [sessA.sessionId, A.clientId]);
     expect(owner.code).toBeNull();
@@ -277,7 +259,6 @@ describe("HON-44 cross-studio RPCs that a signed-in user CAN execute", () => {
     const cross = await attempt(A.userId, `select public.set_session_price($1::uuid, $2::uuid, 7000)`, [sessB.sessionId, B.clientId]);
     expect(cross.code).not.toBeNull();
   });
-
   it("owner-scoped setting RPCs that take a studio id refuse another studio's id and accept the caller's own", async () => {
     const C = await seedStudio("denial-reorder");
     const svcFirst = randomUUID();

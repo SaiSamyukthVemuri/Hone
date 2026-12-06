@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const state = vi.hoisted(() => ({ fail: null as string | null, calls: new Map<string, number>() }));
-
 const client = { id: "client-1", name: "Client A", archived_at: null };
 const ROWS: Record<string, unknown[]> = {
   sessions: [
@@ -24,7 +22,6 @@ const ROWS: Record<string, unknown[]> = {
     { id: "lot-1", item_description: "Probe", manufacturer_name: null, expiry_date: "2026-10-30" },
   ],
 };
-
 function fakeClient() {
   const builder = (table: string) => {
     const n = (state.calls.get(table) ?? 0) + 1;
@@ -46,18 +43,14 @@ function fakeClient() {
   };
   return { from: (table: string) => builder(table) };
 }
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient() }));
-
 const { getClientsNeedingAttention } = await import("@/lib/dashboard/clients-needing-attention");
 const { getMissingRecordsAssistant } = await import("@/lib/dashboard/missing-records-assistant");
 const { getExpiringSterileItems } = await import("@/lib/record-keeping/queries");
-
 beforeEach(() => {
   state.fail = null;
   state.calls = new Map();
 });
-
 async function readsOf(load: () => Promise<unknown>) {
   state.calls = new Map();
   await load();
@@ -65,7 +58,6 @@ async function readsOf(load: () => Promise<unknown>) {
   state.calls = new Map();
   return reads;
 }
-
 const LOADERS = [
   {
     name: "clients needing attention",
@@ -86,7 +78,6 @@ const LOADERS = [
     reads: ["record_keeping_sterile_items#1"],
   },
 ];
-
 describe("DAT-002 dashboard panels refuse a failed read instead of showing nothing", () => {
   for (const { name, load, message, reads } of LOADERS) {
     it(`${name}: the fixture runs every read and the control has something to show`, async () => {
@@ -94,13 +85,11 @@ describe("DAT-002 dashboard panels refuse a failed read instead of showing nothi
       const value = await load();
       expect(Array.isArray(value) ? value : JSON.stringify(value)).not.toEqual([]);
     });
-
     it.each(reads)(`${name}: a failed %s read refuses with a fixed message`, async (read) => {
       state.fail = read;
       await expect(load()).rejects.toThrow(message);
     });
   }
-
   it("the control results are not the empty-studio results", async () => {
     const attention = await getClientsNeedingAttention("studio-1");
     const assistant = await getMissingRecordsAssistant("studio-1", "2026-10-24T12:00:00.000Z");

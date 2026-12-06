@@ -4,13 +4,11 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ClinicalNoteWithAuthor } from "@/lib/types/database";
-
 const db = vi.hoisted(() => ({
   tables: {} as Record<string, unknown[]>,
   filters: [] as Array<{ table: string; column: string; value: unknown }>,
   reads: [] as string[],
 }));
-
 function fakeClient() {
   return {
     from(table: string) {
@@ -34,23 +32,19 @@ function fakeClient() {
     },
   };
 }
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-
 import { getClinicalNoteHistory } from "@/lib/clinical-notes/queries";
 import { getClientById, sessionPerformerName } from "@/lib/supabase/queries";
 import { ClinicalNotesSection } from "@/components/clinical-notes-section";
 import { SessionTimeline } from "@/components/session-timeline";
 import { SessionPerformerLine } from "@/components/session-performer-line";
-
 const STUDIO = "studio-synthetic";
 const CLIENT = "client-synthetic";
 const AUTHOR_A = { id: "prac-a", display_name: "Avery Author", email: "a@studio.test", active: true };
 const VIEWER_B = { id: "prac-b", display_name: "Blair Viewer", email: "b@studio.test", active: true };
 const DEACTIVATED_C = { id: "prac-c", display_name: "Casey Former", email: "c@studio.test", active: false };
-
 function note(id: string, practitionerId: string, authorName: string | null): ClinicalNoteWithAuthor {
   return {
     id, client_id: CLIENT, studio_id: STUDIO, practitioner_id: practitionerId,
@@ -59,7 +53,6 @@ function note(id: string, practitionerId: string, authorName: string | null): Cl
     created_at: "2026-10-20T12:00:00Z", author_name: authorName, is_superseded: false,
   };
 }
-
 function renderNotes(notes: ClinicalNoteWithAuthor[]) {
   return renderToStaticMarkup(createElement(ClinicalNotesSection, {
     clientId: CLIENT,
@@ -68,7 +61,6 @@ function renderNotes(notes: ClinicalNoteWithAuthor[]) {
     reviseAction: async () => ({ ok: false as const, code: "error" as const, error: "x" }),
   }));
 }
-
 function session(id: string, creator: string, performer: string | null) {
   return {
     id, studio_id: STUDIO, client_id: CLIENT, practitioner_id: creator,
@@ -77,13 +69,11 @@ function session(id: string, creator: string, performer: string | null) {
     electrolysis_entries: [], laser_entries: [],
   };
 }
-
 beforeEach(() => {
   db.tables = {};
   db.filters = [];
   db.reads = [];
 });
-
 describe("clinical notes: original author, never the viewer", () => {
   it("B viewing A's note sees A's name, resolved by the real loader", async () => {
     db.tables.client_clinical_notes = [note("n1", AUTHOR_A.id, null)];
@@ -94,7 +84,6 @@ describe("clinical notes: original author, never the viewer", () => {
     expect(html).toContain("Avery Author");
     expect(html).not.toMatch(/>You</);
   });
-
   it("a deactivated author's note still shows that author's name", async () => {
     db.tables.client_clinical_notes = [note("n2", DEACTIVATED_C.id, null)];
     db.tables.practitioners = [DEACTIVATED_C, VIEWER_B];
@@ -103,7 +92,6 @@ describe("clinical notes: original author, never the viewer", () => {
     expect(db.filters.filter((f) => f.table === "practitioners" && f.column === "active")).toEqual([]);
     expect(renderNotes(notes)).toContain("Casey Former");
   });
-
   it("an author-less legacy note reads 'Unknown author', never 'You'", async () => {
     db.tables.client_clinical_notes = [note("n3", "prac-gone", null)];
     db.tables.practitioners = [VIEWER_B];
@@ -113,18 +101,15 @@ describe("clinical notes: original author, never the viewer", () => {
     expect(html).toContain("Unknown author");
     expect(html).not.toMatch(/>You</);
   });
-
   it("a blank display name is not an author either", () => {
     const html = renderNotes([note("n4", AUTHOR_A.id, "   ")]);
     expect(html).toContain("Unknown author");
   });
 });
-
 describe("clinical notes: a just-saved note carries the saver's own name", () => {
   const ROOT = path.resolve(__dirname, "../../..");
   const ACTIONS = readFileSync(path.join(ROOT, "app/(app)/clients/[id]/clinical-notes-actions.ts"), "utf8");
   const SECTION = readFileSync(path.join(ROOT, "components/clinical-notes-section.tsx"), "utf8");
-
   it("the action returns the signed-in practitioner's display name with the verified row", () => {
     expect(ACTIONS).toMatch(/return \{ ok: true, note: row, author_name: authorNameOf\(practitioner\) \};/);
   });
@@ -133,7 +118,6 @@ describe("clinical notes: a just-saved note carries the saver's own name", () =>
     expect(SECTION).not.toMatch(/: "You"/);
   });
 });
-
 describe("sessions: original author and performer", () => {
   it("the client loader returns a full attribution roster, including deactivated members", async () => {
     db.tables.clients = [{ id: CLIENT, studio_id: STUDIO }];
@@ -145,15 +129,12 @@ describe("sessions: original author and performer", () => {
     expect(loaded?.practitioners.map((p) => p.id)).toEqual(["prac-a"]);
     expect(db.reads.filter((t) => t === "practitioners")).toHaveLength(1);
   });
-
   it("a deactivated performer is named from the attribution roster", () => {
     expect(sessionPerformerName(session("s1", DEACTIVATED_C.id, null), [AUTHOR_A, DEACTIVATED_C] as never)).toBe("Casey Former");
   });
-
   it("an unresolvable author is 'Unknown author', not omitted", () => {
     expect(sessionPerformerName(session("s2", "prac-gone", null), [AUTHOR_A] as never)).toBe("Unknown author");
   });
-
   it("the timeline names the original recorder when someone else performed it", () => {
     const html = renderToStaticMarkup(createElement(SessionTimeline, {
       clientId: CLIENT,
@@ -163,7 +144,6 @@ describe("sessions: original author and performer", () => {
     expect(html).toContain("Blair Viewer");
     expect(html).toContain("recorded by Avery Author");
   });
-
   it("the session page's performer line names a deactivated performer instead of 'not set'", () => {
     const html = renderToStaticMarkup(createElement(SessionPerformerLine, {
       sessionId: "s4",

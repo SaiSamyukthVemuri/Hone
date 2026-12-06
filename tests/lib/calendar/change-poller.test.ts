@@ -15,12 +15,10 @@ import {
   type PollerEvent,
   type PollerState,
 } from "@/lib/calendar/change-poller";
-
 const OK: PollerEnv = { visible: true, online: true, dialogOpen: false, editing: false };
 const A = "a".repeat(32);
 const B = "b".repeat(32);
 const C = "c".repeat(32);
-
 function rig(baseline = A, t0 = 0) {
   let state: PollerState = initialPollerState(baseline, t0);
   const effects: string[] = [];
@@ -35,7 +33,6 @@ function rig(baseline = A, t0 = 0) {
 const tick = (nowMs: number, env = OK): PollerEvent => ({ type: "tick", nowMs, env });
 const ok = (nowMs: number, fingerprint: string, env = OK): PollerEvent => ({ type: "probed", nowMs, env, result: { kind: "ok", fingerprint }, jitter: 0.5 });
 const transient = (nowMs: number): PollerEvent => ({ type: "probed", nowMs, env: OK, result: { kind: "transient" }, jitter: 0.5 });
-
 describe("when it probes", () => {
   it("not before the interval, then once", () => {
     const r = rig();
@@ -69,7 +66,6 @@ describe("when it probes", () => {
     expect(r.send({ type: "returned", nowMs: 2_500, env: OK })).toEqual(["probe"]);
   });
 });
-
 describe("when it refreshes", () => {
   it("only when the server fingerprint differs from the baseline", () => {
     const r = rig();
@@ -97,7 +93,6 @@ describe("when it refreshes", () => {
     expect(r.send(ok(1_600, B))).toEqual([]);
   });
 });
-
 describe("hold-offs keep a change pending, never drop it", () => {
   for (const [name, env] of [
     ["a dialog is open", { ...OK, dialogOpen: true }],
@@ -130,7 +125,6 @@ describe("hold-offs keep a change pending, never drop it", () => {
     expect(r.state.pending).toBeNull();
   });
 });
-
 describe("errors", () => {
   it("back off exponentially to a cap, and reset on success", () => {
     expect(probeBackoffMs(0)).toBe(PROBE_INTERVAL_MS);
@@ -168,7 +162,6 @@ describe("errors", () => {
     expect(nextWakeDelayMs(r.state, 1_000_000, OK)).toBeNull();
   });
 });
-
 describe("the refresh loop it is built against", () => {
   it("a mismatch that persists costs ONE refresh, not one per probe", () => {
     const r = rig();
@@ -270,7 +263,6 @@ describe("the refresh loop it is built against", () => {
     expect(LOOP_SUSPEND_MS).toBeGreaterThanOrEqual(60_000);
   });
 });
-
 describe("nextWakeDelayMs", () => {
   it("sleeps while hidden or in flight; otherwise wakes at the next probe", () => {
     const s = initialPollerState(A, 0);
@@ -279,7 +271,6 @@ describe("nextWakeDelayMs", () => {
     expect(nextWakeDelayMs({ ...s, inFlight: true }, 0, OK)).toBeNull();
   });
 });
-
 describe("what a probe's HTTP status means (a database blip must never silence a screen for good)", () => {
   it("403 is a definite refusal; 401 and a middleware redirect are only unauthenticated (ambiguous)", () => {
     expect(classifyProbeStatus(403)).toBe("refused");

@@ -7,14 +7,11 @@ import {
   E2E_WEB_SERVER_ENV,
 } from "@/e2e/helpers/local-env";
 import { adminQuery, seedStudio } from "@/tests/db/helpers/harness";
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const jar = vi.hoisted(() => new Map<string, string>());
-
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
@@ -22,23 +19,17 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string) => jar.set(name, value),
   }),
 }));
-
 const AREAS_PATH = "/rest/v1/session_block_areas";
-
 const BLOCKS = 260;
 const AREAS_PER_BLOCK = 2;
-
 let studioA = "";
 let studioB = "";
 let blockIds: string[] = [];
 let studioBBlockIds: string[] = [];
-
 let getAreas: typeof import("@/lib/supabase/queries").getSessionBlockAreasByBlockIds;
 let CHUNK = 0;
 let ROW_LIMIT = 0;
-
 const seenUrls: string[] = [];
-
 function injectAreasFailure(failIdsContaining: string | null): {
   restore: () => void;
   failed: () => number;
@@ -74,7 +65,6 @@ function injectAreasFailure(failIdsContaining: string | null): {
     failed: () => failed,
   };
 }
-
 async function seedBlocksWithAreas(
   studioId: string,
   clientId: string,
@@ -113,13 +103,11 @@ async function seedBlocksWithAreas(
   );
   return rows.rows.map((r: { id: string }) => r.id);
 }
-
 describe("session block areas — chunked, complete, all-or-nothing", () => {
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
     process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
-
     const a = await seedStudio(`areas-a-${randomUUID().slice(0, 6)}`);
     const b = await seedStudio(`areas-b-${randomUUID().slice(0, 6)}`);
     studioA = a.studioId;
@@ -140,7 +128,6 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
       AREAS_PER_BLOCK,
       0,
     );
-
     const email = `areas-${randomUUID().slice(0, 8)}@harness.local`;
     const password = `Pw-${randomUUID()}`;
     const created = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
@@ -180,13 +167,11 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
       refresh_token: session.refresh_token,
     });
     if (jar.size === 0) throw new Error("no auth cookie was written");
-
     const mod = await import("@/lib/supabase/queries");
     getAreas = mod.getSessionBlockAreasByBlockIds;
     CHUNK = mod.SESSION_BLOCK_AREA_ID_CHUNK;
     ROW_LIMIT = mod.SESSION_BLOCK_AREA_ROW_LIMIT;
   }, 240_000);
-
   it("reads a history far past the old 206-id wall, completely", async () => {
     expect(blockIds.length).toBe(BLOCKS);
     const out = await getAreas(blockIds, studioA);
@@ -197,14 +182,12 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
     const total = [...out.values()].reduce((n, v) => n + v.length, 0);
     expect(total).toBe(BLOCKS * AREAS_PER_BLOCK);
   }, 60_000);
-
   it("the OLD boundary is gone: 205 and 206 ids both succeed now", async () => {
     const at205 = await getAreas(blockIds.slice(0, 205), studioA);
     const at206 = await getAreas(blockIds.slice(0, 206), studioA);
     expect(at205.size).toBe(205);
     expect(at206.size).toBe(206);
   }, 60_000);
-
   it("the CHUNK boundary is clean: N, N+1 and an exact multiple all return every block", async () => {
     for (const n of [CHUNK, CHUNK + 1, CHUNK * 2, CHUNK * 2 + 1]) {
       const out = await getAreas(blockIds.slice(0, n), studioA);
@@ -213,7 +196,6 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
       expect(total, `${n} ids, total areas`).toBe(n * AREAS_PER_BLOCK);
     }
   }, 60_000);
-
   it("ordering within each block survives chunking", async () => {
     const out = await getAreas(blockIds, studioA);
     for (const id of blockIds) {
@@ -222,7 +204,6 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
       expect(order, `block ${id}`).toEqual([...order].sort((x, y) => x - y));
     }
   }, 60_000);
-
   it("one chunk failing makes the WHOLE read unavailable, never partially true", async () => {
     expect(BLOCKS).toBeGreaterThan(CHUNK);
     const gate = injectAreasFailure(blockIds[0]);
@@ -242,12 +223,10 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
     expect(message).toContain("Failed to load block areas");
     expect(leaked).toBeNull();
   }, 60_000);
-
   it("ANTI-VACUITY for the control: the same call with no injection returns everything", async () => {
     const out = await getAreas(blockIds, studioA);
     expect(out.size).toBe(BLOCKS);
   }, 60_000);
-
   it("two chunks failing does not leave an unhandled rejection behind", async () => {
     const seen: unknown[] = [];
     const onUnhandled = (r: unknown) => seen.push(r);
@@ -285,7 +264,6 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
     process.off("unhandledRejection", onUnhandled);
     expect(seen).toEqual([]);
   }, 60_000);
-
   it("a chunk at the row ceiling REFUSES rather than returning a truncated area set", async () => {
     const a = await adminQuery(
       `select client_id, practitioner_id from public.sessions where studio_id = $1 limit 1`,
@@ -301,10 +279,8 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
       900000,
     );
     expect(fatIds.length * perBlock).toBeGreaterThan(ROW_LIMIT);
-
     await expect(getAreas(fatIds, studioA)).rejects.toThrow(/row ceiling/);
   }, 180_000);
-
   it("the stack's own max_rows is not BELOW our ceiling, or detection would be blind", async () => {
     const res = await fetch(
       `${E2E_SUPABASE_URL}${AREAS_PATH}?select=id`,
@@ -319,7 +295,6 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
     expect(res.status).toBe(200);
     expect(rows.length).toBeGreaterThanOrEqual(ROW_LIMIT);
   }, 60_000);
-
   it("chunking does not widen tenancy: another studio's block ids return nothing", async () => {
     const proof = await adminQuery(
       `select count(*)::int n from public.session_block_areas
@@ -327,11 +302,9 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
       [studioB, studioBBlockIds],
     );
     expect(proof.rows[0].n).toBe(studioBBlockIds.length * AREAS_PER_BLOCK);
-
     const out = await getAreas(studioBBlockIds, studioA);
     expect(out.size).toBe(0);
   }, 60_000);
-
   it("every chunk carries the caller's studio filter", async () => {
     seenUrls.length = 0;
     const gate = injectAreasFailure(null);
@@ -347,12 +320,10 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
       expect(url).toContain(`limit=${ROW_LIMIT}`);
     }
   }, 60_000);
-
   it("and RLS still holds when the caller passes no studio id", async () => {
     const out = await getAreas(studioBBlockIds);
     expect(out.size).toBe(0);
   }, 60_000);
-
   it("SHAPE ONLY: the explicit ordering clauses are still in the query", async () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync("lib/supabase/queries.ts", "utf8");

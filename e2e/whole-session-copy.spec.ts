@@ -10,10 +10,8 @@ import {
   bumpSourceBlockEnergy,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const T = 20_000;
-
 async function noOverflow(page: Page) {
   const [sw, cw] = await page.evaluate(() => [
     document.documentElement.scrollWidth,
@@ -21,7 +19,6 @@ async function noOverflow(page: Page) {
   ]);
   expect(sw, `no horizontal overflow (${sw} vs ${cw})`).toBeLessThanOrEqual(cw);
 }
-
 test("preview creates zero blocks; commit copies areas+settings with BLANK minutes @390px", async ({
   page,
 }) => {
@@ -29,14 +26,12 @@ test("preview creates zero blocks; commit copies areas+settings with BLANK minut
   const { clientId, todaySessionId } = await seedE2eClientWithPreviousAreas(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${todaySessionId}`;
-
   await test.step("the copy panel offers a preview on the empty chart", async () => {
     await page.goto(url);
     await expect(page.getByTestId("copy-previous-preview")).toBeVisible({ timeout: T });
     expect(await getSessionBlockCount(todaySessionId)).toBe(0);
     await noOverflow(page);
   });
-
   await test.step("building the preview creates NO block (ephemeral, in-memory)", async () => {
     await page.getByTestId("copy-previous-preview").click();
     await expect(page.getByTestId("copy-previous-preview-panel")).toBeVisible({ timeout: T });
@@ -48,7 +43,6 @@ test("preview creates zero blocks; commit copies areas+settings with BLANK minut
     expect(await getSessionBlockCount(todaySessionId)).toBe(0);
     await noOverflow(page);
   });
-
   await test.step("cancel writes nothing; re-open still writes nothing", async () => {
     await page.getByTestId("copy-previous-cancel").click();
     await expect(page.getByTestId("copy-previous-preview")).toBeVisible({ timeout: T });
@@ -57,7 +51,6 @@ test("preview creates zero blocks; commit copies areas+settings with BLANK minut
     await expect(page.getByTestId("copy-previous-preview-panel")).toBeVisible({ timeout: T });
     expect(await getSessionBlockCount(todaySessionId)).toBe(0);
   });
-
   await test.step("the explicit commit creates the reviewed block + area, with BLANK minutes", async () => {
     await page.getByTestId("copy-previous-commit").click();
     await expect.poll(() => getSessionBlockCount(todaySessionId), { timeout: T }).toBe(1);
@@ -67,7 +60,6 @@ test("preview creates zero blocks; commit copies areas+settings with BLANK minut
     expect(await getFirstBlockMinutes(todaySessionId)).toBeNull();
   });
 });
-
 test("removing a draft card before commit copies only what remains @390px", async ({
   page,
 }) => {
@@ -75,7 +67,6 @@ test("removing a draft card before commit copies only what remains @390px", asyn
   const { clientId, todaySessionId } = await seedE2eClientWithPreviousAreas(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);
-
   await page.getByTestId("copy-previous-preview").click();
   await expect(page.getByTestId("copy-previous-preview-panel")).toBeVisible({ timeout: T });
   await page.getByTestId(/^copy-draft-remove-/).first().click();
@@ -83,7 +74,6 @@ test("removing a draft card before commit copies only what remains @390px", asyn
   await expect(page.getByTestId("copy-previous-commit")).toBeDisabled();
   expect(await getSessionBlockCount(todaySessionId)).toBe(0);
 });
-
 test("editing cards writes nothing until commit; only the EDITED values persist; minutes blank @390px", async ({
   page,
 }) => {
@@ -91,32 +81,26 @@ test("editing cards writes nothing until commit; only the EDITED values persist;
   const { clientId, todaySessionId } = await seedE2eClientWithPreviousAreas(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);
-
   await page.getByTestId("copy-previous-preview").click();
   const card = page.getByTestId(/^copy-draft-[0-9a-f-]+$/).first();
   await expect(card).toBeVisible({ timeout: T });
-
   await test.step("edit laterality → Right (source was left)", async () => {
     await card.getByRole("button", { name: "Right", exact: true }).click();
     expect(await getSessionBlockCount(todaySessionId)).toBe(0);
   });
-
   await test.step("edit mode → Galvanic (source was blend; clears energy/thermolysis)", async () => {
     await card.getByRole("button", { name: "Galvanic", exact: true }).click();
     expect(await getSessionBlockCount(todaySessionId)).toBe(0);
   });
-
   await test.step("edit a galvanic reading", async () => {
     const ma = card.getByLabel("Galvanic mA");
     await ma.fill("0.3");
     expect(await getSessionBlockCount(todaySessionId)).toBe(0);
   });
-
   await test.step("clear the probe (source had one)", async () => {
     await card.getByRole("button", { name: "Clear", exact: true }).click();
     expect(await getSessionBlockCount(todaySessionId)).toBe(0);
   });
-
   await test.step("commit → only the edited values persist; originals do not; minutes blank", async () => {
     await page.getByTestId("copy-previous-commit").click();
     await expect.poll(() => getSessionBlockCount(todaySessionId), { timeout: T }).toBe(1);
@@ -134,7 +118,6 @@ test("editing cards writes nothing until commit; only the EDITED values persist;
     expect(entry?.thermolysis_intensity_percent).toBeNull();
   });
 });
-
 test("a STALE preview fails closed with a safe message and zero writes @390px", async ({
   page,
 }) => {
@@ -143,12 +126,9 @@ test("a STALE preview fails closed with a safe message and zero writes @390px", 
     await seedE2eClientWithPreviousAreas(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);
-
   await page.getByTestId("copy-previous-preview").click();
   await expect(page.getByTestId("copy-previous-preview-panel")).toBeVisible({ timeout: T });
-
   await bumpSourceBlockEnergy(previousSessionId);
-
   await page.getByTestId("copy-previous-commit").click();
   const alert = page.getByTestId("copy-previous-preview-panel").getByRole("alert");
   await expect(alert).toBeVisible({ timeout: T });

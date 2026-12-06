@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { join } from "node:path";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -14,14 +13,12 @@ function grep(pattern: string, paths: string): string {
     .toString()
     .trim();
 }
-
 const ACTIONS =
   read("app/(app)/clients/[id]/images/actions.ts") + "\n" + read("app/(app)/clients/[id]/images/sign-treatment-image.ts");
 const LIB = read("lib/images/treatment-images.ts");
 const MANAGER = read("app/(app)/clients/[id]/images/TreatmentImagesManager.tsx");
 const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
 const MIGRATION = read("supabase/migrations/0092_treatment_images.sql");
-
 describe("private bucket + signed-URL-only (no public URLs)", () => {
   it("the bucket is private and the migration never creates a public URL", () => {
     expect(MIGRATION).toMatch(/'treatment-images',\s*'treatment-images',\s*false/);
@@ -32,7 +29,6 @@ describe("private bucket + signed-URL-only (no public URLs)", () => {
     expect(grep("getPublicUrl", "app lib components")).toBe("");
   });
 });
-
 describe("server-side, studio-ownership-gated access", () => {
   it("uses service-role for storage and the RLS client for metadata", () => {
     expect(ACTIONS).toMatch(/createAdminClient/);
@@ -48,7 +44,6 @@ describe("server-side, studio-ownership-gated access", () => {
     expect(MANAGER).not.toMatch(/admin-server|createAdminClient|SUPABASE_SERVICE_ROLE_KEY/);
   });
 });
-
 describe("no public/client-facing exposure", () => {
   it("no public/token route imports the image feature", () => {
     const offenders = grep(
@@ -69,7 +64,6 @@ describe("no public/client-facing exposure", () => {
     expect(page).toMatch(/\/clients\/\$\{client\.id\}\/images/);
   });
 });
-
 describe("no OCR/AI, no Jane assets, no payment change", () => {
   for (const [label, src] of [
     ["actions", ACTIONS],

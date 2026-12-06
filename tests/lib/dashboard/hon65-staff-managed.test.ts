@@ -3,11 +3,9 @@ import { readFileSync } from "node:fs";
 import { isStaffManagedClinic, loadStaffManagedClinic } from "@/lib/dashboard/staff-managed";
 import { buildDashboardTodo, type BuildDashboardTodoInput } from "@/lib/dashboard/todo-model";
 import type { PracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
-
 vi.mock("@/components/pending-link", () => ({
   PendingLink: ({ children }: { children: unknown }) => children,
 }));
-
 describe("isStaffManagedClinic (both existing HON-47 settings, default posture on any doubt)", () => {
   it.each([
     [{ client_cancellation_enabled: false, client_reschedule_enabled: false }, true],
@@ -23,7 +21,6 @@ describe("isStaffManagedClinic (both existing HON-47 settings, default posture o
     expect(isStaffManagedClinic(settings)).toBe(expected);
   });
 });
-
 function fakeClient(rows: Record<string, unknown>, opts: { error?: boolean; throws?: boolean } = {}) {
   const asked: string[] = [];
   const client = {
@@ -50,7 +47,6 @@ function fakeClient(rows: Record<string, unknown>, opts: { error?: boolean; thro
   };
   return { client: client as never, asked };
 }
-
 describe("loadStaffManagedClinic", () => {
   const rows = {
     "studio-a": { client_cancellation_enabled: false, client_reschedule_enabled: false },
@@ -73,7 +69,6 @@ describe("loadStaffManagedClinic", () => {
     expect(await loadStaffManagedClinic(fakeClient(rows, { throws: true }).client, "studio-a")).toBe(false);
   });
 });
-
 const NO_METRICS = { reviewedSessions: 0, incompleteRecords: 0, missingProbeLots: 0, aftercareNotMarked: 0, recordsMissingDetails: 0 };
 function todo(studio: Partial<BuildDashboardTodoInput["studio"]>) {
   return buildDashboardTodo({
@@ -85,7 +80,6 @@ function todo(studio: Partial<BuildDashboardTodoInput["studio"]>) {
     todayLocal: "2026-10-20",
   } as BuildDashboardTodoInput);
 }
-
 describe("To-do wording in both states", () => {
   it("default: unchanged client-booking wording", () => {
     const s = todo({ activeServicesCount: 0 }).items.find((i) => i.kind === "no_services")!;
@@ -104,7 +98,6 @@ describe("To-do wording in both states", () => {
     expect(todo({ isOwner: false, activeServicesCount: 0, staffManaged: true }).items.some((i) => i.kind === "no_services")).toBe(false);
   });
 });
-
 const metrics: PracticeDashboardMetrics = {
   period: "week", periodLabel: "this week",
   appointments: { total: 4, completed: 1, upcoming: 2, cancelled: 1, noShows: 0, lateCancellations: 0 },
@@ -117,7 +110,6 @@ async function render(staffManaged?: boolean) {
   const { PracticeSnapshot } = await import("@/app/(app)/dashboard/practice-snapshot");
   return renderToStaticMarkup(PracticeSnapshot({ metrics, selectedDay: "2026-10-20", todayLocal: "2026-10-20", staffManaged }) as never);
 }
-
 describe("Practice snapshot in both states", () => {
   it("default shows Late cancellations", async () => {
     expect(await render()).toContain("Late cancellations");
@@ -129,7 +121,6 @@ describe("Practice snapshot in both states", () => {
     for (const label of ["Appointments this week", "Completed", "Upcoming", "Cancelled", "No-shows"]) expect(html).toContain(label);
   });
 });
-
 describe("wiring and boundaries (source guards)", () => {
   const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
@@ -145,7 +136,6 @@ describe("wiring and boundaries (source guards)", () => {
     expect(mod).not.toMatch(/portal_enabled|portal_off|online_booking|self_booking|price_cents|stripe/i);
   });
 });
-
 describe("WS-DB: an unreadable posture is stated, not silently defaulted", () => {
   it("the checked loader returns 'unknown' on a read error or a throw, and a boolean otherwise", async () => {
     const { loadStaffManagedClinicChecked, STAFF_MANAGED_UNKNOWN } = await import("@/lib/dashboard/staff-managed");

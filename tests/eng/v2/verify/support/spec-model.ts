@@ -9,10 +9,8 @@ import {
   type RunSpec,
   type World,
 } from "./world";
-
 export type Outcome = "SUCCEEDED" | "FAILED" | "PENDING" | "NO_RUN" | "INCOMPLETE";
 export type Result = { ok: true; outcome: Outcome; runs: number[] } | { ok: false; reason: string };
-
 export interface Mutations {
   anyRunAtHead?: boolean;
   ignoreActivity?: boolean;
@@ -31,11 +29,8 @@ export interface Mutations {
   geqNotStrict?: boolean;
   manualBaseChangesOnly?: boolean;
 }
-
 export const BASE_CHANGE_TYPES = ["BaseRefChangedEvent", "AutomaticBaseChangeSucceededEvent", "AutomaticBaseChangeFailedEvent"] as const;
-
 const DAY = 86_400_000;
-
 export function modelRequiredJobs(c: Record<string, boolean>): string[] {
   const out: string[] = [JOB.changes, JOB.aggregator];
   if (!c.docs_only) out.push(JOB.validate);
@@ -45,7 +40,6 @@ export function modelRequiredJobs(c: Record<string, boolean>): string[] {
   if (c.google_calendar || c.full_matrix_required) out.push(JOB.google);
   return out.sort();
 }
-
 export function specModel(w: World, m: Mutations = {}): Result {
   const fail = (reason: string): Result => ({ ok: false, reason });
   const instant = (s: string) => !Number.isNaN(Date.parse(s));
@@ -67,7 +61,6 @@ export function specModel(w: World, m: Mutations = {}): Result {
       ? w.prContext.timelineTotalCount
       : w.prContext.baseRefEvents + counted;
   const associated: number[] | "too_many" = w.prContext.associatedHasNext ? "too_many" : w.prContext.associated;
-
   if (w.pr.headRepoId !== TARGET_REPO_ID) return fail("fork_head");
   if (filesCapped || files.length !== w.prContext.changedFiles) return fail("diff_too_large");
   if (!m.noCiDefinition && files.some((f) => (CI_DEFINITION_FILES as readonly string[]).includes(f)))

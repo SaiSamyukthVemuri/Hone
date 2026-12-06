@@ -1,10 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
-
 const WIDTHS = [1024, 1060, 1100, 1280];
 const LONG_NAME = "Bartholomew-Featherstonehaugh Owner";
-
 async function assertFits(page: Page, who: string) {
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 800 });
@@ -21,7 +19,6 @@ async function assertFits(page: Page, who: string) {
     expect(m.searchW, `${who} @${width}: the search never exceeds today's 192 px`).toBeLessThanOrEqual(192);
   }
 }
-
 test("desktop header cluster fits 1024-1280: owner with Waitlist and a long name, short name, practitioner", async ({ page, browser }) => {
   test.setTimeout(300_000);
   const seed = await seedE2eStudio();
@@ -32,10 +29,8 @@ test("desktop header cluster fits 1024-1280: owner with Waitlist and a long name
   await page.goto("/dashboard");
   await expect(page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Waitlist" })).toBeVisible();
   await assertFits(page, "owner, Waitlist, long name");
-
   await sql("update public.practitioners set display_name='Ann Owner' where studio_id=$1 and role='owner'", [seed.studioId]);
   await assertFits(page, "owner, Waitlist, short name");
-
   const member = await seedE2eMember(seed);
   await sql("update public.practitioners set display_name=$1 where studio_id=$2 and email=$3", [LONG_NAME, seed.studioId, member.email]);
   const context = await browser.newContext();

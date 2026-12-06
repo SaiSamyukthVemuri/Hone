@@ -2,17 +2,13 @@ import { test, expect, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio, seedE2eClient, getE2eServiceId, getOwnerPractitionerId, seedE2eProbeInventoryItem, seedE2eOverdueDisinfectant, sql, type E2eSeed } from "./helpers/seed";
-
 const SHEETS = {
   letter: { px: { width: 720, height: 960 }, format: "Letter" as const, pt: [612, 792] },
   a4: { px: { width: 698, height: 1027 }, format: "A4" as const, pt: [595, 842] },
 };
-
 const STATEMENT_MONTH = "2026-03";
-
 let seed: E2eSeed;
 let routes: Record<string, string>;
-
 test.beforeAll(async () => {
   seed = await seedE2eStudio();
   await sql(`insert into public.studio_payment_jurisdictions (studio_id, payment_country, payment_currency, source, verification_reference) values ($1,'CA','cad','operator','synthetic')`, [seed.studioId]);
@@ -41,7 +37,6 @@ test.beforeAll(async () => {
     "clinical notes": `/clients/${clientId}/clinical-notes/print`,
   };
 });
-
 async function audit(page: Page) {
   return page.evaluate(() => {
     const cv = document.createElement("canvas");
@@ -82,7 +77,6 @@ async function audit(page: Page) {
     return { scrollWidth: document.documentElement.scrollWidth, vw, sticksOut, chrome, tooLight, text: document.body.innerText };
   });
 }
-
 for (const [sheetName, sheet] of Object.entries(SHEETS)) {
   test(`print preview on ${sheetName.toUpperCase()}: nothing clipped, only the document prints, text readable, a real PDF at the sheet size`, async ({ browser }) => {
     test.setTimeout(240_000);

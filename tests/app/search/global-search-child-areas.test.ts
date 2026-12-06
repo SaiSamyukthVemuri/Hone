@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseOrFilter } from "./helpers/postgrest-or";
-
 type Row = Record<string, unknown>;
-
 type QueryRecord = {
   table: string;
   select: string;
@@ -15,16 +13,13 @@ type QueryRecord = {
   order: Array<[string, boolean]>;
   limit: number | null;
 };
-
 const tables: Record<string, Row[]> = {};
 const queries: QueryRecord[] = [];
 const fault: { when: ((q: QueryRecord) => boolean) | null; failed: number } = {
   when: null,
   failed: 0,
 };
-
 const RE_METACHARS = /[.*+?^${}()|[\]\\]/g;
-
 function likeToRegExp(pattern: string): RegExp {
   let out = "";
   for (let i = 0; i < pattern.length; i++) {
@@ -39,11 +34,9 @@ function likeToRegExp(pattern: string): RegExp {
   }
   return new RegExp(`^${out}$`, "i");
 }
-
 function matchesIlike(value: unknown, pattern: string): boolean {
   return typeof value === "string" && likeToRegExp(pattern).test(value);
 }
-
 function resolvePath(row: Row, path: string): { found: boolean; value: unknown } {
   const segments = path.split(".");
   let current: unknown = row;
@@ -57,7 +50,6 @@ function resolvePath(row: Row, path: string): { found: boolean; value: unknown }
   }
   return { found: true, value: current };
 }
-
 function builder(table: string, select: string) {
   const record: QueryRecord = {
     table,
@@ -74,7 +66,6 @@ function builder(table: string, select: string) {
   queries.push(record);
   const predicates: Array<(r: Row) => boolean> = [];
   let rangeWindow: [number, number] | null = null;
-
   const chain = {
     eq(col: string, val: unknown) {
       record.eq.push([col, val]);
@@ -161,16 +152,13 @@ function builder(table: string, select: string) {
   };
   return chain;
 }
-
 const fakeSupabase = {
   from(table: string) {
     return { select: (cols: string) => builder(table, cols) };
   },
 };
-
 const STUDIO_A = "studio-a";
 const STUDIO_B = "studio-b";
-
 const {
   createClientSpy,
   getCurrentPractitionerWithStudio,
@@ -180,7 +168,6 @@ const {
   getCurrentPractitionerWithStudio: vi.fn(),
   getSessionBlockAreasByBlockIds: vi.fn(),
 }));
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: createClientSpy }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: vi.fn(() => {
@@ -191,9 +178,7 @@ vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio,
   getSessionBlockAreasByBlockIds,
 }));
-
 import { globalSearchAction } from "@/app/(app)/global-search-actions";
-
 const MULTI_AREA_BLOCK = {
   id: "block-multi",
   session_id: "session-1",
@@ -215,20 +200,17 @@ const MULTI_AREA_BLOCK = {
     client: { name: "Ada Lovelace" },
   },
 };
-
 const AREAS_BY_BLOCK: Record<string, Array<{ area: string; laterality: string }>> = {
   "block-multi": [
     { area: "Cheek", laterality: "left" },
     { area: "Sideburn", laterality: "right" },
   ],
 };
-
 function seedDefault() {
   for (const key of Object.keys(tables)) delete tables[key];
   queries.length = 0;
   fault.when = null;
   fault.failed = 0;
-
   tables.session_blocks = [{ ...MULTI_AREA_BLOCK }];
   tables.session_block_areas = [
     {
@@ -257,7 +239,6 @@ function seedDefault() {
   tables.services = [];
   tables.appointments = [];
 }
-
 beforeEach(() => {
   vi.clearAllMocks();
   seedDefault();
@@ -273,21 +254,17 @@ beforeEach(() => {
     },
   );
 });
-
 async function search(q: string) {
   const res = await globalSearchAction(q);
   expect(res.ok).toBe(true);
   return res.ok ? res.results : [];
 }
-
 function memories(results: Awaited<ReturnType<typeof search>>) {
   return results.filter((r) => r.type === "memory");
 }
-
 function queriesFor(table: string) {
   return queries.filter((q) => q.table === table);
 }
-
 describe("a secondary structured area makes the treatment findable", () => {
   it("finds the block when ONLY a child area matches", async () => {
     const results = await search("Sideburn");
@@ -296,33 +273,27 @@ describe("a secondary structured area makes the treatment findable", () => {
     expect(mem[0].id).toBe("memory:block:block-multi");
     expect(mem[0].title).toBe("Ada Lovelace");
   });
-
   it("shows the COMPLETE structured area label, not just the matched area", async () => {
     const mem = memories(await search("Sideburn"));
     expect(mem[0].subtitle).toBe("Session · Left Cheek · Right Sideburn");
   });
-
   it("links to the correct client session", async () => {
     const mem = memories(await search("Sideburn"));
     expect(mem[0].href).toBe("/clients/client-1/sessions/session-1");
     expect(mem[0].href.startsWith("/")).toBe(true);
   });
-
   it("is case-insensitive, following the existing ILIKE behaviour", async () => {
     for (const q of ["sideburn", "SIDEBURN", "Sideburn", "sIdEbUrN"]) {
       expect(memories(await search(q))).toHaveLength(1);
     }
   });
-
   it("matches a partial area word the same way the direct path does", async () => {
     expect(memories(await search("burn"))).toHaveLength(1);
   });
-
   it("still returns nothing for an area this studio never treated", async () => {
     expect(memories(await search("Nostril"))).toHaveLength(0);
   });
 });
-
 describe("a block matched by BOTH paths is one result", () => {
   it("dedupes the parent/child duplicate", async () => {
     const mem = memories(await search("Cheek"));
@@ -330,7 +301,6 @@ describe("a block matched by BOTH paths is one result", () => {
     expect(mem[0].id).toBe("memory:block:block-multi");
     expect(mem[0].subtitle).toBe("Session · Left Cheek · Right Sideburn");
   });
-
   it("resolves areas for the merged id set exactly once", async () => {
     await search("Cheek");
     expect(getSessionBlockAreasByBlockIds).toHaveBeenCalledTimes(1);
@@ -338,7 +308,6 @@ describe("a block matched by BOTH paths is one result", () => {
     expect(getSessionBlockAreasByBlockIds.mock.calls[0][1]).toBe(STUDIO_A);
   });
 });
-
 describe("tenant isolation and parent integrity", () => {
   it("scopes the child-area query to the current studio", async () => {
     await search("Sideburn");
@@ -348,7 +317,6 @@ describe("tenant isolation and parent integrity", () => {
     expect(areaQuery.ilike).toContainEqual(["area", "%Sideburn%"]);
     expect(areaQuery.limit).toBeGreaterThan(0);
   });
-
   it("scopes the parent-block fetch to the studio and excludes soft-deleted", async () => {
     await search("Sideburn");
     const parent = queriesFor("session_blocks").find((q) => q.in.length > 0);
@@ -357,7 +325,6 @@ describe("tenant isolation and parent integrity", () => {
     expect(parent!.is).toContainEqual(["deleted_at", null]);
     expect(parent!.limit).toBeGreaterThan(0);
   });
-
   it("a foreign-studio area never surfaces its block", async () => {
     tables.session_blocks!.push({
       ...MULTI_AREA_BLOCK,
@@ -386,7 +353,6 @@ describe("tenant isolation and parent integrity", () => {
     expect(mem[0].id).toBe("memory:block:block-multi");
     expect(JSON.stringify(mem)).not.toContain("Other Studio Client");
   });
-
   it("a soft-deleted parent is excluded even when its child area matches", async () => {
     tables.session_blocks!.push({
       ...MULTI_AREA_BLOCK,
@@ -406,7 +372,6 @@ describe("tenant isolation and parent integrity", () => {
     const mem = memories(await search("Sideburn"));
     expect(mem.map((m) => m.id)).toEqual(["memory:block:block-multi"]);
   });
-
   it("an orphaned child pointing at no live parent produces nothing", async () => {
     tables.session_block_areas!.push({
       id: "area-orphan",
@@ -420,7 +385,6 @@ describe("tenant isolation and parent integrity", () => {
     expect(memories(await search("Nostril"))).toHaveLength(0);
   });
 });
-
 function activeSession(over: Record<string, unknown> = {}) {
   return {
     client_id: "client-1",
@@ -431,7 +395,6 @@ function activeSession(over: Record<string, unknown> = {}) {
     ...over,
   };
 }
-
 function blockWithSession(
   id: string,
   session: Record<string, unknown>,
@@ -447,7 +410,6 @@ function blockWithSession(
     ...over,
   };
 }
-
 function childAreaFor(blockId: string, area = "Sideburn") {
   return {
     id: `area-of-${blockId}`,
@@ -459,14 +421,12 @@ function childAreaFor(blockId: string, area = "Sideburn") {
     created_at: "2026-09-01T00:00:00Z",
   };
 }
-
 describe("only ACTIVE parent sessions are searchable", () => {
   it("an active direct match is included (positive control)", async () => {
     tables.session_blocks!.push(blockWithSession("blk-active-direct", activeSession()));
     const mem = memories(await search("Sideburn"));
     expect(mem.map((m) => m.id)).toContain("memory:block:blk-active-direct");
   });
-
   it("an active SECONDARY-area match is included (positive control)", async () => {
     tables.session_blocks!.push(
       blockWithSession("blk-active-child", activeSession(), { primary_area: "Jaw" }),
@@ -475,7 +435,6 @@ describe("only ACTIVE parent sessions are searchable", () => {
     const mem = memories(await search("Sideburn"));
     expect(mem.map((m) => m.id)).toContain("memory:block:blk-active-child");
   });
-
   it("a SOFT-DELETED session's direct match is excluded", async () => {
     tables.session_blocks!.push(
       blockWithSession("blk-del-direct", activeSession({ deleted_at: "2026-09-02T00:00:00Z" })),
@@ -483,7 +442,6 @@ describe("only ACTIVE parent sessions are searchable", () => {
     const mem = memories(await search("Sideburn"));
     expect(mem.map((m) => m.id)).not.toContain("memory:block:blk-del-direct");
   });
-
   it("a SOFT-DELETED session's child-area match is excluded", async () => {
     tables.session_blocks!.push(
       blockWithSession(
@@ -496,7 +454,6 @@ describe("only ACTIVE parent sessions are searchable", () => {
     const mem = memories(await search("Sideburn"));
     expect(mem.map((m) => m.id)).not.toContain("memory:block:blk-del-child");
   });
-
   it("a VOID session's direct match is excluded", async () => {
     tables.session_blocks!.push(
       blockWithSession("blk-void-direct", activeSession({ record_status: "void" })),
@@ -504,7 +461,6 @@ describe("only ACTIVE parent sessions are searchable", () => {
     const mem = memories(await search("Sideburn"));
     expect(mem.map((m) => m.id)).not.toContain("memory:block:blk-void-direct");
   });
-
   it("a VOID session's child-area match is excluded", async () => {
     tables.session_blocks!.push(
       blockWithSession("blk-void-child", activeSession({ record_status: "void" }), {
@@ -515,7 +471,6 @@ describe("only ACTIVE parent sessions are searchable", () => {
     const mem = memories(await search("Sideburn"));
     expect(mem.map((m) => m.id)).not.toContain("memory:block:blk-void-child");
   });
-
   it("a 'finalized' session is still LIVE — only 'void' is withdrawn", async () => {
     tables.session_blocks!.push(
       blockWithSession("blk-finalized", activeSession({ record_status: "finalized" })),
@@ -523,7 +478,6 @@ describe("only ACTIVE parent sessions are searchable", () => {
     const mem = memories(await search("Sideburn"));
     expect(mem.map((m) => m.id)).toContain("memory:block:blk-finalized");
   });
-
   it("a MALFORMED or missing parent never produces a result or a broken href", async () => {
     tables.session_blocks!.push(
       blockWithSession("blk-null-parent", null as never),
@@ -538,7 +492,6 @@ describe("only ACTIVE parent sessions are searchable", () => {
       expect(r.href).not.toContain("null");
     }
   });
-
   it("the parent filters are applied by the QUERY, on BOTH block paths", async () => {
     await search("Sideburn");
     const blockQueries = queriesFor("session_blocks");
@@ -550,7 +503,6 @@ describe("only ACTIVE parent sessions are searchable", () => {
       expect(q.neq).toContainEqual(["session.record_status", "void"]);
     }
   });
-
   it("the next-session-note path also excludes void sessions", async () => {
     await search("Sideburn");
     const [noteQuery] = queriesFor("sessions");
@@ -559,7 +511,6 @@ describe("only ACTIVE parent sessions are searchable", () => {
     expect(noteQuery.neq).toContainEqual(["record_status", "void"]);
   });
 });
-
 describe("inactive records never consume a treatment-memory slot", () => {
   it("four NEWER inactive matches do not displace older ACTIVE ones", async () => {
     for (let i = 0; i < 4; i++) {
@@ -588,7 +539,6 @@ describe("inactive records never consume a treatment-memory slot", () => {
     expect(ids).toContain("memory:block:blk-live-0");
     expect(mem.length).toBeLessThanOrEqual(4);
   });
-
   it("ordering among the surviving ACTIVE rows is still newest-first", async () => {
     for (let i = 0; i < 3; i++) {
       tables.session_blocks!.push(
@@ -610,7 +560,6 @@ describe("inactive records never consume a treatment-memory slot", () => {
       "memory:block:blk-ord-0",
     ]);
   });
-
   it("a direct + child duplicate on an ACTIVE session still consumes ONE slot", async () => {
     tables.session_blocks!.push(blockWithSession("blk-both", activeSession()));
     tables.session_block_areas!.push(childAreaFor("blk-both"));
@@ -618,7 +567,6 @@ describe("inactive records never consume a treatment-memory slot", () => {
     expect(mem.filter((m) => m.id === "memory:block:blk-both")).toHaveLength(1);
   });
 });
-
 describe("caps stay enforced", () => {
   it("never returns more than the memory cap, however many areas match", async () => {
     for (let i = 0; i < 12; i++) {
@@ -643,12 +591,10 @@ describe("caps stay enforced", () => {
     expect(new Set(mem.map((m) => m.id)).size).toBe(mem.length);
     expect(mem[0].id).toBe("memory:block:block-multi");
   });
-
   it("respects the global total cap", async () => {
     const results = await search("Sideburn");
     expect(results.length).toBeLessThanOrEqual(12);
   });
-
   it("clients and appointments are still reachable alongside memory results", async () => {
     tables.clients = [
       {
@@ -665,7 +611,6 @@ describe("caps stay enforced", () => {
     expect(memories(results)).toHaveLength(1);
   });
 });
-
 describe("query shape", () => {
   it("issues exactly ONE child-area query and ONE parent fetch — no N+1", async () => {
     for (let i = 0; i < 6; i++) {
@@ -688,20 +633,17 @@ describe("query shape", () => {
     expect(queriesFor("session_block_areas")).toHaveLength(1);
     expect(queriesFor("session_blocks")).toHaveLength(2);
   });
-
   it("skips the parent fetch entirely when no child area matched", async () => {
     await search("Nostril");
     expect(queriesFor("session_block_areas")).toHaveLength(1);
     expect(queriesFor("session_blocks")).toHaveLength(1);
   });
-
   it("selects the same columns on both memory paths", async () => {
     await search("Cheek");
     const blockQueries = queriesFor("session_blocks");
     expect(blockQueries).toHaveLength(2);
     expect(blockQueries[0].select).toBe(blockQueries[1].select);
   });
-
   it("uses the user-scoped client only — no admin client anywhere", async () => {
     await search("Sideburn");
     expect(createClientSpy).toHaveBeenCalled();
@@ -709,7 +651,6 @@ describe("query shape", () => {
     expect(createAdminClient).not.toHaveBeenCalled();
   });
 });
-
 describe("sanitized result shape", () => {
   it("emits only the safe result fields and no clinical body text", async () => {
     tables.session_blocks = [
@@ -735,11 +676,9 @@ describe("sanitized result shape", () => {
     expect(serialized).not.toContain("studio_id");
   });
 });
-
 describe("a failed non-client read fails the search, never shows as nothing", () => {
   const has = (q: QueryRecord, kind: "eq" | "in", col: string) =>
     q[kind].some(([c]) => c === col);
-
   function seedEveryCategory() {
     tables.clients = [
       { id: "client-1", studio_id: STUDIO_A, name: "Ada Lovelace", email: null, phone: null, archived_at: null },
@@ -776,7 +715,6 @@ describe("a failed non-client read fails the search, never shows as nothing", ()
       },
     ];
   }
-
   const cases: Array<[string, string, (q: QueryRecord) => boolean]> = [
     ["session blocks (direct)", "Sideburn", (q) => q.table === "session_blocks" && !has(q, "in", "id")],
     ["session block areas", "Sideburn", (q) => q.table === "session_block_areas"],
@@ -789,14 +727,12 @@ describe("a failed non-client read fails the search, never shows as nothing", ()
     ["appointments by client", "Ada", (q) => q.table === "appointments" && has(q, "in", "client_id")],
     ["appointments by status", "confirmed", (q) => q.table === "appointments" && has(q, "eq", "status")],
   ];
-
   it.each(cases)("a failed %s read fails the search (%j)", async (_label, query, when) => {
     seedEveryCategory();
     fault.when = when;
     expect(await globalSearchAction(query)).toEqual({ ok: false });
     expect(fault.failed).toBe(1);
   });
-
   it.each(cases)("control: the %s read returns results when it does not fail (%j)", async (_label, query, when) => {
     seedEveryCategory();
     const res = await globalSearchAction(query);

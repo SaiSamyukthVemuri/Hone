@@ -7,7 +7,6 @@ import {
   toggleChip,
   OBSERVATION_CHIP_ALIASES,
 } from "@/lib/observation-chips";
-
 describe("preferred observation labels", () => {
   it("the picker offers the paired labels and no bare jargon duplicate", () => {
     expect(COMMON_COMMENTS).toContain("Redness (erythema)");
@@ -20,7 +19,6 @@ describe("preferred observation labels", () => {
     expect(swelling).toHaveLength(1);
   });
 });
-
 describe("legacy hydration (no backfill, no data rewrite)", () => {
   it("stored legacy 'Erythema' resolves to the current label", () => {
     expect(normalizeChips(["Erythema"])).toEqual(["Redness (erythema)"]);
@@ -38,7 +36,6 @@ describe("legacy hydration (no backfill, no data rewrite)", () => {
     expect(freeText).toBe("tolerated well overall");
   });
 });
-
 describe("clinical distinctness preserved (no over-merging)", () => {
   it("does NOT merge the laser 'Follicular erythema'/'Follicular edema' concepts", () => {
     expect(normalizeChips(["Follicular erythema"])).toEqual([]);
@@ -54,7 +51,6 @@ describe("clinical distinctness preserved (no over-merging)", () => {
     }
   });
 });
-
 describe("strict persisted-row verification still holds", () => {
   it("a new save of the paired label verifies exactly", () => {
     const sel = toggleChip([], "Redness (erythema)");

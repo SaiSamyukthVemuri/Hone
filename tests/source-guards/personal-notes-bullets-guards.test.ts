@@ -5,7 +5,6 @@ const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const EDITOR = "components/client-personal-notes-editor.tsx";
 const BULLETS = "lib/notes/bullets.ts";
-
 describe("personal-notes bullets — editor wiring", () => {
   const e = read(EDITOR);
   it("adds an Add bullet control + explanatory copy on the personal notes textarea", () => {
@@ -33,7 +32,6 @@ describe("personal-notes bullets — editor wiring", () => {
     expect(e).toMatch(/<form\s+action=\{formAction\}/);
   });
 });
-
 describe("personal-notes bullets — pure logic is plain text", () => {
   it("only emits a plain '• ' marker; no HTML anywhere", () => {
     const b = read(BULLETS);

@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dayUrl, everyoneQuery, monthUrl, weekUrl } from "../../e2e/hon48-support/calendar-urls";
 import { parseSelection } from "../../lib/calendar/practitioner-selection";
 import { firstOfMonthString } from "../../lib/booking/month-grid";
-
 const IDS = ["a1", "b2", "c3", "d4", "e5"];
-
 describe("the calendar URLs of the five-user spec", () => {
   it("an explicit list of every practitioner is read by the page as EVERYONE, not as a narrowing", () => {
     const raw = new URLSearchParams(everyoneQuery(IDS)).get("people");

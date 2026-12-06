@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { refundDisplayState, type RefundDisplayInput } from "@/lib/billing/refund-display-state";
 import { outstandingForAppointment, type OutstandingInput } from "@/lib/billing/outstanding-balance";
-
 const CHARGE = 5000;
 const QUOTE = 10000;
-
 const ours = [null, "pending_stripe", "succeeded", "failed", "unrecognised"] as const;
 const provider = [null, "pending", "requires_action", "succeeded", "failed", "canceled", "unrecognised"] as const;
 const amounts = [null, 0, 2000, CHARGE, -1] as const;
 const refundIds = [null, "re_1"] as const;
-
 function bothViews(o: {
   refundStatus: string | null;
   providerRefundStatus: string | null;
@@ -44,7 +41,6 @@ function bothViews(o: {
   const balance = outstandingForAppointment(input);
   return { display, balance };
 }
-
 describe("the refund panel and the owner's balance agree on every refund-column combination", () => {
   const cases: Array<[string, Parameters<typeof bothViews>[0]]> = [];
   for (const refundStatus of ours)
@@ -55,12 +51,10 @@ describe("the refund panel and the owner's balance agree on every refund-column 
             `ours=${refundStatus} provider=${providerRefundStatus} amount=${refundAmountCents} refundId=${stripeRefundId}`,
             { refundStatus, providerRefundStatus, refundAmountCents, stripeRefundId },
           ]);
-
   it("the sweep covers every combination (a changed list must be deliberate)", () => {
     expect(cases).toHaveLength(ours.length * provider.length * amounts.length * refundIds.length);
     expect(cases.length).toBe(350);
   });
-
   it("no combination lets the panel and the balance disagree about what the card kept", () => {
     const disagreements: string[] = [];
     for (const [label, o] of cases) {
@@ -84,13 +78,11 @@ describe("the refund panel and the owner's balance agree on every refund-column 
     }
     expect(disagreements, disagreements.slice(0, 12).join("\n")).toEqual([]);
   });
-
   it("PINNED TODAY (input the database CHECK forbids): a refund recorded above the charge reads 'cannot state' on the panel but 'kept 0' on the balance", () => {
     const { display, balance } = bothViews({ refundStatus: "succeeded", providerRefundStatus: null, refundAmountCents: CHARGE + 1, stripeRefundId: null });
     expect(display.remainingRefundableCents).toBeNull();
     expect(balance).toMatchObject({ kind: "owed", cardKeptCents: 0 });
   });
-
   it("a recorded refund of 2000 leaves 3000 refundable on the panel and 3000 kept on the balance", () => {
     const { display, balance } = bothViews({ refundStatus: "succeeded", providerRefundStatus: null, refundAmountCents: 2000, stripeRefundId: "re_1" });
     expect(display.remainingRefundableCents).toBe(3000);

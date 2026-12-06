@@ -2,20 +2,16 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { ESLint } from "eslint";
-
 const read = (p: string) => readFileSync(p, "utf8");
-
 const SCHEDULE = read("components/treatment-schedule-editor.tsx");
 const PORTAL = read("components/portal-messages-card.tsx");
 const TAGS = read("components/client-tags-card.tsx");
-
 function sweptFiles(): string[] {
   return execSync("git ls-files '*.tsx' '*.ts'", { encoding: "utf8" })
     .split("\n")
     .filter(Boolean)
     .filter((f) => f.startsWith("app/") || f.startsWith("components/"));
 }
-
 function walkedFiles(exts = /\.tsx?$/): string[] {
   const out: string[] = [];
   const walk = (dir: string) => {
@@ -29,24 +25,19 @@ function walkedFiles(exts = /\.tsx?$/): string[] {
   walk("components");
   return out;
 }
-
 function filesNotCovered(candidate: string[], exts?: RegExp): string[] {
   const have = new Set(candidate);
   return walkedFiles(exts).filter((f) => !have.has(f));
 }
-
 const DIALOG_RULES = new Set([
   "no-restricted-globals",
   "no-restricted-properties",
   "no-restricted-syntax",
   "hone-dialog/no-native-dialog-receiver",
 ]);
-
 let eslintInstance: ESLint | null = null;
 const lintProbe = (): ESLint => (eslintInstance ??= new ESLint({ cwd: process.cwd() }));
-
 type Verdict = { caught: boolean; rules: string[]; fatal: string | null };
-
 async function lintThroughRealConfig(
   source: string,
   filePath = "components/__ui05_probe.tsx",
@@ -67,25 +58,20 @@ async function lintThroughRealConfig(
     fatal: fatal ? fatal.message : null,
   };
 }
-
 async function effectiveRules(filePath: string): Promise<Record<string, unknown[]>> {
   const cfg = (await lintProbe().calculateConfigForFile(filePath)) as {
     rules?: Record<string, unknown[]>;
   };
   return cfg.rules ?? {};
 }
-
 const ruleIsError = (rules: Record<string, unknown[]>, key: string): boolean => {
   const entry = rules[key] as unknown;
   const severity = Array.isArray(entry) ? entry[0] : entry;
   return severity === 2 || severity === "error";
 };
-
 const RECEIVER_RULE = "hone-dialog/no-native-dialog-receiver";
-
 const optionsOf = (rules: Record<string, unknown[]>, key: string): Array<Record<string, unknown>> =>
   ((rules[key] as unknown[] | undefined) ?? []).slice(1) as Array<Record<string, unknown>>;
-
 const NATIVE_FORMS: Array<[string, string, string?]> = [
   ["N1  bare confirm()", 'export function r(){ confirm("Remove?"); }'],
   ["N2  window.confirm", 'export function r(){ window.confirm("Remove?"); }'],
@@ -105,7 +91,6 @@ const NATIVE_FORMS: Array<[string, string, string?]> = [
   ["N16 import type confirm from", 'import type confirm from "./t";\nexport function r(){ confirm("Remove?"); }'],
   ["N17 alert / prompt", 'export function r(){ window["alert"]("x"); prompt("y"); }'],
 ];
-
 const LEGITIMATE_BINDINGS: Array<[string, string, string?]> = [
   ["L1  const local", 'export function r(){ const confirm = (s: string) => true; return confirm("x"); }'],
   ["L2  function declaration", 'function confirm(s: string){ return true; }\nexport function r(){ return confirm("x"); }'],
@@ -120,7 +105,6 @@ const LEGITIMATE_BINDINGS: Array<[string, string, string?]> = [
   ["L11 local receiver named window", 'type D = { confirm: (s: string) => boolean };\nexport function r(window: D){ return window.confirm("x"); }'],
   ["L12 local receiver named globalThis", 'type D = { confirm: (s: string) => boolean };\nexport function r(globalThis: D){ return globalThis.confirm("x"); }'],
 ];
-
 describe("UI-05: ESLint is the enforcement authority for native dialogs", () => {
   it("every native form in the architecture matrix is rejected — 17/17", async () => {
     const missed: string[] = [];
@@ -134,7 +118,6 @@ describe("UI-05: ESLint is the enforcement authority for native dialogs", () => 
     expect(missed, `native forms NOT rejected: ${missed.join(" | ")}`).toEqual([]);
     expect(NATIVE_FORMS.length, "the ruling measured 17 native forms").toBe(17);
   }, 120_000);
-
   it("every legitimate binding stays legal — 0/12 flagged", async () => {
     const flagged: string[] = [];
     for (const [label, source, filePath] of LEGITIMATE_BINDINGS) {
@@ -144,24 +127,20 @@ describe("UI-05: ESLint is the enforcement authority for native dialogs", () => 
     expect(flagged, `legitimate bindings wrongly rejected: ${flagged.join(" | ")}`).toEqual([]);
     expect(LEGITIMATE_BINDINGS.length, "9 from the ruling + 3 P2-01 receivers").toBe(12);
   }, 120_000);
-
   it("the receiver ban discriminates scope, not spelling — P2-01", async () => {
     const localReceiver = await lintThroughRealConfig(
       'type D = { confirm: (s: string) => boolean };\nexport function r(self: D){ return self.confirm("x"); }',
     );
     expect(localReceiver.caught, "a local `self` is not the global").toBe(false);
-
     const realGlobal = await lintThroughRealConfig(
       'export function r(){ return self.confirm("x"); }',
     );
     expect(realGlobal.caught, "the real global `self` is still banned").toBe(true);
-
     const erased = await lintThroughRealConfig(
       'declare const window: { confirm: (s: string) => boolean };\nexport function r(){ return window.confirm("x"); }',
     );
     expect(erased.caught, "an ambient `declare` shadow must not exempt").toBe(true);
   }, 120_000);
-
   it("ambient globals from an enclosing `declare global` are classified correctly", async () => {
     const cases: Array<[string, string, boolean]> = [
       [
@@ -200,7 +179,6 @@ describe("UI-05: ESLint is the enforcement authority for native dialogs", () => 
         false,
       ],
     ];
-
     const wrong: string[] = [];
     for (const [label, source, shouldBan] of cases) {
       const v = await lintThroughRealConfig(source);
@@ -208,26 +186,21 @@ describe("UI-05: ESLint is the enforcement authority for native dialogs", () => 
     }
     expect(wrong, `misclassified: ${wrong.join(" | ")}`).toEqual([]);
   }, 120_000);
-
   it("the two OPEN defects of the retired resolver are caught by the replacement", async () => {
-
     const angle = await lintThroughRealConfig(
       'export function r(){ (<typeof window.confirm>window.confirm)("Remove?"); }',
       "app/__ui05_probe.ts",
     );
     expect(angle.fatal, "the .ts probe must parse as TypeScript, not JSX").toBeNull();
     expect(angle.caught, "angle-bracket assertion form must be rejected").toBe(true);
-
     const template = await lintThroughRealConfig(
       'export const x = `/* ${window.confirm("Remove?")} */`;',
     );
     expect(template.caught, "a call inside a comment-looking template must be rejected").toBe(true);
-
     const bareTemplate = await lintThroughRealConfig(
       'export const x = `/* ${confirm("Remove?")} */`;',
     );
     expect(bareTemplate.caught, "…and the bare form of it too").toBe(true);
-
     const realComment = await lintThroughRealConfig(
       '// window.confirm("Remove?")\nexport const k = 1;',
     );
@@ -235,19 +208,16 @@ describe("UI-05: ESLint is the enforcement authority for native dialogs", () => 
     const inString = await lintThroughRealConfig('export const s = "window.confirm(x)";');
     expect(inString.caught, "a string is not a call").toBe(false);
   }, 120_000);
-
   it("an ordinary product file carries all three enforcement keys", async () => {
     const rules = await effectiveRules("components/client-tags-card.tsx");
     const globals = optionsOf(rules, "no-restricted-globals").map((o) => o.name);
     const props = optionsOf(rules, "no-restricted-properties").map((o) => `${o.object}.${o.property}`);
     const syntax = optionsOf(rules, "no-restricted-syntax");
-
     expect(globals, "bare dialog globals").toEqual(expect.arrayContaining(["confirm", "alert", "prompt"]));
     expect(ruleIsError(rules, RECEIVER_RULE), "receiver rule armed").toBe(true);
     expect(props, "the receiver ban no longer rides on core").not.toContain("window.confirm");
     expect(syntax.length, "erased-shadow selectors").toBeGreaterThan(0);
   }, 120_000);
-
   it("FIN keeps EVERY existing restriction and gains the dialog set — proved on the effective config", async () => {
     for (const finPath of ["app/(app)/financials/page.tsx", "lib/finance/money.ts"]) {
       const rules = await effectiveRules(finPath);
@@ -259,14 +229,12 @@ describe("UI-05: ESLint is the enforcement authority for native dialogs", () => 
         (o) => ((o.paths as Array<{ name: string }> | undefined) ?? []).map((x) => x.name),
       );
       const syntax = optionsOf(rules, "no-restricted-syntax");
-
       for (const esm of ["require", "module", "exports"])
         expect(globals, `${finPath}: FIN keeps \`${esm}\``).toContain(esm);
       expect(props, `${finPath}: FIN keeps process.getBuiltinModule`).toContain(
         "process.getBuiltinModule",
       );
       expect(imports, `${finPath}: FIN keeps node:module`).toContain("node:module");
-
       expect(globals, `${finPath}: bare confirm forbidden`).toContain("confirm");
       expect(
         ruleIsError(rules, RECEIVER_RULE),
@@ -275,20 +243,17 @@ describe("UI-05: ESLint is the enforcement authority for native dialogs", () => 
       expect(syntax.length, `${finPath}: erased-shadow selectors present`).toBeGreaterThan(0);
     }
   }, 120_000);
-
   it("the financial subtree actually REJECTS both, not just declares both", async () => {
     const finDialog = await lintThroughRealConfig(
       'export function r(){ window.confirm("Remove?"); }',
       "app/(app)/financials/__ui05_probe.ts",
     );
     expect(finDialog.caught, "financials must reject a native dialog").toBe(true);
-
     const finEsm = await lintThroughRealConfig(
       'export const a = process.getBuiltinModule("fs");',
       "app/(app)/financials/__ui05_probe.ts",
     );
     expect(finEsm.rules, "financials must still reject the FIN form").toContain("properties");
-
     const libDialog = await lintThroughRealConfig(
       'export function r(){ window.confirm("Remove?"); }',
       "lib/finance/__ui05_probe.ts",
@@ -298,7 +263,6 @@ describe("UI-05: ESLint is the enforcement authority for native dialogs", () => 
       "lib/finance gets dialog cover ONLY from the repeated set in the FIN block",
     ).toBe(true);
   }, 120_000);
-
   it("the repetition is deliberate — neither block relies on option merging", async () => {
     const cfg = read("eslint.config.mjs");
     for (const [name, expected] of [
@@ -324,7 +288,6 @@ describe("UI-05: ESLint is the enforcement authority for native dialogs", () => 
     }
   });
 });
-
 describe("UI-05: the sweep is a CENSUS/BACKSTOP, not a semantic authority", () => {
   it("the sweep COVERS its own subjects and the whole surface on disk", () => {
     const swept = sweptFiles();
@@ -337,7 +300,6 @@ describe("UI-05: the sweep is a CENSUS/BACKSTOP, not a semantic authority", () =
     }
     expect(swept).toContain("app/layout.tsx");
     expect(swept).toContain("app/page.tsx");
-
     const unseen = filesNotCovered(swept);
     expect(
       unseen,
@@ -345,7 +307,6 @@ describe("UI-05: the sweep is a CENSUS/BACKSTOP, not a semantic authority", () =
     ).toEqual([]);
     expect(swept.length).toBeGreaterThan(280);
   });
-
   it("EVERY tracked product file is inside the lint target set", async () => {
     const swept = sweptFiles();
     const ungoverned: string[] = [];
@@ -363,14 +324,12 @@ describe("UI-05: the sweep is a CENSUS/BACKSTOP, not a semantic authority", () =
     ).toEqual([]);
     expect(swept.length, "the census must cover a real surface").toBeGreaterThan(280);
   }, 300_000);
-
   it("the ONE excluded path is excluded on purpose, and is covered elsewhere", async () => {
     const rules = await effectiveRules("app/(app)/financials/page.tsx");
     const globals = optionsOf(rules, "no-restricted-globals").map((o) => o.name);
     expect(globals, "the excluded subtree is still governed").toEqual(
       expect.arrayContaining(["confirm", "require"]),
     );
-
     const cfg = read("eslint.config.mjs");
     const ignoreLines = cfg.match(/ignores: \[[^\]]*\]/g) ?? [];
     expect(
@@ -378,14 +337,12 @@ describe("UI-05: the sweep is a CENSUS/BACKSTOP, not a semantic authority", () =
       "exactly one exclusion, and it is the documented FIN overlap",
     ).toEqual(['ignores: ["app/(app)/financials/**"]']);
   }, 120_000);
-
   it("THE COVERAGE CHECKER BITES — the original pathspec fails it", () => {
     const broken = execSync("git ls-files 'app/**/*.tsx' 'components/**/*.tsx'", {
       encoding: "utf8",
     })
       .split("\n")
       .filter(Boolean);
-
     const missed = filesNotCovered(broken, /\.tsx$/);
     expect(missed.length, "the original pathspec must be demonstrably lossy").toBeGreaterThan(0);
     for (const subject of [
@@ -397,7 +354,6 @@ describe("UI-05: the sweep is a CENSUS/BACKSTOP, not a semantic authority", () =
     }
   });
 });
-
 describe("UI-05: the destructive-action focus contract", () => {
   const HOOK = read("components/use-return-focus.ts");
   const SURFACES = [
@@ -405,7 +361,6 @@ describe("UI-05: the destructive-action focus contract", () => {
     ["client-tags-card.tsx", TAGS],
     ["treatment-schedule-editor.tsx", SCHEDULE],
   ] as const;
-
   it("all three surfaces use ONE shared hook, not three local copies", () => {
     for (const [name, src] of SURFACES) {
       expect(src, `${name}: imports the shared hook`).toContain(
@@ -414,7 +369,6 @@ describe("UI-05: the destructive-action focus contract", () => {
       expect(src, `${name}: arms the handoff`).toMatch(/useReturnFocus</);
     }
   });
-
   it("the handoff is keyed on the DIALOG's open state, not on a list length", () => {
     expect(PORTAL).toMatch(/useReturnFocus<[^>]+>\(archiveTarget\)/);
     expect(TAGS).toMatch(/useReturnFocus<[^>]+>\(removeTarget\)/);
@@ -423,7 +377,6 @@ describe("UI-05: the destructive-action focus contract", () => {
       "does NOT unmount",
     );
   });
-
   it("only the SUCCESS path arms it — cancel and failure keep the primitive's restoration", () => {
     for (const [name, src] of SURFACES) {
       const armed = [...src.matchAll(/arm[A-Za-z]*Focus\(\)/g)];
@@ -432,7 +385,6 @@ describe("UI-05: the destructive-action focus contract", () => {
     expect(PORTAL).toMatch(/if \(r\.ok\) \{\s*armHeadingFocus\(\);/);
     expect(SCHEDULE).toMatch(/if \(r\.ok\) \{[\s\S]{0,200}?armScheduleFocus\(\);/);
   });
-
   it("every anchor is a programmatic-only target that outlives the action", () => {
     for (const [name, src] of SURFACES) {
       const at = src.indexOf("tabIndex={-1}");
@@ -445,7 +397,6 @@ describe("UI-05: the destructive-action focus contract", () => {
       ).not.toContain("outline-none");
     }
   });
-
   it("P3 evidence: ClientTagsCard is fixed but genuinely unmounted", () => {
     let mounts = "";
     try {
@@ -458,7 +409,6 @@ describe("UI-05: the destructive-action focus contract", () => {
     expect(mounts, "ClientTagsCard is mounted somewhere — add the browser proof").toBe("");
   });
 });
-
 describe("UI-05: both surfaces use the shipped dialog with its real contract", () => {
   it("each mounts ConfirmDialog with danger tone and a busy label", () => {
     for (const [name, src] of [
@@ -474,19 +424,16 @@ describe("UI-05: both surfaces use the shipped dialog with its real contract", (
       expect(src, `${name} names the in-flight state`).toMatch(/busyLabel="/);
     }
   });
-
   it("the caller still owns the mutation — pending is passed, not invented", () => {
     expect(SCHEDULE).toMatch(/pending=\{pending\}/);
     expect(PORTAL).toMatch(/pending=\{archivePending\}/);
   });
-
   it("failure keeps the dialog OPEN and does not render the error twice", () => {
     expect(SCHEDULE).toMatch(/error=\{confirming \? error : null\}/);
     expect(SCHEDULE).toMatch(/\{error && !confirming && \(/);
     expect(PORTAL).toMatch(/error=\{archiveTarget \? archiveError : null\}/);
     expect(PORTAL).toMatch(/\{archiveError && !archiveTarget && \(/);
   });
-
   it("success closes the dialog; failure does not", () => {
     expect(SCHEDULE).toMatch(
       /if \(r\.ok\) \{[\s\S]{0,240}?setConfirming\(false\);/,
@@ -497,14 +444,12 @@ describe("UI-05: both surfaces use the shipped dialog with its real contract", (
     );
     expect(PORTAL).toMatch(/\} else \{\s*setArchiveError\(r\.error\);\s*\}/);
   });
-
   it("the portal card tracks WHICH message, which confirm() carried implicitly", () => {
     expect(PORTAL).toMatch(/const \[archiveTarget, setArchiveTarget\]/);
     expect(PORTAL).toMatch(/open=\{archiveTarget !== null\}/);
     expect(PORTAL).toMatch(/if \(!archiveTarget\) return;/);
     expect(PORTAL).toMatch(/fd\.set\("message_id", archiveTarget\)/);
   });
-
   it("the tags card tracks WHICH tag, and refuses to fire without one", () => {
     expect(TAGS).toMatch(/const \[removeTarget, setRemoveTarget\]/);
     expect(TAGS).toMatch(/open=\{removeTarget !== null\}/);
@@ -514,7 +459,6 @@ describe("UI-05: both surfaces use the shipped dialog with its real contract", (
     expect(TAGS).toMatch(/await removeAction\(fd\)/);
     expect(TAGS).toMatch(/fd\.set\("tag_id", tagId\)/);
   });
-
   it("invents no dialog of its own, and adds no dependency", () => {
     for (const [name, src] of [
       ["schedule", SCHEDULE],

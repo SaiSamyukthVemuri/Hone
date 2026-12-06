@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const state = { role: "owner" as "owner" | "practitioner", rpcError: null as null | { code: string; message: string }, rpcCalls: [] as Array<{ name: string; args: unknown }>, inserted: 0 };
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
@@ -16,16 +15,13 @@ builder.single = async () => ({ data: { id: "n1", text: "t", created_by_practiti
 (builder as { then: unknown }).then = (res: (v: unknown) => void) => res({ data: [], error: null });
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () => builder, rpc: async (name: string, args: unknown) => { state.rpcCalls.push({ name, args }); return { data: "e1", error: state.rpcError }; } }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from: () => builder, rpc: async () => ({ data: null, error: null }) }) }));
-
 import { addClientPricingAction, addClientTagAction, removeClientTagAction } from "@/app/(app)/clients/[id]/actions";
 import { addClientPinnedNoteAction, editClientPinnedNoteAction, removeClientPinnedNoteAction } from "@/app/(app)/clients/[id]/pinned-notes-actions";
 import { addLaserEntryAction, softDeleteSessionAction, updateSessionPerformerAction } from "@/app/(app)/clients/[id]/sessions/[sessionId]/actions";
-
 const form = (e: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(e)) f.set(k, v); return f; };
 const RAW = /Error:|PGRST|42501|23505|violates|Failed to |rpc|omitted in production/i;
 const sentence = (r: unknown) => { expect(r).toMatchObject({ ok: false }); const e = (r as { error: string }).error; expect(e.length).toBeGreaterThan(12); expect(e).not.toMatch(RAW); return e; };
 beforeEach(() => { state.role = "owner"; state.rpcError = null; state.rpcCalls = []; state.inserted = 0; vi.spyOn(console, "error").mockImplementation(() => {}); });
-
 describe("validation and refusals are returned sentences, and reach no write", () => {
   it("price, tag, note, laser, performer, delete", async () => {
     expect(sentence(await addClientPricingAction(form({ client_id: "c1", service_name: "", price: "10" })))).toMatch(/service name/);
@@ -49,7 +45,6 @@ describe("validation and refusals are returned sentences, and reach no write", (
     expect(state.rpcCalls).toHaveLength(0);
   });
 });
-
 describe("the clinical laser write is unchanged: a database failure is a sentence, a success is the same single call", () => {
   it("failure returns a sentence without a code; success returns ok after exactly one create_laser_entry", async () => {
     state.rpcError = { code: "42501", message: "permission denied for function create_laser_entry secret" };
@@ -63,7 +58,6 @@ describe("the clinical laser write is unchanged: a database failure is a sentenc
     expect((calls[0].args as { p_equipment_params: unknown }).p_equipment_params).toEqual({ fluence: "12" });
   });
 });
-
 describe("the components show only the sentence and keep what was typed", () => {
   it("AddPricingForm: a returned failure shows its sentence and the typed values stay; a throw shows the fixed fallback, never its text", async () => {
     const { createElement, act } = await import("react");
@@ -88,9 +82,7 @@ describe("the components show only the sentence and keep what was typed", () => 
     host.remove();
   });
 });
-
 const FAILURE_CHECK = /if \((?:!result\.ok|isActionFailure\(result\))\)/;
-
 describe("source pins: every converted component reads result.ok before it clears anything", () => {
   const read = (p: string) => readFileSync(path.resolve(__dirname, "../../..", p), "utf8");
   it.each([

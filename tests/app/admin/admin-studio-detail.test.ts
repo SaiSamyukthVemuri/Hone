@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../../..");
 function read(rel: string): string {
   return readFileSync(path.join(ROOT, rel), "utf8");
@@ -12,10 +11,8 @@ function codeOnly(src: string): string {
     .filter((line) => !/^\s*\/\//.test(line))
     .join("\n");
 }
-
 const PAGE = read("app/admin/studios/[id]/page.tsx");
 const PAGE_CODE = codeOnly(PAGE);
-
 describe("privacy: no raw client data is selected or rendered", () => {
   it("does NOT run a standalone clients / practitioners / invitations ROW select", () => {
     expect(PAGE_CODE).not.toMatch(/\.from\("clients"\)/);
@@ -23,14 +20,12 @@ describe("privacy: no raw client data is selected or rendered", () => {
     expect(PAGE_CODE).not.toMatch(/\.from\("imported_treatment_memories"\)/);
     expect(PAGE_CODE).not.toMatch(/\.from\("appointments"\)/);
   });
-
   it("does NOT render a client name (the removed leak)", () => {
     expect(PAGE_CODE).not.toMatch(/clients\.map/);
     expect(PAGE_CODE).not.toMatch(/\{c\.name\}/);
     expect(PAGE_CODE).not.toMatch(/"id, name, created_at"/);
     expect(PAGE_CODE).not.toMatch(/\.from\("studios"\)\s*\n?\s*\.select\("\*"\)/);
   });
-
   it("selects NO clinical / token / audit content columns; payment data is capability-only + redacted", () => {
     expect(PAGE_CODE).not.toMatch(
       /treatment_area_text|tolerance_text|reaction_text|caution_note|exposed_person|probe_lot/i,
@@ -43,7 +38,6 @@ describe("privacy: no raw client data is selected or rendered", () => {
     expect(PAGE_CODE).not.toMatch(/phone|\baddress\b/i);
   });
 });
-
 describe("shows operational metadata + aggregate counts + setup flags", () => {
   it("uses embedded aggregate counts for the studio", () => {
     expect(PAGE_CODE).toMatch(/practitioners\(count\)/);
@@ -53,7 +47,6 @@ describe("shows operational metadata + aggregate counts + setup flags", () => {
     expect(PAGE_CODE).toMatch(/appointments\(count\)/);
     expect(PAGE_CODE).toMatch(/imported_treatment_memories\(count\)/);
   });
-
   it("renders metadata, counts, setup checks, and the disabled-payments flag", () => {
     expect(PAGE).toMatch(/Owner email/);
     expect(PAGE).toMatch(/Timezone/);
@@ -67,7 +60,6 @@ describe("shows operational metadata + aggregate counts + setup flags", () => {
     expect(PAGE).toMatch(/account ids are redacted/);
     expect(PAGE).toMatch(/Aggregate counts only/);
   });
-
   it("links back to the console and the New Studio Wizard", () => {
     expect(PAGE).toMatch(/href="\/admin"/);
     expect(PAGE).toMatch(/href="\/admin\/studios\/new"/);

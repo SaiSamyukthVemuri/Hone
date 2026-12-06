@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
-
 import type { MachineProfile } from "@/lib/machines/profile-contract";
-
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { MachineReadingEntry } = await import(
   "@/components/machines/machine-reading-entry"
 );
-
 const PROFILE = {
   profileId: "fixture:baseline",
   version: 1,
@@ -60,7 +57,6 @@ const PROFILE = {
     },
   ],
 } as unknown as MachineProfile;
-
 const html = renderToStaticMarkup(
   createElement(MachineReadingEntry, {
     profile: PROFILE,
@@ -72,14 +68,12 @@ const html = renderToStaticMarkup(
     mintKey: () => "k1",
   }),
 );
-
 const testids = [...html.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]!);
 const text = html
   .replace(/<[^>]+>/g, "\u0001")
   .split("\u0001")
   .map((t) => t.trim())
   .filter(Boolean);
-
 const BASELINE_TESTIDS = [
   "machine-reading-entry",
   "setting-group-g1",
@@ -97,7 +91,6 @@ const BASELINE_TESTIDS = [
   "setting-group-add",
   "machine-reading-save",
 ];
-
 const BASELINE_TEXT = [
   "Probes these settings applied to",
   "1",
@@ -115,16 +108,13 @@ const BASELINE_TEXT = [
   "Save these settings",
   "Enter every required field before saving.",
 ];
-
 describe("the entry form's render is unchanged by the extraction", () => {
   it("emits the same testids, in the same order", () => {
     expect(testids).toEqual(BASELINE_TESTIDS);
   });
-
   it("shows the same words, in the same order", () => {
     expect(text).toEqual(BASELINE_TEXT);
   });
-
   it("is not vacuous: the fixture really renders the form", () => {
     expect(testids.length).toBeGreaterThan(10);
     expect(html).toContain('data-testid="machine-reading-entry"');

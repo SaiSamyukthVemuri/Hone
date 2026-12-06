@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement, act } from "react";
 import { createRoot } from "react-dom/client";
-
 import { InviteOutcomeBoundary, type InviteOutcomeResult } from "@/components/waitlist/invite-outcome-boundary";
 import { InviteComposer } from "@/components/waitlist/invite-composer";
 import { emptyDraft } from "@/lib/waitlist/b4-invitation-draft";
@@ -13,12 +12,9 @@ import {
   invitationRefusalCopy,
   type AdapterCapabilities,
 } from "@/lib/waitlist/invite-to-book-contract";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const COPY =
   "No invitation was created: they already said this window didn't work. Change the dates or days and send a different window.";
-
 describe("previously_declined copy", () => {
   it("is the approved sentence, exactly", () => {
     expect(PREVIOUSLY_DECLINED_COPY).toBe(COPY);
@@ -36,15 +32,12 @@ describe("previously_declined copy", () => {
     expect(n.message).toBe(COPY);
   });
 });
-
 const CONNECTED: AdapterCapabilities = { enforcesScope: true, canResend: true, canCancel: true, canReturnToWaitlist: true, canRemove: true };
 const SERVICES = [{ id: "svc-1", name: "Electrolysis consultation", modality: "consultation" }];
 const REFUSED: InviteOutcomeResult = { outcome: { state: "refused", code: "previously_declined" } };
-
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 const action = vi.fn<(f: FormData) => Promise<InviteOutcomeResult>>();
-
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn() as never;
   action.mockReset();
@@ -56,7 +49,6 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
-
 const mount = async () => {
   await act(async () => {
     root.render(
@@ -80,7 +72,6 @@ const press = async (n = 0) => {
 };
 const reselectService = () => host.querySelectorAll<HTMLSelectElement>('select[name="service_id"]').forEach((el) => (el.value = "svc-1"));
 const inline = (n = 0) => host.querySelectorAll<HTMLElement>('[data-testid="composer-outcome"]')[n] ?? null;
-
 describe("the refusal is announced beside Send", () => {
   it("shows the exact copy as an alert in the pressed composer, and keeps the form open", async () => {
     action.mockResolvedValue(REFUSED);
@@ -180,7 +171,6 @@ describe("the refusal is announced beside Send", () => {
     expect(inline(0)).toBeNull();
   });
 });
-
 describe("the answer and Send are brought into view (phone: the alert pushes Send down)", () => {
   let scroll: ReturnType<typeof vi.fn>;
   beforeEach(() => {
@@ -191,7 +181,6 @@ describe("the answer and Send are brought into view (phone: the alert pushes Sen
     delete (window as { matchMedia?: unknown }).matchMedia;
   });
   const rerender = () => mount();
-
   it("scrolls once when the refusal appears, to a block holding both the alert and Send, with least movement", async () => {
     action.mockResolvedValue(REFUSED);
     await mount();
@@ -237,7 +226,6 @@ describe("the answer and Send are brought into view (phone: the alert pushes Sen
     expect(scroll).toHaveBeenCalledWith({ block: "nearest", behavior: "auto" });
   });
 });
-
 describe("the live-region role follows the tone", () => {
   it("a refusal is an alert", async () => {
     action.mockResolvedValue(REFUSED);

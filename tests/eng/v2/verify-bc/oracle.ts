@@ -1,9 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-
 export const CODEX = Object.freeze({ id: 199175422, type: "Bot" });
 export const HUMAN = Object.freeze({ id: 26781116, type: "User" });
 export const SPEC_POLICY = Object.freeze({ codex: [CODEX], humanResolvers: [HUMAN] });
-
 export const CLOSED_REASONS = Object.freeze([
   "read_failed",
   "malformed",
@@ -25,7 +23,6 @@ export const CLOSED_REASONS = Object.freeze([
   "ci_definition_mismatch",
 ]);
 export const NOT_V1_REASONS = Object.freeze(["wrong_base", "ci_attestation_invalid", "ci_attestation_untrusted"]);
-
 export const ROW_DECISIONS = Object.freeze([
   "NOT_OPEN", // 1
   "DRAFT_HOLD", // 2
@@ -41,7 +38,6 @@ export const ROW_DECISIONS = Object.freeze([
   "CANDIDATE_READY_FOR_HUMAN_REVIEW", // 11
 ]);
 export const ALL_DECISIONS = Object.freeze([...ROW_DECISIONS, "UNKNOWN"]);
-
 export const CI_OUTCOMES = Object.freeze(["SUCCEEDED", "FAILED", "PENDING", "NO_RUN", "INCOMPLETE"]);
 export const EXTERNAL_STATES = Object.freeze(["success", "pending", "failure"]);
 export const PR_REVIEW_TRUST_VERDICTS = Object.freeze(["COMMENTED", "APPROVED", "CHANGES_REQUESTED"]);
@@ -49,18 +45,15 @@ export const ALL_VERDICTS = Object.freeze(["COMMENTED", "APPROVED", "CHANGES_REQ
 export const CHANNELS = Object.freeze(["PR_REVIEW", "CLEAN_COMMENT"]);
 export const KEY_STATES = Object.freeze(["OPEN", "CLOSED", "MERGED"]);
 export const EVIDENCE_SCHEMA = "eng-loop-v1/evidence@1";
-
 const isObj = (v: any) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isInt = (v: any) => typeof v === "number" && Number.isInteger(v);
 const isPosInt = (v: any) => isInt(v) && v > 0;
 const isActor = (a: any) =>
   a === null || (isObj(a) && (a.id === null || isInt(a.id)) && typeof a.type === "string");
-
 export function actorIn(actor: any, list: any[]): boolean {
   if (actor === null || actor === undefined || actor.id === null || actor.id === undefined) return false;
   return list.some((p) => p && p.id !== null && p.id === actor.id && p.type === actor.type);
 }
-
 export function trustedReviewAtHead(reviews: any[], policy: any = SPEC_POLICY): boolean {
   return reviews.some(
     (r) =>
@@ -70,19 +63,16 @@ export function trustedReviewAtHead(reviews: any[], policy: any = SPEC_POLICY): 
         (r.channel === "CLEAN_COMMENT" && r.verdict === "CLEAN")),
   );
 }
-
 export function changesRequestedAtHead(reviews: any[], policy: any = SPEC_POLICY): boolean {
   return reviews.some(
     (r) => r.channel === "PR_REVIEW" && r.verdict === "CHANGES_REQUESTED" && r.qualifiesAtHead === true && actorIn(r.actor, policy.codex),
   );
 }
-
 export function openTrustedThreads(threads: any[], policy: any = SPEC_POLICY): any[] {
   return threads.filter(
     (t) => actorIn(t.opener, policy.codex) && (t.resolved !== true || !actorIn(t.resolver, policy.humanResolvers)),
   );
 }
-
 export type OracleResult = {
   decision: string;
   reasonCodes: string[];
@@ -90,7 +80,6 @@ export type OracleResult = {
   blocking: any;
   holds: string[];
 };
-
 const MALFORMED = (holds: string[] = []): OracleResult => ({
   decision: "UNKNOWN",
   reasonCodes: ["malformed"],
@@ -102,14 +91,12 @@ const unknownAt = (row: number | string, rowName: string, reason: any, detail: a
   CLOSED_REASONS.includes(reason) && typeof reason === "string"
     ? { decision: "UNKNOWN", reasonCodes: [reason], row, blocking: { row: rowName, detail }, holds }
     : { ...MALFORMED(holds), row };
-
 function rowResultShape(r: any): "ok" | "fail" | "bad" {
   if (!isObj(r)) return "bad";
   if (r.ok === true) return isObj(r.value) ? "ok" : "bad";
   if (r.ok === false) return "fail";
   return "bad";
 }
-
 function baseOk(v: any) {
   return isObj(v.drift) && isInt(v.drift.behindBy) && v.drift.behindBy >= 0;
 }
@@ -140,7 +127,6 @@ function reviewsOk(v: any) {
     v.threads.every((t: any) => isObj(t) && typeof t.resolved === "boolean" && isActor(t.opener) && isActor(t.resolver))
   );
 }
-
 export function oracle(collected: any, policy: any = SPEC_POLICY): OracleResult {
   if (!isObj(collected)) return MALFORMED();
   if (collected.ok === false) return unknownAt("collection", "collection", collected.reason, collected.detail, ["COLLECTION"]);
@@ -151,18 +137,15 @@ export function oracle(collected: any, policy: any = SPEC_POLICY): OracleResult 
   const k = e.key;
   if (!KEY_STATES.includes(k.state) || typeof k.isDraft !== "boolean" || typeof k.headSha !== "string") return MALFORMED();
   if (typeof e.terminal !== "boolean" || e.terminal !== (k.state !== "OPEN")) return MALFORMED();
-
   const holds: string[] = [];
   if (e.terminal) holds.push("R1");
   if (k.isDraft) holds.push("R2");
   if (e.terminal) return { decision: "NOT_OPEN", reasonCodes: ["NOT_OPEN"], row: 1, blocking: { state: k.state }, holds };
-
   if (!isObj(e.rows)) {
     return k.isDraft ? { decision: "DRAFT_HOLD", reasonCodes: ["DRAFT_HOLD"], row: 2, blocking: { headSha: k.headSha }, holds } : MALFORMED(holds);
   }
   const { base, ci, external, reviews } = e.rows;
   const shapes = [base, ci, external, reviews].map(rowResultShape);
-
   const baseS = shapes[0], ciS = shapes[1], extS = shapes[2], revS = shapes[3];
   if (baseS === "fail") holds.push("U3");
   else if (baseS === "ok" && baseOk(base.value) && base.value.drift.behindBy > 0) holds.push("R3");
@@ -184,9 +167,7 @@ export function oracle(collected: any, policy: any = SPEC_POLICY): OracleResult 
     if (!trustedReviewAtHead(reviews.value.reviews, policy)) holds.push("R9");
     if (changesRequestedAtHead(reviews.value.reviews, policy) || openTrustedThreads(reviews.value.threads, policy).length > 0) holds.push("R10");
   }
-
   if (k.isDraft) return { decision: "DRAFT_HOLD", reasonCodes: ["DRAFT_HOLD"], row: 2, blocking: { headSha: k.headSha }, holds };
-
   if (baseS === "bad") return { ...MALFORMED(holds), row: 3 };
   if (baseS === "fail") return unknownAt(3, "base", base.reason, base.detail, holds);
   if (!baseOk(base.value)) return { ...MALFORMED(holds), row: 3 };
@@ -235,12 +216,10 @@ export function oracle(collected: any, policy: any = SPEC_POLICY): OracleResult 
   }
   return { decision: "CANDIDATE_READY_FOR_HUMAN_REVIEW", reasonCodes: ["CANDIDATE_READY_FOR_HUMAN_REVIEW"], row: 11, blocking: { headSha: k.headSha }, holds };
 }
-
 export const H = "fe62f51f0fd95fc97d2e21eef71d179e2e701358";
 export const B = "6cdd830b0bcc5e3532016bc612bd0298db3533fb";
 export const PRODUCTION_REF = "claude/build-hone-saas-hOex7";
 export const REPO_ID = 1240764106;
-
 export function key(state = "OPEN", isDraft = false, over: any = {}) {
   return {
     prNumber: 800,
@@ -255,10 +234,8 @@ export function key(state = "OPEN", isDraft = false, over: any = {}) {
     ...over,
   };
 }
-
 export const ok = (value: any) => ({ ok: true, value });
 export const fail = (reason: any, detail: any = `${reason} detail`) => ({ ok: false, reason, detail });
-
 export function baseValue(behindBy: any = 0) {
   return {
     drift: { behindBy, aheadBy: 3 },
@@ -271,14 +248,11 @@ export function baseValue(behindBy: any = 0) {
     associatedPrNumbers: [800],
   };
 }
-
 export function ciValue(outcome: any, extra: any = {}) {
   const runIds = outcome === "NO_RUN" ? [] : outcome === "INCOMPLETE" ? [37673706298] : [37673706298, 37673706299];
   return { outcome, applicableRunIds: runIds, ...(outcome === "INCOMPLETE" ? { missingJob: "browser e2e (local stack)" } : {}), ...extra };
 }
-
 export const ext = (source: string, state: string) => ({ source, state });
-
 let reviewSeq = 5400000000;
 export function review(channel: string, actor: any, verdict: string, qualifiesAtHead: boolean) {
   reviewSeq += 1;
@@ -287,7 +261,6 @@ export function review(channel: string, actor: any, verdict: string, qualifiesAt
 export function thread(opener: any, resolved: boolean, resolver: any, outdated = false) {
   return { opener, resolved, resolver, outdated };
 }
-
 export function evidence(k: any, rows: any) {
   return {
     schema: EVIDENCE_SCHEMA,
@@ -297,7 +270,6 @@ export function evidence(k: any, rows: any) {
     rows: k.state === "OPEN" ? rows : null,
   };
 }
-
 export function collected(ev: any) {
   return {
     ok: true,
@@ -306,19 +278,15 @@ export function collected(ev: any) {
     diagnostics: { observedAt: ev.observedAt, attempts: 1, confirmed: true },
   };
 }
-
 export function openRows({ base = ok(baseValue(0)), ci = ok(ciValue("SUCCEEDED")), external = ok({ external: [] }), reviews = ok({ reviews: [review("CLEAN_COMMENT", CODEX, "CLEAN", true)], threads: [] }) }: any = {}) {
   return { base, ci, external, reviews };
 }
-
 export function candidate(over: any = {}) {
   return collected(evidence(key("OPEN", false), openRows(over)));
 }
-
 export function deepClone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v));
 }
-
 export function rng(seed: number) {
   let a = seed >>> 0;
   return () => {

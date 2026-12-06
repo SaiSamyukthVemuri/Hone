@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
-
 function files(dir: string): string[] {
   const out: string[] = [];
   for (const name of readdirSync(path.join(ROOT, dir))) {
@@ -15,11 +13,9 @@ function files(dir: string): string[] {
   }
   return out;
 }
-
 const INLINE = /<form\b(?:[^>]|=>)*?\baction=\{\s*(?:async\s*)?\(/g;
 const NAMED = /<form\b(?:[^>]|=>)*?\baction=\{([A-Za-z_$][\w$]*)\}/g;
 const DECLARED = (n: string) => new RegExp(`(?:const|let)\\s+${n}\\s*=\\s*(?:async\\s*)?(?:\\(|[A-Za-z_$][\\w$]*\\s*=>)|function\\s+${n}\\s*\\(`);
-
 export function clientFormActions(src: string): string[] {
   const s = strip(src);
   const bad: string[] = [];
@@ -27,11 +23,9 @@ export function clientFormActions(src: string): string[] {
   for (const m of s.matchAll(NAMED)) if (DECLARED(m[1]).test(s)) bad.push(`${m[1]} is declared in this file, at line ${s.slice(0, m.index).split("\n").length}`);
   return bad;
 }
-
 const ALLOWED: Record<string, string> = {
   "app/(app)/clients/[id]/sessions/[sessionId]/DeleteSessionForm.tsx": "the form only exists after a JS click; a no-JS visitor never sees it",
 };
-
 describe("client <form action> keeps a server action attached", () => {
   const clientFiles = [...files("app"), ...files("components")].filter((f) => /^\s*["']use client["']/.test(readFileSync(path.join(ROOT, f), "utf8")));
   it("scans a real set of client files (positive control)", () => {

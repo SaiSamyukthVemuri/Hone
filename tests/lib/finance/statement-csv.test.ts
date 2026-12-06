@@ -5,7 +5,6 @@ import { offDocumentMoneyNotice } from "@/lib/finance/statement-directory";
 import { balanceText } from "@/lib/finance/statement-screen";
 import { CSV_BOM, STATEMENT_CSV_COLUMNS, statementCsvLine, STATEMENT_NOT_AN_INVOICE, decimalAmount, scopeLabel, statementCsv, statementCsvFileName, statementCsvLines } from "@/lib/finance/statement-csv";
 import { UNKNOWN_REASONS, UNKNOWN_REASON_COPY, buildStatementDocument, type BuildDocumentInput, type DocumentVisitInput } from "@/lib/finance/statement-document";
-
 const ROOT = path.resolve(__dirname, "../../..");
 let n = 0;
 const visit = (over: Partial<DocumentVisitInput> = {}): DocumentVisitInput => {
@@ -42,7 +41,6 @@ const doc = (visits: DocumentVisitInput[], over: Partial<BuildDocumentInput> = {
 };
 const HDR = 14;
 const parse = (csv: string) => csv.replace(CSV_BOM, "").trimEnd().split("\n");
-
 describe("the header block", () => {
   const lines = statementCsvLines(doc([visit()]));
   it("states what the file is NOT, who it is for, the selected client, the selection, the prepared date and the currency", () => {
@@ -69,7 +67,6 @@ describe("the header block", () => {
     expect(scopeLabel({ kind: "visits", appointmentIds: ["a", "b"] })).toBe("2 chosen visits");
   });
 });
-
 describe("money is decimal with a separate currency column", () => {
   it("formats cents as decimals and a missing amount as blank, never zero", () => {
     expect(decimalAmount(6000)).toBe("60.00");
@@ -96,7 +93,6 @@ describe("money is decimal with a separate currency column", () => {
     expect(rows[HDR][rows[HDR - 1].indexOf("fee_state")]).toBe("Fee not recorded");
   });
 });
-
 describe("spreadsheet formulas never run from a name or a title", () => {
   const evil = ['=HYPERLINK("http://x","y")', "+1+1", "-2", "@SUM(A1)", "\tcmd", "\rcmd"];
   it.each(evil)("a client name, studio name and service title beginning %j is neutralised", (e) => {
@@ -112,7 +108,6 @@ describe("spreadsheet formulas never run from a name or a title", () => {
     expect(csv).toContain('"Line one\nLine two"');
   });
 });
-
 describe("a negative amount stays a number (so the file sums to the screen), every text cell stays neutralised", () => {
   const money = new Set([1]);
   it("a pure signed decimal in a MONEY column is written plainly; the same text elsewhere is neutralised", () => {
@@ -148,7 +143,6 @@ describe("a negative amount stays a number (so the file sums to the screen), eve
     expect(csv).toContain(",'-60.00,");
   });
 });
-
 describe("what the file never carries", () => {
   it("no internal id of a client, studio, appointment or practitioner leaves the file", () => {
     const csv = statementCsv(doc([visit(), visit({ eligibility: "not_completed", feeCandidates: [], lines: [] })], { scope: { kind: "full_history" } }));
@@ -176,7 +170,6 @@ describe("what the file never carries", () => {
     expect(reasons).not.toMatch(/_/);
   });
 });
-
 describe("the text columns read exactly as the screen does", () => {
   it("row type, payment status, fee state and reasons use the screen's labels, never the model's names", () => {
     const unpaid = visit({ lines: [], localDate: "2026-11-07", feeCandidates: [] });
@@ -194,7 +187,6 @@ describe("the text columns read exactly as the screen does", () => {
     expect(at(rows[0], "reasons")).toBe("No payment recorded");
   });
 });
-
 describe("the header carries the screen's totals, balance and notice, from the same document", () => {
   const block = (d: ReturnType<typeof doc>, off = 0) => {
     const rows = statementCsvLines(d, off);
@@ -228,7 +220,6 @@ describe("the header carries the screen's totals, balance and notice, from the s
     expect(statementCsvLines(d, 2).length).toBe(statementCsvLines(d, 0).length + 1);
   });
 });
-
 describe("every unconfirmed-payment reason reads in the screen's words", () => {
   it.each([...UNKNOWN_REASONS])("%s", (reason) => {
     const d = doc([visit({ lines: [], feeCandidates: [] })]);
@@ -243,7 +234,6 @@ describe("every unconfirmed-payment reason reads in the screen's words", () => {
     expect(statementCsvLines(d).slice(HDR)[0][[...STATEMENT_CSV_COLUMNS].indexOf("reasons")]).toBe(`${UNKNOWN_REASON_COPY.no_payment_record}; ${UNKNOWN_REASON_COPY.other_currency}`);
   });
 });
-
 describe("the file name and encoding", () => {
   it("the name is the month or full-history only", () => {
     expect(statementCsvFileName({ kind: "month", month: "2026-11" })).toBe("statement-2026-11.csv");
@@ -257,7 +247,6 @@ describe("the file name and encoding", () => {
     expect(csv).toContain("Zoë Núñez");
   });
 });
-
 describe("source guard: the serializer is pure", () => {
   it("imports only the CSV helper, the document model, the period helper and the screen's labels; no I/O, clock or request", () => {
     const src = readFileSync(path.join(ROOT, "lib/finance/statement-csv.ts"), "utf8").replace(/\/\/.*$/gm, "");
@@ -266,7 +255,6 @@ describe("source guard: the serializer is pure", () => {
     expect(src).not.toMatch(/Date\.now|new Date|fetch\(|process\.env|supabase|cookies\(|headers\(/);
   });
 });
-
 describe("the fee_state column says what the amount is (a payment-derived amount is never 'Agreed fee')", () => {
   const at = (r: string[], col: string) => r[[...STATEMENT_CSV_COLUMNS].indexOf(col as never)];
   it("quote -> Agreed fee; card charge -> Charged; legacy fee -> Charged; none -> Fee not recorded", () => {

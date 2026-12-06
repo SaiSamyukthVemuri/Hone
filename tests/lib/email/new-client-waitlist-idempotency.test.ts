@@ -10,12 +10,10 @@ import {
   buildNewClientWaitlistStudioEmail,
   buildNewClientWaitlistClientEmail,
 } from "@/lib/email/templates/new-client-waitlist";
-
 const STUDIO_A = "11111111-1111-4111-8111-111111111111";
 const STUDIO_B = "22222222-2222-4222-8222-222222222222";
 const FROM = "Hone <hello@hone.care>";
 const SHARED_OWNER = "chloe@example.test";
-
 function studioPayload(over: Partial<{
   studioName: string; name: string; email: string; phone: string | null; to: string;
 }> = {}): ProviderPayload {
@@ -28,13 +26,11 @@ function studioPayload(over: Partial<{
   });
   return { from: FROM, to: over.to ?? SHARED_OWNER, ...built };
 }
-
 describe("tenant scope — the defect that killed the previous vehicle", () => {
   it("TWO studios with identical name, identical owner email and an identical visitor get DIFFERENT keys", () => {
     const payloadA = studioPayload({ studioName: "Willow Electrolysis", to: SHARED_OWNER });
     const payloadB = studioPayload({ studioName: "Willow Electrolysis", to: SHARED_OWNER });
     expect(payloadB, "precondition: the rendered payloads are byte-identical").toEqual(payloadA);
-
     const keyA = waitlistIdempotencyKey("studio", STUDIO_A, payloadA);
     const keyB = waitlistIdempotencyKey("studio", STUDIO_B, payloadB);
     expect(
@@ -42,7 +38,6 @@ describe("tenant scope — the defect that killed the previous vehicle", () => {
       "two distinct studios must never share a key, or the provider replays the first send and the second reports a FALSE SUCCESS",
     ).not.toBe(keyA);
   });
-
   it("the tenant component is present and is the studio id", () => {
     const key = waitlistIdempotencyKey("studio", STUDIO_A, studioPayload());
     expect(key).toContain(STUDIO_A);
@@ -50,13 +45,11 @@ describe("tenant scope — the defect that killed the previous vehicle", () => {
       /^hone-waitlist-(studio|client)-v2\/[0-9a-f-]{36}\/[0-9a-f]{64}$/,
     );
   });
-
   it("SAME studio + SAME payload => SAME key", () => {
     expect(waitlistIdempotencyKey("studio", STUDIO_A, studioPayload())).toBe(
       waitlistIdempotencyKey("studio", STUDIO_A, studioPayload()),
     );
   });
-
   it("SAME studio + ANY changed payload field => DIFFERENT key", () => {
     const base = studioPayload();
     const baseKey = waitlistIdempotencyKey("studio", STUDIO_A, base);
@@ -74,7 +67,6 @@ describe("tenant scope — the defect that killed the previous vehicle", () => {
       ).not.toBe(baseKey);
     }
   });
-
   it("a studio RENAME or RECIPIENT change changes the payload and therefore the key", () => {
     const base = waitlistIdempotencyKey("studio", STUDIO_A, studioPayload());
     expect(
@@ -84,7 +76,6 @@ describe("tenant scope — the defect that killed the previous vehicle", () => {
       waitlistIdempotencyKey("studio", STUDIO_A, studioPayload({ to: "new-owner@studio.test" })),
     ).not.toBe(base);
   });
-
   it("changed submitter details change the key", () => {
     const base = waitlistIdempotencyKey("studio", STUDIO_A, studioPayload());
     for (const over of [
@@ -100,7 +91,6 @@ describe("tenant scope — the defect that killed the previous vehicle", () => {
     }
   });
 });
-
 describe("payload determinism — the defect before that", () => {
   it("an identical resubmission at ANY wall-clock time renders identical bytes and one key", () => {
     vi.useFakeTimers();
@@ -111,14 +101,12 @@ describe("payload determinism — the defect before that", () => {
     vi.setSystemTime(new Date("2027-03-02T23:59:59Z"));
     const muchLater = studioPayload();
     vi.useRealTimers();
-
     expect(later).toEqual(first);
     expect(muchLater).toEqual(first);
     expect(waitlistIdempotencyKey("studio", STUDIO_A, later)).toBe(
       waitlistIdempotencyKey("studio", STUDIO_A, first),
     );
   });
-
   it("the studio notice carries no wall clock at all", () => {
     const p = studioPayload();
     expect(p.text).not.toMatch(/Joined:/i);
@@ -126,7 +114,6 @@ describe("payload determinism — the defect before that", () => {
     expect(p.text).not.toMatch(/20\d\d/);
   });
 });
-
 describe("namespaces, encoding and hygiene", () => {
   it("studio and client namespaces never collide, even at the same tenant and payload", () => {
     const p = studioPayload();
@@ -145,7 +132,6 @@ describe("namespaces, encoding and hygiene", () => {
       waitlistIdempotencyKey("studio", STUDIO_A, p),
     );
   });
-
   it("the canonical serialization is INJECTIVE — content cannot shift across boundaries", () => {
     const a: ProviderPayload = { from: "f", to: "ab", subject: "c", html: "d", text: "e" };
     const b: ProviderPayload = { from: "f", to: "a", subject: "bc", html: "d", text: "e" };
@@ -158,7 +144,6 @@ describe("namespaces, encoding and hygiene", () => {
       waitlistIdempotencyKey("studio", STUDIO_A, shifted),
     );
   });
-
   it("carries NO raw PII and stays within the provider key ceiling", () => {
     const p = studioPayload();
     for (const ns of ["studio", "client"] as const) {
@@ -172,7 +157,6 @@ describe("namespaces, encoding and hygiene", () => {
     }
   });
 });
-
 describe("event scope", () => {
   it("OMITTING it produces the EXACT key the two-component form always produced", () => {
     const p = studioPayload();
@@ -184,28 +168,24 @@ describe("event scope", () => {
       new RegExp(`^hone-waitlist-studio-v2/${STUDIO_A}/[0-9a-f]{64}$`),
     );
   });
-
   it("TWO JOINS by the same person at the same studio get DIFFERENT keys", () => {
     const p = studioPayload();
     expect(waitlistIdempotencyKey("studio", STUDIO_A, p, "entry-1")).not.toBe(
       waitlistIdempotencyKey("studio", STUDIO_A, p, "entry-2"),
     );
   });
-
   it("the SAME join is still stable — a scoped key is deterministic", () => {
     const p = studioPayload();
     expect(waitlistIdempotencyKey("studio", STUDIO_A, p, "entry-1")).toBe(
       waitlistIdempotencyKey("studio", STUDIO_A, p, "entry-1"),
     );
   });
-
   it("a scoped key never collides with an UNscoped one", () => {
     const p = studioPayload();
     expect(waitlistIdempotencyKey("studio", STUDIO_A, p, "entry-1")).not.toBe(
       waitlistIdempotencyKey("studio", STUDIO_A, p),
     );
   });
-
   it("the scope does NOT weaken tenant or namespace separation", () => {
     const p = studioPayload();
     expect(waitlistIdempotencyKey("studio", STUDIO_A, p, "entry-1")).not.toBe(
@@ -215,7 +195,6 @@ describe("event scope", () => {
       waitlistIdempotencyKey("studio", STUDIO_A, p, "entry-1"),
     );
   });
-
   it("a scoped key still carries no PII and stays inside the provider ceiling", () => {
     const p = studioPayload();
     for (const ns of ["studio", "client"] as const) {
@@ -227,9 +206,7 @@ describe("event scope", () => {
     }
   });
 });
-
 type Attempt = { key: string | undefined; payload: unknown };
-
 function transportFrom(
   responses: Array<
     | { kind: "ok"; id?: string }
@@ -256,7 +233,6 @@ function transportFrom(
   };
   return { transport, attempts };
 }
-
 const SEND_ARGS = {
   namespace: "studio" as const,
   studioId: STUDIO_A,
@@ -268,10 +244,8 @@ const SEND_ARGS = {
 const EXPECTED_KEY = waitlistIdempotencyKey("studio", STUDIO_A, {
   from: FROM, to: SEND_ARGS.to, subject: SEND_ARGS.subject, html: SEND_ARGS.html, text: SEND_ARGS.text,
 });
-
 const send = (transport: IdempotentEmailTransport, over: Record<string, unknown> = {}) =>
   sendWaitlistEmailIdempotent({ ...SEND_ARGS, ...over, transport });
-
 describe("the sender derives the key it transmits", () => {
   it("sends the tenant-scoped payload-derived key on the first attempt", async () => {
     const { transport, attempts } = transportFrom([{ kind: "ok", id: "re_1" }]);
@@ -279,7 +253,6 @@ describe("the sender derives the key it transmits", () => {
     expect(attempts).toHaveLength(1);
     expect(attempts[0].key).toBe(EXPECTED_KEY);
   });
-
   it("a different studioId with the SAME payload produces a different transmitted key", async () => {
     const { transport, attempts } = transportFrom([{ kind: "ok", id: "re_1" }]);
     await send(transport);
@@ -288,7 +261,6 @@ describe("the sender derives the key it transmits", () => {
     expect(attempts[1].key).not.toBe(attempts[0].key);
     expect(attempts[1].payload).toEqual(attempts[0].payload);
   });
-
   it("transmits the EVENT-SCOPED key when the caller supplies one", async () => {
     const { transport, attempts } = transportFrom([
       { kind: "ok", id: "re_1" },
@@ -301,13 +273,11 @@ describe("the sender derives the key it transmits", () => {
     expect(attempts[1].key).not.toBe(attempts[0].key);
     expect(attempts[0].key).not.toBe(EXPECTED_KEY);
   });
-
   it("omitting the event scope transmits the unchanged two-component key", async () => {
     const { transport, attempts } = transportFrom([{ kind: "ok", id: "re_1" }]);
     await send(transport, { eventScope: null });
     expect(attempts[0].key).toBe(EXPECTED_KEY);
   });
-
   it("refuses to send at all without a tenant scope, rather than minting an unscoped key", async () => {
     const { transport, attempts } = transportFrom([{ kind: "ok", id: "x" }]);
     expect(await send(transport, { studioId: "" })).toEqual({
@@ -317,7 +287,6 @@ describe("the sender derives the key it transmits", () => {
     expect(attempts).toEqual([]);
   });
 });
-
 describe("ambiguous first attempt retries with the SAME key and payload", () => {
   it("TIMEOUT then acceptance: exactly one retry, identical key, identical payload", async () => {
     vi.useFakeTimers();
@@ -326,14 +295,12 @@ describe("ambiguous first attempt retries with the SAME key and payload", () => 
     await vi.advanceTimersByTimeAsync(15_001);
     const out = await promise;
     vi.useRealTimers();
-
     expect(out).toEqual({ status: "accepted", messageId: "re_same" });
     expect(attempts, "exactly one retry, never a loop").toHaveLength(2);
     expect(attempts[0].key).toBe(EXPECTED_KEY);
     expect(attempts[1].key).toBe(EXPECTED_KEY);
     expect(attempts[1].payload).toEqual(attempts[0].payload);
   });
-
   it("NETWORK THROW then acceptance: same single retry, same key", async () => {
     const { transport, attempts } = transportFrom([{ kind: "throw" }, { kind: "ok", id: "re_x" }]);
     expect(await send(transport)).toEqual({ status: "accepted", messageId: "re_x" });
@@ -341,13 +308,11 @@ describe("ambiguous first attempt retries with the SAME key and payload", () => 
     expect(attempts[0].key).toBe(EXPECTED_KEY);
     expect(attempts[1].key).toBe(EXPECTED_KEY);
   });
-
   it("still ambiguous after the retry -> ambiguous, and never an unbounded loop", async () => {
     const { transport, attempts } = transportFrom([{ kind: "throw" }, { kind: "throw" }]);
     expect(await send(transport)).toEqual({ status: "ambiguous", reason: "timeout" });
     expect(attempts).toHaveLength(2);
   });
-
   it("concurrent_idempotent_requests is AMBIGUOUS, not a refusal", async () => {
     const { transport } = transportFrom([
       { kind: "error", name: "concurrent_idempotent_requests" },
@@ -355,19 +320,16 @@ describe("ambiguous first attempt retries with the SAME key and payload", () => 
     ]);
     expect(await send(transport)).toEqual({ status: "ambiguous", reason: "concurrent" });
   });
-
   it("acceptance with NO message id is AMBIGUOUS, never success", async () => {
     const { transport, attempts } = transportFrom([{ kind: "ok" }, { kind: "ok" }]);
     expect(await send(transport)).toEqual({ status: "ambiguous", reason: "no_message_id" });
     expect(attempts).toHaveLength(2);
   });
-
   it("an empty-string message id is treated as absent", async () => {
     const { transport } = transportFrom([{ kind: "ok", id: "   " }, { kind: "ok", id: "" }]);
     expect((await send(transport)).status).toBe("ambiguous");
   });
 });
-
 describe("definite refusals", () => {
   it("invalid_idempotent_request (same key, DIFFERENT payload) is a REFUSAL, never success", async () => {
     const { transport, attempts } = transportFrom([
@@ -379,13 +341,11 @@ describe("definite refusals", () => {
     });
     expect(attempts, "a definite answer is not retried").toHaveLength(1);
   });
-
   it("an ordinary provider error is a refusal and is NOT retried", async () => {
     const { transport, attempts } = transportFrom([{ kind: "error", name: "validation_error" }]);
     expect(await send(transport)).toEqual({ status: "rejected", code: "validation_error" });
     expect(attempts).toHaveLength(1);
   });
-
   it("no transport, or an invalid recipient, refuses without calling out", async () => {
     expect(await sendWaitlistEmailIdempotent({ ...SEND_ARGS, transport: null })).toEqual({
       status: "rejected",
@@ -399,7 +359,6 @@ describe("definite refusals", () => {
     expect(attempts).toEqual([]);
   });
 });
-
 describe("eventOnlyKey", () => {
   const send = (over: Record<string, unknown>) => {
     const keys: string[] = [];
@@ -410,7 +369,6 @@ describe("eventOnlyKey", () => {
       namespace: "studio", studioId: STUDIO_A, to: "a@example.test", subject: "S", html: "<p>h</p>", text: "t", transport, ...over,
     } as Parameters<typeof sendWaitlistEmailIdempotent>[0]).then((outcome) => ({ outcome, keys }));
   };
-
   it("the key follows the event, not the recipient or the bytes", async () => {
     const a = await send({ eventScope: "ev/1", eventOnlyKey: true });
     const b = await send({ eventScope: "ev/1", eventOnlyKey: true, to: "b@example.test", text: "different" });

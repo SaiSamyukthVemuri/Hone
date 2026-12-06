@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const state = { role: "owner" as "owner" | "practitioner", writes: 0, dbError: null as null | { code: string; message: string } };
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));
@@ -13,14 +12,11 @@ for (const k of ["insert", "update"]) q[k] = () => { state.writes += 1; return q
 q.maybeSingle = async () => ({ data: { sort_order: 10 }, error: null });
 (q as { then: unknown }).then = (res: (v: unknown) => void) => res({ error: state.dbError, data: null });
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () => q, rpc: async () => { state.writes += 1; return { data: null, error: state.dbError }; } }) }));
-
 import { createServiceAction, updateServiceAction, toggleServiceActiveAction } from "@/app/(app)/settings/services/actions";
-
 const form = (e: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(e)) f.set(k, v); return f; };
 const RAW = /Error:|PGRST|42501|violates|Failed to |omitted in production/i;
 const sentence = (r: unknown) => { expect(r).toMatchObject({ ok: false }); const e = (r as { error: string }).error; expect(e).not.toMatch(RAW); return e; };
 beforeEach(() => { state.role = "owner"; state.writes = 0; state.dbError = null; vi.spyOn(console, "error").mockImplementation(() => {}); });
-
 describe("services: every refusal is a returned sentence, and a refusal writes nothing", () => {
   it("validation and the owner gate", async () => {
     expect(sentence(await createServiceAction(form({ name: "", default_duration_minutes: "30" })))).toBe("Enter the service name, then save again.");
@@ -44,7 +40,6 @@ describe("services: every refusal is a returned sentence, and a refusal writes n
     expect(await toggleServiceActiveAction(form({ id: "x", active: "false" }))).toEqual({ ok: true });
   });
 });
-
 describe("the aftercare mark: failure is said, confirmation only after ok", () => {
   async function mount(result: unknown) {
     const { createElement, act } = await import("react");
@@ -73,7 +68,6 @@ describe("the aftercare mark: failure is said, confirmation only after ok", () =
     expect(host.querySelector('[role="status"]')!.textContent).toMatch(/Marked: procedure risks explained and aftercare information provided\./);
   });
 });
-
 describe("source pins", () => {
   const read = (p: string) => readFileSync(path.resolve(__dirname, "../../..", p), "utf8");
   it("ServiceSaveForm reads the result before onSaved, and onSaved names the service", () => {

@@ -6,12 +6,10 @@ import {
   resolveScope,
   type ScopePractitioner,
 } from "@/lib/booking/practitioner-availability";
-
 describe("SCH-004 combined calendar uses common hours, never an arbitrary scope", () => {
   const date = "2026-07-06";
   const resolve = (defaults: Parameters<typeof resolveCalendarDayAvailability>[0]["defaults"], overrides: Parameters<typeof resolveCalendarDayAvailability>[0]["overrides"] = [], capacityEnabled = true, activePractitionerIds = ["P", "Q"]) =>
     resolveCalendarDayAvailability({ date, dayOfWeek: 1, defaults, overrides, capacityEnabled, activePractitionerIds });
-
   it("does not choose the last row when practitioner hours conflict", () => {
     const rows = [day(1, true, "09:00", "17:00"), day(1, false, null, null, "P")];
     for (const order of [rows, [...rows].reverse()]) {
@@ -64,7 +62,6 @@ describe("SCH-004 combined calendar uses common hours, never an arbitrary scope"
     expect(JSON.stringify(row)).toBe(before);
   });
 });
-
 const day = (
   day_of_week: number,
   is_open: boolean,
@@ -84,7 +81,6 @@ const day = (
     updated_at: "",
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   }) as any;
-
 const ov = (
   effective_date: string,
   is_open: boolean,
@@ -105,13 +101,11 @@ const ov = (
     updated_at: "",
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   }) as any;
-
 describe("computeEffectiveWeek", () => {
   const studio = [
     day(1, true, "09:00:00", "17:00:00"),
     day(2, true, "09:00:00", "17:00:00"),
   ];
-
   it("studio scope: every day sources from studio_default, nothing custom", () => {
     const week = computeEffectiveWeek(studio, null);
     expect(week).toHaveLength(7);
@@ -120,7 +114,6 @@ describe("computeEffectiveWeek", () => {
     expect(week[1]).toMatchObject({ is_open: true, open_time: "09:00", close_time: "17:00" });
     expect(week[0]).toMatchObject({ is_open: false });
   });
-
   it("practitioner row wins for its weekday; the rest inherit the studio default", () => {
     const week = computeEffectiveWeek(studio, [day(1, true, "11:00:00", "15:00:00", "P")]);
     expect(week[1]).toMatchObject({
@@ -131,13 +124,11 @@ describe("computeEffectiveWeek", () => {
     });
     expect(week[2]).toMatchObject({ source: "studio_default", hasCustom: false, open_time: "09:00" });
   });
-
   it("a practitioner CLOSED weekday overrides an open studio day", () => {
     const week = computeEffectiveWeek(studio, [day(1, false, null, null, "P")]);
     expect(week[1]).toMatchObject({ is_open: false, source: "practitioner", hasCustom: true });
   });
 });
-
 describe("computeEffectiveOverrides", () => {
   it("a practitioner date override wins over the studio date override for the same date", () => {
     const studioOverrides = [ov("2031-08-12", true, "10:00:00", "15:00:00")];
@@ -151,13 +142,11 @@ describe("computeEffectiveOverrides", () => {
       is_open: false,
     });
   });
-
   it("studio overrides with no practitioner override show as studio source", () => {
     const eff = computeEffectiveOverrides([ov("2031-08-12", true, "10:00:00", "15:00:00")], []);
     expect(eff[0]).toMatchObject({ source: "studio_override", hasCustom: false });
   });
 });
-
 describe("resolveScope (never trusts the URL id)", () => {
   const active: ScopePractitioner[] = [
     { id: "P1", display_name: "Maya", color: "rose", role: "practitioner" },

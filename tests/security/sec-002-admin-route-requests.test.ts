@@ -3,9 +3,7 @@ import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { renderToReadableStream } from "react-dom/server";
 import type { ReactElement } from "react";
-
 const PRIVILEGED = "PRIVILEGED-SENTINEL-7f3a";
-
 const h = vi.hoisted(() => ({
   user: null as { id: string; email: string } | null,
   memberships: [] as { studio_id: string }[],
@@ -14,7 +12,6 @@ const h = vi.hoisted(() => ({
   createServerClient: vi.fn(),
   cookies: vi.fn(),
 }));
-
 vi.mock("@supabase/ssr", () => ({ createServerClient: h.createServerClient }));
 vi.mock("next/headers", () => ({ cookies: h.cookies }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -23,10 +20,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     return privilegedClient();
   },
 }));
-
 import { config as middlewareConfig, middleware } from "@/middleware";
 import AdminLayout from "@/app/admin/layout";
-
 function privilegedRow(table: string): Record<string, unknown> {
   const now = new Date("2026-10-24T00:00:00Z").toISOString();
   return {
@@ -51,7 +46,6 @@ function privilegedRow(table: string): Record<string, unknown> {
     resolved_at: null,
   };
 }
-
 function privilegedClient() {
   const from = (table: string) => {
     h.tables.push(table);
@@ -75,7 +69,6 @@ function privilegedClient() {
   };
   return { from, rpc: () => Promise.resolve({ data: null, error: null }) };
 }
-
 function rlsClient() {
   const query = {
     select: () => query,
@@ -90,19 +83,15 @@ function rlsClient() {
     from: () => query,
   };
 }
-
 const ORIGIN = "https://hone.test";
 const OPERATOR = "operator@platform.test";
-
 type Identity = {
   label: string;
   email: string;
   memberships: { studio_id: string }[];
 };
-
 const STUDIO_A = "synthetic-studio-a";
 const STUDIO_B = "synthetic-studio-b";
-
 const ORDINARY_A: Identity = {
   label: "ordinary member of studio A",
   email: "member@studio-a.test",
@@ -133,14 +122,12 @@ const ADMIN: Identity = {
   email: OPERATOR,
   memberships: [],
 };
-
 type PageCase = {
   path: string;
   load: () => Promise<{ default: (props: never) => Promise<ReactElement> }>;
   props: () => unknown;
   refusal: "not-found" | "redirect:/no-access";
 };
-
 const PAGES: PageCase[] = [
   {
     path: "/admin",
@@ -185,9 +172,7 @@ const PAGES: PageCase[] = [
     refusal: "not-found",
   },
 ];
-
 type Kind = "document" | "rsc";
-
 function headersFor(kind: Kind, path: string): Record<string, string> {
   if (kind === "document") {
     return {
@@ -205,7 +190,6 @@ function headersFor(kind: Kind, path: string): Record<string, string> {
     "next-url": path.split("?")[0],
   };
 }
-
 function requestFor(kind: Kind, path: string): NextRequest {
   const url = new URL(path, ORIGIN);
   if (kind === "rsc") url.searchParams.set("_rsc", "sec002");
@@ -213,11 +197,9 @@ function requestFor(kind: Kind, path: string): NextRequest {
     headers: headersFor(kind, path),
   });
 }
-
 type Outcome =
   | { stage: "middleware"; status: number; location: string | null; body: string }
   | { stage: "render"; status: number; location: string | null; body: string };
-
 function refusalFromThrown(error: unknown): { status: number; location: string | null } | null {
   const digest = (error as { digest?: unknown } | null)?.digest;
   if (typeof digest !== "string") return null;
@@ -228,7 +210,6 @@ function refusalFromThrown(error: unknown): { status: number; location: string |
   }
   return null;
 }
-
 async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
   const request = requestFor(kind, page.path);
   expect(
@@ -238,7 +219,6 @@ async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
       headers: headersFor(kind, page.path),
     }),
   ).toBe(true);
-
   const res = await middleware(request);
   if (res.headers.get("x-middleware-next") !== "1") {
     return {
@@ -248,13 +228,11 @@ async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
       body: await res.text(),
     };
   }
-
   const { default: Page } = await page.load();
   const pageRun = Page(page.props() as never);
   const runs: Promise<ReactElement>[] =
     kind === "document" ? [AdminLayout({ children: null }), pageRun] : [pageRun];
   const settled = await Promise.allSettled(runs);
-
   for (const s of settled) {
     if (s.status === "rejected") {
       const refusal = refusalFromThrown(s.reason);
@@ -274,7 +252,6 @@ async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
     body: await new Response(await renderToReadableStream(pageResult.value)).text(),
   };
 }
-
 async function pageGate(page: PageCase): Promise<{ status: number; location: string | null }> {
   const { default: Page } = await page.load();
   try {
@@ -286,14 +263,11 @@ async function pageGate(page: PageCase): Promise<{ status: number; location: str
   }
   return { status: 200, location: null };
 }
-
 function signIn(identity: Identity) {
   h.user = { id: `user-${identity.label.replace(/\W+/g, "-")}`, email: identity.email };
   h.memberships = identity.memberships;
 }
-
 let consoleError: ReturnType<typeof vi.spyOn>;
-
 beforeEach(() => {
   h.user = null;
   h.memberships = [];
@@ -309,14 +283,11 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key-not-used");
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 });
-
 afterEach(() => {
   vi.unstubAllEnvs();
   consoleError.mockRestore();
 });
-
 const KINDS: Kind[] = ["document", "rsc"];
-
 describe("SEC-002 request level: refused before the middleware lets the request reach /admin", () => {
   for (const identity of [DEACTIVATED, FORMER_ADMIN_NO_STUDIO]) {
     for (const page of PAGES) {
@@ -333,7 +304,6 @@ describe("SEC-002 request level: refused before the middleware lets the request 
       }
     }
   }
-
   for (const page of PAGES) {
     for (const kind of KINDS) {
       it(`signed out: ${kind} ${page.path} -> 307 /login, no privileged read`, async () => {
@@ -347,7 +317,6 @@ describe("SEC-002 request level: refused before the middleware lets the request 
     }
   }
 });
-
 describe("SEC-002 request level: studio members pass the middleware and are refused by layout and page", () => {
   for (const identity of [ORDINARY_A, ORDINARY_B, FORMER_ADMIN_MEMBER]) {
     for (const page of PAGES) {
@@ -361,7 +330,6 @@ describe("SEC-002 request level: studio members pass the middleware and are refu
         expect(h.adminConstructions).toBe(0);
         expect(h.tables).toEqual([]);
       });
-
       it(`${identity.label}: RSC ${page.path} is refused by the page alone, no privileged read`, async () => {
         signIn(identity);
         const out = await serve("rsc", page);
@@ -379,7 +347,6 @@ describe("SEC-002 request level: studio members pass the middleware and are refu
       });
     }
   }
-
   it("the page gate alone also refuses for a document request, so the layout is not load-bearing", async () => {
     for (const identity of [ORDINARY_A, ORDINARY_B, FORMER_ADMIN_MEMBER]) {
       signIn(identity);
@@ -391,7 +358,6 @@ describe("SEC-002 request level: studio members pass the middleware and are refu
     expect(h.adminConstructions).toBe(0);
   });
 });
-
 describe("SEC-002 request level: the current platform admin (positive control)", () => {
   for (const page of PAGES) {
     for (const kind of KINDS) {
@@ -405,7 +371,6 @@ describe("SEC-002 request level: the current platform admin (positive control)",
       });
     }
   }
-
   it.each(["/admin/ops-alerts", "/admin/audit", `/admin/studios/${STUDIO_B}`])(
     "the privileged marker reaches the %s body for the admin, so the absence checks are not vacuous",
     async (path) => {
@@ -416,10 +381,8 @@ describe("SEC-002 request level: the current platform admin (positive control)",
     },
   );
 });
-
 describe("SEC-002 request level: a session minted while operator is refused after revocation", () => {
   const SAME_SESSION_USER = { id: "user-revoked-operator-session", email: OPERATOR };
-
   function mintOperatorSession(memberships: { studio_id: string }[]) {
     h.user = SAME_SESSION_USER;
     h.memberships = memberships;
@@ -428,12 +391,10 @@ describe("SEC-002 request level: a session minted while operator is refused afte
     h.adminConstructions = 0;
     h.tables = [];
   }
-
   const revocations: Array<[string, () => void]> = [
     ["removed from ADMIN_EMAILS", () => vi.stubEnv("ADMIN_EMAILS", "second-operator@platform.test")],
     ["ADMIN_EMAILS emptied in production", () => vi.stubEnv("ADMIN_EMAILS", "")],
   ];
-
   for (const [revocation, revoke] of revocations) {
     for (const page of PAGES) {
       for (const kind of KINDS) {
@@ -442,7 +403,6 @@ describe("SEC-002 request level: a session minted while operator is refused afte
           const before = await serve(kind, page);
           expect(before.status).toBe(200);
           expect(h.adminConstructions).toBeGreaterThan(0);
-
           revoke();
           resetPrivilegedCounters();
           expect(h.user).toBe(SAME_SESSION_USER);
@@ -454,13 +414,11 @@ describe("SEC-002 request level: a session minted while operator is refused afte
           expect(h.adminConstructions).toBe(0);
           expect(h.tables).toEqual([]);
         });
-
         it(`still a studio member, ${revocation}: ${kind} ${page.path} is served before, refused after, by layout and page`, async () => {
           mintOperatorSession([{ studio_id: STUDIO_B }]);
           const before = await serve(kind, page);
           expect(before.status).toBe(200);
           expect(h.adminConstructions).toBeGreaterThan(0);
-
           revoke();
           resetPrivilegedCounters();
           expect(h.user).toBe(SAME_SESSION_USER);
@@ -482,7 +440,6 @@ describe("SEC-002 request level: a session minted while operator is refused afte
       }
     }
   }
-
   it("covers EVERY admin page on disk, both request kinds, both revocations", async () => {
     const { readdirSync } = await import("node:fs");
     const { join, relative, resolve } = await import("node:path");

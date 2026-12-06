@@ -2,12 +2,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const APP_SHELL = "app/(app)";
-
 const RESOLVERS = new Set(["getCurrentPractitionerWithStudio", "requirePractitionerWithStudio"]);
-
 export function hasResolverCall(src: string): boolean {
   const sf = ts.createSourceFile("m.ts", src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const bound = new Set<string>();
@@ -33,12 +30,10 @@ export function hasResolverCall(src: string): boolean {
   visit(sf);
   return called;
 }
-
 const NO_GATE_EXCEPTIONS: Record<string, string> = {
   "app/(app)/dashboard/actions.ts":
     "signOut() only; it ends the caller's own session and reads no studio data.",
 };
-
 function files(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
@@ -48,20 +43,16 @@ function files(dir: string): string[] {
   }
   return out;
 }
-
 function isServerActionModule(src: string): boolean {
   return /^\s*(["'])use server\1;?/m.test(src.split("\n").slice(0, 12).join("\n"));
 }
-
 const actionModules = files(path.join(REPO_ROOT, APP_SHELL))
   .map((f) => ({ rel: path.relative(REPO_ROOT, f).split(path.sep).join("/"), src: readFileSync(f, "utf8") }))
   .filter((f) => isServerActionModule(f.src));
-
 describe("HON-44: every app-shell server action module resolves the practitioner", () => {
   it("finds the action modules (the scan is not vacuous)", () => {
     expect(actionModules.length).toBeGreaterThan(20);
   });
-
   it("each one calls a practitioner resolver, or is a documented exception", () => {
     const ungated = actionModules
       .filter((m) => !hasResolverCall(m.src))
@@ -69,7 +60,6 @@ describe("HON-44: every app-shell server action module resolves the practitioner
       .filter((rel) => !(rel in NO_GATE_EXCEPTIONS));
     expect(ungated, "server action modules under app/(app) with no identity gate").toEqual([]);
   });
-
   it("no exception is stale: each listed file exists and still has no gate call", () => {
     for (const rel of Object.keys(NO_GATE_EXCEPTIONS)) {
       expect(existsSync(path.join(REPO_ROOT, rel)), `${rel} no longer exists; remove the exception`).toBe(true);
@@ -79,7 +69,6 @@ describe("HON-44: every app-shell server action module resolves the practitioner
     }
   });
 });
-
 describe("hasResolverCall: a call counts, a name does not", () => {
   const IMPORT = 'import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";\n';
   it("a real call is a gate", () => {

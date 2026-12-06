@@ -13,12 +13,9 @@ import {
   type ProbeLotSuggestions,
 } from "@/lib/record-keeping/probe-lot-suggestion";
 import { PROBE_OPTIONS } from "@/lib/probes";
-
 const probe = PROBE_OPTIONS[0];
 const other = PROBE_OPTIONS.find((p) => p.key !== probe.key)!;
-
 const NO_SUGGESTIONS: ProbeLotSuggestions = { byKey: {}, byLabel: {} };
-
 function suggestion(
   over: Partial<ProbeLotSuggestion> = {},
 ): ProbeLotSuggestion {
@@ -34,15 +31,12 @@ function suggestion(
     ...over,
   };
 }
-
 function byKey(key: string, over: Partial<ProbeLotSuggestion> = {}): ProbeLotSuggestions {
   return { byKey: { [key]: suggestion(over) }, byLabel: {} };
 }
-
 const TODAY = "2026-07-31";
 const FUTURE = "2099-01-01";
 const PAST = "2000-01-01";
-
 function inv(
   rows: Array<{
     id: string;
@@ -65,7 +59,6 @@ function inv(
     TODAY,
   );
 }
-
 describe("precedence 1-2 — inventory wins and carries a link", () => {
   it("exactly one active matching lot auto-fills AND links it", () => {
     const r = resolveProbeLotAutofill({
@@ -80,7 +73,6 @@ describe("precedence 1-2 — inventory wins and carries a link", () => {
       probeLotConfirmed: false,
     });
   });
-
   it("the last CONFIRMED + LINKED lot wins over another active lot", () => {
     const r = resolveProbeLotAutofill({
       probeKey: probe.key,
@@ -93,7 +85,6 @@ describe("precedence 1-2 — inventory wins and carries a link", () => {
     expect(r.kind).toBe("last-confirmed");
     expect(probeLotDraftPatch(r).probeInventoryItemId).toBe("i2");
   });
-
   it("auto-fill NEVER marks the lot confirmed", () => {
     for (const r of [
       resolveProbeLotAutofill({ probeKey: probe.key, inventory: inv([{ id: "i1", lot: "A1", probeKey: probe.key, expiry: FUTURE }]), suggestions: NO_SUGGESTIONS }),
@@ -103,7 +94,6 @@ describe("precedence 1-2 — inventory wins and carries a link", () => {
     }
   });
 });
-
 describe("precedence 3 — ambiguous inventory is never guessed", () => {
   it("more than one active lot returns choose and fills NOTHING", () => {
     const r = resolveProbeLotAutofill({
@@ -121,7 +111,6 @@ describe("precedence 3 — ambiguous inventory is never guessed", () => {
       probeLotConfirmed: false,
     });
   });
-
   it("ambiguous inventory is NOT silently replaced by history", () => {
     const r = resolveProbeLotAutofill({
       probeKey: probe.key,
@@ -134,7 +123,6 @@ describe("precedence 3 — ambiguous inventory is never guessed", () => {
     expect(r.kind).toBe("choose");
   });
 });
-
 describe("precedence 4 — THE FIX: recent charting fills when inventory has nothing", () => {
   it("zero inventory + a recorded exact-key lot fills the NUMBER, with no link", () => {
     const r = resolveProbeLotAutofill({
@@ -149,7 +137,6 @@ describe("precedence 4 — THE FIX: recent charting fills when inventory has not
       probeLotConfirmed: false,
     });
   });
-
   it("EXPIRED-only inventory falls through to history for a DIFFERENT lot number", () => {
     const r = resolveProbeLotAutofill({
       probeKey: probe.key,
@@ -158,7 +145,6 @@ describe("precedence 4 — THE FIX: recent charting fills when inventory has not
     });
     expect(r).toEqual({ kind: "from-history", lotNumber: "460941" });
   });
-
   it("refuses to auto-fill a history lot that IS a known-expired inventory lot", () => {
     const r = resolveProbeLotAutofill({
       probeKey: probe.key,
@@ -168,7 +154,6 @@ describe("precedence 4 — THE FIX: recent charting fills when inventory has not
     expect(r).toEqual({ kind: "choose" });
     expect(probeLotDraftPatch(r).probeLotNumber).toBe("");
   });
-
   it("matches the expired lot the way a human reads a package (case/space-insensitive)", () => {
     const r = resolveProbeLotAutofill({
       probeKey: probe.key,
@@ -177,7 +162,6 @@ describe("precedence 4 — THE FIX: recent charting fills when inventory has not
     });
     expect(r).toEqual({ kind: "choose" });
   });
-
   it("an expired lot for ANOTHER probe never blocks this probe's history", () => {
     const r = resolveProbeLotAutofill({
       probeKey: probe.key,
@@ -186,7 +170,6 @@ describe("precedence 4 — THE FIX: recent charting fills when inventory has not
     });
     expect(r).toEqual({ kind: "from-history", lotNumber: "460941" });
   });
-
   it("legacy label fallback works when the recorded row had no probe_key", () => {
     const r = resolveProbeLotAutofill({
       probeKey: probe.key,
@@ -198,7 +181,6 @@ describe("precedence 4 — THE FIX: recent charting fills when inventory has not
     });
     expect(r).toEqual({ kind: "from-history", lotNumber: "LEGACY1" });
   });
-
   it("an exact key match beats the label fallback", () => {
     const r = resolveProbeLotAutofill({
       probeKey: probe.key,
@@ -210,27 +192,23 @@ describe("precedence 4 — THE FIX: recent charting fills when inventory has not
     });
     expect(r).toEqual({ kind: "from-history", lotNumber: "KEYLOT" });
   });
-
   it("a blank/whitespace recorded lot is not offered", () => {
     expect(
       resolveProbeLotAutofill({ probeKey: probe.key, inventory: [], suggestions: byKey(probe.key, { lot: "   " }) }).kind,
     ).toBe("none");
   });
 });
-
 describe("precedence 5 — nothing known", () => {
   it("no inventory and no history leaves the field blank", () => {
     const r = resolveProbeLotAutofill({ probeKey: probe.key, inventory: [], suggestions: NO_SUGGESTIONS });
     expect(r.kind).toBe("none");
     expect(probeLotDraftPatch(r).probeLotNumber).toBe("");
   });
-
   it("an empty probe key resolves to none", () => {
     expect(resolveProbeLotAutofill({ probeKey: "", inventory: [], suggestions: byKey(probe.key) }).kind).toBe("none");
     expect(resolveProbeLotAutofill({ probeKey: "   ", inventory: [], suggestions: byKey(probe.key) }).kind).toBe("none");
   });
 });
-
 describe("matching never widens", () => {
   it("a DIFFERENT probe's inventory lot is never used", () => {
     const r = resolveProbeLotAutofill({
@@ -240,7 +218,6 @@ describe("matching never widens", () => {
     });
     expect(r.kind).toBe("none");
   });
-
   it("a DIFFERENT probe's recorded lot is never used", () => {
     const r = resolveProbeLotAutofill({
       probeKey: probe.key,
@@ -249,7 +226,6 @@ describe("matching never widens", () => {
     });
     expect(r.kind).toBe("none");
   });
-
   it("changing the probe resolves a different lot", () => {
     const suggestions: ProbeLotSuggestions = {
       byKey: { [probe.key]: suggestion({ lot: "FIRST" }), [other.key]: suggestion({ lot: "SECOND" }) },
@@ -259,7 +235,6 @@ describe("matching never widens", () => {
     expect(resolveProbeLotAutofill({ probeKey: other.key, inventory: [], suggestions })).toEqual({ kind: "from-history", lotNumber: "SECOND" });
   });
 });
-
 describe("history uses RECENCY (lastCharted), not the confirmed-first display winner", () => {
   it("fills the most recently charted lot even when an older lot was the confirmed one", () => {
     const r = resolveProbeLotAutofill({
@@ -273,7 +248,6 @@ describe("history uses RECENCY (lastCharted), not the confirmed-first display wi
     });
     expect(r).toEqual({ kind: "from-history", lotNumber: "NEW-9" });
   });
-
   it("falls back to nothing when only a display winner exists with no charted value", () => {
     const r = resolveProbeLotAutofill({
       probeKey: probe.key,
@@ -283,7 +257,6 @@ describe("history uses RECENCY (lastCharted), not the confirmed-first display wi
     expect(r).toEqual({ kind: "none" });
   });
 });
-
 describe("provenance copy is truthful", () => {
   it("names inventory vs recent charting, and never claims a link for history", () => {
     expect(probeLotSourceMessage("only-active")).toBe(
@@ -299,15 +272,12 @@ describe("provenance copy is truthful", () => {
     expect(probeLotSourceMessage("none")).toBeNull();
   });
 });
-
 describe("form wiring — provenance is PER PROBE, not a global latch", () => {
   const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
   const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
-
   it("the effect exits while the SAME probe is selected (so a typed/copied value survives re-renders)", () => {
     expect(FORM).toMatch(/if \(draft\.probeKey === lotOwnerProbeKey\) return;/);
   });
-
   it("a probe CHANGE always re-resolves — there is no manual latch that can survive it", () => {
     expect(FORM).not.toMatch(/lotEditedManually/);
     const guard = "if (draft.probeKey === lotOwnerProbeKey) return;";
@@ -318,23 +288,19 @@ describe("form wiring — provenance is PER PROBE, not a global latch", () => {
     expect(body).toMatch(/setLotOwnerProbeKey\(draft\.probeKey\);/);
     expect(body).toMatch(/const patch = probeLotDraftPatch\(result\);/);
   });
-
   it("every value-setting path binds the value to the probe selected at that moment", () => {
     const binds = FORM.match(/setLotOwnerProbeKey\(draft\.probeKey\);/g) ?? [];
     expect(binds.length).toBeGreaterThanOrEqual(2);
     expect(FORM).toMatch(/setLotOwnerProbeKey\(patch\.probeKey\);/);
   });
-
   it("a cleared manual field drops the provenance line instead of claiming 'choose'", () => {
     expect(FORM).toMatch(/setLotStatus\(value\.trim\(\) !== "" \? "manual" : null\)/);
   });
 });
-
 describe("copy workflows carry the EXACT lot with the probe", () => {
   const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
   const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
   const SNAP = read("lib/sessions/treatment-setup-snapshot.ts");
-
   it("the reusable setup snapshot now carries the lot + link, never a confirmation", () => {
     expect(SNAP).toMatch(/"probe_lot_number",/);
     expect(SNAP).toMatch(/"probe_inventory_item_id",/);
@@ -342,23 +308,19 @@ describe("copy workflows carry the EXACT lot with the probe", () => {
     expect(SNAP).toMatch(/probeLotConfirmed: false,/);
     expect(SNAP).not.toMatch(/probeLotConfirmed: true/);
   });
-
   it("a copied inventory LINK is kept only when the item is still linkable for the copied probe", () => {
     expect(SNAP).toMatch(/function resolveCopiedInventoryLink\(/);
     expect(SNAP).toMatch(/return linkable\.has\(sourceItemId\) \? sourceItemId : null;/);
     expect(SNAP).toMatch(/if \(!linkable\) return null;/);
   });
-
   it("the form supplies only ACTIVE lots for the COPIED probe as linkable", () => {
     expect(FORM).toMatch(/activeProbeLotOptionsForProbe\(\s*probeLotInventory,\s*source\.probe_key \?\? "",\s*\)/);
     expect(FORM).toMatch(/buildTreatmentSetupDraftPatch\(source, firstEntry, linkable\)/);
   });
-
   it("a copied lot is bound to the copied probe, so the resolver cannot overwrite it", () => {
     expect(FORM).toMatch(/setLotOwnerProbeKey\(patch\.probeKey\);/);
     expect(FORM).toMatch(/setLotStatus\(patch\.probeLotNumber\.trim\(\) !== "" \? "copied" : null\)/);
   });
-
   it("'Add another pass' never touches the block's lot or inventory link", () => {
     const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/actions.ts");
     const start = ACTIONS.indexOf("export async function addElectrolysisEntryAction");

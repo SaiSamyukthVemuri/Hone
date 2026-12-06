@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-
 import {
   publicBookFormSurface,
   publicBookingProgress,
   type PublicBookFormSurface,
 } from "@/lib/booking/new-client-admission-surface";
-
 const ALL: PublicBookFormSurface[] = [
   "chooser",
   "existing_no_services",
@@ -17,7 +15,6 @@ const ALL: PublicBookFormSurface[] = [
   "no_services_notice",
   "booking_form",
 ];
-
 describe("publicBookingProgress", () => {
   it("walks the open new-client journey as 1, 2, 3 of 3", () => {
     const open = { newClientAdmission: "open" as const, servicesCount: 1, structurallyBookable: true };
@@ -27,18 +24,15 @@ describe("publicBookingProgress", () => {
     expect([first?.step, second?.step, third?.step]).toEqual([1, 2, 3]);
     for (const p of [first, second, third]) expect(p?.total).toBe(3);
   });
-
   it("shows no indicator on a surface that is not a booking step", () => {
     const stepless = ALL.filter((s) => s !== "chooser" && s !== "booking_form");
     expect(stepless).toHaveLength(7);
     for (const s of stepless) expect(publicBookingProgress(s, false), s).toBeNull();
   });
-
   it("reports step 3 only from the saved-booking flag, never from a surface", () => {
     for (const s of ALL) expect(publicBookingProgress(s, false)?.step, s).not.toBe(3);
     expect(publicBookingProgress("booking_form", true)?.step).toBe(3);
   });
-
   it("names every step it shows", () => {
     for (const s of ALL) {
       const p = publicBookingProgress(s, false);

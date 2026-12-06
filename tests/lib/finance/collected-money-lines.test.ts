@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { collectedMoneyLines, type CollectedMoneyRow } from "@/lib/finance/collected-money-lines";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const row = (over: Partial<CollectedMoneyRow> = {}): CollectedMoneyRow => ({
   chargeReason: "no_show_fee", status: "succeeded", amountCents: 5000, currency: "cad",
@@ -10,7 +9,6 @@ const row = (over: Partial<CollectedMoneyRow> = {}): CollectedMoneyRow => ({
 });
 const fee = (rows: CollectedMoneyRow[]) => collectedMoneyLines(rows, "cad").cancellationNoShowFees;
 const session = (rows: CollectedMoneyRow[]) => collectedMoneyLines(rows, "cad").sessionPayments;
-
 describe("a fee counts only when it was collected (one test per status)", () => {
   it("succeeded: included, on its own line", () => {
     expect(fee([row()])).toMatchObject({ collectedCents: 5000, excluded: 0 });
@@ -28,7 +26,6 @@ describe("a fee counts only when it was collected (one test per status)", () => 
     expect(l.sessionPayments.collectedCents).toBe(0);
   });
 });
-
 describe("refunds reduce the total accurately; unprovable refunds are not guessed", () => {
   it("a fully refunded fee counts 0 and shows the refunded amount", () => {
     const l = fee([row({ refundStatus: "succeeded", refundAmountCents: 5000, providerRefundStatus: "succeeded" })]);
@@ -56,7 +53,6 @@ describe("refunds reduce the total accurately; unprovable refunds are not guesse
     expect(collectedMoneyLines([], "cad").partialRefundsSupported).toBe(false);
   });
 });
-
 describe("a verified cumulative full refund (0240) leaves collected money", () => {
   it("a prior single refund failed, then the verified full receipt: the fee is refunded in full, not collected", () => {
     const l = fee([row({ refundStatus: "succeeded", refundAmountCents: 5000, providerRefundStatus: "failed", stripeRefundId: "re_prior", cumulativeFullRefundVerified: true })]);
@@ -69,7 +65,6 @@ describe("a verified cumulative full refund (0240) leaves collected money", () =
     expect(l.unresolved.count).toBe(1);
   });
 });
-
 describe("amounts and currency", () => {
   it("sums several collected fees", () => {
     expect(fee([row(), row({ amountCents: 2500 })]).collectedCents).toBe(7500);
@@ -82,7 +77,6 @@ describe("amounts and currency", () => {
     for (const amountCents of [null, -1, 12.5]) expect(fee([row({ amountCents: amountCents as number })]).unresolved.count).toBe(1);
   });
 });
-
 describe("the session-payment line is unchanged by fees", () => {
   const sessions = [row({ chargeReason: "session_payment", amountCents: 12000 }), row({ chargeReason: "session_payment", amountCents: 8000, refundStatus: "succeeded", refundAmountCents: 8000, providerRefundStatus: "succeeded" })];
   it("adding fee rows of any status leaves the session line identical", () => {
@@ -97,7 +91,6 @@ describe("the session-payment line is unchanged by fees", () => {
     expect(l.sessionPayments.collectedCents).toBe(100);
   });
 });
-
 describe("placement: the no-money screens cannot reach this module", () => {
   const code = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
   it("neither /financials nor the dashboard snapshot imports it, so their no-money oracles stand unchanged", () => {
@@ -106,7 +99,6 @@ describe("placement: the no-money screens cannot reach this module", () => {
     }
   });
 });
-
 describe("M1: only live-mode successes are collected money", () => {
   it("a test-mode success is excluded, not summed, in both lines", () => {
     const l = collectedMoneyLines([row({ stripeLivemode: false }), row({ chargeReason: "session_payment", stripeLivemode: false })], "cad");

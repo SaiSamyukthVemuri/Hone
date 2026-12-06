@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 import { countVersion } from "./helpers/migration-state";
-
 const VERSION = "0213";
 const FILE = "0213_platform_lead_alerts.sql";
 const MIGRATIONS = path.join(process.cwd(), "supabase/migrations");
@@ -15,7 +13,6 @@ const stripComments = (sql: string) =>
 const CODE = stripComments(SQL);
 const TOP_LEVEL = CODE.replace(/\$\$[\s\S]*?\$\$/g, " ");
 const normalise = (sql: string) => stripComments(sql).replace(/\s+/g, " ").trim();
-
 const COMMANDS: ReadonlyArray<readonly [string, string]> = [
   ["record_platform_demo_request", "text, text, text, text, text, text, text, text"],
   ["record_platform_early_access_signup", "text"],
@@ -27,14 +24,12 @@ const COMMANDS: ReadonlyArray<readonly [string, string]> = [
   ["requeue_platform_lead_alert", "uuid, boolean"],
 ];
 const GUARD = "platform_lead_alerts_guard";
-
 function definition(fn: string): string {
   const start = SQL.indexOf(`create or replace function public.${fn}(`);
   expect(start, `no ${fn} definition`).toBeGreaterThan(-1);
   const end = SQL.indexOf("$$;", start);
   return SQL.slice(start, end + "$$;".length);
 }
-
 describe("0213 sits correctly in the migration sequence", () => {
   it("is allocated exactly once, directly above 0211 and 0212", () => {
     expect(countVersion(VERSION)).toBe(1);
@@ -42,7 +37,6 @@ describe("0213 sits correctly in the migration sequence", () => {
     expect(countVersion("0212")).toBe(1);
   });
 });
-
 describe("0213 leaves every applied migration it relies on untouched", () => {
   const APPLIED: ReadonlyArray<readonly [string, string]> = [
     ["0004_waitlist.sql", "7f834cc31ac8135c9cd899db9efa07cd70338f90d26594b76391e90d20bcd149"],
@@ -57,12 +51,10 @@ describe("0213 leaves every applied migration it relies on untouched", () => {
       expect(createHash("sha256").update(read(file), "utf8").digest("hex")).toBe(sha);
     });
   }
-
   it("opens with begin + lock_timeout and closes with commit", () => {
     expect(TOP_LEVEL.trim()).toMatch(/^begin;\s+set local lock_timeout = '5s';/);
     expect(TOP_LEVEL.trim()).toMatch(/commit;$/);
   });
-
   it("creates one table and defines exactly nine functions, all new", () => {
     expect([...TOP_LEVEL.matchAll(/create table (public\.\w+)/g)].map((m) => m[1])).toEqual([
       "public.platform_lead_alerts",
@@ -70,24 +62,20 @@ describe("0213 leaves every applied migration it relies on untouched", () => {
     const defined = [...CODE.matchAll(/create or replace function public\.(\w+)\(/g)].map((m) => m[1]);
     expect(defined.sort()).toEqual([...COMMANDS.map(([f]) => f), GUARD].sort());
   });
-
   it("alters, drops or re-grants nothing that exists: the anonymous insert policies on the lead tables stay", () => {
     expect(TOP_LEVEL).not.toMatch(/^\s*(drop|alter\s+(?!table public\.platform_lead_alerts\b))/im);
     expect(TOP_LEVEL).not.toMatch(/\b(create|drop|alter)\s+policy\b/i);
     expect(TOP_LEVEL).not.toMatch(/\bon\s+(table\s+)?public\.(demo_requests|waitlist)\b/i);
   });
-
   it("writes no row at top level: no backfill, so no catch-up alert for an existing lead", () => {
     expect(TOP_LEVEL).not.toMatch(/^\s*(insert|update|delete)\b/im);
   });
 });
-
 describe("the alert table", () => {
   const table = SQL.slice(
     SQL.indexOf("create table public.platform_lead_alerts ("),
     SQL.indexOf("alter table public.platform_lead_alerts enable row level security;"),
   );
-
   it("holds no recipient and no prospect detail: ids, state and codes only", () => {
     const columns = [...stripComments(table).matchAll(/^\s{2}([a-z_]+)\s+(uuid|text|timestamptz|integer)\b/gm)].map((m) => m[1]);
     expect(columns).toEqual([
@@ -99,24 +87,20 @@ describe("the alert table", () => {
     ]);
     expect(columns.join(" ")).not.toMatch(/recipient|email|address|name|notes|phone/);
   });
-
   it("one alert per lead, each lead a foreign key that takes its alert with it", () => {
     expect(normalise(table)).toContain("demo_request_id uuid unique references public.demo_requests (id) on delete cascade");
     expect(normalise(table)).toContain("waitlist_id uuid unique references public.waitlist (id) on delete cascade");
   });
-
   it("the idempotency key is DERIVED from the alert and its generation, never written", () => {
     expect(normalise(table)).toContain(
       "idempotency_key text generated always as ('lead-alert/' || id::text || '/' || send_generation::text) stored",
     );
   });
-
   it("row level security is on and there is no policy", () => {
     expect(TOP_LEVEL).toMatch(/alter table public\.platform_lead_alerts enable row level security;/);
     expect(CODE).not.toMatch(/create policy/i);
   });
 });
-
 describe("the commands", () => {
   it("every command is SECURITY DEFINER with a pinned search path and qualified names", () => {
     for (const [fn] of COMMANDS) {
@@ -131,7 +115,6 @@ describe("the commands", () => {
       expect(relations.length, fn).toBeGreaterThan(0);
     }
   });
-
   it("the two record commands write the lead and its alert in one function, and nothing else", () => {
     const demo = normalise(definition("record_platform_demo_request"));
     expect(demo).toMatch(/insert into public\.demo_requests \(name, email, practice_name, location, practice_type, practitioner_count, current_tool, notes\)/);
@@ -140,7 +123,6 @@ describe("the commands", () => {
     expect(early).toMatch(/insert into public\.waitlist \(email\) values \(p_email\) on conflict \(email\) do nothing/);
     expect(early.indexOf("'duplicate'")).toBeLessThan(early.indexOf("insert into public.platform_lead_alerts"));
   });
-
   it("only the claim, the settle, the expiry, the blocker record and the retry write alerts, and none of them writes a lead", () => {
     for (const fn of ["claim_platform_lead_alert", "settle_platform_lead_alert", "expire_platform_lead_alerts", "record_platform_lead_alerts_unconfigured", "requeue_platform_lead_alert"]) {
       const def = normalise(definition(fn));
@@ -148,14 +130,12 @@ describe("the commands", () => {
       expect(def, fn).toMatch(/update public\.platform_lead_alerts a/);
     }
   });
-
   it("the claim skips what another worker holds, and fences by the claim token", () => {
     expect(normalise(definition("claim_platform_lead_alert"))).toContain("for update of a skip locked");
     expect(normalise(definition("settle_platform_lead_alert"))).toContain(
       "if v_alert.status <> 'sending' or v_alert.claim_token is distinct from p_claim_token then return 'stale_claim';",
     );
   });
-
   it("THE REPLAY WINDOW bounds every automatic path at 20 hours after the first attempt", () => {
     const claim = normalise(definition("claim_platform_lead_alert"));
     expect(claim).toContain("and (a.first_attempted_at is null or a.first_attempted_at > v_now - interval '20 hours')");
@@ -164,7 +144,6 @@ describe("the commands", () => {
     expect(normalise(definition("expire_platform_lead_alerts")).match(/a\.first_attempted_at <= v_now - interval '20 hours'/g)).toHaveLength(2);
     expect(normalise(definition("requeue_platform_lead_alert"))).toContain("first_attempted_at = null");
   });
-
   it("no command takes or returns an address to send to", () => {
     for (const [fn] of COMMANDS) {
       const signature = definition(fn).split(/\b(language|as \$\$)/)[0];
@@ -172,7 +151,6 @@ describe("the commands", () => {
     }
   });
 });
-
 describe("privileges and blast radius", () => {
   it("revokes every grantee BY NAME, then grants each command to service_role only", () => {
     for (const [fn, args] of COMMANDS) {
@@ -184,7 +162,6 @@ describe("privileges and blast radius", () => {
       expect(grants, fn).toEqual(["service_role"]);
     }
   });
-
   it("the table: everything revoked by name, SELECT to service_role and nothing else", () => {
     for (const role of ["public", "anon", "authenticated", "service_role"]) {
       expect(TOP_LEVEL).toContain(`revoke all on table public.platform_lead_alerts from ${role};`);
@@ -192,7 +169,6 @@ describe("privileges and blast radius", () => {
     const grants = [...TOP_LEVEL.matchAll(/grant ([a-z, ]+) on table public\.platform_lead_alerts to (\w+);/g)].map((m) => `${m[1]} -> ${m[2]}`);
     expect(grants).toEqual(["select -> service_role"]);
   });
-
   it("the guard function is revoked from everyone and granted to no one", () => {
     for (const role of ["public", "anon", "authenticated", "service_role"]) {
       expect(TOP_LEVEL).toContain(`revoke all privileges on function public.${GUARD}() from ${role};`);
@@ -200,7 +176,6 @@ describe("privileges and blast radius", () => {
     expect(TOP_LEVEL).not.toMatch(new RegExp(`grant [^;]*${GUARD}`));
   });
 });
-
 describe("exactly these grants, and no other", () => {
   it("every top-level GRANT statement, normalised, is exactly the intended list; no default-privilege change", () => {
     const grants = TOP_LEVEL.split(";")
@@ -220,7 +195,6 @@ describe("exactly these grants, and no other", () => {
     expect(TOP_LEVEL).not.toMatch(/alter\s+default\s+privileges/i);
   });
 });
-
 describe("the operator's retry and possible duplicates", () => {
   it("the SQL known-unsent list matches the console's, and anything else needs confirmation", async () => {
     const { LEAD_ALERT_KNOWN_UNSENT_CODES } = await import("@/lib/platform-leads/alert-status");

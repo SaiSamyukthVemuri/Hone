@@ -4,20 +4,16 @@ import { join } from "node:path";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 import { CANCELLATION_REASONS } from "@/lib/booking/cancellation-reasons";
-
 const WAITLISTED_SLUG = "e2e-waitlist-p0";
 const OPEN_SLUG = "e2e-open-studio";
 const TOKEN = "raw-url-token";
-
 const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 const writes: Array<{ table: string; op: string }> = [];
-
 type ServiceShape = {
   name: string;
   modality: string | null;
   price_cents: number | null;
 };
-
 const FREE_CONSULT: ServiceShape = {
   name: "New Client Consultation",
   modality: "consultation",
@@ -29,7 +25,6 @@ const TREATMENT: ServiceShape = {
   modality: "electrolysis",
   price_cents: 9_000,
 };
-
 const scenario = {
   tokenResolves: true,
   status: "confirmed" as string,
@@ -44,10 +39,8 @@ const scenario = {
   rpcError: null as null | { code: string; message: string },
   fetchError: null as null | { code: string; message: string },
 };
-
 const ownerEmail = vi.fn(async (): Promise<{ ok: true } | { ok: false; error: string; retryable: boolean }> => ({ ok: true }));
 const recoveryAlert = vi.fn(async () => undefined);
-
 function studioRow() {
   return {
     id: "22222222-2222-4222-8222-222222222222",
@@ -59,7 +52,6 @@ function studioRow() {
     send_confirmation_emails: false,
   };
 }
-
 function makeQuery(table: string) {
   let columns = "";
   const chain = {
@@ -131,7 +123,6 @@ function makeQuery(table: string) {
   };
   return chain;
 }
-
 const admin = {
   from(table: string) {
     return makeQuery(table);
@@ -141,7 +132,6 @@ const admin = {
     return scenario.rpcError ? { data: null, error: scenario.rpcError } : { data: [{ result: scenario.cancelResult }], error: null };
   },
 };
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => admin,
 }));
@@ -173,7 +163,6 @@ vi.mock("next/link", async () => {
       react.createElement("a", { href: props.href }, props.children),
   };
 });
-
 const { publicCancelAppointmentAction, fetchAppointmentForCancelAction } =
   await import("@/app/cancel/[token]/actions");
 const CancelPage = (await import("@/app/cancel/[token]/page")).default;
@@ -186,12 +175,10 @@ const {
   FREE_CONSULT_WAITLIST_ONLY_CANCEL_HEADING,
   FREE_CONSULT_WAITLIST_ONLY_CANCEL_WARNING,
 } = await import("@/lib/booking/free-consult-reschedule-policy");
-
 const SCHEDULING_REASONS = ["schedule_changed", "prefer_reschedule"] as const;
 const NON_SCHEDULING_REASONS = CANCELLATION_REASONS.map((r) => r.value).filter(
   (v) => !SCHEDULING_REASONS.includes(v as (typeof SCHEDULING_REASONS)[number]),
 );
-
 function decode(html: string): string {
   return html
     .replace(/&#x27;/g, "'")
@@ -200,12 +187,10 @@ function decode(html: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&");
 }
-
 async function renderCancelPage(): Promise<string> {
   const element = await CancelPage({ params: Promise.resolve({ token: TOKEN }) });
   return decode(renderToStaticMarkup(element));
 }
-
 function renderNudge(
   reason: string,
   freeConsultationWaitlistOnly: boolean,
@@ -221,7 +206,6 @@ function renderNudge(
     ),
   );
 }
-
 function renderSuccess(waitlistBookingSlug: string | null, notificationUnconfirmed = false): string {
   return decode(
     renderToStaticMarkup(
@@ -229,11 +213,9 @@ function renderSuccess(waitlistBookingSlug: string | null, notificationUnconfirm
     ),
   );
 }
-
 function countCheckboxes(html: string): number {
   return html.split('type="checkbox"').length - 1;
 }
-
 beforeEach(() => {
   rpcCalls.length = 0;
   writes.length = 0;
@@ -250,7 +232,6 @@ beforeEach(() => {
   });
   process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = WAITLISTED_SLUG;
 });
-
 describe("the cancel fetch surface derives the policy server-side", () => {
   it("flags a waitlisted studio's free consultation and carries its booking slug", async () => {
     const r = await fetchAppointmentForCancelAction(TOKEN);
@@ -259,7 +240,6 @@ describe("the cancel fetch surface derives the policy server-side", () => {
     expect(r.summary.freeConsultationWaitlistOnly).toBe(true);
     expect(r.summary.waitlistBookingSlug).toBe(WAITLISTED_SLUG);
   });
-
   it.each([
     ["paid consultation", PAID_CONSULT, WAITLISTED_SLUG],
     ["free treatment", { ...TREATMENT, price_cents: 0 }, WAITLISTED_SLUG],
@@ -273,7 +253,6 @@ describe("the cancel fetch surface derives the policy server-side", () => {
     expect(r.summary.freeConsultationWaitlistOnly).toBe(false);
     expect(r.summary.waitlistBookingSlug).toBeNull();
   });
-
   it("an unknown token still collapses, and exposes no policy field at all", async () => {
     scenario.tokenResolves = false;
     const r = await fetchAppointmentForCancelAction(TOKEN);
@@ -281,14 +260,12 @@ describe("the cancel fetch surface derives the policy server-side", () => {
     expect("summary" in r).toBe(false);
   });
 });
-
 describe("J — the cancel page warns BEFORE the destructive action", () => {
   it("shows the waitlist warning for a free consultation", async () => {
     const html = await renderCancelPage();
     expect(html).toContain(FREE_CONSULT_WAITLIST_ONLY_CANCEL_HEADING);
     expect(html).toContain(FREE_CONSULT_WAITLIST_ONLY_CANCEL_WARNING);
   });
-
   it("places the warning ABOVE the cancel button", async () => {
     const html = await renderCancelPage();
     const warning = html.indexOf(FREE_CONSULT_WAITLIST_ONLY_CANCEL_HEADING);
@@ -297,26 +274,22 @@ describe("J — the cancel page warns BEFORE the destructive action", () => {
     expect(button).toBeGreaterThan(-1);
     expect(warning).toBeLessThan(button);
   });
-
   it("still offers cancellation — the warning is not a block", async () => {
     const html = await renderCancelPage();
     expect(html).toContain("<button");
     expect(html).toContain("Cancel appointment</button>");
   });
-
   it("adds NO second acknowledgement checkbox", async () => {
     const warned = await renderCancelPage();
     scenario.service = TREATMENT;
     const ordinary = await renderCancelPage();
     expect(countCheckboxes(warned)).toBe(countCheckboxes(ordinary));
   });
-
   it("does not disable or block the cancel button", async () => {
     const html = await renderCancelPage();
     expect(html).toMatch(/<button[^>]*type="submit"/);
     expect(html).not.toMatch(/<button[^>]*\sdisabled=/);
   });
-
   it.each([
     ["paid consultation", PAID_CONSULT, WAITLISTED_SLUG],
     ["ordinary treatment", TREATMENT, WAITLISTED_SLUG],
@@ -328,7 +301,6 @@ describe("J — the cancel page warns BEFORE the destructive action", () => {
     expect(html).not.toContain(FREE_CONSULT_WAITLIST_ONLY_CANCEL_HEADING);
   });
 });
-
 describe("K — a scheduling-shaped reason never offers a way back into times", () => {
   it.each(SCHEDULING_REASONS)(
     "reason=%s shows the waitlist explanation, not 'Reschedule instead'",
@@ -340,19 +312,16 @@ describe("K — a scheduling-shaped reason never offers a way back into times", 
       expect(html).toContain("waitlist");
     },
   );
-
   it.each(NON_SCHEDULING_REASONS)(
     "reason=%s shows no nudge at all under the policy",
     (reason) => {
       expect(renderNudge(reason, true)).toBe("");
     },
   );
-
   it("no reason picked shows nothing", () => {
     expect(renderNudge("", true)).toBe("");
   });
 });
-
 describe("L — an ordinary cancellation keeps the existing nudge verbatim", () => {
   it.each(SCHEDULING_REASONS)("reason=%s still offers Reschedule instead", (reason) => {
     const html = renderNudge(reason, false);
@@ -361,12 +330,10 @@ describe("L — an ordinary cancellation keeps the existing nudge verbatim", () 
     expect(html).toContain(`href="/reschedule/${TOKEN}"`);
     expect(html).toContain("or continue cancelling below");
   });
-
   it.each(NON_SCHEDULING_REASONS)("reason=%s shows no nudge, as before", (reason) => {
     expect(renderNudge(reason, false)).toBe("");
   });
 });
-
 describe("M — after a successful free-consult cancellation, the waitlist is the way back", () => {
   it("confirms the cancellation and points at the studio's public booking surface", () => {
     const html = renderSuccess(WAITLISTED_SLUG);
@@ -375,7 +342,6 @@ describe("M — after a successful free-consult cancellation, the waitlist is th
     expect(html).toContain("Join the waitlist");
     expect(html).toContain(`href="/book/${WAITLISTED_SLUG}"`);
   });
-
   it("the ordinary success surface is unchanged when the policy does not apply", () => {
     const html = renderSuccess(null);
     expect(html).toContain("Your appointment is cancelled.");
@@ -384,7 +350,6 @@ describe("M — after a successful free-consult cancellation, the waitlist is th
     expect(html).not.toContain("Join the waitlist");
   });
 });
-
 describe("N — nothing joins a waitlist on the visitor's behalf", () => {
   it("a successful cancellation writes no waitlist row and calls no waitlist command", async () => {
     const r = await publicCancelAppointmentAction(cancelForm());
@@ -394,7 +359,6 @@ describe("N — nothing joins a waitlist on the visitor's behalf", () => {
       "public_cancel_appointment_with_token",
     ]);
   });
-
   it("no cancel or reschedule source path can reach the waitlist commit point", () => {
     for (const file of [
       join("app", "cancel", "[token]", "actions.ts"),
@@ -409,7 +373,6 @@ describe("N — nothing joins a waitlist on the visitor's behalf", () => {
       expect(src, file).not.toContain("submitNewClientWaitlist");
     }
   });
-
   it("the waitlist CTA is a plain link — it carries no client PII", () => {
     const html = renderSuccess(WAITLISTED_SLUG);
     expect(html).toContain(`href="/book/${WAITLISTED_SLUG}"`);
@@ -417,14 +380,12 @@ describe("N — nothing joins a waitlist on the visitor's behalf", () => {
     expect(html).not.toContain("@");
   });
 });
-
 describe("cancellation is never blocked by this policy", () => {
   it("a policy-matched free consultation still cancels", async () => {
     const r = await publicCancelAppointmentAction(cancelForm());
     expect(r.ok).toBe(true);
     expect(rpcCalls).toHaveLength(1);
   });
-
   it("the cancel command is called with the SAME arguments as before", async () => {
     await publicCancelAppointmentAction(cancelForm({ reason: "schedule_changed" }));
     expect(Object.keys(rpcCalls[0].args).sort()).toEqual([
@@ -438,7 +399,6 @@ describe("cancellation is never blocked by this policy", () => {
     ]);
   });
 });
-
 function cancelForm(overrides: Record<string, string> = {}): FormData {
   const fd = new FormData();
   fd.set("token", TOKEN);
@@ -446,7 +406,6 @@ function cancelForm(overrides: Record<string, string> = {}): FormData {
   for (const [k, v] of Object.entries(overrides)) fd.set(k, v);
   return fd;
 }
-
 describe("MSG-004 public cancellation owner-notification recovery", () => {
   it.each(["refused", "thrown", "owner absent", "owner lookup throws", "context absent", "context throws"] as const)("keeps a committed cancellation truthful when %s", async (failure) => {
     if (failure === "refused") ownerEmail.mockResolvedValueOnce({ ok: false, error: "PRIVATE owner@example.invalid " + TOKEN, retryable: false });
@@ -512,7 +471,6 @@ describe("MSG-004 public cancellation owner-notification recovery", () => {
     } finally { log.mockRestore(); }
   });
 });
-
 describe("MSG007 public cancellation failure diagnostics", () => {
   it.each([
     ["rpc", "private message"], ["fetch", "private message"],

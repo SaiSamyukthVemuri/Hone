@@ -1,20 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const ALICE = "aaaaaaaa-0000-0000-0000-00000000000a";
 const BOB = "bbbbbbbb-0000-0000-0000-00000000000b";
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-
 import { createClient } from "@/lib/supabase/server";
 import { loadLastChartedTreatmentsForClients } from "@/lib/sessions/last-treatment-loader";
-
 afterEach(() => vi.clearAllMocks());
-
 type Row = Record<string, unknown>;
-
 type Issued = { table: string; filters: string[] };
-
 function fakeSupabase(tables: Record<string, Row[]>, issued: Issued[]) {
   return {
     from(table: string) {
@@ -34,7 +27,6 @@ function fakeSupabase(tables: Record<string, Row[]>, issued: Issued[]) {
     },
   };
 }
-
 function session(over: Partial<Row> & { id: string; client_id: string }): Row {
   return {
     started_at: "2026-01-10T10:00:00Z",
@@ -51,7 +43,6 @@ function session(over: Partial<Row> & { id: string; client_id: string }): Row {
     ...over,
   };
 }
-
 function block(sessionId: string): Row {
   return {
     id: `${sessionId}-b1`,
@@ -63,7 +54,6 @@ function block(sessionId: string): Row {
     deleted_at: null,
   };
 }
-
 async function run(
   tables: Record<string, Row[]>,
   requests: Array<{
@@ -85,7 +75,6 @@ async function run(
   });
   return { out, issued };
 }
-
 describe("batched prep memory — one client cannot receive another's treatment", () => {
   it("routes each client's session to that client and no other", async () => {
     const { out } = await run(
@@ -98,12 +87,10 @@ describe("batched prep memory — one client cannot receive another's treatment"
       },
       [{ clientId: ALICE }, { clientId: BOB }],
     );
-
     expect(out.get(ALICE)?.treatment?.session.id).toBe("s-alice");
     expect(out.get(BOB)?.treatment?.session.id).toBe("s-bob");
     expect(out.get(ALICE)?.treatment?.session.id).not.toBe("s-bob");
   });
-
   it("a client with no rows of their own gets nothing, not the other client's", async () => {
     const { out } = await run(
       {
@@ -116,7 +103,6 @@ describe("batched prep memory — one client cannot receive another's treatment"
     expect(out.get(ALICE)?.unavailable).toBe(false);
     expect(out.get(BOB)?.treatment?.session.id).toBe("s-bob");
   });
-
   it("narrative never crosses clients either", async () => {
     const { out } = await run(
       {
@@ -138,7 +124,6 @@ describe("batched prep memory — one client cannot receive another's treatment"
     expect(out.get(ALICE)?.narrative.legacySessionNotes).toBeNull();
   });
 });
-
 describe("batched prep memory — latestVisit is the newest live visit, charted or not, per client", () => {
   it("names the newest non-void, non-deleted visit even when it has no chart or notes, and never another client's", async () => {
     const { out } = await run(
@@ -163,7 +148,6 @@ describe("batched prep memory — latestVisit is the newest live visit, charted 
     expect(out.get(ALICE)?.narrative.latestVisit ?? null).toBeNull();
   });
 });
-
 describe("batched prep memory — each appointment keeps its OWN boundary", () => {
   it("a per-client `before` excludes a session that starts after that appointment", async () => {
     const rows = {
@@ -178,7 +162,6 @@ describe("batched prep memory — each appointment keeps its OWN boundary", () =
     ]);
     expect(out.get(ALICE)?.treatment?.session.id).toBe("s-early");
   });
-
   it("TWO appointments for the SAME client, in ONE batch, resolve independently", async () => {
     const rows = {
       sessions: [
@@ -191,7 +174,6 @@ describe("batched prep memory — each appointment keeps its OWN boundary", () =
       { requestKey: "appt-early", clientId: ALICE, before: "2026-02-01T00:00:00Z" },
       { requestKey: "appt-late", clientId: ALICE, before: "2026-03-01T00:00:00Z" },
     ]);
-
     expect(out.get("appt-early")?.treatment?.session.id).toBe("s-early");
     expect(out.get("appt-late")?.treatment?.session.id).toBe("s-mid");
     expect(out.get("appt-early")?.treatment?.session.id).not.toBe(
@@ -199,7 +181,6 @@ describe("batched prep memory — each appointment keeps its OWN boundary", () =
     );
     expect(out.size).toBe(2);
   });
-
   it("TWO same-client requests with different exclusions cannot affect each other", async () => {
     const rows = {
       sessions: [
@@ -216,7 +197,6 @@ describe("batched prep memory — each appointment keeps its OWN boundary", () =
     expect(out.get("appt-b")?.treatment?.session.id).toBe("s-a");
     expect(out.size).toBe(2);
   });
-
   it("a same-client batch still issues only the two waves", async () => {
     const rows = {
       sessions: [
@@ -232,7 +212,6 @@ describe("batched prep memory — each appointment keeps its OWN boundary", () =
     expect(issued.map((q) => q.table)).toEqual(["sessions", "session_blocks"]);
     expect(issued[0].filters.filter((f) => f === "in:client_id")).toHaveLength(1);
   });
-
   it("this appointment's OWN linked session is never its own previous treatment", async () => {
     const { out } = await run(
       {
@@ -247,7 +226,6 @@ describe("batched prep memory — each appointment keeps its OWN boundary", () =
     expect(out.get(ALICE)?.treatment?.session.id).toBe("s-prior");
   });
 });
-
 describe("batched prep memory — truncation is reported, never guessed", () => {
   it("a client crowded out of a full window reads UNAVAILABLE, not 'no history'", async () => {
     const { out } = await run(
@@ -267,7 +245,6 @@ describe("batched prep memory — truncation is reported, never guessed", () => 
       "a truncated window must not be reported as 'this client has no treatment'",
     ).toBe(true);
   });
-
   it("a client whose surviving rows are all UNCHARTED reads UNAVAILABLE too", async () => {
     const { out } = await run(
       {
@@ -291,7 +268,6 @@ describe("batched prep memory — truncation is reported, never guessed", () => 
       "candidates survived but none was charted, and the window was truncated — that is not proof of absence",
     ).toBe(true);
   });
-
   it("the same shape in an UNtruncated window is a genuine 'nothing charted'", async () => {
     const { out } = await run(
       {
@@ -312,7 +288,6 @@ describe("batched prep memory — truncation is reported, never guessed", () => 
     expect(out.get(ALICE)?.treatment).toBeNull();
     expect(out.get(ALICE)?.unavailable).toBe(false);
   });
-
   it("an UNtruncated window reports a genuinely empty history as such", () => {
     return run(
       { sessions: [session({ id: "s-bob", client_id: BOB })], session_blocks: [block("s-bob")] },
@@ -324,7 +299,6 @@ describe("batched prep memory — truncation is reported, never guessed", () => 
     });
   });
 });
-
 describe("batched prep memory — no per-appointment query loop", () => {
   it("issues a CONSTANT number of reads regardless of appointment count", async () => {
     const many = Array.from({ length: 12 }, (_, i) => `client-${i}`);
@@ -339,7 +313,6 @@ describe("batched prep memory — no per-appointment query loop", () => {
     );
     expect(issued.map((q) => q.table)).toEqual(["sessions", "session_blocks"]);
   });
-
   it("both reads are keyed by an IN list, which is what makes them batches", async () => {
     const { issued } = await run(
       {
@@ -353,13 +326,11 @@ describe("batched prep memory — no per-appointment query loop", () => {
     expect(issued[0].filters).toContain("eq:studio_id");
     expect(issued[1].filters).toContain("eq:studio_id");
   });
-
   it("no candidate read is issued at all when there are no requests", async () => {
     const { out, issued } = await run({}, []);
     expect(out.size).toBe(0);
     expect(issued).toHaveLength(0);
   });
-
   it("skips the block read entirely when no client has a candidate", async () => {
     const { issued } = await run({ sessions: [], session_blocks: [] }, [{ clientId: ALICE }]);
     expect(issued.map((q) => q.table)).toEqual(["sessions"]);

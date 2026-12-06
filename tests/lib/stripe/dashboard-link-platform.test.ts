@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({ platform: "CA" as "CA" | "US", loginCalls: [] as string[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
@@ -10,11 +9,8 @@ vi.mock("@/lib/stripe/studio-platform", () => ({
     accounts: { createLoginLink: async (id: string) => { h.loginCalls.push(id); return { url: "https://connect.stripe.com/express/login-link" }; } },
   }),
 }));
-
 const { createExpressDashboardLoginLink, FULL_DASHBOARD_SIGN_IN_URL } = await import("@/lib/stripe/account");
-
 beforeEach(() => { h.loginCalls = []; });
-
 describe("the Open Stripe dashboard action", () => {
   it("US (full Dashboard): Stripe's own sign-in, and NO Express login link is requested", async () => {
     h.platform = "US";

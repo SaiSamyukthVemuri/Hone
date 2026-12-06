@@ -1,48 +1,40 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
 }
-
 const HARNESS = read("tests/db/helpers/harness.ts");
 const UNIT_CONFIG = read("vitest.config.ts");
 const DB_CONFIG = read("vitest.db.config.ts");
 const CI = read(".github/workflows/ci.yml");
 const PKG = read("package.json");
-
 describe("unit lane stays DB-free", () => {
   it("vitest.config.ts excludes tests/db/**", () => {
     expect(UNIT_CONFIG).toMatch(/"tests\/db\/\*\*"/);
   });
-
   it("the db lane has its own config and script", () => {
     expect(DB_CONFIG).toMatch(/include: \["tests\/db\/\*\*\/\*\.db\.test\.ts"\]/);
     expect(PKG).toMatch(
       /"test:db": "vitest run --config vitest\.db\.config\.ts"/,
     );
   });
-
   it("npm run ci does not gain a hidden DB dependency", () => {
     const ciScript = JSON.parse(PKG).scripts.ci as string;
     expect(ciScript).not.toMatch(/test:db/);
   });
 });
-
 describe("harness is localhost-only by construction", () => {
   it("allows only localhost hosts", () => {
     expect(HARNESS).toMatch(/LOCAL_HOSTS = new Set\(\["127\.0\.0\.1", "localhost"/);
     expect(HARNESS).toMatch(/is not localhost/);
   });
-
   it("refuses hosted-database URL patterns", () => {
     expect(HARNESS).toMatch(
       /supabase\\\.co\|supabase\\\.com\|supabase\\\.in\|pooler\\\.\|amazonaws\\\.com/,
     );
     expect(HARNESS).toMatch(/hosted-database host pattern/);
   });
-
   it("reads no production credentials", () => {
     expect(HARNESS).not.toMatch(/NEXT_PUBLIC_SUPABASE_URL\s*[^,\s]/);
     expect(HARNESS).not.toMatch(/process\.env\.SUPABASE_SERVICE_ROLE_KEY/);
@@ -50,14 +42,12 @@ describe("harness is localhost-only by construction", () => {
     const envReads = HARNESS.match(/process\.env\.[A-Z_]+/g) ?? [];
     expect([...new Set(envReads)]).toEqual(["process.env.HONE_LOCAL_DB_URL"]);
   });
-
   it("simulates auth with fake local users, not real accounts", () => {
     expect(HARNESS).toMatch(/@harness\.local/);
     expect(HARNESS).toMatch(/randomUUID\(\)/);
     expect(HARNESS).toMatch(/request\.jwt\.claims/);
   });
 });
-
 describe("CI db-integration job is local-only and secret-free", () => {
   it("the job exists and runs the db lane", () => {
     expect(CI).toMatch(/db-integration:/);
@@ -65,7 +55,6 @@ describe("CI db-integration job is local-only and secret-free", () => {
     expect(CI).toMatch(/supabase db reset --local/);
     expect(CI).toMatch(/npm run test:db/);
   });
-
   it("never uses --linked, a project ref, or an access token", () => {
     const runLines = CI.split("\n").filter(
       (l) => !l.trim().startsWith("#"),
@@ -79,7 +68,6 @@ describe("CI db-integration job is local-only and secret-free", () => {
     expect(executable).not.toMatch(/db push/);
     expect(executable).not.toMatch(/secrets\./);
   });
-
   it("does not point the harness anywhere", () => {
     expect(CI).not.toMatch(/HONE_LOCAL_DB_URL/);
   });

@@ -1,23 +1,18 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-
 type Mode =
   | { kind: "rows"; rows: unknown[] }
   | { kind: "http"; status: number; body: unknown }
   | { kind: "drop-connection" };
-
 let mode: Mode = { kind: "rows", rows: [] };
 let studioReads = 0;
 let unexpected: string[] = [];
 let server: http.Server;
-
 beforeAll(async () => {
   server = http.createServer((req, res) => {
     const url = req.url ?? "";
@@ -42,21 +37,16 @@ beforeAll(async () => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", `http://127.0.0.1:${port}`);
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key");
 });
-
 afterAll(async () => {
   vi.unstubAllEnvs();
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
-
 beforeEach(() => {
   studioReads = 0;
   unexpected = [];
 });
-
 const { getStudioBySlug } = await import("@/lib/booking/queries");
-
 const STUDIO = { id: "studio-1", slug: "willow", name: "Willow" };
-
 describe("getStudioBySlug keeps 'absent' and 'unreadable' apart", () => {
   it("returns the studio when the read finds it", async () => {
     mode = { kind: "rows", rows: [STUDIO] };
@@ -64,13 +54,11 @@ describe("getStudioBySlug keeps 'absent' and 'unreadable' apart", () => {
     expect(studioReads).toBe(1);
     expect(unexpected).toEqual([]);
   });
-
   it("returns null ONLY when the read completed and found nothing", async () => {
     mode = { kind: "rows", rows: [] };
     await expect(getStudioBySlug("no-such-studio")).resolves.toBeNull();
     expect(studioReads).toBe(1);
   });
-
   it("throws, never null, when PostgREST answers with an error", async () => {
     mode = {
       kind: "http",
@@ -81,7 +69,6 @@ describe("getStudioBySlug keeps 'absent' and 'unreadable' apart", () => {
       "Failed to load studio: XX000",
     );
   });
-
   it(
     "throws the exact Sentry message, never null, when the transport fails",
     async () => {
@@ -90,7 +77,6 @@ describe("getStudioBySlug keeps 'absent' and 'unreadable' apart", () => {
         (value) => ({ resolved: true as const, value }),
         (error: unknown) => ({ resolved: false as const, error }),
       );
-
       expect(outcome.resolved, "an unreadable studio must not resolve").toBe(false);
       if (outcome.resolved) return;
       expect(outcome.error).toBeInstanceOf(Error);

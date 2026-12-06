@@ -1,12 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { migrationState } from "./helpers/migration-state";
-
 export type Pin = { file: string; version: string };
 export type HandTrip = { file: string; text: string };
-
 const TRUE_FORMS = String.raw`(?:toBe\(\s*true\s*\)|toEqual\(\s*true\s*\)|toStrictEqual\(\s*true\s*\)|toBeTruthy\(\s*\)|not\s*\.\s*(?:toBe\(\s*false\s*\)|toEqual\(\s*false\s*\)|toBeFalsy\(\s*\)))`;
-
 export function findMaxPins(files: Array<{ name: string; text: string }>): Pin[] {
   const out: Pin[] = [];
   const re = new RegExp(String.raw`isRepoMax\(\s*([^()]*?)\s*\)\s*\)\s*\.\s*${TRUE_FORMS}`, "g");
@@ -19,14 +16,12 @@ export function findMaxPins(files: Array<{ name: string; text: string }>): Pin[]
   }
   return out;
 }
-
 export function findHandTrips(files: Array<{ name: string; text: string }>): HandTrip[] {
   const out: HandTrip[] = [];
   const res = [/\.\s*(?:toBe|toEqual|toStrictEqual)\(\s*0\d{3}\s*\)/g, /\/\^\d{2}\([^/\n]*\)_\//g];
   for (const f of files) for (const re of res) for (const m of f.text.matchAll(re)) out.push({ file: f.name, text: m[0] });
   return out;
 }
-
 export function pinViolations(pins: Pin[], max: string): string[] {
   const v: string[] = [];
   const files = [...new Set(pins.map((p) => p.file))];
@@ -34,7 +29,6 @@ export function pinViolations(pins: Pin[], max: string): string[] {
   for (const p of pins) if (p.version !== max) v.push(`${p.file} pins ${p.version} but the derived repo max is ${max}`);
   return v;
 }
-
 describe("max-pin tripwire (pure)", () => {
   const pinSrc = (v: string) => `expect(isRepoMax("${v}")).toBe(true);`;
   it("finds a pin and ignores the false form", () => {
@@ -76,7 +70,6 @@ describe("max-pin tripwire (pure)", () => {
     expect(findHandTrips([{ name: "c", text: 'expect(count).toBe(10); expect(x).toBe("0166");' }])).toEqual([]);
   });
 });
-
 describe("max-pin tripwire (this tree)", () => {
   const dirs = ["tests/migrations", "tests/docs", "tests/scripts"];
   const sources = dirs.flatMap((d) =>

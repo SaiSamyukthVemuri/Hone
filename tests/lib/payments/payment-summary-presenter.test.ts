@@ -9,7 +9,6 @@ import {
 } from "@/lib/payments/payment-summary-presenter";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
 import type { SessionPaymentExistingAttemptSummary } from "@/lib/billing/session-payment-types";
-
 function attempt(
   over: Partial<SessionPaymentExistingAttemptSummary> = {},
 ): SessionPaymentExistingAttemptSummary {
@@ -41,7 +40,6 @@ function attempt(
     ...over,
   };
 }
-
 describe("maskReceiptEmail — never reveals the full address", () => {
   it("masks the local part, keeps first char + full domain (min three bullets)", () => {
     expect(maskReceiptEmail("a@example.com")).toBe("a•••@example.com");
@@ -69,7 +67,6 @@ describe("maskReceiptEmail — never reveals the full address", () => {
     expect(out.startsWith("s")).toBe(true);
   });
 });
-
 describe("humanChargeFailure — practitioner-friendly, never the raw code", () => {
   it("maps declined / expired / insufficient families to safe copy", () => {
     expect(humanChargeFailure("card_declined")).toMatch(/declined/i);
@@ -88,7 +85,6 @@ describe("humanChargeFailure — practitioner-friendly, never the raw code", () 
     expect(humanChargeFailure("weird_code_123")).not.toContain("weird_code_123");
   });
 });
-
 describe("derivePaymentSummary — one current headline per state", () => {
   it("null attempt → Not charged", () => {
     expect(derivePaymentSummary(null)).toMatchObject({
@@ -164,7 +160,6 @@ describe("derivePaymentSummary — one current headline per state", () => {
     ).toMatchObject({ kind: "failed", tone: "issue" });
   });
 });
-
 describe("deriveReceiptLine — masked, delivery-status separate", () => {
   it("sent → masked address (or plain 'sent' when no stored email)", () => {
     expect(
@@ -186,7 +181,6 @@ describe("deriveReceiptLine — masked, delivery-status separate", () => {
     ).toBe("none");
   });
 });
-
 describe("technicalRowsForAttempt — enumerates the owner-only fields", () => {
   it("carries the processor ids/codes/email so the component can gate them", () => {
     const rows = technicalRowsForAttempt(
@@ -204,7 +198,6 @@ describe("technicalRowsForAttempt — enumerates the owner-only fields", () => {
     expect(byLabel["Failure code"]).toBe("card_declined");
   });
 });
-
 describe("formatCadFromCents", () => {
   it("formats or blanks", () => {
     expect(formatCadFromCents(22500)).toBe("$225.00");

@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 class Tripwire extends Error {}
-
 const h = vi.hoisted(() => ({
   cardAuthKind: "authorization_unverified" as string,
   stmts: [] as Array<{ table: string; op: string }>,
@@ -9,7 +7,6 @@ const h = vi.hoisted(() => ({
   stripeCalls: [] as string[],
   rows: {} as Record<string, unknown>,
 }));
-
 vi.mock("@/lib/consent/current-card-authorization", () => ({
   getChargeReadyCardAuthorizationStatus: async () => ({
     kind: h.cardAuthKind,
@@ -26,7 +23,6 @@ vi.mock("@/lib/consent/current-card-authorization", () => ({
     signedAt: "2026-08-01T00:00:00.000Z",
   }),
 }));
-
 function stripeTripwire(): never {
   throw new Tripwire("Stripe was contacted on an unverifiable authorization");
 }
@@ -59,7 +55,6 @@ const fakeStripe = {
     },
   },
 };
-
 vi.mock("@/lib/stripe/server", () => ({
   inferStripeLivemode: () => false,
   getStripe: () => fakeStripe,
@@ -75,7 +70,6 @@ vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => {} }));
 vi.mock("@/lib/billing/charge-description", () => ({
   buildChargeDescription: () => "desc",
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -111,18 +105,15 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { runSessionPaymentCharge } = await import(
   "@/lib/billing/session-payment-charge"
 );
 const { getSessionPaymentEligibility } = await import(
   "@/lib/billing/session-payment-eligibility"
 );
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
 const PRACTITIONER = "44444444-4444-4444-8444-444444444444";
-
 const HEALTHY_ATTEMPT = {
   id: ATTEMPT,
   studio_id: STUDIO,
@@ -143,7 +134,6 @@ const HEALTHY_ATTEMPT = {
   stripe_idempotency_key: null,
   updated_at: "2026-08-01T00:00:00.000Z",
 };
-
 beforeEach(() => {
   h.cardAuthKind = "authorization_unverified";
   h.stmts = [];
@@ -175,7 +165,6 @@ beforeEach(() => {
     },
   };
 });
-
 describe("EXECUTE: an unverifiable authorization cannot reach money", () => {
   it("refuses, and never writes, never calls an RPC, never touches Stripe", async () => {
     const res = await runSessionPaymentCharge({
@@ -183,14 +172,11 @@ describe("EXECUTE: an unverifiable authorization cannot reach money", () => {
       studioId: STUDIO,
       practitionerId: PRACTITIONER,
     });
-
     expect(res.ok).toBe(false);
-
     expect(h.stripeCalls).toEqual([]);
     expect(h.rpcs).toEqual([]);
     expect(h.stmts.filter((s) => s.op !== "select")).toEqual([]);
   });
-
   it("the refusal does not accuse the client or the studio", async () => {
     const res = await runSessionPaymentCharge({
       attemptId: ATTEMPT,
@@ -198,7 +184,6 @@ describe("EXECUTE: an unverifiable authorization cannot reach money", () => {
       practitionerId: PRACTITIONER,
     });
     const message = res.ok ? "" : res.message;
-
     expect(message).not.toMatch(/re-?sign/i);
     expect(message).not.toMatch(/no longer current/i);
     expect(message).not.toMatch(/unsigned|has not signed/i);
@@ -206,7 +191,6 @@ describe("EXECUTE: an unverifiable authorization cannot reach money", () => {
     expect(message).toMatch(/could not be verified/i);
     expect(message).toMatch(/try again/i);
   });
-
   it("CONTROL: the tripwires really do fire when authorization IS current", async () => {
     h.cardAuthKind = "signed_current";
     await expect(
@@ -219,11 +203,9 @@ describe("EXECUTE: an unverifiable authorization cannot reach money", () => {
     expect(h.rpcs).toContain("claim_session_payment_charge_attempt");
   });
 });
-
 describe("PREPARE: an unverifiable authorization is never eligible", () => {
   const SESSION = HEALTHY_ATTEMPT.session_id;
   const CLIENT = HEALTHY_ATTEMPT.client_id;
-
   function prepareRows() {
     return {
       sessions: {
@@ -265,11 +247,9 @@ describe("PREPARE: an unverifiable authorization is never eligible", () => {
       payment_charge_attempts: [],
     };
   }
-
   beforeEach(() => {
     h.rows = prepareRows();
   });
-
   it("is NOT eligible, so the caller returns before the attempt INSERT", async () => {
     const e = await getSessionPaymentEligibility({
       studioId: STUDIO,
@@ -280,7 +260,6 @@ describe("PREPARE: an unverifiable authorization is never eligible", () => {
     expect(h.rpcs).toEqual([]);
     expect(h.stripeCalls).toEqual([]);
   });
-
   it("blocks EXPLICITLY, with retryable copy - not via the generic fallback", async () => {
     const e = await getSessionPaymentEligibility({
       studioId: STUDIO,
@@ -288,7 +267,6 @@ describe("PREPARE: an unverifiable authorization is never eligible", () => {
     });
     const reasons = e.eligible ? [] : e.blockingReasons;
     const joined = reasons.join(" | ");
-
     expect(reasons.length).toBeGreaterThan(0);
     expect(joined).toMatch(/could not be verified/i);
     expect(joined).toMatch(/try again/i);
@@ -296,7 +274,6 @@ describe("PREPARE: an unverifiable authorization is never eligible", () => {
     expect(joined).not.toMatch(/must add a card/i);
     expect(joined).not.toMatch(/57014|statement timeout|PGRST/i);
   });
-
   it("CONTROL: the same fixtures ARE eligible when authorization is current", async () => {
     h.cardAuthKind = "signed_current";
     const e = await getSessionPaymentEligibility({

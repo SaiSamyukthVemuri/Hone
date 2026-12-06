@@ -1,21 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
 function stripComments(s: string): string {
   return s.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/^\s*\/\/.*$/gm, " ");
 }
-
 const PAGES = [
   { path: "/electrolysis-software", file: "app/electrolysis-software/page.tsx" },
   { path: "/features/treatment-memory", file: "app/features/treatment-memory/page.tsx" },
   { path: "/features/booking-calendar", file: "app/features/booking-calendar/page.tsx" },
   { path: "/features/charting-records", file: "app/features/charting-records/page.tsx" },
 ];
-
 const FORBIDDEN: RegExp[] = [
   /google calendar/i,
   /calendar sync/i,
@@ -36,26 +33,21 @@ const FORBIDDEN: RegExp[] = [
   /trusted by (thousands|hundreds|\d)/i,
   /\btestimonial/i,
 ];
-
 describe("pillar + feature pages", () => {
   for (const p of PAGES) {
     describe(p.path, () => {
       const raw = read(p.file);
       const scan = stripComments(raw).replace(/\s+/g, " ");
-
       it("has exactly one H1 (Display)", () => {
         expect((raw.match(/<Display\b/g) ?? []).length).toBe(1);
       });
-
       it("uses the shared metadata helper for its own path", () => {
         expect(scan).toMatch(new RegExp(`marketingMetadata\\("${p.path.replace(/\//g, "\\/")}"\\)`));
       });
-
       it("has the truthful walkthrough CTA and internal links", () => {
         expect(scan).toMatch(/WALKTHROUGH/);
         expect(scan).toMatch(/RelatedLinks/);
       });
-
       it("has no unreleased-capability / Calendar / overclaim language", () => {
         for (const rx of FORBIDDEN) {
           expect(scan, `matched ${rx}`).not.toMatch(rx);
@@ -63,7 +55,6 @@ describe("pillar + feature pages", () => {
       });
     });
   }
-
   for (const file of [
     "app/features/charting-records/page.tsx",
     "app/electrolysis-software/page.tsx",
@@ -74,10 +65,8 @@ describe("pillar + feature pages", () => {
       .split(/[\u0000.!?]+/)
       .map((u) => u.replace(/\s+/g, " ").trim())
       .filter(Boolean);
-
     const CLAIM = /append-only|never (?:be )?overwritten|not overwritten/i;
     const KIND = /clinical|sterile-item|disinfectant/i;
-
     it("never promises append-only or no-overwrite without saying what KIND", () => {
       const claiming = UNITS.filter((u) => CLAIM.test(u));
       for (const unit of claiming) {
@@ -91,7 +80,6 @@ describe("pillar + feature pages", () => {
         "the page makes no append-only claim, so nothing was checked",
       ).toBeGreaterThan(0);
     });
-
     it("splits headings apart, so a neighbour cannot qualify them", () => {
       const merged = UNITS.filter((u) => /append-only/i.test(u) && /overwritten/i.test(u));
       expect(
@@ -101,12 +89,10 @@ describe("pillar + feature pages", () => {
     });
   });
   }
-
   describe("charting-records states what is NOT retained", () => {
     const flat = stripComments(read("app/features/charting-records/page.tsx"))
       .replace(/<[^>]*>/g, " ")
       .replace(/\s+/g, " ");
-
     it("names the next-treatment note and says the record stays editable", () => {
       expect(flat).toMatch(/next-treatment note/i);
       expect(flat).toMatch(/stay editable|stays editable|remain editable/i);

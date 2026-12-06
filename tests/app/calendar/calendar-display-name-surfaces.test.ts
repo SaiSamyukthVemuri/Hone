@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-
 const read = (p: string) => readFileSync(p, "utf8");
-
 describe("appointment page", () => {
   const src = read("app/(app)/calendar/[id]/page.tsx");
   it("reads preferred_name through the shared fallback and names its columns", () => {
@@ -18,7 +16,6 @@ describe("appointment page", () => {
     expect(uses, "preferred_name appears in code only in the destructure, its type and the display-name call").toBeLessThanOrEqual(3);
   });
 });
-
 describe("components that draw the calendar", () => {
   for (const f of [
     "DayColumn.tsx",

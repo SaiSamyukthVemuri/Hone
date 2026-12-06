@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { join } from "node:path";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -14,12 +13,10 @@ function grep(pattern: string, paths: string): string {
     .toString()
     .trim();
 }
-
 const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
 const MANAGER = read("app/(app)/clients/[id]/images/TreatmentImagesManager.tsx");
 const ACTIONS =
   read("app/(app)/clients/[id]/images/actions.ts") + "\n" + read("app/(app)/clients/[id]/images/sign-treatment-image.ts");
-
 describe("server-side preview signing (short-lived, ownership-checked)", () => {
   it("the page signs preview URLs with the service-role client after the studio-scoped load", () => {
     expect(PAGE).toMatch(/requirePractitionerWithStudio/);
@@ -33,7 +30,6 @@ describe("server-side preview signing (short-lived, ownership-checked)", () => {
     expect(MANAGER).not.toMatch(/storage_path/);
   });
 });
-
 describe("inline gallery previews + larger modal", () => {
   it("renders inline <img> previews from the signed preview URL", () => {
     expect(MANAGER).toMatch(/<img/);
@@ -56,7 +52,6 @@ describe("inline gallery previews + larger modal", () => {
     expect(MANAGER).toMatch(/No treatment photos yet/);
   });
 });
-
 describe("security model unchanged", () => {
   it("the signed-URL action still requires practitioner/studio access", () => {
     expect(ACTIONS).toMatch(/getCurrentPractitionerWithStudio/);
@@ -78,7 +73,6 @@ describe("security model unchanged", () => {
     expect(offenders).toBe("");
   });
 });
-
 describe("scope: no annotation/OCR/AI/AR assets/comparison/export", () => {
   for (const [label, src] of [
     ["page", PAGE],
@@ -92,43 +86,36 @@ describe("scope: no annotation/OCR/AI/AR assets/comparison/export", () => {
     });
   }
 });
-
 describe("scope: the 0232 session grouping is stacked sections, never a comparison", () => {
   const SECTION = readFileSync(
     join(process.cwd(), "app/(app)/clients/[id]/sessions/[sessionId]/SessionPhotos.tsx"),
     "utf8",
   );
   const EXEC = SECTION.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
-
   it("has no comparison UI in its code", () => {
     expect(EXEC).not.toMatch(/side-by-side|\bcompar(e|es|ed|ing|ison)\b|slider|<input[^>]*type="range"|<canvas/i);
     expect(EXEC).not.toMatch(/before\s*[\/-]\s*after/i);
     expect(EXEC).not.toMatch(/annotat|sketch|drawing|\bOCR\b/i);
   });
-
   it("its label vocabulary is exactly the three section headings", () => {
     expect(SECTION).toMatch(/\{ key: "before", heading: "Before" \},\s*\{ key: "after", heading: "After" \},\s*\{ key: null, heading: "Other" \},/);
     expect(EXEC).not.toMatch(/grid-cols-2[^"]*">\s*\{GROUPS/);
   });
 });
-
 describe("scope: the 0232 capture-stage control is a LABEL, never a comparison", () => {
   const CONTROL = readFileSync(
     join(process.cwd(), "app/(app)/clients/[id]/images/CaptureStageControl.tsx"),
     "utf8",
   );
-
   it("adds no canvas/drawing/OCR/AI / Aesthetic Record, like the page and manager", () => {
     expect(CONTROL).not.toMatch(/<canvas|getContext\(|toDataURL|tesseract|createWorker|\bOCR\b/i);
     expect(CONTROL).not.toMatch(/annotat|sketch|drawing/i);
     expect(CONTROL).not.toMatch(/aestheticrecord|aesthetic.record|smartmatch/i);
   });
-
   it("has no comparison UI: no side-by-side, comparison, compare, slider or paired 'before/after' view", () => {
     expect(CONTROL).not.toMatch(/side-by-side|\bcompar(e|es|ed|ing|ison)\b|slider|<input[^>]*type="range"/i);
     expect(CONTROL).not.toMatch(/before\s*[\/-]\s*after/i);
   });
-
   it("its before/after vocabulary is exactly the two label values and their display text", () => {
     const words = CONTROL.match(/\b(before|after)\b/gi) ?? [];
     expect(words.length).toBeGreaterThan(0);
@@ -136,7 +123,6 @@ describe("scope: the 0232 capture-stage control is a LABEL, never a comparison",
     expect(CONTROL).toMatch(/\(\["before", "after"\] as const\)/);
   });
 });
-
 describe("CLN-005 current-image preview wiring", () => {
   it("routes opens, closes, image failures and unmount through the request controller", () => {
     expect(MANAGER).toContain("createPhotoPreviewController");
@@ -148,7 +134,6 @@ describe("CLN-005 current-image preview wiring", () => {
     expect(MANAGER).not.toContain("setModalUrl(res.url)");
   });
 });
-
 describe("CLN-006 photo opener replaced by a label refresh", () => {
   it("uses the shipped settled-close fallback only for a detached opener", () => {
     expect(MANAGER).toContain("useReturnFocus<HTMLDivElement>(modal !== null)");

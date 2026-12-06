@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eClientWithPreviousAreas, seedE2eIntake, seedE2eStudio, sql } from "./helpers/seed";
-
 const T = 20_000;
 const SETTLE = 400;
 const look = (l: Locator) =>
@@ -10,7 +9,6 @@ const look = (l: Locator) =>
     return `${c.backgroundColor}|${c.color}|${c.textDecorationLine}|${c.textDecorationThickness}`;
   });
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
-
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
   await page.waitForTimeout(SETTLE);
@@ -28,7 +26,6 @@ async function threeStates(page: Page, row: Locator, label: string) {
   expect(pressed, `${label}: pressed differs from hover`).not.toBe(hover);
   await page.mouse.move(1, 1);
 }
-
 async function focusRing(page: Page, row: Locator, label: string) {
   await row.evaluate((e) => (e as HTMLElement).blur());
   const rest = await ring(row);
@@ -38,7 +35,6 @@ async function focusRing(page: Page, row: Locator, label: string) {
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
-
 type Snapshot = { client: string[]; intake: string[]; sessions: string[] };
 const snapshot = async (clientId: string): Promise<Snapshot> => {
   const rows = async (q: string) => (await sql<{ j: string }>(q, [clientId])).map((r) => r.j);
@@ -48,7 +44,6 @@ const snapshot = async (clientId: string): Promise<Snapshot> => {
     sessions: await rows("select to_jsonb(t)::text as j from public.sessions t where client_id = $1 order by id"),
   };
 };
-
 async function setUp(page: Page): Promise<{ clientId: string; before: Snapshot }> {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClientWithPreviousAreas(seed);
@@ -56,7 +51,6 @@ async function setUp(page: Page): Promise<{ clientId: string; before: Snapshot }
   await loginAsOwner(page, seed);
   return { clientId, before: await snapshot(clientId) };
 }
-
 type Target = { path: (id: string) => string; ready: (page: Page) => Locator; links: (page: Page) => Array<[string, Locator]> };
 const OVERVIEW: Target = {
   path: (id) => `/clients/${id}`,
@@ -84,7 +78,6 @@ const SESSIONS: Target = {
   ready: (page) => page.getByRole("link", { name: "Open session" }).first(),
   links: (page) => [["Open session", page.getByRole("link", { name: "Open session" }).first()]],
 };
-
 async function walk(page: Page) {
   const { clientId, before } = await setUp(page);
   for (const target of [OVERVIEW, HEALTH, PHOTOS, SESSIONS]) {
@@ -102,20 +95,16 @@ async function walk(page: Page) {
     expect(overflow, "no horizontal scroll").toBeLessThanOrEqual(0);
   }
 }
-
 test("desktop: the client profile's links show hover, pressed and focus", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await walk(page);
 });
-
 test("390 px: the client profile's links show hover, pressed and focus, and the page does not scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await walk(page);
 });
-
 test.describe("on a touch device", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-
   test("the client profile's links are at least 44px tall where the pointer is coarse", async ({ page }) => {
     const { clientId, before } = await setUp(page);
     let checked = false;

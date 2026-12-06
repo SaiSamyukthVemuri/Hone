@@ -1,14 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { Pool, type PoolClient, type QueryResult } from "pg";
-
 const DEFAULT_LOCAL_DB_URL =
   "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
-
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
-
 const BANNED_URL_PATTERNS =
   /supabase\.co|supabase\.com|supabase\.in|pooler\.|amazonaws\.com|rds\.|azure|neon\.tech|render\.com|fly\.io/i;
-
 export function resolveLocalDbUrl(): string {
   const url = process.env.HONE_LOCAL_DB_URL || DEFAULT_LOCAL_DB_URL;
   if (BANNED_URL_PATTERNS.test(url)) {
@@ -33,9 +29,7 @@ export function resolveLocalDbUrl(): string {
   }
   return url;
 }
-
 let pool: Pool | null = null;
-
 function getPool(): Pool {
   if (!pool) {
     pool = new Pool({
@@ -46,26 +40,22 @@ function getPool(): Pool {
   }
   return pool;
 }
-
 export async function closePool(): Promise<void> {
   if (pool) {
     await pool.end();
     pool = null;
   }
 }
-
 export async function adminQuery(
   text: string,
   params: unknown[] = [],
 ): Promise<QueryResult> {
   return getPool().query(text, params);
 }
-
 export type UserQuery = (
   text: string,
   params?: unknown[],
 ) => Promise<QueryResult>;
-
 export async function adminTx<T>(
   fn: (query: UserQuery) => Promise<T>,
 ): Promise<T> {
@@ -82,7 +72,6 @@ export async function adminTx<T>(
     client.release();
   }
 }
-
 export async function asUser<T>(
   userId: string,
   fn: (query: UserQuery) => Promise<T>,
@@ -104,7 +93,6 @@ export async function asUser<T>(
     client.release();
   }
 }
-
 const ROLE_ALLOWLIST = new Set(["anon", "authenticated", "service_role"]);
 export async function asRole<T>(
   role: "anon" | "authenticated" | "service_role",
@@ -125,7 +113,6 @@ export async function asRole<T>(
     client.release();
   }
 }
-
 export async function userQuery(
   userId: string,
   text: string,
@@ -133,14 +120,12 @@ export async function userQuery(
 ): Promise<QueryResult> {
   return asUser(userId, (query) => query(text, params));
 }
-
 export type SeededStudio = {
   studioId: string;
   userId: string;
   practitionerId: string;
   clientId: string;
 };
-
 export async function seedStudio(
   label: string,
   opts: { verifiedPaymentJurisdiction?: boolean } = {},
@@ -177,7 +162,6 @@ export async function seedStudio(
   );
   return { studioId, userId, practitionerId, clientId };
 }
-
 export async function seedMember(
   studio: SeededStudio,
   label: string,
@@ -197,7 +181,6 @@ export async function seedMember(
   );
   return { userId, practitionerId };
 }
-
 export async function seedLegacyRecordStatus(
   sessionId: string,
   status: "finalized" | "void",
@@ -216,10 +199,8 @@ export async function seedLegacyRecordStatus(
     );
   }
 }
-
 const AUDIT_DERIVE_TRG = "appointment_audit_derive_trusted_fields_trg";
 const AUDIT_APPEND_ONLY_TRG = "appointment_audit_append_only";
-
 async function withAuditTriggerDisabled<T>(
   trigger: string,
   fn: () => Promise<T>,
@@ -235,7 +216,6 @@ async function withAuditTriggerDisabled<T>(
     );
   }
 }
-
 export async function seedHistoricalAppointmentAudit(opts: {
   appointmentId: string;
   actorType: "practitioner" | "client" | "system";
@@ -267,7 +247,6 @@ export async function seedHistoricalAppointmentAudit(opts: {
     );
   });
 }
-
 export async function backdateAppointmentAudit(
   appointmentId: string,
   action: string,
@@ -282,7 +261,6 @@ export async function backdateAppointmentAudit(
     );
   });
 }
-
 export async function purgeAppointmentAudit(studioId: string): Promise<void> {
   await withAuditTriggerDisabled(AUDIT_APPEND_ONLY_TRG, async () => {
     await adminQuery(
@@ -291,7 +269,6 @@ export async function purgeAppointmentAudit(studioId: string): Promise<void> {
     );
   });
 }
-
 export const RECORD_GROUP_SQL = `select public.record_treatment_setup_group(
   $1::uuid, $2::uuid, $3,
   (select btrim(c.group_key)
@@ -306,7 +283,6 @@ export const RECORD_GROUP_SQL = `select public.record_treatment_setup_group(
                        and btrim(c.group_key) = btrim($4))
        then null else $4 end
 ) as n`;
-
 export async function routeFor(
   blockId: string,
 ): Promise<{ sessionId: string; clientId: string }> {
@@ -320,7 +296,6 @@ export async function routeFor(
   const row = r.rows[0] as { session_id: string; client_id: string };
   return { sessionId: row.session_id, clientId: row.client_id };
 }
-
 export async function seedSession(
   studio: SeededStudio,
 ): Promise<{ sessionId: string; blockId: string }> {

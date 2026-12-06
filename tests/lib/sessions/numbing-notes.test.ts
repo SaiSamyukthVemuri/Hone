@@ -3,7 +3,6 @@ import {
   normalizeNumbingNotes,
   numbingDisplay,
 } from "@/lib/sessions/clinical-response";
-
 describe("normalizeNumbingNotes (server contract)", () => {
   it("used + text → trimmed text", () => {
     expect(normalizeNumbingNotes("used", "  EMLA cream applied 20 min  ")).toBe(
@@ -33,7 +32,6 @@ describe("normalizeNumbingNotes (server contract)", () => {
     );
   });
 });
-
 describe("numbingDisplay (shared read presenter)", () => {
   it("used + note → label + trimmed note", () => {
     expect(numbingDisplay("used", "  cream  ")).toEqual({

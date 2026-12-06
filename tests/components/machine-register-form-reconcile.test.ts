@@ -1,23 +1,18 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { MachineRegisterForm, reconcileProfileId } = await import("@/components/machines/machine-register-form");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const A = { profileId: "model-a", label: "Maker Alpha" };
 const X = { profileId: "model-x", label: "Dectro xCell" };
-
 let host: HTMLElement | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); host = root = null; });
-
 const setValue = (el: HTMLInputElement | HTMLSelectElement, value: string) => {
   const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
   act(() => { Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value); el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true })); });
 };
-
 describe("reconcileProfileId", () => {
   it("keeps a choice that is still listed and falls back to the first listed model otherwise", () => {
     expect(reconcileProfileId("model-x", [A, X])).toBe("model-x");
@@ -25,7 +20,6 @@ describe("reconcileProfileId", () => {
     expect(reconcileProfileId("model-x", [])).toBe("");
   });
 });
-
 describe("the form acts on the model the menu shows", () => {
   it("after the chosen model leaves the list, a submit registers the model now shown, never the removed one", async () => {
     const register = vi.fn(async () => ({ ok: true }));

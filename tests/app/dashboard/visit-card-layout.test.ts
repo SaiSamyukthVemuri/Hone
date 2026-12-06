@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
-
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => undefined, push: () => undefined, prefetch: () => undefined }),
   usePathname: () => "/dashboard",
@@ -10,17 +9,14 @@ vi.mock("@/app/(app)/clients/[id]/pinned-notes-actions", () => ({
   addClientPinnedNoteAction: async () => undefined,
   editClientPinnedNoteAction: async () => undefined,
 }));
-
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { NextSessionReminder, VISIT_ACTION_CLASS, VisitActionRow } = await import("@/app/(app)/dashboard/visit-actions");
 const { DashboardQuickPin } = await import("@/app/(app)/dashboard/dashboard-quick-pin");
 const { DashboardTreatmentMemory } = await import("@/app/(app)/dashboard/dashboard-treatment-memory");
 const { CheckoutButton } = await import("@/components/checkout-button");
 const { MarkAppointmentCompleteControl } = await import("@/components/appointment/mark-complete-control");
-
 const attr = (tag: string, name: string) => new RegExp(`${name}="([^"]*)"`).exec(tag)?.[1] ?? "";
 const tags = (html: string, re: RegExp) => html.match(re) ?? [];
-
 function actionRow(checkout: ReturnType<typeof createElement> | null, over: Record<string, unknown> = {}) {
   return renderToStaticMarkup(
     createElement(VisitActionRow, {
@@ -34,7 +30,6 @@ function actionRow(checkout: ReturnType<typeof createElement> | null, over: Reco
     }),
   );
 }
-
 describe("1. ONE action row, one size", () => {
   const checkoutControl = createElement(MarkAppointmentCompleteControl, {
     appointmentId: "a1",
@@ -42,7 +37,6 @@ describe("1. ONE action row, one size", () => {
     buttonClassName: VISIT_ACTION_CLASS,
     checkout: { visitLabel: "x", onCompleted: () => undefined, onOpen: () => undefined },
   });
-
   it("Checkout, Rebook, Chart, Open client, Consultation notes and Review intake are all in ONE group", () => {
     const html = actionRow(checkoutControl);
     expect(html.match(/data-testid="today-row-actions"/g)).toHaveLength(1);
@@ -52,7 +46,6 @@ describe("1. ONE action row, one size", () => {
     expect(html).toContain("Checkout");
     expect(attr(html.slice(0, html.indexOf(">") + 1), "class")).toMatch(/\bflex\b.*\bflex-wrap\b/);
   });
-
   it("keeps the completion reason with the primary action and the navigation links together", () => {
     const html = actionRow(createElement(MarkAppointmentCompleteControl, {
       appointmentId: "planned", startsAt: "2099-08-01T10:00:00Z", buttonClassName: VISIT_ACTION_CLASS,
@@ -66,7 +59,6 @@ describe("1. ONE action row, one size", () => {
     expect(reason).toBeTruthy();
     expect(attr(tags(visit, /<button\b[^>]*>/g)[0] ?? "", "aria-describedby")).toBe(reason);
   });
-
   it("every action, Checkout included, wears the SAME class (same size, no oversized primary)", () => {
     const html = actionRow(checkoutControl);
     const buttons = tags(html, /<(a|button)\b[^>]*>/g).filter(t => /today-|mark-appointment-complete/.test(t));
@@ -77,13 +69,11 @@ describe("1. ONE action row, one size", () => {
     expect(VISIT_ACTION_CLASS).toMatch(/pointer-fine:min-h-11!/);
     expect(VISIT_ACTION_CLASS).not.toMatch(/bg-neutral-900|text-sm/);
   });
-
   it("a completed visit's Checkout button (CheckoutButton) matches the other actions too", () => {
     const html = actionRow(createElement(CheckoutButton, { appointmentId: "a1", status: "completed", className: VISIT_ACTION_CLASS }));
     const checkout = tags(html, /<button\b[^>]*data-testid="checkout-button"[^>]*>/g)[0];
     expect(attr(checkout!, "class")).toBe(VISIT_ACTION_CLASS);
   });
-
   it("only the actions that are available render, in the same group", () => {
     const html = actionRow(null, { chartHref: null, nextAction: null, intake: null });
     expect(html).toContain("today-rebook");
@@ -92,7 +82,6 @@ describe("1. ONE action row, one size", () => {
     expect(html.match(/data-testid="today-row-actions"/g)).toHaveLength(1);
   });
 });
-
 describe("2. Pinned notes stay YELLOW, editable, with Add pinned note", () => {
   const html = renderToStaticMarkup(
     createElement(DashboardQuickPin, {
@@ -114,7 +103,6 @@ describe("2. Pinned notes stay YELLOW, editable, with Add pinned note", () => {
     expect(html).toContain('aria-label="Edit pinned note for Ada Synthetic: Allergic to latex"');
   });
 });
-
 describe("3. From last visit, for today: its own BLUE box", () => {
   const html = renderToStaticMarkup(createElement(NextSessionReminder, { note: "Start on the left side\nAsk about the cream" }));
   it("is blue, titled, and carries the private note in full", () => {
@@ -135,7 +123,6 @@ describe("3. From last visit, for today: its own BLUE box", () => {
     expect(html).not.toContain("Pinned");
   });
 });
-
 describe("4. Last visit details are ON the card by default", () => {
   const html = renderToStaticMarkup(
     createElement(DashboardTreatmentMemory, {

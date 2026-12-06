@@ -6,10 +6,8 @@ import path from "node:path";
 import { classify } from "../../scripts/classify-changes.mjs";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { dbHelperReach } from "../../scripts/import-graph.mjs";
-
 type R = { full_matrix_required: boolean; database: boolean; payment: boolean; mobile: boolean; google_calendar: boolean; ci_workflows: boolean; browser_core: boolean };
 const c = (...f: string[]) => classify(f) as R;
-
 describe("R1: a DB test helper selects the lanes that can run it, not the full matrix", () => {
   it("harness.ts and payment-seed.ts reach only the DB suites, the dependency tests and the payment and mobile e2e fixtures", () => {
     for (const f of ["tests/db/helpers/harness.ts", "tests/db/helpers/payment-seed.ts"]) {
@@ -36,7 +34,6 @@ describe("R1: a DB test helper selects the lanes that can run it, not the full m
   it("FAIL-SAFE: a helper the checkout does not contain (deleted) keeps the full matrix", () => {
     expect(c("tests/db/helpers/no-such-helper.ts").full_matrix_required).toBe(true);
   });
-
   const fixture = (files: Record<string, string>) => {
     const root = mkdtempSync(path.join(tmpdir(), "helper-"));
     for (const [f, src] of Object.entries(files)) {
@@ -73,7 +70,6 @@ describe("R1: a DB test helper selects the lanes that can run it, not the full m
     }
   });
 });
-
 describe("R2: a test of the selector is a unit test, not a CI-system change", () => {
   it("tests/ci/*.test.ts runs the unit lane and nothing wider", () => {
     for (const f of ["tests/ci/classify-changes.test.ts", "tests/ci/browser-selection.test.ts", "tests/ci/graph-selection.test.ts"]) {

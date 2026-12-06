@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { contestedWindowFailures, type ContestedWindowOutcome } from "../../e2e/hon48-support/contested-window";
-
 const base: ContestedWindowOutcome = { bookings: 0, rules: 0, occurrenceReservations: 0, overlappingReservations: 0 };
-
 describe("contested window: a booking and a repeating break for the same slot", () => {
   it("the booking wins: one booking, no rule, no occurrence", () => {
     expect(contestedWindowFailures({ ...base, bookings: 1 })).toEqual([]);

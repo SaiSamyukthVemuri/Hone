@@ -10,7 +10,6 @@ import { SettingDraftFields } from "../../components/machines/setting-draft-fiel
 import { MachinePriorSetup } from "../../components/machines/machine-prior-setup";
 import { MachineRecordedSetups } from "../../components/machines/machine-recorded-setups";
 import type { RecordedReading } from "../../lib/machines/machine-queries";
-
 describe.each(APILUS_3G_PROFILES)("$model real component static rendering (not browser proof)", (profile) => {
   it.each(profile.modes)("renders $key native controls with exact units, values and precision", (mode) => {
     const groups = firstGroup();
@@ -51,7 +50,6 @@ describe.each(APILUS_3G_PROFILES)("$model real component static rendering (not b
     expect(JSON.stringify(readings)).toBe(original);
   });
 });
-
 describe("retained Senior v1 next-visit and history rendering", () => {
   const readings: RecordedReading[] = [{
     blockId: "block", deviceId: "device", profileId: "dectro-apilus:senior-3g", profileVersion: 1,

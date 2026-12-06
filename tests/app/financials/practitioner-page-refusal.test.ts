@@ -1,7 +1,6 @@
 import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({
   identity: vi.fn(),
   createClient: vi.fn(),
@@ -10,7 +9,6 @@ const h = vi.hoisted(() => ({
     throw new Error(`REDIRECT:${to}`);
   }),
 }));
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/queries", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -26,7 +24,6 @@ vi.mock("next/navigation", async (orig) => ({
     throw new Error("NOT_FOUND");
   }),
 }));
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type PageModule = { default: (p: any) => unknown };
 const PAGES: Record<string, () => Promise<PageModule>> = {
@@ -41,7 +38,6 @@ const PAGES: Record<string, () => Promise<PageModule>> = {
   "/financials/analytics/waitlist": () => import("@/app/(app)/financials/analytics/waitlist/page"),
   "/dashboard/capacity": () => import("@/app/(app)/dashboard/capacity/page"),
 };
-
 async function resolve(node: unknown, depth = 0): Promise<unknown> {
   if (depth > 6) return node;
   if (isValidElement(node) && typeof node.type === "function") {
@@ -50,7 +46,6 @@ async function resolve(node: unknown, depth = 0): Promise<unknown> {
   }
   return node;
 }
-
 describe("HON-44: owner-managed Business pages refuse a practitioner by direct URL", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -60,7 +55,6 @@ describe("HON-44: owner-managed Business pages refuse a practitioner by direct U
       user: { id: "u-1" },
     });
   });
-
   it.each(Object.keys(PAGES))("%s shows an owner-only message and reads nothing", async (route) => {
     const mod = await PAGES[route]();
     const out = await resolve(

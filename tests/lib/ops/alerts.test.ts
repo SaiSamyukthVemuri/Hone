@@ -1,14 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 import { recordOpsAlert, recordOpsAlertDurably, redactSafeDetails } from "@/lib/ops/alerts";
-
 describe("redactSafeDetails (PR #153)", () => {
   it("returns {} on undefined input", () => {
     expect(redactSafeDetails(undefined)).toEqual({});
   });
-
   it("redacts keys named token / raw_token / client_secret", () => {
     const out = redactSafeDetails({
       token: "raw-portal-token-value",
@@ -21,7 +18,6 @@ describe("redactSafeDetails (PR #153)", () => {
     expect(out.client_secret).toBe("[redacted]");
     expect(out.safe_field).toBe("kept");
   });
-
   it("redacts keys named cookie / authorization / api_key / secret / password / cvc", () => {
     const out = redactSafeDetails({
       cookie: "hone_portal_session=abc",
@@ -36,7 +32,6 @@ describe("redactSafeDetails (PR #153)", () => {
       expect(v).toBe("[redacted]");
     }
   });
-
   it("redacts Stripe secret-key VALUES regardless of key name", () => {
     const out = redactSafeDetails({
       stripe_response: "sk_test_abcdef123456",
@@ -45,21 +40,18 @@ describe("redactSafeDetails (PR #153)", () => {
     expect(out.stripe_response).toBe("[redacted]");
     expect(out.stripe_live).toBe("[redacted]");
   });
-
   it("redacts JWT-shaped VALUES regardless of key name", () => {
     const out = redactSafeDetails({
       session: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.signature",
     });
     expect(out.session).toBe("[redacted]");
   });
-
   it("redacts long bearer-token-shaped VALUES (>= 32 alnum) regardless of key name", () => {
     const out = redactSafeDetails({
       mystery: "abc123ABC456def789DEF000ghi111JKL222",
     });
     expect(out.mystery).toBe("[redacted]");
   });
-
   it("does NOT redact UUIDs (resource identifiers must flow)", () => {
     const out = redactSafeDetails({
       appointment_id: "550e8400-e29b-41d4-a716-446655440000",
@@ -68,7 +60,6 @@ describe("redactSafeDetails (PR #153)", () => {
     expect(out.appointment_id).toBe("550e8400-e29b-41d4-a716-446655440000");
     expect(out.attempt_id).toBe("AaAaAa1A-BbBb-CcCc-DdDd-EeEeEe2EeEee");
   });
-
   it("does NOT redact short non-credential strings", () => {
     const out = redactSafeDetails({
       message: "stripe_status: requires_action",
@@ -81,7 +72,6 @@ describe("redactSafeDetails (PR #153)", () => {
     expect(out.attempt_number).toBe(3);
     expect(out.retryable).toBe(false);
   });
-
   it("recurses into nested objects and arrays", () => {
     const out = redactSafeDetails({
       inner: {
@@ -105,7 +95,6 @@ describe("redactSafeDetails (PR #153)", () => {
     expect((list[0] as Record<string, unknown>).id).toBe("ok");
     expect(list[1]).toBe("[redacted]");
   });
-
   it("truncates very long non-credential string values to ~500 chars + sentinel", () => {
     const long = "Stripe error: status was processing. " + "word ".repeat(500);
     const out = redactSafeDetails({ payload: long });
@@ -116,7 +105,6 @@ describe("redactSafeDetails (PR #153)", () => {
     expect(v).not.toContain("[redacted]");
   });
 });
-
 const ALERTS_SOURCE = readFileSync(
   path.resolve(__dirname, "../../../lib/ops/alerts.ts"),
   "utf8",
@@ -144,12 +132,10 @@ const SMS_HELPER_SOURCE = readFileSync(
   path.resolve(__dirname, "../../../lib/sms/send-appointment.ts"),
   "utf8",
 );
-
 describe("ops alerts wiring (PR #153)", () => {
   it("alerts helper imports server-only", () => {
     expect(ALERTS_SOURCE).toMatch(/import "server-only"/);
   });
-
   it("alerts helper does NOT import lib/email/send-appointment (no dependency cycle with the email subsystem it observes)", () => {
     expect(ALERTS_SOURCE).not.toMatch(
       /import[\s\S]{0,200}from\s+["']@\/lib\/email\/send-appointment["']/,
@@ -159,7 +145,6 @@ describe("ops alerts wiring (PR #153)", () => {
     );
     expect(ALERTS_SOURCE).not.toMatch(/sendEmailSafely\s*\(/);
   });
-
   it("the unified executor wires the helper at every needs_manual_review return (legacy executor removed, PR #218)", () => {
     const sessionCharge = readFileSync(
       path.resolve(__dirname, "../../../lib/billing/session-payment-charge.ts"),
@@ -171,42 +156,35 @@ describe("ops alerts wiring (PR #153)", () => {
     expect(needsReviewBlocks.length).toBeGreaterThanOrEqual(3);
     expect(sessionCharge).toMatch(/recordOpsAlert/);
   });
-
   it("webhook wires the helper on stripe_webhook_handler_failed catch", () => {
     expect(WEBHOOK_SOURCE).toMatch(
       /event:\s*\n?\s*event\.type === "setup_intent\.succeeded"[\s\S]*?card_on_file_setup_failed[\s\S]*?stripe_webhook_processing_failed/,
     );
   });
-
   it("reminders cron wires cron_route_failed alert in its try/catch", () => {
     expect(REMINDERS_CRON_SOURCE).toMatch(/event:\s*"cron_route_failed"/);
     expect(REMINDERS_CRON_SOURCE).toMatch(/route:\s*"\/api\/cron\/appointment-reminders"/);
   });
-
   it("materialize-recurring-breaks cron wires cron_route_failed alert", () => {
     expect(BREAKS_CRON_SOURCE).toMatch(/event:\s*"cron_route_failed"/);
     expect(BREAKS_CRON_SOURCE).toMatch(
       /route:\s*"\/api\/cron\/materialize-recurring-breaks"/,
     );
   });
-
   it("materialize-recurring-breaks cron alerts on partial rule failures (warning)", () => {
     expect(BREAKS_CRON_SOURCE).toMatch(
       /event:\s*"recurring_break_materialization_failures"/,
     );
   });
-
   it("email helper alerts on give-up only (final attempt)", () => {
     expect(EMAIL_HELPER_SOURCE).toMatch(/EMAIL_GIVE_UP_ATTEMPT_THRESHOLD/);
     expect(EMAIL_HELPER_SOURCE).toMatch(/event:\s*"email_send_gave_up"/);
     expect(EMAIL_HELPER_SOURCE).toMatch(/if \(!isFinalAttempt\) return;/);
   });
-
   it("SMS helper alerts on give-up only", () => {
     expect(SMS_HELPER_SOURCE).toMatch(/SMS_GIVE_UP_ATTEMPT_THRESHOLD/);
     expect(SMS_HELPER_SOURCE).toMatch(/event:\s*"sms_send_failed"/);
   });
-
   it("no new payment-moving calls were added", () => {
     const FILES = {
       webhook: WEBHOOK_SOURCE,
@@ -241,7 +219,6 @@ describe("ops alerts wiring (PR #153)", () => {
     expect(occurrences).toBe(1);
   });
 });
-
 describe("recordOpsAlert never-throws (PR #153)", () => {
   let originalConsoleError: typeof console.error;
   beforeEach(() => {
@@ -251,7 +228,6 @@ describe("recordOpsAlert never-throws (PR #153)", () => {
   afterEach(() => {
     console.error = originalConsoleError;
   });
-
   it("does not throw when DB is unreachable", async () => {
     const mod = await import("@/lib/ops/alerts");
     let threw = false;
@@ -269,7 +245,6 @@ describe("recordOpsAlert never-throws (PR #153)", () => {
     sink.mode = "ok";
   });
 });
-
 const sink = vi.hoisted(() => ({
   mode: "ok" as "ok" | "error" | "error_bad_code" | "throw" | "dispatch_throw",
   inserts: [] as Array<Record<string, unknown>>,
@@ -290,7 +265,6 @@ vi.mock("@/lib/ops/alert-email", () => ({ notifyCriticalOpsAlert: async (payload
   sink.order.push("dispatch"); sink.dispatches.push(payload);
   if (sink.mode === "dispatch_throw") throw new Error("PRIVATE dispatch patient@example.invalid SECRET_TOKEN");
 } }));
-
 describe("MSG-007 real ops alert sink preserves first-party lineage and scrubs external logs", () => {
   const STUDIO = "11111111-1111-4111-8111-111111111111";
   const APPOINTMENT = "22222222-2222-4222-8222-222222222222";

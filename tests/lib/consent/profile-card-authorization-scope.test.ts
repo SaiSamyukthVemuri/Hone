@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-
 vi.mock("server-only", () => ({}));
-
 type Row = Record<string, unknown>;
 const TEMPLATES: Row[] = [
   { id: "t-photo", studio_id: "s1", form_type: "photo_consent", status: "active", title: "Photo", is_live: true, version: 1 },
@@ -22,7 +20,6 @@ const SIGNATURES: Row[] = [
   { id: "g5", studio_id: "s1", client_id: "c1", template_id: "t-deleted", signed_at: "2026-10-05T00:00:00Z" },
 ];
 const reads: { table: string; filters: string[] }[] = [];
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -51,7 +48,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 describe("consent loaders: card authorization is excluded at the query for a non-owner", () => {
   it("templates: includeCardAuthorization:false never returns the card template", async () => {
     const { getConsentTemplatesForStudio } = await import("@/lib/consent/queries");
@@ -60,7 +56,6 @@ describe("consent loaders: card authorization is excluded at the query for a non
     expect(out.map((t) => t.id).sort()).toEqual(["t-flipped", "t-photo"]);
     expect(reads[0].filters).toContain("in:form_type");
   });
-
   it("signatures: a card-authorization signature row is never returned or selected", async () => {
     const { getLatestSignaturesForPractitionerView } = await import("@/lib/consent/queries");
     reads.length = 0;
@@ -69,7 +64,6 @@ describe("consent loaders: card authorization is excluded at the query for a non
     const signatureRead = reads.find((r) => r.table === "client_consent_signatures");
     expect(signatureRead?.filters).toContain("in:template_id");
   });
-
   it("signatures: classified by what was signed, and fail closed", async () => {
     const { getLatestSignaturesForPractitionerView } = await import("@/lib/consent/queries");
     const out = await getLatestSignaturesForPractitionerView("s1", "c1", { includeCardAuthorization: false });
@@ -80,13 +74,11 @@ describe("consent loaders: card authorization is excluded at the query for a non
     expect(ids).not.toContain("g2");
     expect(ids).toEqual(["g1"]);
   });
-
   it("another studio's owner asking for studio s2 never sees studio s1 signatures", async () => {
     const { getLatestSignaturesForPractitionerView } = await import("@/lib/consent/queries");
     expect(await getLatestSignaturesForPractitionerView("s2", "c1", { includeCardAuthorization: false })).toEqual([]);
     expect((await getLatestSignaturesForPractitionerView("s2", "c1", { includeCardAuthorization: true })).length).toBe(0);
   });
-
   it("the owner path (and every other caller) is unchanged", async () => {
     const { getConsentTemplatesForStudio, getLatestSignaturesForPractitionerView } = await import("@/lib/consent/queries");
     reads.length = 0;
@@ -96,7 +88,6 @@ describe("consent loaders: card authorization is excluded at the query for a non
     expect(reads.some((r) => r.filters.includes("in:form_type") || r.filters.includes("in:template_id"))).toBe(false);
   });
 });
-
 describe("only an active owner reaches the card-authorization read", () => {
   it.each(["practitioner", "receptionist", "admin", "", null, undefined])("role %j is not an owner", async (role) => {
     const { canViewClientBilling } = await import("@/lib/clients/profile-tabs");
@@ -111,7 +102,6 @@ describe("only an active owner reaches the card-authorization read", () => {
     expect(q).toMatch(/\.eq\("active", true\)/);
   });
 });
-
 describe("the profile page asks for the scope per viewer, and card authorization stays in Billing", () => {
   const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
   it("both consent reads pass includeCardAuthorization: isOwner", () => {
@@ -126,7 +116,6 @@ describe("the profile page asks for the scope per viewer, and card authorization
     expect(page.indexOf('t.form_type === "card_authorization"', at + 1)).toBe(-1);
   });
 });
-
 describe("an undefined scope at runtime fails closed (Privacy H-1)", () => {
   it.each([undefined, null, "yes", 1])("includeCardAuthorization %j hides card authorization", async (v) => {
     const { getConsentTemplatesForStudio, getLatestSignaturesForPractitionerView } = await import("@/lib/consent/queries");
@@ -141,7 +130,6 @@ describe("an undefined scope at runtime fails closed (Privacy H-1)", () => {
     expect(ids).toEqual(["g1"]);
   });
 });
-
 describe("no caller can read card authorization by omission", () => {
   it("every call to the two loaders names includeCardAuthorization", async () => {
     const { execSync } = await import("node:child_process");

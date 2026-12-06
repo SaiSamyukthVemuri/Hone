@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
-
 const ROOT = process.cwd();
 const FREE_TEXT = /\b(reason|note|notes|feeAdjustmentReason|fee_adjustment_reason|failureReason)\b/;
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
-
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of readdirSync(join(ROOT, dir))) {
     const rel = join(dir, e);
@@ -16,7 +14,6 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-
 function sinks(file: string): Array<{ kind: string; text: string }> {
   const sf = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true);
   const found: Array<{ kind: string; text: string }> = [];
@@ -32,15 +29,12 @@ function sinks(file: string): Array<{ kind: string; text: string }> {
   visit(sf);
   return found;
 }
-
 const HANDLERS = ["lib/billing/payment-partial-refund.ts", "lib/billing/visit-payments.ts", "app/(app)/visit-payment-actions.ts", "lib/billing/billed-visits.ts", "lib/finance/statement-money-read.ts"];
-
 describe("owner-written free text on money records stays private", () => {
   it("no log, alert, notification, email call or Stripe metadata in the ledger code mentions a reason or note", () => {
     expect(sinks("lib/billing/payment-partial-refund.ts").length).toBeGreaterThanOrEqual(4);
     for (const f of HANDLERS) for (const s of sinks(f)) expect(FREE_TEXT.test(s.text), `${f}: ${s.kind}(${s.text.slice(0, 120)})`).toBe(false);
   });
-
   it("the pending refund handed to the Stripe step carries no reason, and its read does not select one", () => {
     const refund = read("lib/billing/payment-partial-refund.ts");
     const type = refund.slice(refund.indexOf("export type PendingRefundRow"), refund.indexOf("}", refund.indexOf("export type PendingRefundRow")));
@@ -51,7 +45,6 @@ describe("owner-written free text on money records stays private", () => {
     expect(sel.length).toBeGreaterThan(0);
     expect(sel.split(",").map((c) => c.trim()).filter((c) => FREE_TEXT.test(c))).toEqual([]);
   });
-
   it("the Stripe refund call sends only the ledger's own ids and the charge reason, never free text", () => {
     const refund = read("lib/billing/payment-partial-refund.ts");
     const at = refund.indexOf("metadata: {", refund.indexOf("createStripeRefund("));
@@ -59,13 +52,11 @@ describe("owner-written free text on money records stays private", () => {
     expect(block).toContain("hone_charge_reason");
     expect(block.replace(/hone_charge_reason|String\(attempt\.charge_reason\)/g, "")).not.toMatch(FREE_TEXT);
   });
-
   it("no receipt, receipt document, receipt PDF or email builder reads these tables or columns", () => {
     const files = ["lib/billing/payment-receipt.ts", "lib/billing/auto-payment-receipt.ts", "lib/billing/receipt-document.ts", "lib/billing/receipt-pdf.ts"];
     for (const f of files) expect(/payment_refunds|visit_external_payments|visit_bills|fee_adjustment_reason/.test(read(f)), f).toBe(false);
     for (const f of walk("lib/email")) expect(/payment_refunds|visit_external_payments|visit_bills/.test(read(f)), f).toBe(false);
   });
-
   it("only the reviewed files read the three ledger tables (a new reader is a review decision)", () => {
     const readers = [...walk("app"), ...walk("lib"), ...walk("components")]
       .filter((f) => !/\.test\./.test(f))
@@ -79,7 +70,6 @@ describe("owner-written free text on money records stays private", () => {
       "lib/finance/statement-money-read.ts",
     ]);
   });
-
   it("the free-text columns stay out of the CSV export until the field review says otherwise", () => {
     const reg = read("lib/export/resource-registry.ts");
     for (const t of ["visit_bills", "visit_external_payments", "payment_refunds", "payment_refund_reviews"]) {

@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const DASH = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
-
 describe("dashboard appointment names", () => {
   it("reads the preferred name through the fail-soft helper, in the one appointments select", () => {
     expect(DASH.match(/\.from\("appointments"\)/g) ?? []).toHaveLength(1);

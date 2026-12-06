@@ -4,23 +4,18 @@ import os from "node:os";
 import path from "node:path";
 import { resendLedgerPath } from "./resend-ledger-config";
 import { twilioEgressLogPath, withTwilioEgressFake } from "./twilio-egress-config";
-
 const LOCAL_SUPABASE_URL = "http://127.0.0.1:54321";
 const LOCAL_DB_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 const LOCAL_MAILPIT_URL = "http://127.0.0.1:54324";
-
 const LOCAL_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0";
 const LOCAL_SERVICE_ROLE_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU";
-
 const BANNED_URL_PATTERNS =
   /supabase\.co|supabase\.com|supabase\.in|pooler\.|amazonaws\.com|rds\.|azure|neon\.tech/i;
-
 export { isLoopbackUrl } from "../../lib/net/loopback";
 import { isLoopbackUrl } from "../../lib/net/loopback";
 import { parseStripeSecretKey } from "../../lib/stripe/key-shape";
-
 export function assertSameStackPair(supabaseUrl: string, dbUrl: string): void {
   const port = (u: string) => new URL(u).port;
   const apiMoved = port(supabaseUrl) !== port(LOCAL_SUPABASE_URL);
@@ -39,13 +34,11 @@ export function assertSameStackPair(supabaseUrl: string, dbUrl: string): void {
     );
   }
 }
-
 export function mailpitFor(supabaseUrl: string): string {
   const port = (u: string) => Number(new URL(u).port);
   const api = new URL(supabaseUrl);
   return `http://${api.hostname}:${port(supabaseUrl) + port(LOCAL_MAILPIT_URL) - port(LOCAL_SUPABASE_URL)}`;
 }
-
 function refuseHostedOverrides() {
   for (const name of [
     "NEXT_PUBLIC_SUPABASE_URL",
@@ -68,12 +61,9 @@ function refuseHostedOverrides() {
     throw new Error("e2e refuses to run: STRIPE_ALLOW_LIVE_MODE is set.");
   }
 }
-
 refuseHostedOverrides();
-
 const RESOURCES: { port: number; origin: string; host: string; worktree: string } =
   resolveResources();
-
 export const E2E_APP_ORIGIN: string = RESOURCES.origin;
 export const E2E_APP_PORT: number = RESOURCES.port;
 export const E2E_WORKTREE: string = RESOURCES.worktree;
@@ -82,14 +72,12 @@ export const E2E_DB_URL = process.env.HONE_LOCAL_DB_URL || LOCAL_DB_URL;
 assertSameStackPair(E2E_SUPABASE_URL, E2E_DB_URL);
 export const E2E_MAILPIT_URL = mailpitFor(E2E_SUPABASE_URL);
 export const E2E_SERVICE_ROLE_KEY = LOCAL_SERVICE_ROLE_KEY;
-
 export const E2E_SENTRY_EGRESS_GUARD = path.join(__dirname, "sentry-egress-guard.cjs");
 export const E2E_SENTRY_EGRESS_LOG = path.join(
   os.tmpdir(),
   "hone-e2e-sentry-egress",
   `${path.basename(E2E_WORKTREE)}-${E2E_APP_PORT}.jsonl`,
 );
-
 export function withSentryEgressGuard(existing: string | undefined): string {
   const current = (existing ?? "").trim();
   if (current.includes(E2E_SENTRY_EGRESS_GUARD)) return current;
@@ -98,9 +86,7 @@ export function withSentryEgressGuard(existing: string | undefined): string {
     : E2E_SENTRY_EGRESS_GUARD;
   return [current, `--require ${target}`].filter(Boolean).join(" ");
 }
-
 export const E2E_NOTE_DRAFTS_STUDIO_ID = "d0d0d0d0-1300-4130-8130-000000000130";
-
 export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   HONE_NOTE_DRAFTS_STUDIO_IDS: E2E_NOTE_DRAFTS_STUDIO_ID,
   HONE_RECEPTIONIST_DESK_ENABLED: "true",

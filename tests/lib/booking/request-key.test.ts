@@ -1,11 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 import { REQUEST_KEY_BYTES, REQUEST_KEY_PATTERN, REQUEST_KEY_REPLAY_WINDOW_HOURS, REQUEST_KEY_SQL_PATTERN, isRequestKey, mintRequestKey, parseRequestKey } from "@/lib/booking/request-key";
 import { REQUEST_KEY_VECTORS } from "../../fixtures/request-key-vectors";
-
 const codeOf = () => readFileSync("lib/booking/request-key.ts", "utf8").replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
-
 describe("the canonical booking request key rule, against the shared vectors", () => {
   it("the vectors cover both outcomes (so the loop cannot pass on one side only)", () => {
     expect(REQUEST_KEY_VECTORS.filter((v) => v.valid).length).toBeGreaterThanOrEqual(4);
@@ -18,7 +15,6 @@ describe("the canonical booking request key rule, against the shared vectors", (
     });
   }
 });
-
 describe("the pattern and its SQL spelling are one rule", () => {
   it("the SQL pattern text is exactly the pattern's source (so the database check is the same string)", () => {
     expect(REQUEST_KEY_SQL_PATTERN).toBe(REQUEST_KEY_PATTERN.source);
@@ -34,7 +30,6 @@ describe("the pattern and its SQL spelling are one rule", () => {
     expect(code).not.toMatch(/\.trim\(|\.toLowerCase\(|\.toUpperCase\(|\.normalize\(|\.replace\(/);
   });
 });
-
 describe("minting", () => {
   it("a minted key is canonical, 128 bits, and different every time", () => {
     const seen = new Set<string>();
@@ -63,7 +58,6 @@ describe("minting", () => {
     }
   });
 });
-
 describe("the replay window is one named constant", () => {
   it("is a positive whole number of hours, proposed as 24, and appears once in the module", () => {
     expect(Number.isInteger(REQUEST_KEY_REPLAY_WINDOW_HOURS)).toBe(true);

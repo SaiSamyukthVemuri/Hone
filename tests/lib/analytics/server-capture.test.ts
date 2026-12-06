@@ -1,14 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const afterMock = vi.fn();
 const captureMock = vi.fn();
 const identifyMock = vi.fn();
 const flushMock = vi.fn();
-
 vi.mock("next/server", () => ({
   after: (task: Promise<void>) => afterMock(task),
 }));
-
 vi.mock("@/lib/posthog-server", () => ({
   getPostHogClient: () => ({
     capture: captureMock,
@@ -16,26 +13,20 @@ vi.mock("@/lib/posthog-server", () => ({
     flush: flushMock,
   }),
 }));
-
 import { captureServerEvent, identifyServerUser } from "@/lib/analytics/server";
-
 const UID = "11111111-1111-4111-8111-111111111111";
 const SID = "22222222-2222-4222-8222-222222222222";
-
 async function runScheduled(): Promise<void> {
   for (const call of afterMock.mock.calls) await call[0];
   afterMock.mockClear();
 }
-
 beforeEach(() => {
   vi.resetAllMocks();
   flushMock.mockResolvedValue(undefined);
 });
-
 afterEach(async () => {
   await runScheduled();
 });
-
 describe("captureServerEvent — dispatch discipline (scenario 15)", () => {
   it("schedules via after() and does not touch PostHog inline", () => {
     captureServerEvent({
@@ -46,7 +37,6 @@ describe("captureServerEvent — dispatch discipline (scenario 15)", () => {
     expect(afterMock).toHaveBeenCalledTimes(1);
     expect(captureMock).not.toHaveBeenCalled();
   });
-
   it("hands after() a promise, never a callback (SENTRY-AFTER-01)", () => {
     captureServerEvent({ actor: { kind: "user", id: UID }, event: "client_created" });
     identifyServerUser({ id: UID, role: "owner" });
@@ -56,7 +46,6 @@ describe("captureServerEvent — dispatch discipline (scenario 15)", () => {
       expect(task).toBeInstanceOf(Promise);
     }
   });
-
   it("sends the resolved distinctId for a user and a studio actor", async () => {
     captureServerEvent({ actor: { kind: "user", id: UID }, event: "client_created" });
     captureServerEvent({ actor: { kind: "studio", id: SID }, event: "studio_created" });
@@ -64,7 +53,6 @@ describe("captureServerEvent — dispatch discipline (scenario 15)", () => {
     expect(captureMock.mock.calls[0][0].distinctId).toBe(UID);
     expect(captureMock.mock.calls[1][0].distinctId).toBe(`studio:${SID}`);
   });
-
   it("allowlists properties and drops unknown keys entirely", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     captureServerEvent({
@@ -85,7 +73,6 @@ describe("captureServerEvent — dispatch discipline (scenario 15)", () => {
     warn.mockRestore();
   });
 });
-
 describe("captureServerEvent — opaque-id enforcement (Correction 2)", () => {
   it("drops the event when the actor id is not a UUID, without logging the value", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -101,7 +88,6 @@ describe("captureServerEvent — opaque-id enforcement (Correction 2)", () => {
     warn.mockRestore();
   });
 });
-
 describe("captureServerEvent — never affects product (scenario 16)", () => {
   it("does not throw when capture or flush fail", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -112,14 +98,12 @@ describe("captureServerEvent — never affects product (scenario 16)", () => {
       captureServerEvent({ actor: { kind: "user", id: UID }, event: "client_created" }),
     ).not.toThrow();
     await expect(runScheduled()).resolves.toBeUndefined();
-
     captureMock.mockReset();
     flushMock.mockRejectedValue(new Error("network down"));
     captureServerEvent({ actor: { kind: "user", id: UID }, event: "client_created" });
     await expect(runScheduled()).resolves.toBeUndefined();
     warn.mockRestore();
   });
-
   it("bounds a hung flush with the timeout race", async () => {
     vi.useFakeTimers();
     try {
@@ -136,7 +120,6 @@ describe("captureServerEvent — never affects product (scenario 16)", () => {
       vi.useRealTimers();
     }
   });
-
   it("falls back to caught fire-and-forget when after() is unavailable", async () => {
     afterMock.mockImplementation(() => {
       throw new Error("after() outside request scope");
@@ -147,7 +130,6 @@ describe("captureServerEvent — never affects product (scenario 16)", () => {
     await vi.waitFor(() => expect(captureMock).toHaveBeenCalledTimes(1));
   });
 });
-
 describe("identifyServerUser", () => {
   it("identifies by opaque UUID with a validated role", async () => {
     identifyServerUser({ id: UID, role: "owner" });
@@ -157,13 +139,11 @@ describe("identifyServerUser", () => {
       properties: { role: "owner" },
     });
   });
-
   it("drops an unknown role but still identifies by id", async () => {
     identifyServerUser({ id: UID, role: "super_admin" });
     await runScheduled();
     expect(identifyMock.mock.calls[0][0]).toEqual({ distinctId: UID });
   });
-
   it("drops the identify entirely when the id is not a UUID (no value logged)", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     identifyServerUser({ id: "jane@example.com", role: "owner" });
@@ -174,7 +154,6 @@ describe("identifyServerUser", () => {
     );
     warn.mockRestore();
   });
-
   it("never throws when identify fails", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     identifyMock.mockImplementation(() => {

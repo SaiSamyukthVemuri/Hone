@@ -6,7 +6,6 @@ import path from "node:path";
 import { selectBrowserGroups, deriveGroupsFromGraph, specsForGroups, BROWSER_GROUPS, EXTENDED } from "../../scripts/browser-groups.mjs";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { buildImportGraph, reachingEntries, isEntry } from "../../scripts/import-graph.mjs";
-
 const ROOT = process.cwd();
 const SOURCE_ROOTS = ["app", "components", "lib", "hooks"];
 const walk = (dir: string, out: string[] = []): string[] => {
@@ -25,10 +24,8 @@ const resolveImport = (from: string, spec: string): string | null => {
   for (const c of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`]) if (existsSync(c) && statSync(c).isFile()) return path.relative(ROOT, c).split(path.sep).join("/");
   return null;
 };
-
 type Sel = { groups: string[]; extended: boolean; reason: string };
 const sel = (...files: string[]) => selectBrowserGroups(files) as Sel;
-
 describe("Analytics and the Desk select their own groups; the Dashboard and Checkout are deliberately not narrowed", () => {
   it("the Analytics screens and what only they import select owner_admin", () => {
     for (const f of ["app/(app)/financials/analytics/charts.tsx", "app/(app)/financials/analytics/page.tsx", "lib/business-analytics/chart-geometry.ts"]) {
@@ -38,24 +35,20 @@ describe("Analytics and the Desk select their own groups; the Dashboard and Chec
     }
     expect(specsForGroups(sel("app/(app)/financials/analytics/charts.tsx").groups)).toContain("statements-month-navigation.spec.ts");
   });
-
   it("the Dashboard is NOT narrowed: thirty-one specs in six groups land on it, so it and everything only it reaches stay extended", () => {
     for (const f of ["app/(app)/dashboard/page.tsx", "app/(app)/dashboard/practice-snapshot.tsx", "lib/dashboard/attention-card.ts"]) {
       expect(sel(f).extended, f).toBe(true);
     }
   });
-
   it("Checkout stays extended too (the dashboard reaches it); its own browser coverage is the payment lane, selected by the payment rule", () => {
     for (const f of ["app/(app)/quick-checkout-actions.ts", "components/quick-checkout-modal.tsx", "lib/billing/quick-checkout.ts"]) {
       expect(sel(f).extended, f).toBe(true);
     }
   });
-
   it("the Desk route selects calendar + booking", () => {
     expect(sel("app/(desk)/desk/page.tsx").groups).toEqual(["booking", "calendar", "smoke"]);
   });
 });
-
 describe("FAIL-SAFE: anything the graph cannot prove still runs the extended suite", () => {
   it("a component hosted by an UNAUDITED route is extended: its specs may live in another group (consultation-notes-card, clinical-notes.spec.ts)", () => {
     expect(sel("components/consultation-notes-card.tsx").extended).toBe(true);
@@ -79,7 +72,6 @@ describe("FAIL-SAFE: anything the graph cannot prove still runs the extended sui
     expect(sel("lib/business-analytics/no-such-file.ts").extended).toBe(true);
     expect(sel("lib/business-analytics/fixture-data.json").extended).toBe(true);
   });
-
   const fixture = (files: Record<string, string>) => {
     const root = mkdtempSync(path.join(tmpdir(), "graph-"));
     for (const [f, src] of Object.entries(files)) {
@@ -89,7 +81,6 @@ describe("FAIL-SAFE: anything the graph cannot prove still runs the extended sui
     return root;
   };
   const derive = (root: string, f: string) => deriveGroupsFromGraph(f, root) as Set<string> | null;
-
   it("derives the union of the groups of every entry that reaches the file", () => {
     const root = fixture({
       "lib/shared.ts": "export const a = 1;",
@@ -147,9 +138,7 @@ describe("FAIL-SAFE: anything the graph cannot prove still runs the extended sui
     expect(isEntry("app/(app)/calendar/CalendarToolbar.tsx")).toBe(false);
   });
 });
-
 const PAYMENT_LANE_EXEMPT = ["e2e-payment/split-money-three-screens.spec.ts"];
-
 describe("VERIFIED_ROUTES: every spec that visits an audited route is in a group its path rule selects", () => {
   const textWithHelpers = (abs: string, seen = new Set<string>()): string => {
     if (seen.has(abs) || !existsSync(abs)) return "";
@@ -182,7 +171,6 @@ describe("VERIFIED_ROUTES: every spec that visits an audited route is in a group
   });
   it("/desk is visited only by calendar or booking specs", () => audit(/["'`]\/desk["'`/?]/, ["calendar", "booking"]));
 });
-
 describe("the derivation is proved against the real import graph (second, independent walk)", () => {
   const files = SOURCE_ROOTS.flatMap((d) => walk(path.join(ROOT, d)));
   const importers = new Map<string, Set<string>>();
@@ -208,12 +196,10 @@ describe("the derivation is proved against the real import graph (second, indepe
     const s = sel(e);
     return s.extended ? null : s.groups.filter((g) => g !== "smoke");
   };
-
   it("finds the application files (the walk is not vacuous)", () => {
     expect(files.length).toBeGreaterThan(1000);
     expect([...importers.keys()].length).toBeGreaterThan(500);
   });
-
   it("every file selected through the graph selects EXACTLY the union of its reaching entries' groups, never fewer", () => {
     let derivedCount = 0;
     for (const f of files) {
@@ -228,7 +214,6 @@ describe("the derivation is proved against the real import graph (second, indepe
     }
     expect(derivedCount).toBeGreaterThan(10);
   });
-
   it("no file imported from e2e, scripts or config is ever selected through the graph", () => {
     const outside = [...walk(path.join(ROOT, "e2e")), ...readdirSync(ROOT).filter((n) => n.startsWith("e2e-")).flatMap((d) => walk(path.join(ROOT, d))), ...readdirSync(path.join(ROOT, "scripts")).filter((n) => /\.(ts|mjs)$/.test(n)).map((n) => `scripts/${n}`)];
     const imported = new Set<string>();
@@ -246,7 +231,6 @@ describe("the derivation is proved against the real import graph (second, indepe
       expect(s.reason, f).not.toMatch(/\(import graph\)/);
     }
   });
-
   it("the scanned roots build every import from a string literal (a computed specifier would be invisible to the graph)", () => {
     const computed: string[] = [];
     for (const f of files) {
@@ -256,12 +240,10 @@ describe("the derivation is proved against the real import graph (second, indepe
     }
     expect(computed).toEqual([]);
   });
-
   it("every spec group named by a derived mapping really exists and holds specs", () => {
     for (const g of ["owner_admin", "sessions", "calendar", "booking"]) expect((BROWSER_GROUPS as Record<string, { specs: string[] }>)[g].specs.length, g).toBeGreaterThan(0);
     expect(EXTENDED).toBe("__extended__");
   });
-
   it("the graph module and this proof agree on the entry set", () => {
     const graph = buildImportGraph(ROOT);
     for (const f of files.slice(0, 400)) expect(isEntry(f), f).toBe(isEntryFile(f) || f === "middleware.ts" || f === "instrumentation.ts");

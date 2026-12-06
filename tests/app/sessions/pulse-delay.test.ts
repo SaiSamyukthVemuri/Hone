@@ -7,7 +7,6 @@ import {
   PULSE_DELAY_MAX,
   PULSE_DELAY_RANGE_ERROR,
 } from "@/lib/constants";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -22,7 +21,6 @@ const BLOCK_ACTIONS = read(
 );
 const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/actions.ts");
 const ENTRY_ROW = read("components/entry-row.tsx");
-
 describe("pulse delay: constants", () => {
   it("default 0.5, range 0.03–1.90, and the exact range error message", () => {
     expect(PULSE_DELAY_DEFAULT).toBe(0.5);
@@ -33,7 +31,6 @@ describe("pulse delay: constants", () => {
     );
   });
 });
-
 describe("pulse delay: field appears ONLY when multiple pulses selected", () => {
   it("block-setup-form gates the field on pulseCount > 1", () => {
     expect(BLOCK_FORM).toMatch(/Number\(draft\.pulseCount\) > 1 &&/);
@@ -46,14 +43,12 @@ describe("pulse delay: field appears ONLY when multiple pulses selected", () => 
     expect(SIMPLE_FORM).toMatch(/value=\{draft\.pulse_delay\}/);
   });
 });
-
 describe("pulse delay: defaults to 0.5", () => {
   it("both forms seed the field with PULSE_DELAY_DEFAULT", () => {
     expect(BLOCK_FORM).toMatch(/pulseDelay:\s*String\(PULSE_DELAY_DEFAULT\)/);
     expect(SIMPLE_FORM).toMatch(/pulse_delay:\s*String\(PULSE_DELAY_DEFAULT\)/);
   });
 });
-
 describe("pulse delay: validation 0.03–1.90 with a clean message", () => {
   it("block-setup-form validates the range with the exact error", () => {
     expect(BLOCK_FORM).toMatch(
@@ -76,7 +71,6 @@ describe("pulse delay: validation 0.03–1.90 with a clean message", () => {
     expect(ACTIONS).toMatch(/throw new Error\(PULSE_DELAY_RANGE_ERROR\)/);
   });
 });
-
 describe("pulse delay: saved only when pulse_count > 1 (single-pulse unaffected)", () => {
   it("block-actions resolves null when pulse_count <= 1", () => {
     expect(BLOCK_ACTIONS).toMatch(/function resolvePulseDelaySeconds/);
@@ -90,7 +84,6 @@ describe("pulse delay: saved only when pulse_count > 1 (single-pulse unaffected)
     expect(ACTIONS).toMatch(/pulse_delay_seconds: pulseDelaySeconds/);
   });
 });
-
 describe("pulse delay: displays in previous-session / treatment memory", () => {
   it("entry-row shows the delay only when pulse_count > 1 + value present", () => {
     expect(ENTRY_ROW).toMatch(

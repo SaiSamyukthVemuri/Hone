@@ -6,21 +6,17 @@ export type ReachabilityGraph = {
   readonly appFunctions: readonly string[];
   readonly appTables: readonly string[];
 };
-
 export type Reachability = {
   readonly functions: ReadonlySet<string>;
   readonly tables: ReadonlySet<string>;
   readonly pathTo: ReadonlyMap<string, string>;
 };
-
 type Node = { kind: "fn" | "table"; name: string };
 const key = (n: Node) => `${n.kind}:${n.name}`;
-
 export function computeReachability(graph: ReachabilityGraph): Reachability {
   const visited = new Set<string>();
   const parent = new Map<string, string>();
   const queue: Node[] = [];
-
   const push = (node: Node, from: string | null): void => {
     const k = key(node);
     if (visited.has(k)) return;
@@ -28,10 +24,8 @@ export function computeReachability(graph: ReachabilityGraph): Reachability {
     if (from !== null) parent.set(k, from);
     queue.push(node);
   };
-
   for (const name of graph.appFunctions) push({ kind: "fn", name }, null);
   for (const name of graph.appTables) push({ kind: "table", name }, null);
-
   while (queue.length > 0) {
     const node = queue.shift()!;
     const here = key(node);
@@ -51,7 +45,6 @@ export function computeReachability(graph: ReachabilityGraph): Reachability {
       }
     }
   }
-
   const functions = new Set<string>();
   const tables = new Set<string>();
   for (const k of visited) {
@@ -60,7 +53,6 @@ export function computeReachability(graph: ReachabilityGraph): Reachability {
     if (kind === "fn") functions.add(name);
     else tables.add(name);
   }
-
   const pathTo = new Map<string, string>();
   for (const table of tables) {
     const steps: string[] = [];
@@ -73,10 +65,8 @@ export function computeReachability(graph: ReachabilityGraph): Reachability {
     }
     pathTo.set(table, ["app", ...steps].join(" -> "));
   }
-
   return { functions, tables, pathTo };
 }
-
 export function deadClaimViolations(
   deadResources: readonly string[],
   reach: Reachability,
@@ -86,16 +76,13 @@ export function deadClaimViolations(
     .map((resource) => `${resource} is reachable: ${reach.pathTo.get(resource)}`)
     .sort();
 }
-
 export type FkConstraintRow = {
   readonly parent_table: string;
   readonly child_table: string;
   readonly confdeltype: string;
   readonly confupdtype: string;
 };
-
 export const MUTATING_FK_ACTIONS: ReadonlySet<string> = new Set(["c", "n", "d"]);
-
 export function fkActionEdges(
   rows: readonly FkConstraintRow[],
 ): Record<string, string[]> {

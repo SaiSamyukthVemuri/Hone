@@ -6,7 +6,6 @@ import {
   insertReceiverProof,
 } from "./helpers/supabase-write-census";
 import { join } from "node:path";
-
 const TABLES = [
   "sessions",
   "session_blocks",
@@ -15,19 +14,15 @@ const TABLES = [
   "laser_entries",
   "treatment_images",
 ] as const;
-
 const EXCEPTIONS: ReadonlyArray<{ file: string; fn: string }> = [];
-
 const COMMANDS = [
   "create_block_with_entry",
   "update_block_with_entry",
   "add_electrolysis_pass",
   "soft_delete_session_block",
 ] as const;
-
 const ROOTS = ["app", "lib", "components", "scripts"];
 const ROOT_FILES = ["middleware.ts"];
-
 function sourceFiles(): string[] {
   const out: string[] = [];
   const walk = (dir: string) => {
@@ -41,9 +36,7 @@ function sourceFiles(): string[] {
   for (const f of ROOT_FILES) out.push(f);
   return out;
 }
-
 type Site = { file: string; fn: string; table: string; op: string };
-
 function directWriteSites(): Site[] {
   const sites: Site[] = [];
   const group = TABLES.join("|");
@@ -80,9 +73,7 @@ function directWriteSites(): Site[] {
   }
   return sites;
 }
-
 type ClientKind = "service-role" | "authenticated" | "unknown";
-
 type VarSite = {
   file: string;
   fn: string;
@@ -90,11 +81,8 @@ type VarSite = {
   client: ClientKind;
   op: string;
 };
-
 const NON_DB_RECEIVERS = new Set(["Buffer", "Array", "Object"]);
-
 type UnanalyzableSite = { file: string; fn: string; snippet: string };
-
 function unanalyzableFromSites(): UnanalyzableSite[] {
   const out: UnanalyzableSite[] = [];
   for (const file of sourceFiles()) {
@@ -129,14 +117,12 @@ function unanalyzableFromSites(): UnanalyzableSite[] {
         j++;
       }
       if (!/\.(insert|update|delete|upsert)\s*\(/.test(chain)) continue;
-
       const argT = arg.trim();
       const isLiteral = /^["'][\w$]+["']$/.test(argT);
       const isIdent = /^[A-Za-z_$][\w$.]*$/.test(argT);
       const before = src.slice(Math.max(0, (m.index ?? 0) - 80), m.index ?? 0);
       const identReceiver = /[A-Za-z_$][\w$]*\s*$/.test(before);
       if (identReceiver && (isLiteral || isIdent)) continue;
-
       const owner = fnStarts.filter((f) => f.idx < (m.index ?? 0)).pop();
       out.push({
         file: file.split("\\").join("/"),
@@ -147,7 +133,6 @@ function unanalyzableFromSites(): UnanalyzableSite[] {
   }
   return out;
 }
-
 function variableTableWriteSites(): VarSite[] {
   const sites: VarSite[] = [];
   for (const file of sourceFiles()) {
@@ -160,7 +145,6 @@ function variableTableWriteSites(): VarSite[] {
     while ((m = re.exec(src)) !== null) {
       const [, receiver, tableExpr] = m;
       if (NON_DB_RECEIVERS.has(receiver)) continue;
-
       let i = m.index + m[0].length;
       let depth = 0;
       let chain = "";
@@ -174,11 +158,9 @@ function variableTableWriteSites(): VarSite[] {
       }
       const op = /\.(insert|update|delete|upsert)\s*\(/.exec(chain);
       if (!op) continue;
-
       const ownerIdx = fnStarts.filter((f) => f.idx < m!.index).pop();
       const nextIdx = fnStarts.find((f) => f.idx > (ownerIdx?.idx ?? -1))?.idx ?? src.length;
       const body = src.slice(ownerIdx?.idx ?? 0, nextIdx);
-
       const admin = new RegExp(`(?:const|let)\\s+${receiver}\\s*=\\s*createAdminClient\\s*\\(`);
       const authed = new RegExp(
         `(?:const|let)\\s+${receiver}\\s*=\\s*(?:await\\s+)?createClient\\s*\\(`,
@@ -188,7 +170,6 @@ function variableTableWriteSites(): VarSite[] {
         : authed.test(body)
           ? "authenticated"
           : "unknown";
-
       sites.push({
         file: file.split("\\").join("/"),
         fn: ownerIdx?.name ?? "(top-level)",
@@ -200,7 +181,6 @@ function variableTableWriteSites(): VarSite[] {
   }
   return sites;
 }
-
 const REVIEWED_VARIABLE_TABLE_WRITERS: ReadonlyArray<
   VarSite & { why: string }
 > = [
@@ -231,7 +211,6 @@ const REVIEWED_VARIABLE_TABLE_WRITERS: ReadonlyArray<
       "Legitimate — classified, not banned.",
   },
 ];
-
 function directWriteSitesFor(table: string): Site[] {
   const sites: Site[] = [];
   for (const file of sourceFiles()) {
@@ -266,10 +245,8 @@ function directWriteSitesFor(table: string): Site[] {
   }
   return sites;
 }
-
 describe("L18 Phase 4 — command-bound table direct DML guard", () => {
   const sites = directWriteSites();
-
   it("0. the runtime writer census is reported in full", () => {
     const report = TABLES.map((t) => {
       const rows = sites.filter((s) => s.table === t);
@@ -282,32 +259,27 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
     console.log(`\nL18 runtime writer census —\n${report}\n`);
     expect(report).toContain("session_blocks: ");
   });
-
   it("1. session_blocks has NO runtime direct writer", () => {
     expect(
       sites.filter((s) => s.table === "session_blocks"),
       "every session_blocks write must go through a 0166 command",
     ).toEqual([]);
   });
-
   it("2. electrolysis_entries has NO runtime direct writer", () => {
     expect(
       sites.filter((s) => s.table === "electrolysis_entries"),
       "every electrolysis_entries write must go through a 0166 command",
     ).toEqual([]);
   });
-
   it("3. session_block_areas has NO runtime direct writer", () => {
     expect(
       sites.filter((s) => s.table === "session_block_areas"),
       "area rows are written only by the commands that own the block",
     ).toEqual([]);
   });
-
   it("4. laser_entries has NO runtime direct writer (Phase 1A, still held)", () => {
     expect(sites.filter((s) => s.table === "laser_entries")).toEqual([]);
   });
-
   it("5. the total census is zero across all four tables", () => {
     expect(
       sites,
@@ -315,12 +287,10 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
         "through a reviewed command — this guard has no allowlist to add it to.",
     ).toEqual([]);
   });
-
   it("6. the exception list is empty and cannot silently grow", () => {
     expect(EXCEPTIONS).toHaveLength(0);
     expect(new Set(sites.map((s) => `${s.file}::${s.fn}`)).size).toBe(0);
   });
-
   it("7. the retired Phase 1A exception label is gone from the source tree", () => {
     const label = "TEMPORARY L18 BLOCK-ENTRY ATOMICITY EXCEPTION";
     const offenders = sourceFiles().filter((f) => readFileSync(f, "utf8").includes(label));
@@ -330,7 +300,6 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
         "survive on a function that no longer has an exception",
     ).toEqual([]);
   });
-
   it("8. the three retired actions now call the 0166 commands", () => {
     const blockSrc = readFileSync(
       "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
@@ -346,7 +315,6 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
     expect(actionsSrc).toMatch(/rpc\("add_electrolysis_pass"/);
     expect(actionsSrc).toMatch(/rpc\("create_laser_entry"/);
   });
-
   it("9. no application-side compensation survives", () => {
     const blockSrc = readFileSync(
       "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
@@ -354,7 +322,6 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
     );
     expect(blockSrc).not.toMatch(/Cleanup: retire the just-created block/);
   });
-
   it("10. every block/entry command a runtime writer calls is a reviewed one", () => {
     const called = new Set<string>();
     for (const file of sourceFiles()) {
@@ -377,7 +344,6 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
     );
     expect(unknown, "an unreviewed block/entry command appeared").toEqual([]);
   });
-
   it("11. the guard covers all six command-bound tables", () => {
     expect(TABLES).toEqual([
       "sessions",
@@ -388,21 +354,18 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
       "treatment_images",
     ]);
   });
-
   it("13. sessions has NO runtime direct writer (L18 Phase 3)", () => {
     expect(
       sites.filter((s) => s.table === "sessions"),
       "every sessions write must go through a 0167 command",
     ).toEqual([]);
   });
-
   it("14. treatment_images has NO runtime direct writer (L18 Phase 4)", () => {
     expect(
       directWriteSitesFor("treatment_images"),
       "every treatment_images write must go through a 0168 command",
     ).toEqual([]);
   });
-
   it("16. the three 0168 image commands are called, and the reads are untouched", () => {
     const src =
       readFileSync("app/(app)/clients/[id]/images/actions.ts", "utf8") +
@@ -417,12 +380,10 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
     expect(src).toMatch(/createSignedUrl/);
     expect(src).toMatch(/\.from\("treatment_images"\)[\s\S]{0,80}\.select\(/);
   });
-
   it("17. EVERY L18 table is at zero — no exception list remains", () => {
     expect(sites).toEqual([]);
     expect(EXCEPTIONS).toHaveLength(0);
   });
-
   it("15. the eight 0167 session commands are the only session writers", () => {
     const src = [
       "app/(app)/clients/[id]/sessions/[sessionId]/actions.ts",
@@ -445,7 +406,6 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
       expect(src, `${cmd} must be called`).toContain(`"${cmd}"`);
     }
   });
-
   it("12. no charting-table write runs through the admin client", () => {
     const actionsSrc = readFileSync(
       "app/(app)/clients/[id]/sessions/[sessionId]/actions.ts",
@@ -466,7 +426,6 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
       entryOwner,
       "service-role in this file is permitted ONLY in softDeleteEntry",
     ).toBe("softDeleteEntry");
-
     const blockSrc = readFileSync(
       "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
       "utf8",
@@ -477,12 +436,10 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
     ).toHaveLength(0);
   });
 });
-
 describe("L18 — dynamic `.from(variable)` writers cannot hide from the guard", () => {
   const varSites = variableTableWriteSites();
   const key = (s: { file: string; fn: string; op: string; tableExpr: string }) =>
     `${s.file}::${s.fn}::${s.op}::${s.tableExpr}`;
-
   it("A. the variable-table writer census is reported in full", () => {
     const report = varSites
       .map((s) => `    ${s.op.toUpperCase()} .from(${s.tableExpr}) [${s.client}] ${key(s)}`)
@@ -491,7 +448,6 @@ describe("L18 — dynamic `.from(variable)` writers cannot hide from the guard",
     console.log(`\nVariable-table writer census —\n${report || "    (none)"}\n`);
     expect(Array.isArray(varSites)).toBe(true);
   });
-
   it("B. the analyzer actually SEES softDeleteEntry (it is not vacuously empty)", () => {
     const found = varSites.find(
       (s) => s.fn === "softDeleteEntry" && s.op === "update",
@@ -501,7 +457,6 @@ describe("L18 — dynamic `.from(variable)` writers cannot hide from the guard",
       "the dynamic-table analyzer must detect softDeleteEntry's .from(table).update()",
     ).toBeDefined();
   });
-
   it("C. every variable-table writer is declared in the reviewed list", () => {
     const declared = new Set(REVIEWED_VARIABLE_TABLE_WRITERS.map(key));
     const undeclared = varSites.filter((s) => !declared.has(key(s)));
@@ -512,7 +467,6 @@ describe("L18 — dynamic `.from(variable)` writers cannot hide from the guard",
         "in REVIEWED_VARIABLE_TABLE_WRITERS before it can ship.",
     ).toEqual([]);
   });
-
   it("D. each declared writer still uses the client it was reviewed with", () => {
     for (const reviewed of REVIEWED_VARIABLE_TABLE_WRITERS) {
       const matches = varSites.filter((s) => key(s) === key(reviewed));
@@ -525,7 +479,6 @@ describe("L18 — dynamic `.from(variable)` writers cannot hide from the guard",
       ).toBe(reviewed.client);
     }
   });
-
   it("D2. the census count matches the reviewed count EXACTLY", () => {
     expect(
       varSites.map(key).sort(),
@@ -533,7 +486,6 @@ describe("L18 — dynamic `.from(variable)` writers cannot hide from the guard",
         "reviewed function. Every site is reviewed individually, not per function.",
     ).toEqual(REVIEWED_VARIABLE_TABLE_WRITERS.map(key).sort());
   });
-
   it("D3. no DML `.from()` has a shape the analyzer cannot reason about", () => {
     const shapes = unanalyzableFromSites();
     expect(
@@ -543,7 +495,6 @@ describe("L18 — dynamic `.from(variable)` writers cannot hide from the guard",
         "so the censuses can see it, or extend the analyzer deliberately.",
     ).toEqual([]);
   });
-
   it("E. no L18 command-bound table is written through the authenticated client", () => {
     const offenders = varSites.filter((s) => {
       if (s.client !== "authenticated") return false;
@@ -556,7 +507,6 @@ describe("L18 — dynamic `.from(variable)` writers cannot hide from the guard",
         "an L18 table; 0169 revoked that privilege and it will 42501 in production",
     ).toEqual([]);
   });
-
   it("F. softDeleteEntry's table parameter stays a closed two-member union", () => {
     const src = readFileSync(
       "app/(app)/clients/[id]/sessions/[sessionId]/actions.ts",
@@ -572,7 +522,6 @@ describe("L18 — dynamic `.from(variable)` writers cannot hide from the guard",
       expect(union).not.toContain(t);
     }
   });
-
   it("G. the reviewed list stays small and every entry carries a justification", () => {
     expect(REVIEWED_VARIABLE_TABLE_WRITERS.length).toBeLessThanOrEqual(2);
     for (const r of REVIEWED_VARIABLE_TABLE_WRITERS) {
@@ -580,26 +529,21 @@ describe("L18 — dynamic `.from(variable)` writers cannot hide from the guard",
     }
   });
 });
-
 const APPEND_ONLY_TABLE = "client_clinical_notes";
-
 const ADMIN_CLIENT_MODULES = [
   "@/lib/supabase/admin-server",
   "@/lib/supabase/admin",
   "@/lib/supabase/service-role",
 ];
-
 const APPEND_ONLY_WRITER = {
   file: "app/(app)/clients/[id]/clinical-notes-actions.ts",
   fn: "insertClinicalNote",
   op: "insert",
 } as const;
-
 describe("append-only clinical notes — exactly one reviewed INSERT writer", () => {
   const sites = directWriteSitesFor(APPEND_ONLY_TABLE);
   const siteKey = (s: { file: string; fn: string; op: string }) =>
     `${s.file}#${s.fn}.${s.op}`;
-
   const COMMAND = "add_client_clinical_note";
   const commandCalls = () => {
     const out: string[] = [];
@@ -616,7 +560,6 @@ describe("append-only clinical notes — exactly one reviewed INSERT writer", ()
     }
     return out.sort();
   };
-
   it("H1. NO direct runtime write site remains; the one reviewed writer is the invoker command call", () => {
     expect(
       sites.map(siteKey).sort(),
@@ -624,7 +567,6 @@ describe("append-only clinical notes — exactly one reviewed INSERT writer", ()
     ).toEqual([]);
     expect(commandCalls()).toEqual([APPEND_ONLY_WRITER.file]);
   });
-
   it("H2. that writer is an INSERT — never update, delete or upsert", () => {
     for (const s of sites) {
       expect(s.op, `${siteKey(s)} must be an insert`).toBe("insert");
@@ -636,14 +578,12 @@ describe("append-only clinical notes — exactly one reviewed INSERT writer", ()
       ).toEqual([]);
     }
   });
-
   it("H3. the client factory is imported from the AUTHENTICATED module, by source not by name", () => {
     const proof = clientFactoryProof(APPEND_ONLY_WRITER.file);
     expect(proof.localName, JSON.stringify(proof, null, 2)).toBe("createClient");
     expect(proof.moduleSpecifier).toBe("@/lib/supabase/server");
     expect(proof.importedName).toBe("createClient");
   });
-
   it("H3b. NO admin/service-role module is imported under ANY form", () => {
     const admin = adminModuleImports(APPEND_ONLY_WRITER.file);
     expect(
@@ -651,29 +591,24 @@ describe("append-only clinical notes — exactly one reviewed INSERT writer", ()
       `the append-only notes module must not import a service-role client:\n${JSON.stringify(admin, null, 2)}`,
     ).toEqual([]);
   });
-
   it("H3c. the command call is made on the client the AUTHENTICATED factory produced, unreassigned", () => {
     const src = readFileSync(join(process.cwd(), APPEND_ONLY_WRITER.file), "utf8");
     expect(src.match(/const supabase = await createClient\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(1);
     expect(src).not.toMatch(/^\s*supabase\s*=[^=]/m);
     expect(src).toMatch(/supabase\.rpc\(\s*"add_client_clinical_note"/);
   });
-
   it("H4. no OTHER file writes the table (reads elsewhere stay reads)", () => {
     expect(new Set(sites.map((s) => s.file))).toEqual(new Set());
   });
-
   it("H5. anti-vacuity: the command call IS found, so an empty direct-write set means the writer moved, not that the scanner went blind", () => {
     expect(commandCalls().length).toBeGreaterThan(0);
   });
-
   it("H6. no unanalyzable DML shape hides a writer in the notes module", () => {
     const unanalyzable = unanalyzableFromSites().filter(
       (u) => u.file === APPEND_ONLY_WRITER.file,
     );
     expect(unanalyzable, JSON.stringify(unanalyzable, null, 2)).toEqual([]);
   });
-
   it("H7. the append-only table is NOT in the command-bound TABLES class", () => {
     expect(TABLES as readonly string[]).not.toContain(APPEND_ONLY_TABLE);
   });

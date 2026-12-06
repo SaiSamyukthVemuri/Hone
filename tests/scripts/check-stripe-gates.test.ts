@@ -3,11 +3,9 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const SCRIPT_PATH = path.resolve(REPO_ROOT, "scripts/check-stripe-gates.mjs");
 const SCRIPT_SOURCE = readFileSync(SCRIPT_PATH, "utf8");
-
 describe("check-stripe-gates script (PR #154)", () => {
   it("exits 0 and prints PASS for every rule against the current clean repo", () => {
     const result = spawnSync("node", [SCRIPT_PATH], {
@@ -27,13 +25,11 @@ describe("check-stripe-gates script (PR #154)", () => {
     expect(stdout).toContain("lib/billing/session-payment-charge.ts");
     expect(stdout).toContain("lib/stripe/server.ts");
   });
-
   it("excludes docs, tests, migrations, scripts, and the script itself from the scan", () => {
     expect(SCRIPT_SOURCE).toMatch(/SCAN_ROOTS\s*=\s*\[[^\]]*"app"[^\]]*"lib"/);
     expect(SCRIPT_SOURCE).toMatch(/"components"/);
     expect(SCRIPT_SOURCE).toMatch(/"middleware\.ts"/);
     expect(SCRIPT_SOURCE).toMatch(/"next\.config\.ts"/);
-
     for (const dir of [
       "node_modules",
       ".next",
@@ -50,17 +46,14 @@ describe("check-stripe-gates script (PR #154)", () => {
         `expected exclusion list to include ${dir}`,
       ).toContain(`"${dir}"`);
     }
-
     expect(SCRIPT_SOURCE).toMatch(/SCRIPT_PATH\s*=\s*realpathSync/);
     expect(SCRIPT_SOURCE).toMatch(
       /if \(absPath === SCRIPT_PATH\) return true;/,
     );
-
     expect(SCRIPT_SOURCE).toMatch(
       /TEST_FILE_PATTERN\s*=\s*\/\\\.\(test\|spec\)\\\.\(ts\|tsx\|js\|jsx\)\$\//,
     );
   });
-
   it("declares the documented allowlists for paymentIntents.create and STRIPE_ALLOW_LIVE_MODE=true", () => {
     expect(SCRIPT_SOURCE).toMatch(
       /name:\s*"paymentIntents\.create"[\s\S]{0,1200}allowlist:\s*\[[\s\S]{0,1200}"lib\/billing\/session-payment-charge\.ts"/,
@@ -71,7 +64,6 @@ describe("check-stripe-gates script (PR #154)", () => {
     );
   });
 });
-
 describe("check-stripe-gates: money-movement gate stays 1/1/0/0 (PR #309)", () => {
   it("prints the exact money-movement PASS lines verify-production.mjs relies on", () => {
     const result = spawnSync("node", [SCRIPT_PATH], {
@@ -90,7 +82,6 @@ describe("check-stripe-gates: money-movement gate stays 1/1/0/0 (PR #309)", () =
     expect(stdout).toMatch(/^PASS checkout\.sessions: zero runtime source occurrences$/m);
   });
 });
-
 describe("check-stripe-gates: non-money Stripe writes are pinned (PR #309)", () => {
   it("all six non-money writes PASS with exactly-one, in their allowlisted file", () => {
     const result = spawnSync("node", [SCRIPT_PATH], {
@@ -106,7 +97,6 @@ describe("check-stripe-gates: non-money Stripe writes are pinned (PR #309)", () 
     expect(stdout).toMatch(/^PASS accounts\.createLoginLink: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/account\.ts:1$/m);
     expect(stdout).toMatch(/^PASS confirmSetup \(browser\): 1 occurrence\(s\), all in allowlisted file\(s\): app\/portal\/PortalPaymentMethodForm\.tsx:1$/m);
   });
-
   it("each non-money rule is exactly-count pinned to exactly one file (source shape)", () => {
     for (const [name, file] of [
       ["customers.create", "lib/stripe/setup-intent.ts"],
@@ -123,13 +113,11 @@ describe("check-stripe-gates: non-money Stripe writes are pinned (PR #309)", () 
       expect(SCRIPT_SOURCE, `expected pinned rule for ${name}`).toMatch(re);
     }
   });
-
   it("prints PASS for the unknown-write catch-all on the clean repo", () => {
     const result = spawnSync("node", [SCRIPT_PATH], { cwd: REPO_ROOT, encoding: "utf8" });
     expect(result.stdout ?? "").toMatch(/^PASS no-unclassified-stripe-writes:/m);
   });
 });
-
 describe("check-stripe-gates: unknown Stripe writes hard-fail (PR #309)", () => {
   let dir: string | null = null;
   function runAgainst(relFile: string, contents: string) {
@@ -143,7 +131,6 @@ describe("check-stripe-gates: unknown Stripe writes hard-fail (PR #309)", () => 
     if (dir) rmSync(dir, { recursive: true, force: true });
     dir = null;
   });
-
   it("hard-fails on an unclassified server Stripe write (new verb)", () => {
     const r = runAgainst("lib/x.ts", "const stripe = {};\nawait stripe.paymentIntents.capture(id);\n");
     expect(r.status).not.toBe(0);
@@ -151,21 +138,18 @@ describe("check-stripe-gates: unknown Stripe writes hard-fail (PR #309)", () => 
     expect(r.stdout ?? "").toContain("paymentIntents.capture");
     expect(r.stdout ?? "").toContain("lib/x.ts");
   });
-
   it("hard-fails on an unclassified server Stripe write (new namespace)", () => {
     const r = runAgainst("app/y.ts", "await stripe.terminal.readers.create({});\n");
     expect(r.status).not.toBe(0);
     expect(r.stdout ?? "").toMatch(/^FAIL no-unclassified-stripe-writes:/m);
     expect(r.stdout ?? "").toContain("terminal.readers.create");
   });
-
   it("hard-fails on an unclassified browser Stripe write (confirmPayment)", () => {
     const r = runAgainst("app/z.tsx", "const { error } = await stripe.confirmPayment({});\n");
     expect(r.status).not.toBe(0);
     expect(r.stdout ?? "").toMatch(/^FAIL no-unclassified-stripe-writes:/m);
     expect(r.stdout ?? "").toContain("confirmPayment");
   });
-
   it("does NOT fail the catch-all on comment-only Stripe method mentions", () => {
     const r = runAgainst(
       "lib/c.ts",
@@ -173,7 +157,6 @@ describe("check-stripe-gates: unknown Stripe writes hard-fail (PR #309)", () => 
     );
     expect(r.stdout ?? "").toMatch(/^PASS no-unclassified-stripe-writes:/m);
   });
-
   it("does NOT fail the catch-all on read-only Stripe calls (retrieve/list)", () => {
     const r = runAgainst(
       "lib/r.ts",
@@ -181,7 +164,6 @@ describe("check-stripe-gates: unknown Stripe writes hard-fail (PR #309)", () => 
     );
     expect(r.stdout ?? "").toMatch(/^PASS no-unclassified-stripe-writes:/m);
   });
-
   it("does NOT fail the catch-all when only the classified writes appear", () => {
     const r = runAgainst(
       "lib/ok.ts",
@@ -190,7 +172,6 @@ describe("check-stripe-gates: unknown Stripe writes hard-fail (PR #309)", () => 
     expect(r.stdout ?? "").toMatch(/^PASS no-unclassified-stripe-writes:/m);
   });
 });
-
 describe("check-stripe-gates: getStripe() binding convention (PR #321)", () => {
   let dir: string | null = null;
   function runAgainst(files: Record<string, string>) {
@@ -206,7 +187,6 @@ describe("check-stripe-gates: getStripe() binding convention (PR #321)", () => {
     if (dir) rmSync(dir, { recursive: true, force: true });
     dir = null;
   });
-
   it("HARD-FAILS a renamed client (const s = getStripe(); s.transfers.create)", () => {
     const r = runAgainst({
       "lib/evil.ts": "const s = getStripe();\nawait s.transfers.create({});\n",
@@ -216,7 +196,6 @@ describe("check-stripe-gates: getStripe() binding convention (PR #321)", () => {
     expect(r.stdout ?? "").toContain("lib/evil.ts");
     expect(r.stdout ?? "").toMatch(/^PASS no-unclassified-stripe-writes:/m);
   });
-
   it("HARD-FAILS another renamed client (const client = getStripe(); client.refunds.create)", () => {
     const r = runAgainst({
       "lib/e2.ts": "const client = getStripe();\nawait client.refunds.create({});\n",
@@ -224,7 +203,6 @@ describe("check-stripe-gates: getStripe() binding convention (PR #321)", () => {
     expect(r.status).not.toBe(0);
     expect(r.stdout ?? "").toMatch(/^FAIL getStripe-binding:/m);
   });
-
   it("HARD-FAILS a destructured client (const { paymentIntents } = getStripe())", () => {
     const r = runAgainst({
       "lib/e3.ts": "const { paymentIntents } = getStripe();\nawait paymentIntents.create({});\n",
@@ -232,7 +210,6 @@ describe("check-stripe-gates: getStripe() binding convention (PR #321)", () => {
     expect(r.status).not.toBe(0);
     expect(r.stdout ?? "").toMatch(/^FAIL getStripe-binding:/m);
   });
-
   it("HARD-FAILS an inline client chain (getStripe().payouts.create)", () => {
     const r = runAgainst({
       "app/e4.ts": "await getStripe().payouts.create({});\n",
@@ -240,7 +217,6 @@ describe("check-stripe-gates: getStripe() binding convention (PR #321)", () => {
     expect(r.status).not.toBe(0);
     expect(r.stdout ?? "").toMatch(/^FAIL getStripe-binding:/m);
   });
-
   it("PASSES the binding gate for the canonical `const stripe = getStripe()`", () => {
     const r = runAgainst({
       "lib/good.ts": "const stripe = getStripe();\nawait stripe.customers.create({});\n",
@@ -248,21 +224,18 @@ describe("check-stripe-gates: getStripe() binding convention (PR #321)", () => {
     expect(r.stdout ?? "").toMatch(/^PASS getStripe-binding:/m);
     expect(r.stdout ?? "").not.toMatch(/^FAIL getStripe-binding:/m);
   });
-
   it("does NOT flag the getStripe DEFINITION site (function getStripe())", () => {
     const r = runAgainst({
       "lib/stripe/server.ts": "export function getStripe() {\n  return {};\n}\n",
     });
     expect(r.stdout ?? "").toMatch(/^PASS getStripe-binding:/m);
   });
-
   it("does NOT flag comment-only or import mentions of getStripe", () => {
     const r = runAgainst({
       "lib/c.ts": "// const s = getStripe(); is forbidden\nimport { getStripe } from '@/lib/stripe/server';\nexport const x = 1;\n",
     });
     expect(r.stdout ?? "").toMatch(/^PASS getStripe-binding:/m);
   });
-
   it.each([
     "transfers.create",
     "payouts.create",
@@ -278,7 +251,6 @@ describe("check-stripe-gates: getStripe() binding convention (PR #321)", () => {
       /^FAIL charges\.create:/m.test(r.stdout ?? "");
     expect(failed, r.stdout).toBe(true);
   });
-
   it("read-only calls on dangerous resources stay allowed (no overbroadening)", () => {
     const r = runAgainst({
       "lib/reads.ts":

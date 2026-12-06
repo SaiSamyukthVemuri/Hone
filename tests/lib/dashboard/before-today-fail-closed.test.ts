@@ -1,27 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const RETURNING = "aaaaaaaa-0000-0000-0000-00000000000a";
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-
 import { createClient } from "@/lib/supabase/server";
 import { getBeforeTodayPreviews } from "@/lib/dashboard/before-today-previews";
 import {
   buildTodayWorkflow,
   type TodayWorkflowInput,
 } from "@/lib/dashboard/today-workflow";
-
 afterEach(() => vi.clearAllMocks());
-
 type Row = Record<string, unknown>;
-
 type FailMode = "error" | "reject";
-
 type Issued = string[];
-
 function fakeSupabase(
   tables: Record<string, Row[]>,
   failures: Record<string, FailMode>,
@@ -57,9 +49,7 @@ function fakeSupabase(
     },
   };
 }
-
 const SESSION_ID = "sess-1";
-
 function sessions(): Row[] {
   return [
     {
@@ -74,7 +64,6 @@ function sessions(): Row[] {
     },
   ];
 }
-
 function blocks(): Row[] {
   return [
     {
@@ -101,7 +90,6 @@ function blocks(): Row[] {
     },
   ];
 }
-
 function clients(): Row[] {
   return [
     {
@@ -112,7 +100,6 @@ function clients(): Row[] {
     },
   ];
 }
-
 function areas(): Row[] {
   return [
     {
@@ -126,7 +113,6 @@ function areas(): Row[] {
     },
   ];
 }
-
 function allTables(): Record<string, Row[]> {
   return {
     sessions: sessions(),
@@ -135,7 +121,6 @@ function allTables(): Record<string, Row[]> {
     session_block_areas: areas(),
   };
 }
-
 async function load(
   failures: Record<string, FailMode> = {},
   tables: Record<string, Row[]> = allTables(),
@@ -167,7 +152,6 @@ async function load(
   const [item] = buildTodayWorkflow([input]).items;
   return { preview, item, issued };
 }
-
 describe("A — a successful read is untouched by this change", () => {
   it("renders the full positive clinical state", async () => {
     const { preview, item, issued } = await load();
@@ -186,7 +170,6 @@ describe("A — a successful read is untouched by this change", () => {
     );
   });
 });
-
 describe("B — a successful EMPTY read still licenses the existing absence", () => {
   it("no sessions at all is a proven no-history client, not unavailable", async () => {
     const { preview, item } = await load(
@@ -197,7 +180,6 @@ describe("B — a successful EMPTY read still licenses the existing absence", ()
     expect(item.unavailable).toBe(false);
     expect(item.hasHistory).toBe(false);
   });
-
   it("a charted session with NO watch or plan note still says so", async () => {
     const quiet = blocks().map((b) => ({
       ...b,
@@ -218,7 +200,6 @@ describe("B — a successful EMPTY read still licenses the existing absence", ()
     expect(item.remember).toBeNull();
     expect(preview!.setupLine).toBe("27.12 MHz · Ballet F3 · Thermolysis · EL 14");
   });
-
   it("a genuinely blank client record still produces its three chips", async () => {
     const { item } = await load(
       {},
@@ -234,7 +215,6 @@ describe("B — a successful EMPTY read still licenses the existing absence", ()
       "Address missing from record",
     ]);
   });
-
   it("an empty structured-areas read is normal legacy data, not a failure", async () => {
     const { preview, item } = await load({}, { ...allTables(), session_block_areas: [] });
     expect(item.unavailable).toBe(false);
@@ -244,9 +224,7 @@ describe("B — a successful EMPTY read still licenses the existing absence", ()
     );
   });
 });
-
 const CLINICAL_READS = ["sessions", "session_blocks", "session_block_areas"] as const;
-
 const EXPECTED_ISSUED: Record<(typeof CLINICAL_READS)[number], string[]> = {
   sessions: ["sessions", "clients"],
   session_blocks: ["sessions", "session_blocks", "clients"],
@@ -257,26 +235,21 @@ const EXPECTED_ISSUED: Record<(typeof CLINICAL_READS)[number], string[]> = {
     "session_block_areas",
   ],
 };
-
 describe("C/D/E — each clinical read fails ALONE and fails CLOSED", () => {
   for (const table of CLINICAL_READS) {
     for (const mode of ["error", "reject"] as const) {
       it(`${table} — ${mode} — makes no clinical claim`, async () => {
         const { preview, item, issued } = await load({ [table]: mode });
-
         expect(issued).toContain(table);
         expect(new Set(issued)).toEqual(new Set(EXPECTED_ISSUED[table]));
-
         expect(preview!.unavailable).toBe(true);
         expect(item.unavailable).toBe(true);
-
         expect(preview!.rememberLine).toBeNull();
         expect(preview!.setupLine).toBeNull();
         expect(preview!.recordsLine).toBe("");
         expect(item.remember).toBeNull();
         expect(item.caution).toBeNull();
         expect(item.setup).toBeNull();
-
         expect(item.missingRecords).not.toContain("Treatment area not recorded");
         expect(item.missingRecords).not.toContain("Probe lot missing");
         expect(item.missingRecords).not.toContain("Aftercare not marked");
@@ -285,16 +258,13 @@ describe("C/D/E — each clinical read fails ALONE and fails CLOSED", () => {
     }
   }
 });
-
 describe("THE LOAD-BEARING REPRODUCTION — blocks fail over live history", () => {
   it("prints no watch/plan or setup ABSENCE while historical entries remain", async () => {
     const { preview, item } = await load({ session_blocks: "error" });
-
     const ok = await load();
     expect(ok.item.hasHistory).toBe(true);
     expect(ok.item.caution).not.toBeNull();
     expect(ok.item.setup).not.toBeNull();
-
     expect(item.unavailable).toBe(true);
     expect(item.hasHistory).toBe(false);
     expect(preview!.setupLine).toBeNull();
@@ -304,13 +274,11 @@ describe("THE LOAD-BEARING REPRODUCTION — blocks fail over live history", () =
     expect(item.missingRecords).toEqual([]);
   });
 });
-
 describe("THE CLIENTS READ — missing-record chips are never invented", () => {
   for (const mode of ["error", "reject"] as const) {
     it(`${mode} — fabricates no missing-from-record chip`, async () => {
       const { preview, item, issued } = await load({ clients: mode });
       expect(issued).toContain("clients");
-
       expect(preview!.unavailable).toBe(false);
       expect(item.unavailable).toBe(false);
       expect(item.hasHistory).toBe(true);
@@ -318,14 +286,12 @@ describe("THE CLIENTS READ — missing-record chips are never invented", () => {
         "Chin: Went deeper than planned; check sensitivity.",
       );
       expect(item.setup).toBe("27.12 MHz · Ballet F3 · Thermolysis · EL 14");
-
       expect(item.missingRecords).toEqual([]);
       for (const chip of item.missingRecords) {
         expect(chip).not.toMatch(/missing from record/);
       }
     });
   }
-
   it("the fabrication is real without the fix: every field reads null", async () => {
     const { item } = await load({}, { ...allTables(), clients: [] });
     expect(item.missingRecords).toEqual([
@@ -335,7 +301,6 @@ describe("THE CLIENTS READ — missing-record chips are never invented", () => {
     ]);
   });
 });
-
 describe("independence — a clinical failure does not suppress TRUE record chips", () => {
   it("blocks fail, clients read fine and IS incomplete: the chips stand", async () => {
     const { item } = await load(
@@ -352,37 +317,31 @@ describe("independence — a clinical failure does not suppress TRUE record chip
       "Address missing from record",
     ]);
   });
-
   it("both fail: no clinical claim AND no record claim", async () => {
     const { item } = await load({ session_blocks: "error", clients: "reject" });
     expect(item.unavailable).toBe(true);
     expect(item.missingRecords).toEqual([]);
   });
 });
-
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const PREVIEWS = read("lib/dashboard/before-today-previews.ts");
-
 describe("no read on this path may discard its error again", () => {
   it("every read goes through the fail-closed wrapper", () => {
     expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(4);
     expect(PREVIEWS.match(/readRows\(\s*\n?\s*"before_today_previews_/g)?.length).toBe(4);
     expect(PREVIEWS).not.toMatch(/const \{ data[^}]*\} = await supabase/);
   });
-
   it("both failure channels are handled, not just PostgREST's", () => {
     expect(PREVIEWS).toMatch(/const \{ data, error \} = await run\(\)/);
     expect(PREVIEWS).toMatch(/if \(error\) \{/);
     expect(PREVIEWS).toMatch(/\} catch \{/);
   });
-
   it("the clients read is classified apart from the clinical ones", () => {
     expect(PREVIEWS).toMatch(
       /const clinicalUnavailable =\s*\n?\s*sessionsRead\.failed \|\| blocksRead\.failed \|\| areasFailed;/,
     );
     expect(PREVIEWS).toMatch(/const clientRecordUnavailable = clientsRead\.failed;/);
   });
-
   it("logs classification only — never a message, an id, or clinical text", () => {
     const logger = PREVIEWS.slice(
       PREVIEWS.indexOf("function logReadFailure("),

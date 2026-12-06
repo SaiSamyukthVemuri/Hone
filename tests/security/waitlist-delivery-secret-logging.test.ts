@@ -11,11 +11,9 @@ import {
 } from "@/lib/waitlist/delivery/send";
 import { redactOpsAlertDetails } from "@/lib/ops/redact";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
-
 const SECRET_CODE = "H4K2QF7P";
 const RAW_TOKEN = "RAWTOKEN-do-not-log-me";
 const URL = `https://hone.care/waitlist/invitation/${RAW_TOKEN}`;
-
 const STUDIO = {
   id: "11111111-1111-4111-8111-111111111111",
   name: "Willow Electrolysis",
@@ -25,23 +23,18 @@ const STUDIO = {
 const INVITATION_ID = "22222222-2222-4222-8222-222222222222";
 const CHALLENGE_ID = "33333333-3333-4333-8333-333333333333";
 const RECIPIENT = "prospect@example.test";
-
 function transportReturning(
   result: Awaited<ReturnType<IdempotentEmailTransport["emails"]["send"]>>,
 ): IdempotentEmailTransport {
   return { emails: { send: async () => result } };
 }
-
 const ACCEPTED = { data: { id: "msg_123" }, error: null };
-
 const MINTED_AT = new Date("2026-09-07T12:00:00.000Z");
 const MINTED_EXPIRES = new Date("2026-09-07T12:19:00.000Z");
 const SENT_AT = new Date("2026-09-07T12:00:01.000Z");
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
 describe("the delivery log record is a closed shape", () => {
   it("has exactly the permitted keys and no others", () => {
     const rec = buildDeliveryLogRecord({
@@ -54,7 +47,6 @@ describe("the delivery log record is a closed shape", () => {
     });
     expect(Object.keys(rec).sort()).toEqual([...DELIVERY_LOG_KEYS].sort());
   });
-
   it("carries no recipient address, subject, body or URL", () => {
     const rec = buildDeliveryLogRecord({
       kind: "invitation",
@@ -68,7 +60,6 @@ describe("the delivery log record is a closed shape", () => {
     expect(serialized).not.toContain("@");
     expect(serialized).not.toContain("http");
   });
-
   it("survives the ops redactor unchanged — it was already safe", () => {
     const rec = buildDeliveryLogRecord({
       kind: "recipient_proof",
@@ -81,7 +72,6 @@ describe("the delivery log record is a closed shape", () => {
     expect(redactOpsAlertDetails({ ...rec })).toEqual({ ...rec });
   });
 });
-
 describe("the proof code never reaches the log", () => {
   it("is absent from the record of a successful send", async () => {
     const out = await sendWaitlistRecipientProofEmail({
@@ -101,7 +91,6 @@ describe("the proof code never reaches the log", () => {
     expect(serialized).not.toContain(SECRET_CODE.slice(0, 4));
     expect(serialized).not.toContain(SECRET_CODE.toLowerCase());
   });
-
   it("is absent when the provider refuses", async () => {
     const out = await sendWaitlistRecipientProofEmail({
       studio: STUDIO,
@@ -122,7 +111,6 @@ describe("the proof code never reaches the log", () => {
     expect(serialized).not.toContain(SECRET_CODE);
     expect(out.log.disposition).toBe("rejected_validation_error");
   });
-
   it("is absent when the expiry is refused before any send", async () => {
     const out = await sendWaitlistRecipientProofEmail({
       studio: STUDIO,
@@ -137,7 +125,6 @@ describe("the proof code never reaches the log", () => {
     });
     expect(JSON.stringify(out.log)).not.toContain(SECRET_CODE);
   });
-
   it("reaches the EMAIL BODY and nowhere else", async () => {
     let sentText = "";
     await sendWaitlistRecipientProofEmail({
@@ -162,7 +149,6 @@ describe("the proof code never reaches the log", () => {
     expect(sentText).toContain(SECRET_CODE);
   });
 });
-
 describe("the invitation bearer token never reaches the log", () => {
   it("is absent from the record even though the URL was sent", async () => {
     let sentText = "";
@@ -189,7 +175,6 @@ describe("the invitation bearer token never reaches the log", () => {
     expect(serialized).not.toContain(URL);
   });
 });
-
 describe("no console sink receives a secret", () => {
   it("neither send path writes the code or the token to console", async () => {
     const seen: string[] = [];
@@ -198,7 +183,6 @@ describe("no console sink receives a secret", () => {
         seen.push(args.map((a) => String(a)).join(" "));
       });
     }
-
     await sendWaitlistInvitationEmail({
       studio: STUDIO,
       invitationId: INVITATION_ID,
@@ -221,17 +205,14 @@ describe("no console sink receives a secret", () => {
       action: "decline",
       transport: transportReturning(ACCEPTED),
     });
-
     const all = seen.join("\n");
     expect(all).not.toContain(SECRET_CODE);
     expect(all).not.toContain(RAW_TOKEN);
   });
 });
-
 describe("the proof code never reaches the provider idempotency header", () => {
   const NOW = new Date("2026-09-07T12:00:00.000Z");
   const EXP = new Date(NOW.getTime() + 20 * 60_000);
-
   async function keyFor(code: string): Promise<string> {
     let key = "";
     await sendWaitlistRecipientProofEmail({
@@ -255,7 +236,6 @@ describe("the proof code never reaches the provider idempotency header", () => {
     });
     return key;
   }
-
   it("the transmitted key is IDENTICAL for two different codes", async () => {
     const a = await keyFor("AAAAAAAA");
     const b = await keyFor("ZZZZ9999");
@@ -263,14 +243,12 @@ describe("the proof code never reaches the provider idempotency header", () => {
     expect(a).not.toContain("AAAAAAAA");
     expect(a).not.toContain("ZZZZ9999");
   });
-
   it("the key is the challenge identity, and carries no payload digest", async () => {
     const key = await keyFor("H4K2QF7P");
     expect(key).toContain(CHALLENGE_ID);
     expect(key).toContain(STUDIO.id);
     expect(key).not.toMatch(/\/[0-9a-f]{64}$/);
   });
-
   it("THE ATTACK: a captured key cannot be brute-forced back to the code", async () => {
     const captured = await keyFor("CODE0007");
     const digest = captured.split("/").pop() ?? "";
@@ -299,7 +277,6 @@ describe("the proof code never reaches the provider idempotency header", () => {
     }
     expect(recovered).toBe("");
   });
-
   it("refuses to send rather than fall back to hashing the secret", async () => {
     const { sendWaitlistEmailIdempotent } = await import(
       "@/lib/email/new-client-waitlist-send"
@@ -318,7 +295,6 @@ describe("the proof code never reaches the provider idempotency header", () => {
     expect(out).toEqual({ status: "rejected", code: "missing_event_scope" });
   });
 });
-
 describe("the existing payload-digest key identity is unchanged", () => {
   it("a send without the flag still keys on the payload digest", async () => {
     const { sendWaitlistEmailIdempotent, waitlistIdempotencyKey } = await import(

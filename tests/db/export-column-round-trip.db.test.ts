@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { createServerClient } from "@supabase/ssr";
 import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
 import {
   E2E_SERVICE_ROLE_KEY,
   E2E_SUPABASE_URL,
@@ -10,14 +9,11 @@ import {
 } from "@/e2e/helpers/local-env";
 import { exportSpec } from "@/lib/export/resource-registry";
 import { adminQuery, closePool, seedStudio } from "@/tests/db/helpers/harness";
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const jar = vi.hoisted(() => new Map<string, string>());
-
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
@@ -25,9 +21,7 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string) => jar.set(name, value),
   }),
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
-
 let deletedElectEntryId = "";
 let deletedLaserEntryId = "";
 let inactivePractitionerId = "";
@@ -39,7 +33,6 @@ let probeLotId = "";
 let servicePractitionerId = "";
 let treatmentGoalId = "";
 let otherStudioJoinId = "";
-
 function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -62,9 +55,7 @@ function parseCsv(text: string): string[][] {
   if (cell.length > 0 || row.length > 0) { row.push(cell); rows.push(row); }
   return rows;
 }
-
 type Table = { headers: string[]; rows: Array<Record<string, string>> };
-
 function asTable(csv: string): Table {
   const parsed = parseCsv(csv).filter((r) => r.length > 1 || r[0] !== "");
   const headers = parsed[0] ?? [];
@@ -75,7 +66,6 @@ function asTable(csv: string): Table {
   });
   return { headers, rows };
 }
-
 const SEED = {
   clientName: `Round Trip, Client "Q"`,
   pronouns: "she/her",
@@ -100,7 +90,6 @@ const SEED = {
   blockCustomDetail: "Below the lower lip only",
   probeLabel: "F2 Gold, 0.003",
 };
-
 let studioId = "";
 let clientId = "";
 let sessionId = "";
@@ -110,15 +99,12 @@ let electEntryId = "";
 let nativeEntryId: string;
 let xcellEntryId: string;
 let archive: JSZip;
-
 beforeAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
   process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
-
   const seeded = await seedStudio(`rt-${randomUUID().slice(0, 6)}`);
   studioId = seeded.studioId;
-
   const email = `rt-${randomUUID().slice(0, 8)}@harness.local`;
   const password = `Pw-${randomUUID()}`;
   const created = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
@@ -132,7 +118,6 @@ beforeAll(async () => {
   });
   if (!created.ok) throw new Error(`local GoTrue createUser failed: ${created.status}`);
   const authUser = (await created.json()) as { id: string };
-
   const ownerId = randomUUID();
   await adminQuery(
     `insert into public.practitioners
@@ -140,7 +125,6 @@ beforeAll(async () => {
      values ($1, $2, $3, 'Round Trip Owner', $4, 'owner', true)`,
     [ownerId, studioId, authUser.id, email],
   );
-
   clientId = randomUUID();
   await adminQuery(
     `insert into public.clients
@@ -153,7 +137,6 @@ beforeAll(async () => {
       `rt-client-${randomUUID().slice(0, 8)}@harness.local`, SEED.phone,
     ],
   );
-
   sessionId = randomUUID();
   await adminQuery(
     `insert into public.sessions
@@ -162,7 +145,6 @@ beforeAll(async () => {
      values ($1,$2,$3,$4,$4,'electrolysis', now() - interval '2 hours', now() - interval '1 hour', $5, $6)`,
     [sessionId, studioId, clientId, ownerId, SEED.pricePaid, SEED.sessionNotes],
   );
-
   blockId = randomUUID();
   await adminQuery(
     `insert into public.session_blocks
@@ -172,7 +154,6 @@ beforeAll(async () => {
     [blockId, studioId, sessionId, SEED.blockPrimaryArea, SEED.blockSide,
      SEED.blockCustomDetail, SEED.probeLabel],
   );
-
   electEntryId = randomUUID();
   await adminQuery(
     `insert into public.electrolysis_entries
@@ -182,7 +163,6 @@ beforeAll(async () => {
              '["dry_skin"]'::jsonb)`,
     [electEntryId, sessionId, SEED.comments, blockId],
   );
-
   const nativeBlockId = randomUUID();
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, machine_profile_id, machine_mode_key)
@@ -195,7 +175,6 @@ beforeAll(async () => {
      values ($1,$2,'Lip', array['Lip'], 3, $3)`,
     [nativeEntryId, sessionId, nativeBlockId],
   );
-
   const xcellBlockId = randomUUID();
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, mode, machine_profile_id)
@@ -208,7 +187,6 @@ beforeAll(async () => {
      values ($1,$2,'Cheek', array['Cheek'], 'thermo', 4, $3)`,
     [xcellEntryId, sessionId, xcellBlockId],
   );
-
   laserEntryId = randomUUID();
   await adminQuery(
     `insert into public.laser_entries
@@ -225,7 +203,6 @@ beforeAll(async () => {
       SEED.laserObservations,
     ],
   );
-
   deletedElectEntryId = randomUUID();
   await adminQuery(
     `insert into public.electrolysis_entries
@@ -233,7 +210,6 @@ beforeAll(async () => {
      values ($1,$2,'Deleted Area','blend',1,'entry that was removed', now(), 'seeded for the honesty control')`,
     [deletedElectEntryId, sessionId],
   );
-
   deletedLaserEntryId = randomUUID();
   await adminQuery(
     `insert into public.laser_entries
@@ -243,7 +219,6 @@ beforeAll(async () => {
              now(), 'seeded for the honesty control')`,
     [deletedLaserEntryId, sessionId],
   );
-
   serviceId = randomUUID();
   await adminQuery(
     `insert into public.services
@@ -252,7 +227,6 @@ beforeAll(async () => {
      values ($1,$2,'Round Trip Service','A service, described',45,0,true,'electrolysis',3,'Arrive with clean skin','violet')`,
     [serviceId, studioId],
   );
-
   const templateId = randomUUID();
   await adminQuery(
     `insert into public.consent_form_templates (id, studio_id, title, body, version)
@@ -270,14 +244,12 @@ beforeAll(async () => {
              'HASH-IP-MUST-NOT-EXPORT','HASH-UA-MUST-NOT-EXPORT','accepted','Yes, I agree')`,
     [consentSignatureId, studioId, clientId, templateId],
   );
-
   probeLotId = randomUUID();
   await adminQuery(
     `insert into public.probe_lots (id, studio_id, probe_size, lot_number, expiry_date, active, notes)
      values ($1,$2,'F2','LOT-01B-1', current_date + 90, true, 'seeded lot')`,
     [probeLotId, studioId],
   );
-
   servicePractitionerId = (
     await adminQuery(
       `select id from public.service_practitioners
@@ -285,7 +257,6 @@ beforeAll(async () => {
       [studioId, serviceId, ownerId],
     )
   ).rows[0].id as string;
-
   inactivePractitionerId = randomUUID();
   await adminQuery(
     `insert into public.practitioners (id, studio_id, display_name, email, role, active)
@@ -308,7 +279,6 @@ beforeAll(async () => {
   await adminQuery(`update public.practitioners set active = false where id = $1`, [
     inactivePractitionerId,
   ]);
-
   treatmentGoalId = randomUUID();
   await adminQuery(
     `insert into public.treatment_goals
@@ -316,7 +286,6 @@ beforeAll(async () => {
      values ($1,$2,$3,600,'Reach the goal','active',$4)`,
     [treatmentGoalId, studioId, clientId, ownerId],
   );
-
   const other = await seedStudio(`rt-other-${randomUUID().slice(0, 6)}`);
   const otherPractitionerId = randomUUID();
   otherStudioPractitionerId = otherPractitionerId;
@@ -338,7 +307,6 @@ beforeAll(async () => {
       [other.studioId, otherServiceId, otherPractitionerId],
     )
   ).rows[0].id as string;
-
   const token = await fetch(`${E2E_SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: ANON, "Content-Type": "application/json" },
@@ -358,7 +326,6 @@ beforeAll(async () => {
     refresh_token: session.refresh_token,
   });
   if (jar.size === 0) throw new Error("no auth cookie was written");
-
   const { exportStudioDataAction } = await import(
     "@/app/(app)/settings/data/actions"
   );
@@ -366,25 +333,21 @@ beforeAll(async () => {
   if (!result.ok) throw new Error(`export refused: ${result.error}`);
   archive = await JSZip.loadAsync(Buffer.from(result.base64, "base64"));
 }, 90_000);
-
 afterAll(async () => {
   await closePool();
 });
-
 async function table(resource: string): Promise<Table> {
   const file = exportSpec(resource).file;
   const entry = archive.files[file];
   if (!entry) throw new Error(`${file} is not in the archive`);
   return asTable(await entry.async("string"));
 }
-
 async function rowById(resource: string, id: string): Promise<Record<string, string>> {
   const t = await table(resource);
   const row = t.rows.find((r) => r.id === id);
   if (!row) throw new Error(`${resource}: seeded row ${id} is not in the CSV`);
   return row;
 }
-
 describe("PLAIN columns carry their real value into the cell", () => {
   it("the seeded client is in the archive with every included field intact", async () => {
     const row = await rowById("clients", clientId);
@@ -399,7 +362,6 @@ describe("PLAIN columns carry their real value into the cell", () => {
     expect(row.phone).toBe(`'${SEED.phone}`);
     expect(row.created_at.length).toBeGreaterThan(0);
   });
-
   it("a value containing a comma, a quote and a newline survives the round trip", async () => {
     const client = await rowById("clients", clientId);
     expect(client.name).toContain(",");
@@ -408,7 +370,6 @@ describe("PLAIN columns carry their real value into the cell", () => {
     expect(session.session_notes).toBe(SEED.sessionNotes);
     expect(session.session_notes).toContain("\n");
   });
-
   it("no included column of a seeded row comes back empty", async () => {
     for (const [resource, id] of [
       ["clients", clientId],
@@ -431,21 +392,18 @@ describe("PLAIN columns carry their real value into the cell", () => {
     }
   });
 });
-
 describe("RENAMED and FLATTENED columns land where the registry says they land", () => {
   it("session_number is emitted as treatment_number, carrying the real value", async () => {
     const row = await rowById("laser_entries", laserEntryId);
     expect(row.treatment_number).toBe(String(SEED.laserSessionNumber));
     expect(exportSpec("laser_entries").csvHeaders).not.toContain("session_number");
   });
-
   it("equipment_params is flattened into three columns that hold its values", async () => {
     const row = await rowById("laser_entries", laserEntryId);
     expect(row.fluence).toBe(SEED.fluence);
     expect(row.pulse_width).toBe(SEED.pulseWidth);
     expect(row.spot_size).toBe(SEED.spotSize);
   });
-
   it("a jsonb key the flatten does not name reaches no cell, as the registry states", async () => {
     const csv = await archive.files[exportSpec("laser_entries").file].async("string");
     expect(csv).not.toContain("cryogen");
@@ -453,14 +411,12 @@ describe("RENAMED and FLATTENED columns land where the registry says they land",
       /does not reach the CSV/,
     );
   });
-
   it("the other laser columns are plain and unaffected", async () => {
     const row = await rowById("laser_entries", laserEntryId);
     expect(row.zone).toBe(SEED.zone);
     expect(row.observation_notes).toBe(SEED.laserObservations);
   });
 });
-
 describe("DERIVED headers are filled from the table the registry names", () => {
   it("a NATIVE area's legacy pulse_count is blank in the export, and a legacy area keeps its own", async () => {
     const native = await rowById("electrolysis_entries", nativeEntryId);
@@ -472,7 +428,6 @@ describe("DERIVED headers are filled from the table the registry names", () => {
     expect(xcell.block_areas, "the existing-xCell row is in the CSV and joined to its block").toContain("Cheek");
     expect(xcell.pulse_count, "the existing xCell workflow keeps its pulse count").toBe("4");
   });
-
   it("the block fields reach the electrolysis row they belong to", async () => {
     const row = await rowById("electrolysis_entries", electEntryId);
     expect(row.block_primary_area).toBe(SEED.blockPrimaryArea);
@@ -481,7 +436,6 @@ describe("DERIVED headers are filled from the table the registry names", () => {
     expect(row.probe_label).toBe(SEED.probeLabel);
     expect(row.block_areas.length).toBeGreaterThan(0);
   });
-
   it("the entry's own included columns carry their values too", async () => {
     const row = await rowById("electrolysis_entries", electEntryId);
     expect(row.area).toBe("Chin");
@@ -494,7 +448,6 @@ describe("DERIVED headers are filled from the table the registry names", () => {
     expect(row.observation_chips.length).toBeGreaterThan(0);
   });
 });
-
 describe("the export still refuses to describe what it did not write", () => {
   it("the manifest counts the seeded rows it actually emitted", async () => {
     const manifest = JSON.parse(await archive.files["manifest.json"].async("string"));
@@ -506,7 +459,6 @@ describe("the export still refuses to describe what it did not write", () => {
     expect(clientsCheck.status).toBe("matched");
   });
 });
-
 describe("SOFT-DELETE HONESTY: a removed entry never looks live", () => {
   it("both the live and the deleted entry are in the archive", async () => {
     const t = await table("electrolysis_entries");
@@ -514,7 +466,6 @@ describe("SOFT-DELETE HONESTY: a removed entry never looks live", () => {
     expect(ids).toContain(electEntryId);
     expect(ids).toContain(deletedElectEntryId);
   });
-
   it("CONTROL — the deleted entry carries its deletion state, the live one does not", async () => {
     const live = await rowById("electrolysis_entries", electEntryId);
     const gone = await rowById("electrolysis_entries", deletedElectEntryId);
@@ -522,14 +473,12 @@ describe("SOFT-DELETE HONESTY: a removed entry never looks live", () => {
     expect(gone.deleted_at).not.toBe("");
     expect(gone.deleted_at.length).toBeGreaterThan(10);
   });
-
   it("both the live and the deleted LASER entry are in the archive", async () => {
     const t = await table("laser_entries");
     const ids = t.rows.map((r) => r.id);
     expect(ids).toContain(laserEntryId);
     expect(ids).toContain(deletedLaserEntryId);
   });
-
   it("CONTROL — the deleted LASER entry carries its deletion state, the live one does not", async () => {
     expect(exportSpec("laser_entries").csvHeaders).toContain("deleted_at");
     const live = await rowById("laser_entries", laserEntryId);
@@ -539,19 +488,16 @@ describe("SOFT-DELETE HONESTY: a removed entry never looks live", () => {
     expect(gone.deleted_at.length).toBeGreaterThan(10);
   });
 });
-
 describe("JOINABILITY: the exported files can be joined to each other", () => {
   it("sessions carry the appointment and treatment-plan keys", async () => {
     const headers = exportSpec("sessions").csvHeaders;
     expect(headers).toContain("appointment_id");
     expect(headers).toContain("treatment_plan_id");
   });
-
   it("pulse_delay_seconds was already fetched and now reaches its cell", async () => {
     expect(exportSpec("electrolysis_entries").csvHeaders).toContain("pulse_delay_seconds");
   });
 });
-
 describe("TRUTH-01B-1 new files carry their seeded rows", () => {
   it("services holds the catalogue, including an authoritative zero price", async () => {
     const row = await rowById("services", serviceId);
@@ -560,19 +506,16 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
     expect(row.price_cents).toBe("0");
     expect(row.pre_care_instructions).toBe("Arrive with clean skin");
   });
-
   it("probe_lots resolves the lot ids the charting files already carry", async () => {
     const row = await rowById("probe_lots", probeLotId);
     expect(row.lot_number).toBe("LOT-01B-1");
   });
-
   it("treatment_goals carries the goal, and withholds creator attribution", async () => {
     const row = await rowById("treatment_goals", treatmentGoalId);
     expect(row.estimated_total_minutes).toBe("600");
     expect(row.notes).toBe("Reach the goal");
     expect(Object.keys(row)).not.toContain("created_by");
   });
-
   it("consent signatures carry the exact template text that was agreed", async () => {
     const row = await rowById("client_consent_signatures", consentSignatureId);
     expect(row.signature_name).toBe("Ada Signer");
@@ -581,7 +524,6 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
     expect(row.response).toBe("accepted");
     expect(row.response_label_snapshot).toBe("Yes, I agree");
   });
-
   it("template_hash IS exported, and carries the value stored at signing", async () => {
     expect(exportSpec("client_consent_signatures").csvHeaders).toContain("template_hash");
     const row = await rowById("client_consent_signatures", consentSignatureId);
@@ -593,7 +535,6 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
     expect(row.template_hash).toBe(stored);
     expect(row.template_hash).toBe("TEMPLATE-FINGERPRINT-0057-MUST-EXPORT");
   });
-
   it("CONTROL — the DEVICE-TELEMETRY hashes still reach no column and no cell", async () => {
     const headers = exportSpec("client_consent_signatures").csvHeaders;
     for (const forbidden of ["ip_hash", "user_agent_hash"]) {
@@ -604,25 +545,21 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
       expect(raw, `${value} reached the CSV`).not.toContain(value);
     }
   });
-
   it("an INACTIVE practitioner referenced by a join row is still in practitioners.csv", async () => {
     const joins = await table("service_practitioners");
     const assignment = joins.rows.find((r) => r.id === inactiveJoinId);
     expect(assignment, "the surviving assignment must be exported").toBeDefined();
     expect(assignment?.practitioner_id).toBe(inactivePractitionerId);
-
     const practitioner = await rowById("practitioners", inactivePractitionerId);
     expect(practitioner.display_name).toBe("Retired Practitioner");
     expect(practitioner.active).toBe("false");
   });
-
   it("dropping the active filter did NOT widen tenancy — the other studio's practitioner is absent", async () => {
     const practitioners = await table("practitioners");
     const ids = practitioners.rows.map((r) => r.id);
     expect(ids).toContain(inactivePractitionerId);
     expect(ids).not.toContain(otherStudioPractitionerId);
   });
-
   it("EVERY exported assignment resolves to an exported practitioner row", async () => {
     const joins = await table("service_practitioners");
     const practitioners = await table("practitioners");
@@ -632,7 +569,6 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
       .filter((id) => !known.has(id));
     expect(dangling, "join rows referencing a practitioner absent from the archive").toEqual([]);
   });
-
   it("the archive holds this studio's join rows and not another studio's", async () => {
     const t = await table("service_practitioners");
     const ids = t.rows.map((r) => r.id);
@@ -641,7 +577,6 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
     const services = await table("services");
     expect(services.rows.map((r) => r.name)).not.toContain("Other Studio Service");
   });
-
   it("CONTROL — the join is structurally incapable of crossing studios", async () => {
     const fks = await adminQuery(
       `select pg_get_constraintdef(con.oid) as def
@@ -656,7 +591,6 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
       defs.some((d) => d.includes(cols) && d.includes(", studio_id)"));
     expect(composite("FOREIGN KEY (service_id, studio_id)"), defs.join(" | ")).toBe(true);
     expect(composite("FOREIGN KEY (practitioner_id, studio_id)"), defs.join(" | ")).toBe(true);
-
     const plain = await adminQuery(
       `select pg_get_constraintdef(con.oid) as def
          from pg_constraint con
@@ -671,7 +605,6 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
       "expected a single-column FK to exist so the predicate is shown to discriminate",
     ).toBe(true);
   });
-
   it("CONTROL — every newly authorized file is actually in the archive", async () => {
     for (const resource of [
       "services",

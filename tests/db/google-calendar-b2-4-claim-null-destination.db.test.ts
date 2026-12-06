@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
-
 const OWNED = "https://www.googleapis.com/auth/calendar.events.owned";
 const PHASE_A = [
   "openid",
@@ -10,11 +9,9 @@ const PHASE_A = [
 ];
 const HEALTHY_SCOPES = [OWNED, ...PHASE_A];
 const past = () => new Date(Date.now() - 60_000).toISOString();
-
 let studio: SeededStudio;
 let connId: string;
 let jobId: string;
-
 async function claim(n = 25) {
   return adminQuery(`select * from public.claim_calendar_sync_op($1)`, [n]);
 }
@@ -26,7 +23,6 @@ async function jobRow() {
     )
   ).rows[0];
 }
-
 beforeEach(async () => {
   await adminQuery("delete from public.calendar_sync_outbox");
   await adminQuery("delete from public.calendar_event_links");
@@ -63,30 +59,25 @@ beforeEach(async () => {
     [jobId, studio.studioId, connId, randomUUID(), `k-${randomUUID()}`, past()],
   );
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("B2.4 direct claim RPC — NULL destination fails closed", () => {
   it("NEGATIVE: NULL destination_mode -> the real claim_calendar_sync_op returns zero rows and mutates nothing", async () => {
     const r = await claim(25);
     expect(r.rowCount).toBe(0);
-
     const row = await jobRow();
     expect(row.status).toBe("pending");
     expect(row.claim_token).toBeNull();
     expect(row.claimed_at).toBeNull();
     expect(row.lease_expires_at).toBeNull();
     expect(Number(row.attempts)).toBe(0);
-
     const links = await adminQuery(
       `select count(*)::int as n from public.calendar_event_links where studio_id=$1`,
       [studio.studioId],
     );
     expect(links.rows[0].n).toBe(0);
   });
-
   it("POSITIVE control: destination_mode='existing_owned' -> the same job becomes claimable", async () => {
     await adminQuery(
       `update public.calendar_connections
@@ -97,14 +88,12 @@ describe("B2.4 direct claim RPC — NULL destination fails closed", () => {
     const r = await claim(25);
     expect(r.rowCount).toBe(1);
     expect(r.rows[0].id).toBe(jobId);
-
     const row = await jobRow();
     expect(row.status).toBe("processing");
     expect(row.claim_token).not.toBeNull();
     expect(row.lease_expires_at).not.toBeNull();
     expect(Number(row.attempts)).toBe(1);
   });
-
   it("NEGATIVE: an UNKNOWN destination_mode is rejected by the CHECK constraint (never reaches a fail-open claim)", async () => {
     await expect(
       adminQuery(`update public.calendar_connections set destination_mode='calendar' where id=$1`, [connId]),

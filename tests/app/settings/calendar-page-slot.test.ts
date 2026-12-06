@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const scenario = { role: "owner" as "owner" | "practitioner" };
 const redirect = vi.fn((to: string) => {
   throw new Error(`REDIRECT:${to}`);
@@ -9,7 +8,6 @@ const notFound = vi.fn(() => {
 });
 type View = { slug: string; label: string; Content: () => string };
 const slotState: { slot: null | { views: View[] } } = { slot: null };
-
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => redirect(to),
   notFound: () => notFound(),
@@ -28,21 +26,17 @@ vi.mock("@/app/(app)/settings/calendar/personal-slot", () => ({
     return slotState.slot;
   },
 }));
-
 import CalendarIndex from "@/app/(app)/settings/calendar/page";
 import CalendarDisplayPage from "@/app/(app)/settings/calendar/display/page";
 import CalendarSlotView from "@/app/(app)/settings/calendar/[view]/page";
-
 const flat = (n: unknown): string =>
   JSON.stringify(n, (_k, v) => (typeof v === "function" ? v.name || "fn" : v));
-
 beforeEach(() => {
   scenario.role = "owner";
   slotState.slot = null;
   redirect.mockClear();
   notFound.mockClear();
 });
-
 describe("/settings/calendar doorway", () => {
   it("an owner lands on Display preferences", async () => {
     await expect(CalendarIndex()).rejects.toThrow("REDIRECT:/settings/calendar/display");
@@ -57,7 +51,6 @@ describe("/settings/calendar doorway", () => {
     await expect(CalendarIndex()).rejects.toThrow("REDIRECT:/settings/calendar/colour");
   });
 });
-
 describe("Display preferences view", () => {
   it("an owner sees it labelled for the whole studio", async () => {
     const tree = flat(await CalendarDisplayPage());
@@ -72,7 +65,6 @@ describe("Display preferences view", () => {
     expect(tree).not.toContain("Applies to the whole studio.");
   });
 });
-
 describe("per-practitioner slot views", () => {
   const params = (view: string) => ({ params: Promise.resolve({ view }) });
   it("an unknown slug, or any slug with no slot, is a 404 (no placeholder)", async () => {

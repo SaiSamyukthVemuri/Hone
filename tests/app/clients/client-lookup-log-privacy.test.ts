@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({
   getUser: vi.fn(), member: vi.fn(), memberFilters: [] as Array<[string, unknown]>,
   admin: vi.fn(), identity: vi.fn(), lookup: vi.fn(), duplicate: vi.fn(), audit: vi.fn(), redirect: vi.fn(), revalidate: vi.fn(), filters: [] as Array<[string, unknown]>, writes: vi.fn(), rpc: vi.fn(),
@@ -38,7 +37,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => {
   } };
 } }));
 import { updateClientAction, archiveClientAction, unarchiveClientAction } from "@/app/(app)/clients/[id]/actions";
-
 const STUDIO = "11111111-2222-4333-8444-555555555555";
 const CLIENT = "22222222-3333-4444-8555-666666666666";
 const BASELINE = {
@@ -59,7 +57,6 @@ beforeEach(() => {
   h.identity.mockResolvedValue({ practitioner: { id: ACTOR, active: true, role: "practitioner" }, studio: { id: STUDIO } });
 });
 afterEach(() => vi.restoreAllMocks());
-
 describe("client visibility lookup diagnostic privacy", () => {
   it("omits DB free text while preserving selected-studio refusal and no write", async () => {
     const sentinel = "synthetic-patient@example.test private-clinical-sentinel synthetic-token";
@@ -88,7 +85,6 @@ describe("client visibility lookup diagnostic privacy", () => {
     expect(h.lookup).not.toHaveBeenCalled(); expect(h.writes).not.toHaveBeenCalled();
   });
 });
-
 describe("duplicate-email lookup diagnostic privacy", () => {
   const EMAIL = "synthetic-email@example.test";
   function duplicateForm() {
@@ -121,7 +117,6 @@ describe("duplicate-email lookup diagnostic privacy", () => {
     expect(h.writes).not.toHaveBeenCalled(); expect(log).not.toHaveBeenCalled();
   });
 });
-
 describe("client UPDATE failure diagnostic privacy", () => {
   function prepareUpdate(error: { code: string; message: string }) {
     h.lookup.mockResolvedValue({ data: { id: CLIENT }, error: null });
@@ -160,7 +155,6 @@ describe("client UPDATE failure diagnostic privacy", () => {
     expect(log).not.toHaveBeenCalled();
   });
 });
-
 const ACTOR = "33333333-4444-4555-8666-777777777777";
 const NAV = new Error("synthetic redirect control flow");
 describe.each([

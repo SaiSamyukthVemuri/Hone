@@ -24,7 +24,6 @@ import {
   pdfTextRuns,
 } from "./helpers/pdf-text";
 import { buildPaymentReceiptEmail } from "@/lib/email/templates/payment-receipt";
-
 const CARD: ReceiptFacts = {
   studioName: "Willow Physiotherapy",
   studioContactEmail: "hello@willowphysio.test",
@@ -41,7 +40,6 @@ const CARD: ReceiptFacts = {
     stripeChargeId: "ch_live_1",
   },
 };
-
 describe("the PDF is a real, single-page, readable document", () => {
   it("starts with a PDF header and ends with the trailer", async () => {
     const bytes = await renderReceiptPdf(buildReceiptDocument(CARD));
@@ -50,11 +48,9 @@ describe("the PDF is a real, single-page, readable document", () => {
     expect(buf.toString("latin1")).toContain("%%EOF");
     expect(bytes.byteLength).toBeGreaterThan(1000);
   });
-
   it("is exactly one page", async () => {
     expect(await pdfPageCount(await renderReceiptPdf(buildReceiptDocument(CARD)))).toBe(1);
   });
-
   it("CARRIES ACTUAL TEXT — not an empty page with rules on it", async () => {
     const text = await extractPdfText(await renderReceiptPdf(buildReceiptDocument(CARD)));
     expect(text.length).toBeGreaterThan(300);
@@ -62,7 +58,6 @@ describe("the PDF is a real, single-page, readable document", () => {
     expect(text).toContain("Receipt");
   });
 });
-
 describe("the PDF and the email say the SAME things", () => {
   it("every money-bearing fact appears in the PDF bytes", async () => {
     const text = await extractPdfText(await renderReceiptPdf(buildReceiptDocument(CARD)));
@@ -72,7 +67,6 @@ describe("the PDF and the email say the SAME things", () => {
     expect(text).toContain("Session payment");
     expect(text).toContain("Willow Physiotherapy");
   });
-
   it("the amount and date in the PDF are byte-for-byte the email's", async () => {
     const email = buildPaymentReceiptEmail({
       studioName: CARD.studioName, studioContactEmail: CARD.studioContactEmail,
@@ -89,20 +83,17 @@ describe("the PDF and the email say the SAME things", () => {
     expect(pdfText).toContain(amount!);
     expect(pdfText).toContain(date!);
   });
-
   it("carries the approved live copy verbatim, including the platform note", async () => {
     const text = await extractPdfText(await renderReceiptPdf(buildReceiptDocument(CARD)));
     expect(text).toContain("This receipt confirms that a card payment was processed by");
     expect(text).toContain("not a tax invoice unless");
     expect(text).toContain("not the treatment provider or merchant of record");
   });
-
   it("the live PDF shows NO Stripe ids, exactly like the live email", async () => {
     const text = await extractPdfText(await renderReceiptPdf(buildReceiptDocument(CARD)));
     expect(text).not.toContain("pi_live_1");
     expect(text).not.toContain("ch_live_1");
   });
-
   it("the TEST-mode PDF does show them, so the assertion above is not vacuous", async () => {
     const text = await extractPdfText(
       await renderReceiptPdf(buildReceiptDocument({ ...CARD, livemode: false })),
@@ -110,7 +101,6 @@ describe("the PDF and the email say the SAME things", () => {
     expect(text).toContain("pi_live_1");
     expect(text).toContain("ch_live_1");
   });
-
   it("writes no copy of its own", async () => {
     const doc = buildReceiptDocument(CARD);
     const text = await extractPdfText(await renderReceiptPdf(doc));
@@ -128,20 +118,17 @@ describe("the PDF and the email say the SAME things", () => {
     }
   });
 });
-
 describe("the same receipt renders the same bytes", () => {
   it("is deterministic across calls", async () => {
     const a = await renderReceiptPdf(buildReceiptDocument(CARD));
     const b = await renderReceiptPdf(buildReceiptDocument(CARD));
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
   });
-
   it("the metadata dates are PINNED TO THE PAYMENT, not to the clock", async () => {
     const buf = Buffer.from(await renderReceiptPdf(buildReceiptDocument(CARD)));
     const latin = buf.toString("latin1");
     expect(latin).toContain("CreationDate (D:20260304150900Z)");
     expect(latin).toContain("ModDate (D:20260304150900Z)");
-
     const other = Buffer.from(
       await renderReceiptPdf(
         buildReceiptDocument({ ...CARD, paidAt: new Date("2025-11-20T08:01:02Z") }),
@@ -149,7 +136,6 @@ describe("the same receipt renders the same bytes", () => {
     ).toString("latin1");
     expect(other).toContain("CreationDate (D:20251120080102Z)");
   });
-
   it("ANTI-VACUITY: a different receipt renders different bytes", async () => {
     const a = await renderReceiptPdf(buildReceiptDocument(CARD));
     const b = await renderReceiptPdf(
@@ -157,21 +143,18 @@ describe("the same receipt renders the same bytes", () => {
     );
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(false);
   });
-
   it("the filename is deterministic and carries no client identity", () => {
     const doc = buildReceiptDocument(CARD);
     expect(doc.pdfFileName).toBe("receipt-2026-03-04.pdf");
     expect(doc.pdfFileName.toLowerCase()).not.toContain("dana");
   });
 });
-
 describe("names render faithfully, or the receipt is not produced", () => {
   const withNames = (studioName: string, clientName: string): ReceiptFacts => ({
     ...CARD,
     studioName,
     clientName,
   });
-
   const SUPPORTED: Array<[string, string, string]> = [
     ["latin-1 accents", "Café Beauté", "Zoë Ångström"],
     ["latin extended-A", "Kraków Fizjoterapia", "Łukasz Wiśniewski"],
@@ -181,7 +164,6 @@ describe("names render faithfully, or the receipt is not produced", () => {
     ["cyrillic", "Омега Физиотерапия", "Дарья Ковалёва"],
     ["typographic punctuation", "O’Neill — Physio", "Zoë O’Neill"],
   ];
-
   it.each(SUPPORTED)("%s survives into the PDF verbatim", async (_label, studio, client) => {
     const text = await extractPdfText(
       await renderReceiptPdf(buildReceiptDocument(withNames(studio, client))),
@@ -194,7 +176,6 @@ describe("names render faithfully, or the receipt is not produced", () => {
     const marks = (t: string) => (t.match(/\?/g) ?? []).length;
     expect(marks(text)).toBe(marks(control));
   });
-
   it("COMBINING marks render as the composed name, not as missing glyphs", async () => {
     const decomposed = "Zoë Café";
     const text = await extractPdfText(
@@ -206,7 +187,6 @@ describe("names render faithfully, or the receipt is not produced", () => {
     );
     expect((text.match(/\?/g) ?? []).length).toBe((control.match(/\?/g) ?? []).length);
   });
-
   it("REFUSES rather than corrupts when a character is outside coverage", async () => {
     for (const name of ["東京スタジオ", "Dana 🎉", "नमस्ते क्लिनिक"]) {
       await expect(
@@ -214,7 +194,6 @@ describe("names render faithfully, or the receipt is not produced", () => {
       ).rejects.toBeInstanceOf(UnsupportedReceiptCharacterError);
     }
   });
-
   it("the refusal names the offending characters and claims no email was sent", async () => {
     let err: unknown;
     try {
@@ -228,13 +207,11 @@ describe("names render faithfully, or the receipt is not produced", () => {
     expect(typed.message).toContain("U+6771");
     expect(typed.message).toContain("no email was sent");
   });
-
   it("ANTI-VACUITY: coverage detection distinguishes supported from not", () => {
     expect(findUnsupportedCharacters("Café Beauté — Ωμέγα Дарья", "sans")).toEqual([]);
     expect(findUnsupportedCharacters("東京", "sans")).toEqual(["東", "京"]);
     expect(findUnsupportedCharacters("東 東 京", "sans")).toEqual(["東", "京"]);
   });
-
   it("nothing in the renderer rewrites text any more", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
@@ -246,11 +223,9 @@ describe("names render faithfully, or the receipt is not produced", () => {
     expect(code).not.toContain("StandardFonts");
   });
 });
-
 describe("long unbroken text wraps instead of running off the page", () => {
   const PAGE_WIDTH = 612;
   const MARGIN = 56;
-
   const LONG: Array<[string, Partial<ReceiptFacts>]> = [
     [
       "long contact address",
@@ -280,7 +255,6 @@ describe("long unbroken text wraps instead of running off the page", () => {
       },
     ],
   ];
-
   it.each(LONG)("%s: every drawn run stays inside the margins", async (_label, over) => {
     const bytes = await renderReceiptPdf(buildReceiptDocument({ ...CARD, ...over }));
     const runs = await pdfTextRuns(bytes);
@@ -290,7 +264,6 @@ describe("long unbroken text wraps instead of running off the page", () => {
       expect(run.x + run.width).toBeLessThanOrEqual(PAGE_WIDTH - MARGIN + 1);
     }
   });
-
   it.each(LONG)("%s: no text is LOST — every character survives", async (_label, over) => {
     const facts = { ...CARD, ...over } as ReceiptFacts;
     const doc = buildReceiptDocument(facts);
@@ -303,7 +276,6 @@ describe("long unbroken text wraps instead of running off the page", () => {
       expect(flat).toContain(doc.contact.email.replace(/\s+/g, ""));
     }
   });
-
   it("CLUSTERS by grapheme — a combining mark is never a unit of its own", () => {
     expect(graphemes("Ae\u0301")).toEqual(["A", "e\u0301"]);
     expect(graphemes("o\u0308o\u0308")).toEqual(["o\u0308", "o\u0308"]);
@@ -311,7 +283,6 @@ describe("long unbroken text wraps instead of running off the page", () => {
     expect(graphemes("A\u{1D400}")).toEqual(["A", "\u{1D400}"]);
     expect(graphemes("abc")).toEqual(["a", "b", "c"]);
   });
-
   it("splits by GRAPHEME, so a combining mark is never orphaned", async () => {
     const { PDFDocument } = await import("pdf-lib");
     const fontkitMod = (await import("@pdf-lib/fontkit")).default;
@@ -319,10 +290,8 @@ describe("long unbroken text wraps instead of running off the page", () => {
     const pdf = await PDFDocument.create();
     pdf.registerFontkit(fontkitMod);
     const font = await pdf.embedFont(loadReceiptFontBytes("sans"), { subset: true });
-
     const token = "Ae\u0301o\u0308".repeat(40);
     expect(token).toContain("\u0301");
-
     const chunks = splitOversizedToken(token, font, 11, 340);
     expect(chunks.length).toBeGreaterThan(1);
     for (const chunk of chunks) {
@@ -331,7 +300,6 @@ describe("long unbroken text wraps instead of running off the page", () => {
     }
     expect(chunks.join("")).toBe(token);
   });
-
   it("splitting never halves a surrogate pair", async () => {
     const { PDFDocument } = await import("pdf-lib");
     const fontkitMod = (await import("@pdf-lib/fontkit")).default;
@@ -345,7 +313,6 @@ describe("long unbroken text wraps instead of running off the page", () => {
       expect(/^[\uDC00-\uDFFF]/.test(chunk)).toBe(false);
     }
   });
-
   it("does not shrink important text away to make it fit", async () => {
     const bytes = await renderReceiptPdf(
       buildReceiptDocument({
@@ -355,14 +322,12 @@ describe("long unbroken text wraps instead of running off the page", () => {
     );
     expect(await extractPdfText(bytes)).toContain("$125.00 CAD");
   });
-
   it("stays within one page for every long case", async () => {
     for (const [, over] of LONG) {
       expect(await pdfPageCount(await renderReceiptPdf(buildReceiptDocument({ ...CARD, ...over })))).toBe(1);
     }
   });
 });
-
 describe("the fonts are bundled, licensed, and reach the deployment", () => {
   it("all four faces exist on disk and are real TrueType files", async () => {
     const { readFileSync, statSync } = await import("node:fs");
@@ -377,7 +342,6 @@ describe("the fonts are bundled, licensed, and reach the deployment", () => {
       ).toBe(true);
     }
   });
-
   it("the licence ships beside them", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
@@ -385,7 +349,6 @@ describe("the fonts are bundled, licensed, and reach the deployment", () => {
     expect(licence).toContain("Bitstream Vera");
     expect(licence).toContain("Permission is hereby granted");
   });
-
   it("next.config FORCE-INCLUDES the fonts in the serverless trace", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
@@ -393,7 +356,6 @@ describe("the fonts are bundled, licensed, and reach the deployment", () => {
     expect(cfg).toContain("outputFileTracingIncludes");
     expect(cfg).toContain("./lib/billing/fonts/**");
   });
-
   it("no font is fetched at runtime and no external renderer is used", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
@@ -406,7 +368,6 @@ describe("the fonts are bundled, licensed, and reach the deployment", () => {
       expect(code).not.toMatch(/puppeteer|playwright|chromium/i);
     }
   });
-
   it("the file map covers exactly the four roles the renderer uses", () => {
     expect(Object.keys(RECEIPT_FONT_FILES).sort()).toEqual([
       "mono",
@@ -415,7 +376,6 @@ describe("the fonts are bundled, licensed, and reach the deployment", () => {
       "serifBold",
     ]);
   });
-
   it("SUBSETTING keeps the attachment small despite 2.1MB of bundled faces", async () => {
     const ascii = await renderReceiptPdf(buildReceiptDocument(CARD));
     const greek = await renderReceiptPdf(
@@ -426,10 +386,8 @@ describe("the fonts are bundled, licensed, and reach the deployment", () => {
     expect(ascii.byteLength).toBeLessThan(2_100_000 / 4);
   });
 });
-
 describe("whitespace in a name is reproduced, not normalised", () => {
   const facts = (studioName: string): ReceiptFacts => ({ ...CARD, studioName });
-
   async function font() {
     const { PDFDocument } = await import("pdf-lib");
     const fontkitMod = (await import("@pdf-lib/fontkit")).default;
@@ -438,25 +396,21 @@ describe("whitespace in a name is reproduced, not normalised", () => {
     pdf.registerFontkit(fontkitMod);
     return await pdf.embedFont(loadReceiptFontBytes("sans"), { subset: true });
   }
-
   const SPACING: Array<[string, string, number]> = [
     ["non-breaking space U+00A0", "Café\u00A0Beauté", 0x00a0],
     ["narrow no-break space U+202F", "Café\u202FBeauté", 0x202f],
     ["figure space U+2007", "Suite\u20072B Physio", 0x2007],
   ];
-
   it.each(SPACING)("%s reaches the PDF as itself", async (_label, name, cp) => {
     const bytes = await renderReceiptPdf(buildReceiptDocument(facts(name)));
     expect(pdfMappedCodePoints(bytes).has(cp)).toBe(true);
   });
-
   it("ANTI-VACUITY: an ordinary space does NOT produce those code points", async () => {
     const bytes = await renderReceiptPdf(buildReceiptDocument(facts("Café Beauté")));
     const mapped = pdfMappedCodePoints(bytes);
     for (const [, , cp] of SPACING) expect(mapped.has(cp)).toBe(false);
     expect(mapped.has(0x00e9)).toBe(true);
   });
-
   it("the wrapper preserves whitespace runs byte for byte", async () => {
     const f = await font();
     for (const text of [
@@ -468,7 +422,6 @@ describe("whitespace in a name is reproduced, not normalised", () => {
       expect(wrapReceiptText(text, f, 11, 10_000)).toEqual([text]);
     }
   });
-
   it.each(NON_BREAKING_SPACES.map((c) => [`U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`, c] as const))(
     "%s is never used as a break opportunity",
     async (_label, ch) => {
@@ -478,19 +431,16 @@ describe("whitespace in a name is reproduced, not normalised", () => {
       expect(wrapReceiptText(`${glued} Gamma`, f, 11, width)).toEqual([glued, "Gamma"]);
     },
   );
-
   it("the non-breaking list is PINNED INDEPENDENTLY of itself", () => {
     expect([...NON_BREAKING_SPACES].sort()).toEqual(
       ["\u00A0", "\u2007", "\u202F", "\u2060", "\uFEFF"].sort(),
     );
   });
-
   it("ANTI-VACUITY: an ordinary space in the same position DOES wrap", async () => {
     const f = await font();
     const width = f.widthOfTextAtSize("Alpha Beta Gam", 11);
     expect(wrapReceiptText("Alpha Beta Gamma", f, 11, width).length).toBeGreaterThan(1);
   });
-
   it("BREAKABLE Unicode spaces still break — the exclusion is not blanket", async () => {
     const f = await font();
     for (const ch of ["\u2009", "\u2003", "\u2002"]) {
@@ -500,7 +450,6 @@ describe("whitespace in a name is reproduced, not normalised", () => {
       expect(lines[0]).toBe("Alpha");
     }
   });
-
   it("the non-breaking list and the break set cannot disagree", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
@@ -509,7 +458,6 @@ describe("whitespace in a name is reproduced, not normalised", () => {
     expect(code).toContain("NON_BREAKING_SPACES.map");
     expect(code).not.toMatch(/\\u2000-\\u200A/);
   });
-
   it("a glued pair too wide for its column hard-splits rather than clipping", async () => {
     const f = await font();
     for (const ch of NON_BREAKING_SPACES) {
@@ -523,7 +471,6 @@ describe("whitespace in a name is reproduced, not normalised", () => {
       }
     }
   });
-
   it("a break consumes only the whitespace it breaks at", async () => {
     const f = await font();
     const text = "one  two three   four";
@@ -531,7 +478,6 @@ describe("whitespace in a name is reproduced, not normalised", () => {
     expect(narrow.join("").replace(/\s/g, "")).toBe(text.replace(/\s/g, ""));
     expect(narrow[0]).toBe("one  two");
   });
-
   it("ANTI-VACUITY: the previous implementation would fail all of this", () => {
     expect("Café\u00A0Beauté".split(/\s+/).join(" ")).toBe("Café Beauté");
     expect("one  two".split(/\s+/).join(" ")).toBe("one two");

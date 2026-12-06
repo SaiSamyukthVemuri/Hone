@@ -3,13 +3,10 @@ export type EventRow = {
   to_status: string;
   occurred_at: Date;
 };
-
 export type Linearization<T extends EventRow> =
   | { ok: true; chain: T[] }
   | { ok: false; reason: "no-head" | "no-chain" | "ambiguous"; detail: string };
-
 const label = (r: EventRow) => `${r.from_status}->${r.to_status}`;
-
 export function linearizeByTransitionChain<T extends EventRow>(rows: T[]): Linearization<T> {
   const heads = rows.filter((r) => r.from_status === null);
   if (heads.length !== 1) {
@@ -19,7 +16,6 @@ export function linearizeByTransitionChain<T extends EventRow>(rows: T[]): Linea
       detail: `expected exactly one INSERT event, found ${heads.length}`,
     };
   }
-
   const used = rows.map(() => false);
   const path: T[] = [];
   const found: T[][] = [];
@@ -38,7 +34,6 @@ export function linearizeByTransitionChain<T extends EventRow>(rows: T[]): Linea
     used[i] = false;
   };
   walk(rows.indexOf(heads[0]));
-
   if (found.length === 0) {
     return {
       ok: false,
@@ -59,7 +54,6 @@ export function linearizeByTransitionChain<T extends EventRow>(rows: T[]): Linea
   }
   return { ok: true, chain: found[0] };
 }
-
 export function firstInversion(rows: EventRow[]): string | null {
   for (let i = 1; i < rows.length; i += 1) {
     if (rows[i].occurred_at.getTime() < rows[i - 1].occurred_at.getTime()) {

@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- mutants wrap untyped functions under test */
 import { describe, expect, it } from "vitest";
-
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { parsePrKey } from "../../../../scripts/eng/v2/contract/pr-key.mjs";
@@ -28,19 +27,15 @@ import {
   type Impl456,
 } from "./support/rows456";
 import { budgetGuard } from "./support/budgets";
-
 const REAL: Impl456 = { parsePrKey, parseReviewEvidence, bindReviews, parseRollup, bindExternal, policy: REVIEW_POLICY };
 const TOKEN = /(\*\*Reviewed commit:\*\* `)([^`]*)(`)/g;
-
 const editBodies = (evidence: any, f: (body: string) => string) => {
   const ev = clone(evidence);
   for (const x of [...(ev?.reviews ?? []), ...(ev?.comments ?? [])]) if (typeof x.body === "string") x.body = f(x.body);
   return ev;
 };
 const wrapBind = (f: (args: any) => any): Partial<Impl456> => ({ bindReviews: (args: any) => REAL.bindReviews(f(args)) });
-
 type Mutant = { name: string; impl: Partial<Impl456>; mustCatch: string[] };
-
 const MUTANTS: Mutant[] = [
   {
     name: "the edited flag is ignored (R4-EDIT reopened)",
@@ -213,15 +208,12 @@ const MUTANTS: Mutant[] = [
     mustCatch: ["EX-oid-echo-mismatch"],
   },
 ];
-
 describe("mutation detection D: rows 4-6, real functions wrapped by unsafe mutants", () => {
   const reviewPasses = REVIEW_ROWS.filter((row) => checkReview(row, evaluateReview(row, REAL)) === "");
   const rollupPasses = ROLLUP_ROWS.filter((row) => checkRollup(row, evaluateRollup(row, REAL)) === "");
-
   it("baseline: the rows the real implementation satisfies (the rest are reported by the row files)", () => {
     expect(reviewPasses.length + rollupPasses.length).toBeGreaterThan(0);
   });
-
   for (const m of MUTANTS) {
     it(`detects the UNSAFE mutant: ${m.name}`, () => {
       const impl = { ...REAL, ...m.impl } as Impl456;
@@ -237,5 +229,4 @@ describe("mutation detection D: rows 4-6, real functions wrapped by unsafe mutan
     });
   }
 });
-
 budgetGuard("mutants-rows456.verify.test.ts");

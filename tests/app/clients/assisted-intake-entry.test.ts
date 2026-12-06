@@ -1,25 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 type Row = Record<string, unknown>;
-
 type DbState = {
   clients: Row[];
   intakes: Row[];
   failIntakeUpdateWith?: { message: string; code?: string } | null;
   updates: Array<{ patch: Row; matched: number }>;
 };
-
 function matches(r: Row, predicates: Array<(r: Row) => boolean>): boolean {
   return predicates.every((p) => p(r));
 }
-
 function makeFakeSupabase(state: DbState) {
   function rowsFor(table: string): Row[] {
     if (table === "clients") return state.clients;
     if (table === "client_intake_forms") return state.intakes;
     throw new Error(`fake supabase: unexpected table ${table}`);
   }
-
   function selectChain(table: string, cols: string) {
     const predicates: Array<(r: Row) => boolean> = [];
     const chain = {
@@ -48,7 +43,6 @@ function makeFakeSupabase(state: DbState) {
     };
     return chain;
   }
-
   function updateChain(table: string, patch: Row) {
     const predicates: Array<(r: Row) => boolean> = [];
     const chain = {
@@ -85,7 +79,6 @@ function makeFakeSupabase(state: DbState) {
     };
     return chain;
   }
-
   return {
     async rpc(fn: string, args: Record<string, unknown>) {
       if (fn !== "write_intake_revision") throw new Error("unexpected writer");
@@ -112,7 +105,6 @@ function makeFakeSupabase(state: DbState) {
     },
   };
 }
-
 const STUDIO = "studio-1";
 const CLIENT = "client-1";
 const OTHER_CLIENT = "client-2";
@@ -121,14 +113,12 @@ const OTHER_INTAKE = "intake-2";
 const PRAC_A = "prac-a";
 const PRAC_B = "prac-b";
 const T0 = "2026-08-07T10:00:00.000Z";
-
 const state: DbState = {
   clients: [],
   intakes: [],
   failIntakeUpdateWith: null,
   updates: [],
 };
-
 const {
   createClientSpy,
   createAdminClientSpy,
@@ -144,7 +134,6 @@ const {
   generateIntakeLinkUrl: vi.fn(),
   stampIntakeLinkIssued: vi.fn(),
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: createClientSpy }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -168,7 +157,6 @@ vi.mock("@/lib/rate-limit/public", () => ({
 vi.mock("@/lib/email/send-appointment", () => ({
   sendIntakeUpdateRequestToClient: vi.fn(),
 }));
-
 import {
   handOffAssistedIntakeAction,
   saveAssistedIntakeStepAction,
@@ -176,9 +164,7 @@ import {
 import { PRACTITIONER_ASSISTED_ENTRY } from "@/lib/intake/entry-provenance";
 import { ELECTROLYSIS_ACKNOWLEDGEMENT } from "@/lib/intake/acknowledgements";
 import { TOTAL_STEPS } from "@/lib/intake/questions";
-
 const KEY = PRACTITIONER_ASSISTED_ENTRY.id;
-
 function intakeRow(over: Partial<Row> = {}): Row {
   return {
     id: INTAKE,
@@ -197,19 +183,15 @@ function intakeRow(over: Partial<Row> = {}): Row {
     ...over,
   };
 }
-
 function currentIntake(id = INTAKE): Row {
   return state.intakes.find((r) => r.id === id)!;
 }
-
 function storedResponses(id = INTAKE): Record<string, unknown> {
   return currentIntake(id).responses as Record<string, unknown>;
 }
-
 function provenance(id = INTAKE): Record<string, unknown> | undefined {
   return storedResponses(id)[KEY] as Record<string, unknown> | undefined;
 }
-
 async function save(over: Partial<Parameters<typeof saveAssistedIntakeStepAction>[0]> = {}) {
   const fallbackToken = state.intakes.find((r) => r.id === INTAKE)?.revision;
   return saveAssistedIntakeStepAction({
@@ -221,7 +203,6 @@ async function save(over: Partial<Parameters<typeof saveAssistedIntakeStepAction
     ...over,
   });
 }
-
 function handoffFd(over: Record<string, string> = {}): FormData {
   const f = new FormData();
   f.set("intake_id", INTAKE);
@@ -230,14 +211,12 @@ function handoffFd(over: Record<string, string> = {}): FormData {
   for (const [k, v] of Object.entries(over)) f.set(k, v);
   return f;
 }
-
 function asPractitioner(id: string, name: string, active = true) {
   getCurrentPractitionerWithStudio.mockResolvedValue({
     practitioner: { id, active, display_name: name, email: `${id}@x.test` },
     studio: { id: STUDIO },
   });
 }
-
 beforeEach(() => {
   state.clients = [{ id: CLIENT, studio_id: STUDIO, name: "Dana", email: null }];
   state.intakes = [intakeRow()];
@@ -255,7 +234,6 @@ beforeEach(() => {
   getCurrentPractitionerWithStudio.mockReset();
   asPractitioner(PRAC_A, "Chloe Baca");
 });
-
 describe("1. recording the questionnaire", () => {
   it("an active practitioner records answers and provenance in one write", async () => {
     const res = await save({ responses: { legal_name: "Dana Reyes" } });
@@ -269,7 +247,6 @@ describe("1. recording the questionnaire", () => {
     });
     expect(state.updates).toHaveLength(1);
   });
-
   it("the actor is taken from the SESSION, never from the request", async () => {
     const res = await save({
       responses: {
@@ -300,7 +277,6 @@ describe("1. recording the questionnaire", () => {
     expect(JSON.stringify(provenance())).not.toContain("Mallory");
     expect(JSON.stringify(provenance())).not.toContain("1999");
   });
-
   it("timestamps are server-produced, not echoed from the request", async () => {
     const before = Date.now();
     await save();
@@ -310,20 +286,17 @@ describe("1. recording the questionnaire", () => {
     expect(started).toBeGreaterThanOrEqual(before - 5_000);
     expect(started).toBeLessThanOrEqual(Date.now() + 5_000);
   });
-
   it("uses the service client only after authorization for the governed save command", async () => {
     expect((await save()).ok).toBe(true);
     expect(createAdminClientSpy).toHaveBeenCalledTimes(1);
     expect(currentIntake().status).toBe("in_progress");
     expect(currentIntake().submitted_at).toBeNull();
   });
-
   it("unknown (non-question) keys are dropped", async () => {
     await save({ responses: { legal_name: "Dana", not_a_question: "x" } });
     expect(storedResponses()).not.toHaveProperty("not_a_question");
     expect(storedResponses().legal_name).toBe("Dana");
   });
-
   it("answers already given through the client's own link are preserved", async () => {
     currentIntake().responses = { pronouns: "they/them" };
     await save({ responses: { legal_name: "Dana" } });
@@ -331,7 +304,6 @@ describe("1. recording the questionnaire", () => {
     expect(storedResponses().legal_name).toBe("Dana");
   });
 });
-
 describe("2. the client-owned boundary", () => {
   const CLIENT_OWNED = [
     "ack_not_a_substitute",
@@ -340,7 +312,6 @@ describe("2. the client-owned boundary", () => {
     "ack_will_update",
     ELECTROLYSIS_ACKNOWLEDGEMENT.questionKey,
   ];
-
   for (const key of CLIENT_OWNED) {
     it(`refuses an assisted save carrying ${key}`, async () => {
       const res = await save({
@@ -351,7 +322,6 @@ describe("2. the client-owned boundary", () => {
       expect(storedResponses()).toEqual({});
     });
   }
-
   it("refuses an assisted save that would author the acknowledgement RECORD", async () => {
     const res = await save({
       responses: {
@@ -370,7 +340,6 @@ describe("2. the client-owned boundary", () => {
       ELECTROLYSIS_ACKNOWLEDGEMENT.id,
     );
   });
-
   it("does NOT refuse a payload that merely echoes the client's stored answers", async () => {
     const clientRecord = {
       id: ELECTROLYSIS_ACKNOWLEDGEMENT.id,
@@ -398,7 +367,6 @@ describe("2. the client-owned boundary", () => {
     expect(storedResponses().ack_will_update).toBe(false);
     expect(storedResponses()[ELECTROLYSIS_ACKNOWLEDGEMENT.id]).toEqual(clientRecord);
   });
-
   it("still refuses when the payload would FLIP a client answer", async () => {
     currentIntake().responses = { ack_accurate: false };
     const res = await save({
@@ -409,13 +377,11 @@ describe("2. the client-owned boundary", () => {
     expect(state.updates).toHaveLength(0);
     expect(storedResponses().ack_accurate).toBe(false);
   });
-
   it("cannot address the acknowledgements step at all", async () => {
     const res = await save({ step: TOTAL_STEPS });
     expect(res.ok).toBe(false);
     expect(state.updates).toHaveLength(0);
   });
-
   it("never writes status or submitted_at", async () => {
     await save();
     for (const u of state.updates) {
@@ -427,7 +393,6 @@ describe("2. the client-owned boundary", () => {
     expect(currentIntake().status).toBe("in_progress");
     expect(currentIntake().submitted_at).toBeNull();
   });
-
   it("an existing client acknowledgement survives an assisted save untouched", async () => {
     const record = {
       id: ELECTROLYSIS_ACKNOWLEDGEMENT.id,
@@ -446,7 +411,6 @@ describe("2. the client-owned boundary", () => {
     expect(storedResponses().ack_accurate).toBe(true);
   });
 });
-
 describe("3. authorization", () => {
   it("an inactive practitioner is denied", async () => {
     asPractitioner(PRAC_A, "Chloe Baca", false);
@@ -454,7 +418,6 @@ describe("3. authorization", () => {
     expect(res.ok).toBe(false);
     expect(state.updates).toHaveLength(0);
   });
-
   it("a practitioner from another studio is denied", async () => {
     getCurrentPractitionerWithStudio.mockResolvedValue({
       practitioner: { id: PRAC_B, active: true, display_name: "Other", email: "o@x" },
@@ -464,7 +427,6 @@ describe("3. authorization", () => {
     expect(res.ok).toBe(false);
     expect(state.updates).toHaveLength(0);
   });
-
   it("a wrong client id is denied", async () => {
     state.clients.push({
       id: OTHER_CLIENT,
@@ -476,7 +438,6 @@ describe("3. authorization", () => {
     expect(res.ok).toBe(false);
     expect(state.updates).toHaveLength(0);
   });
-
   it("an intake belonging to another client is denied", async () => {
     state.clients.push({
       id: OTHER_CLIENT, studio_id: STUDIO, name: "Other", email: null,
@@ -486,14 +447,12 @@ describe("3. authorization", () => {
     expect(res.ok).toBe(false);
     expect(state.updates).toHaveLength(0);
   });
-
   it("a soft-deleted intake is denied", async () => {
     currentIntake().deleted_at = "2026-08-01T00:00:00.000Z";
     const res = await save();
     expect(res.ok).toBe(false);
     expect(state.updates).toHaveLength(0);
   });
-
   for (const status of ["submitted", "reviewed"]) {
     it(`a ${status} intake cannot be rewritten`, async () => {
       currentIntake().status = status;
@@ -504,7 +463,6 @@ describe("3. authorization", () => {
       expect(storedResponses().legal_name).toBe("Original");
     });
   }
-
   it("every refusal reads the same — no existence oracle", async () => {
     async function refusalFor(mutate: (row: Row) => void): Promise<string> {
       state.intakes = [intakeRow()];
@@ -514,11 +472,9 @@ describe("3. authorization", () => {
       expect(res.ok).toBe(false);
       return res.ok ? "" : res.error;
     }
-
     state.clients.push({
       id: OTHER_CLIENT, studio_id: STUDIO, name: "Other", email: null,
     });
-
     const causes: string[] = [];
     causes.push(await refusalFor((r) => { r.deleted_at = "2026-08-01T00:00:00.000Z"; }));
     causes.push(await refusalFor((r) => { r.status = "submitted"; }));
@@ -529,11 +485,9 @@ describe("3. authorization", () => {
     const absent = await save({ expectedRevision: "0" });
     expect(absent.ok).toBe(false);
     causes.push(absent.ok ? "" : absent.error);
-
     expect(new Set(causes).size).toBe(1);
     expect(causes[0]).not.toMatch(/deleted|submitted|reviewed|studio|client_id/i);
   });
-
   it("returns no raw provider text when the database errors", async () => {
     state.failIntakeUpdateWith = {
       message: 'permission denied for relation client_intake_forms',
@@ -546,20 +500,17 @@ describe("3. authorization", () => {
     }
   });
 });
-
 describe("4. more than one practitioner", () => {
   it("A starts, B continues: started_by stays A, last_updated_by becomes B", async () => {
     await save({ responses: { legal_name: "Dana" } });
     const first = provenance()!;
     expect(first.started_by).toMatchObject({ practitioner_id: PRAC_A });
-
     asPractitioner(PRAC_B, "Jane Doe");
     const res = await save({
       responses: { pronouns: "they/them" },
       expectedRevision: String(currentIntake().revision),
     });
     expect(res.ok).toBe(true);
-
     const second = provenance()!;
     expect(second.started_by).toMatchObject({
       practitioner_id: PRAC_A,
@@ -571,7 +522,6 @@ describe("4. more than one practitioner", () => {
       display_name: "Jane Doe",
     });
   });
-
   it("B cannot erase or overwrite who started", async () => {
     await save();
     asPractitioner(PRAC_B, "Jane Doe");
@@ -594,7 +544,6 @@ describe("4. more than one practitioner", () => {
     });
   });
 });
-
 describe("5. optimistic concurrency", () => {
   it("a stale token is refused and the row is left alone", async () => {
     await save();
@@ -606,7 +555,6 @@ describe("5. optimistic concurrency", () => {
     expect(res.ok).toBe(false);
     expect(storedResponses()).toEqual(afterFirst);
   });
-
   it("a fresh token from the previous save succeeds", async () => {
     const first = await save();
     expect(first.ok).toBe(true);
@@ -619,7 +567,6 @@ describe("5. optimistic concurrency", () => {
     expect(storedResponses().pronouns).toBe("she/her");
   });
 });
-
 describe("6. handoff", () => {
   it("stamps handoff and advances to the client's step", async () => {
     await save();
@@ -630,7 +577,6 @@ describe("6. handoff", () => {
     expect(typeof p.handoff_at).toBe("string");
     expect(currentIntake().current_step).toBe(TOTAL_STEPS);
   });
-
   it("handoff does not move last_updated_by", async () => {
     await save();
     const before = provenance()!;
@@ -641,7 +587,6 @@ describe("6. handoff", () => {
     expect(after.last_updated_at).toBe(before.last_updated_at);
     expect(after.handoff_by).toMatchObject({ practitioner_id: PRAC_B });
   });
-
   it("never submits and never stamps submitted_at", async () => {
     await save();
     await handOffAssistedIntakeAction(handoffFd());
@@ -652,13 +597,11 @@ describe("6. handoff", () => {
       expect(u.patch).not.toHaveProperty("submitted_at");
     }
   });
-
   it("invents no provenance when nothing was recorded", async () => {
     const res = await handOffAssistedIntakeAction(handoffFd());
     expect(res.ok).toBe(true);
     expect(provenance()).toBeUndefined();
   });
-
   it("is denied for another studio's client", async () => {
     getCurrentPractitionerWithStudio.mockResolvedValue({
       practitioner: { id: PRAC_B, active: true, display_name: "Other", email: "o@x" },
@@ -668,19 +611,16 @@ describe("6. handoff", () => {
     expect(res.ok).toBe(false);
     expect(state.updates).toHaveLength(0);
   });
-
   it("is denied for a submitted intake", async () => {
     currentIntake().status = "submitted";
     const res = await handOffAssistedIntakeAction(handoffFd());
     expect(res.ok).toBe(false);
     expect(state.updates).toHaveLength(0);
   });
-
   it("mints the client link only after the write succeeded", async () => {
     currentIntake().status = "submitted";
     await handOffAssistedIntakeAction(handoffFd());
     expect(generateIntakeLinkUrl).not.toHaveBeenCalled();
-
     currentIntake().status = "in_progress";
     const res = await handOffAssistedIntakeAction(handoffFd());
     expect(res.ok).toBe(true);
@@ -688,7 +628,6 @@ describe("6. handoff", () => {
     expect(generateIntakeLinkUrl).toHaveBeenCalledTimes(1);
   });
 });
-
 describe("4332229852 whole-map draft navigation", () => {
   it.each(["historic-unknown", false, { legacy: "unknown" }])("preserves unchanged legacy %j posted with the whole assisted map", async (legacy) => {
     state.intakes = [intakeRow({ responses: { has_allergies: legacy, legal_name: "Before" } })];
@@ -704,7 +643,6 @@ describe("4332229852 whole-map draft navigation", () => {
     expect((await save({ step: 3, responses: { ...storedResponses(), has_allergies: "no" } })).ok).toBe(true);
   });
 });
-
 describe("0246 assisted snapshot authority", () => {
   it("known catalogue retains CAS and client-owned refusal without accepting supplied catalogue text", async () => {
     const { ISSUED_QUESTIONNAIRE } = await import("@/lib/intake/questionnaire");

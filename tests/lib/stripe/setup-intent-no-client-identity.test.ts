@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 const createCustomer = vi.fn();
 vi.mock("@/lib/stripe/studio-platform", async () => {
   const server = await import("@/lib/stripe/server");
@@ -16,10 +14,8 @@ vi.mock("@/lib/stripe/server", () => ({
   getStripe: () => ({ customers: { create: createCustomer } }),
   inferStripeLivemode: () => false,
 }));
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const CLIENT = "22222222-2222-4222-8222-222222222222";
-
 function fakeAdmin() {
   return {
     rpc: vi.fn(async (name: string) => {
@@ -41,13 +37,11 @@ function fakeAdmin() {
     }),
   };
 }
-
 describe("Stripe customer provisioning sends no client identity", () => {
   beforeEach(() => {
     createCustomer.mockReset();
     createCustomer.mockResolvedValue({ id: "cus_synthetic" });
   });
-
   it("creates the customer with opaque ids only", async () => {
     const { getOrCreateStripeCustomerForCardOnFile } = await import(
       "@/lib/stripe/setup-intent"
@@ -60,11 +54,9 @@ describe("Stripe customer provisioning sends no client identity", () => {
       stripeAccountId: "acct_synthetic",
       stripeLivemode: false,
     });
-
     expect(result).toEqual({ ok: true, stripeCustomerId: "cus_synthetic" });
     expect(createCustomer).toHaveBeenCalledTimes(1);
     const [body, opts] = createCustomer.mock.calls[0];
-
     expect(Object.keys(body).sort()).toEqual(["description", "metadata"]);
     expect(body.metadata).toEqual({
       hone_studio_id: STUDIO,
@@ -80,7 +72,6 @@ describe("Stripe customer provisioning sends no client identity", () => {
       idempotencyKey: "idem_synthetic:opaque_ids_v2",
     });
   });
-
   it("a pre-change attempt replayed after deploy is not blocked by Stripe idempotency", async () => {
     const seen = new Map<string, string>();
     createCustomer.mockImplementation(
@@ -108,7 +99,6 @@ describe("Stripe customer provisioning sends no client identity", () => {
         },
       }),
     );
-
     const { getOrCreateStripeCustomerForCardOnFile } = await import(
       "@/lib/stripe/setup-intent"
     );
@@ -120,7 +110,6 @@ describe("Stripe customer provisioning sends no client identity", () => {
       stripeAccountId: "acct_synthetic",
       stripeLivemode: false,
     });
-
     expect(result).toEqual({ ok: true, stripeCustomerId: "cus_synthetic" });
     const again = await getOrCreateStripeCustomerForCardOnFile({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -132,7 +121,6 @@ describe("Stripe customer provisioning sends no client identity", () => {
     });
     expect(again).toEqual({ ok: true, stripeCustomerId: "cus_synthetic" });
   });
-
   it("no source file writes a client name into Stripe metadata", () => {
     const src = readFileSync(
       path.resolve(__dirname, "../../../lib/stripe/setup-intent.ts"),

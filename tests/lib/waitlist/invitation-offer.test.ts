@@ -14,26 +14,21 @@ import {
 } from "@/lib/waitlist/invitation-offer";
 import type { InvitationScope } from "@/lib/booking/waitlist-invitation-scope";
 import type { ResolvedInvitation } from "@/lib/booking/waitlist-invitation";
-
 const TZ = "America/Toronto";
-
 const MON = 1;
 const WED = 3;
-
 const SCOPE: InvitationScope = {
   serviceId: "svc-1",
   startDate: "2026-09-07", // Monday
   endDate: "2026-09-11",   // Friday
   allowedWeekdays: [MON, WED],
 };
-
 const PRESENTATION: OfferPresentation = {
   studioName: "Willow Electrolysis",
   serviceName: "Consultation",
   serviceDurationMinutes: 30,
   studioTimezone: TZ,
 };
-
 const INVITATION: ResolvedInvitation = {
   invitationId: "inv-1",
   studioId: "studio-1",
@@ -42,7 +37,6 @@ const INVITATION: ResolvedInvitation = {
   expiresAt: "2026-09-08T12:00:00.000Z",
   recipientContactHash: "hash",
 };
-
 function slot(localDate: string): OfferedSlot {
   return {
     start: `${localDate}T13:00:00.000Z`,
@@ -50,7 +44,6 @@ function slot(localDate: string): OfferedSlot {
     startLabel: "9:00 AM",
   };
 }
-
 function ctx(over: Partial<RecipientContext> = {}): RecipientContext {
   return {
     resolve: { kind: "live", invitation: INVITATION },
@@ -62,36 +55,30 @@ function ctx(over: Partial<RecipientContext> = {}): RecipientContext {
     ...over,
   };
 }
-
 describe("the window rule is B2's, not B3's", () => {
   it("admits a permitted weekday inside the range", () => {
     expect(slotWithinScope(SCOPE, TZ, slot("2026-09-07"))).toBe(true);
     expect(slotWithinScope(SCOPE, TZ, slot("2026-09-09"))).toBe(true);
   });
-
   it("refuses a non-permitted weekday inside the range", () => {
     expect(slotWithinScope(SCOPE, TZ, slot("2026-09-08"))).toBe(false);
   });
-
   it("refuses dates outside the range", () => {
     expect(slotWithinScope(SCOPE, TZ, slot("2026-09-06"))).toBe(false);
     expect(slotWithinScope(SCOPE, TZ, slot("2026-09-14"))).toBe(false);
   });
-
   it("NULL weekdays means every day in the range — B1's documented semantics", () => {
     const open = { ...SCOPE, allowedWeekdays: null };
     expect(slotWithinScope(open, TZ, slot("2026-09-08"))).toBe(true);
     expect(slotWithinScope(open, TZ, slot("2026-09-11"))).toBe(true);
     expect(slotWithinScope(open, TZ, slot("2026-09-12"))).toBe(false);
   });
-
   it("an EMPTY weekday list authorises NOTHING — the inverse of the pure slice", () => {
     const none = { ...SCOPE, allowedWeekdays: [] as readonly number[] };
     for (const d of ["2026-09-07", "2026-09-08", "2026-09-09", "2026-09-11"]) {
       expect(slotWithinScope(none, TZ, slot(d)), `${d} was admitted by an empty list`).toBe(false);
     }
   });
-
   it("the weekday is studio-local, not UTC", () => {
     const lateMonday: OfferedSlot = {
       start: "2026-09-08T01:00:00.000Z",
@@ -100,42 +87,35 @@ describe("the window rule is B2's, not B3's", () => {
     };
     expect(slotWithinScope(SCOPE, TZ, lateMonday)).toBe(true);
   });
-
   it("fails closed on an unreadable instant", () => {
     expect(slotWithinScope(SCOPE, TZ, { start: "nope", end: "nope", startLabel: "x" })).toBe(false);
   });
-
   it("filters a leaked out-of-scope slot even if the server sent it", () => {
     const leaked = [slot("2026-09-07"), slot("2026-09-08"), slot("2027-01-01")];
     expect(filterSlotsToScope(SCOPE, TZ, leaked)).toHaveLength(1);
   });
 });
-
 describe("the horizon in words", () => {
   it("names the permitted weekdays and the span", () => {
     const described = describeScopeWindow(SCOPE);
     expect(described).toContain("Mondays, Wednesdays");
     expect(described).toContain("Sep 7, 2026");
   });
-
   it("NULL weekdays describes only the span", () => {
     const described = describeScopeWindow({ ...SCOPE, allowedWeekdays: null });
     expect(described).not.toContain("Mondays");
     expect(described).toContain("Sep 7, 2026");
   });
-
   it("an EMPTY list says nothing is offered rather than implying everything", () => {
     expect(describeScopeWindow({ ...SCOPE, allowedWeekdays: [] })).toBe(
       "No days are currently offered",
     );
   });
 });
-
 describe("the view state maps B2's outcomes", () => {
   it("a null resolve is loading", () => {
     expect(deriveInvitationViewState(ctx({ resolve: null })).kind).toBe("loading");
   });
-
   it("possession alone shows the OFFER but no times", () => {
     const state = deriveInvitationViewState(
       ctx({ proof: { kind: "required" }, slots: [slot("2026-09-07")] }),
@@ -143,7 +123,6 @@ describe("the view state maps B2's outcomes", () => {
     expect(state.kind).toBe("proof");
     expect(JSON.stringify(state)).not.toContain("9:00 AM");
   });
-
   it("proof unlocks the times, already narrowed", () => {
     const state = deriveInvitationViewState(
       ctx({ slots: [slot("2026-09-07"), slot("2026-09-08")] }),
@@ -154,13 +133,11 @@ describe("the view state maps B2's outcomes", () => {
       expect(state.days[0].slots).toHaveLength(1);
     }
   });
-
   it("a live invitation with nothing bookable is EMPTY, not closed", () => {
     const state = deriveInvitationViewState(ctx({ slots: [] }));
     expect(state.kind).toBe("offer");
     if (state.kind === "offer") expect(state.days).toEqual([]);
   });
-
   for (const [wire, shown] of [
     ["expired", "expired"],
     ["released", "revoked"],
@@ -173,21 +150,18 @@ describe("the view state maps B2's outcomes", () => {
       if (state.kind === "closed") expect(state.reason).toBe(shown);
     });
   }
-
   it("invalid_token and unscoped are indistinguishable", () => {
     const a = deriveInvitationViewState(ctx({ resolve: { kind: "invalid_token" } }));
     const b = deriveInvitationViewState(ctx({ resolve: { kind: "unscoped" } }));
     expect(a).toEqual(b);
     expect(a).toEqual({ kind: "error", retryable: false });
   });
-
   it("B2's `unavailable` is retryable, because it means IN DOUBT", () => {
     expect(deriveInvitationViewState(ctx({ resolve: { kind: "unavailable" } }))).toEqual({
       kind: "error",
       retryable: true,
     });
   });
-
   it("a completed booking OUTRANKS the resolve verdict", () => {
     const state = deriveInvitationViewState(
       ctx({
@@ -197,14 +171,12 @@ describe("the view state maps B2's outcomes", () => {
     );
     expect(state.kind).toBe("booked");
   });
-
   it("a completed decline outranks it too", () => {
     expect(
       deriveInvitationViewState(ctx({ resolve: { kind: "declined" }, declined: true })).kind,
     ).toBe("declined");
   });
 });
-
 describe("the proof exchange maps B1.5c's outcomes", () => {
   it("a challenge issued becomes the code entry stage, masked", () => {
     expect(
@@ -223,7 +195,6 @@ describe("the proof exchange maps B1.5c's outcomes", () => {
       expiresAt: "2026-09-07T13:00:00.000Z",
     });
   });
-
   it("an unavailable begin is retryable; a refusal is not", () => {
     expect(proofStageFromBegin({ kind: "unavailable" })).toEqual({
       kind: "unavailable",
@@ -233,9 +204,7 @@ describe("the proof exchange maps B1.5c's outcomes", () => {
       expect(proofStageFromBegin({ kind })).toEqual({ kind: "unavailable", retryable: false });
     }
   });
-
   const prior = { maskedContact: "s•••••@example.com", expiresAt: "2026-09-07T13:00:00.000Z" };
-
   it("verified is proven", () => {
     expect(
       proofStageFromComplete(
@@ -244,7 +213,6 @@ describe("the proof exchange maps B1.5c's outcomes", () => {
       ),
     ).toEqual({ kind: "proven" });
   });
-
   it("every recoverable failure keeps the recipient on the code screen", () => {
     for (const kind of [
       "wrong_challenge",
@@ -259,21 +227,18 @@ describe("the proof exchange maps B1.5c's outcomes", () => {
     }
   });
 });
-
 describe("a lapsed proof is recoverable, not a dead end", () => {
   it("recognises every proof lapse from redeem and decline", () => {
     for (const kind of ["proof_required", "proof_expired", "proof_invalid"] as const) {
       expect(isProofLapse({ kind })).toBe(true);
     }
   });
-
   it("does not treat a real refusal as a lapse", () => {
     expect(isProofLapse({ kind: "not_live" })).toBe(false);
     expect(isProofLapse({ kind: "invalid_token" })).toBe(false);
     expect(isProofLapse({ kind: "redeemed", studioId: "s", entryId: "e" })).toBe(false);
   });
 });
-
 describe("slots carry their studio-local day", () => {
   it("groups by day, chronologically, and names each one", () => {
     const days = groupSlotsByDay(TZ, [slot("2026-09-09"), slot("2026-09-07")]);
@@ -282,23 +247,19 @@ describe("slots carry their studio-local day", () => {
     expect(days[0].dateLabel).toContain("Mon");
     expect(days[1].dateLabel).toContain("Wed");
   });
-
   it("keeps times ordered inside a day", () => {
     const early = { start: "2026-09-07T13:00:00.000Z", end: "x", startLabel: "9:00 AM" };
     const late = { start: "2026-09-07T18:00:00.000Z", end: "x", startLabel: "2:00 PM" };
     const days = groupSlotsByDay(TZ, [late, early]);
     expect(days[0].slots.map((s) => s.startLabel)).toEqual(["9:00 AM", "2:00 PM"]);
   });
-
   it("the day is STUDIO-local, not UTC", () => {
     const lateMonday = { start: "2026-09-08T01:00:00.000Z", end: "x", startLabel: "9:00 PM" };
     expect(groupSlotsByDay(TZ, [lateMonday])[0].date).toBe("2026-09-07");
   });
-
   it("drops an unreadable instant rather than filing it under a guessed day", () => {
     expect(groupSlotsByDay(TZ, [{ start: "nope", end: "x", startLabel: "?" }])).toEqual([]);
   });
-
   it("the offer state exposes the grouped days", () => {
     const state = deriveInvitationViewState(
       ctx({ slots: [slot("2026-09-07"), slot("2026-09-09")] }),
@@ -310,10 +271,8 @@ describe("slots carry their studio-local day", () => {
     }
   });
 });
-
 describe("terminal proof outcomes are terminal", () => {
   const prior = { maskedContact: "s\u2022\u2022\u2022@example.com", expiresAt: "2026-09-07T13:00:00.000Z" };
-
   for (const kind of ["not_live", "invalid_token"] as const) {
     it(`${kind} is a dead end, not a retry`, () => {
       expect(proofStageFromComplete({ kind }, prior)).toEqual({
@@ -322,14 +281,12 @@ describe("terminal proof outcomes are terminal", () => {
       });
     });
   }
-
   it("genuinely recoverable failures still return to the code form", () => {
     for (const kind of ["wrong_challenge", "challenge_expired", "too_many_attempts"] as const) {
       expect(proofStageFromComplete({ kind }, prior).kind).toBe("failed");
     }
   });
 });
-
 describe("no invitation authority crosses to the client", () => {
   it("the offer state carries no invitation field at all", () => {
     const state = deriveInvitationViewState(ctx({ slots: [slot("2026-09-07")] }));
@@ -337,7 +294,6 @@ describe("no invitation authority crosses to the client", () => {
     if (state.kind !== "offer") return;
     expect(Object.keys(state)).not.toContain("invitation");
   });
-
   it("nothing internal appears in the SERIALISED state", () => {
     const state = deriveInvitationViewState(ctx({ slots: [slot("2026-09-07")] }));
     const wire = JSON.stringify(state);
@@ -346,10 +302,8 @@ describe("no invitation authority crosses to the client", () => {
     }
   });
 });
-
 describe("proof-failure recovery is opt-in", () => {
   const prior = { maskedContact: "s\u2022\u2022\u2022@example.com", expiresAt: "2026-09-07T13:00:00.000Z" };
-
   it("classifies every CompleteProofOutcome kind explicitly", () => {
     const terminal = ["not_live", "invalid_token"] as const;
     const recoverable = [
@@ -360,7 +314,6 @@ describe("proof-failure recovery is opt-in", () => {
       "recipient_changed",
       "invalid_input",
     ] as const;
-
     for (const kind of terminal) {
       expect(proofStageFromComplete({ kind }, prior)).toEqual({
         kind: "unavailable",
@@ -376,27 +329,22 @@ describe("proof-failure recovery is opt-in", () => {
     });
   });
 });
-
 describe("a day always carries at least one slot", () => {
   it("grouping never emits a day with no slots", () => {
     const days = groupSlotsByDay(TZ, [slot("2026-09-07"), slot("2026-09-09")]);
     expect(days.length).toBeGreaterThan(0);
     for (const day of days) expect(day.slots.length).toBeGreaterThan(0);
   });
-
   it("no slots at all yields no days, rather than an empty day", () => {
     expect(groupSlotsByDay(TZ, [])).toEqual([]);
   });
-
   it("an unreadable instant cannot create an empty day", () => {
     const days = groupSlotsByDay(TZ, [{ start: "nope", end: "x", startLabel: "?" }]);
     expect(days).toEqual([]);
   });
 });
-
 describe("a reloaded redeemed invitation claims neither outcome", () => {
   const presentation = { studioTimezone: "America/Toronto" } as never;
-
   it("maps a reloaded already_redeemed to booking_outcome_unknown", () => {
     const view = deriveInvitationViewState({
       resolve: { kind: "already_redeemed" },
@@ -410,7 +358,6 @@ describe("a reloaded redeemed invitation claims neither outcome", () => {
     expect(view.reason).not.toBe("already_redeemed");
     expect(view.reason).not.toBe("consumed_without_booking");
   });
-
   it("does NOT collapse the immediate successful booking response", () => {
     const view = deriveInvitationViewState({
       resolve: { kind: "already_redeemed" },
@@ -420,7 +367,6 @@ describe("a reloaded redeemed invitation claims neither outcome", () => {
     } as never);
     expect(view.kind).toBe("booked");
   });
-
   it("a closed unknown view offers no slots and no booking route", () => {
     const view = deriveInvitationViewState({
       resolve: { kind: "already_redeemed" },

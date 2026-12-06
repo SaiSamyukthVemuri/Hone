@@ -3,11 +3,8 @@ import sharp from "sharp";
 import { seedE2eClientWithPreviousAreas, seedE2eStudio, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { E2E_SUPABASE_URL } from "./helpers/local-env";
-
 test.use({ bypassCSP: true });
-
 const T = 30_000;
-
 test.beforeAll(async () => {
   const up = await fetch(`${E2E_SUPABASE_URL}/storage/v1/version`).then(
     (r) => r.ok,
@@ -15,7 +12,6 @@ test.beforeAll(async () => {
   );
   test.skip(!up, "storage-api is not running on this stack (CI browser lanes exclude it)");
 });
-
 async function uploadSessionPhoto(page: Page, clientId: string, sessionId: string): Promise<void> {
   const buffer = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: "#6e6e6e" } }).png().toBuffer();
   await page.goto(`/clients/${clientId}/images`);
@@ -26,7 +22,6 @@ async function uploadSessionPhoto(page: Page, clientId: string, sessionId: strin
   await page.getByRole("button", { name: /^Attach/ }).click();
   await expect(page.getByText(/✓ Uploaded/)).toBeVisible({ timeout: 120_000 });
 }
-
 test("a visit photo is served only through a signed, private URL; another studio and a signed-out visitor get nothing; the identification store stays off", async ({
   page,
   browser,
@@ -36,7 +31,6 @@ test("a visit photo is served only through a signed, private URL; another studio
   const a = await seedE2eStudio();
   const { clientId, previousSessionId } = await seedE2eClientWithPreviousAreas(a);
   const b = await seedE2eStudio();
-
   const requested: string[] = [];
   page.on("request", (r) => requested.push(r.url()));
   await loginAsOwner(page, a);
@@ -49,7 +43,6 @@ test("a visit photo is served only through a signed, private URL; another studio
   await expect(page.getByTestId("client-portrait")).toHaveCount(0);
   await page.goto(`/clients/${clientId}/sessions/${previousSessionId}`);
   await expect(page.getByTestId("session-photos").locator("img")).toHaveCount(1, { timeout: T });
-
   const route = `/api/clients/${clientId}/images/${imageId}/signed-url?variant=thumb`;
   const minted = await page.request.get(route, { maxRedirects: 0 });
   expect(minted.status(), "the owner's mint answers with a signed URL").toBe(200);
@@ -70,7 +63,6 @@ test("a visit photo is served only through a signed, private URL; another studio
   await refused("tampered token", signed.replace(/token=([^&]+)/, (_m, t: string) => `token=${t.slice(0, -3)}AAA`));
   await refused("public path", `${E2E_SUPABASE_URL}/storage/v1/object/public/${objectPath}`);
   await refused("authenticated path without a session", `${E2E_SUPABASE_URL}/storage/v1/object/authenticated/${objectPath}`);
-
   const other = await browser.newContext({ bypassCSP: true });
   try {
     const p = await other.newPage();
@@ -94,7 +86,6 @@ test("a visit photo is served only through a signed, private URL; another studio
   } finally {
     await anon.close();
   }
-
   const [bucket] = await sql<{ public: boolean }>("select public from storage.buckets where id='client-identification-photos'");
   expect(bucket?.public, "the identification bucket exists and is private").toBe(false);
   expect((await sql("select 1 from storage.objects where bucket_id='client-identification-photos'")).length, "no identification object").toBe(0);

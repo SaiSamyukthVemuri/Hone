@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { exportedResources } from "@/lib/export/resource-registry";
-
 const root = path.resolve(__dirname, "../../..");
 const REGISTRY = readFileSync(path.join(root, "lib/export/resource-registry.ts"), "utf8");
 const ACTIONS = readFileSync(path.join(root, "app/(app)/settings/data/actions.ts"), "utf8");
-
 describe("session_blocks machine identity and the studio export", () => {
   it("the identity columns are never EMITTED by the export, except as the readings file's own columns", () => {
     for (const col of ["machine_profile_id", "studio_machine_id", "machine_mode_key"]) {

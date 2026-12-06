@@ -7,7 +7,6 @@ import {
   type MultiplexLoadEvent,
   type MultiplexLoadState,
 } from "@/lib/machines/multiplex-load";
-
 const CUR = 4;
 const STALE = 3;
 const off: MultiplexLoadState = { phase: "off", seq: CUR, want: false, reason: null };
@@ -29,7 +28,6 @@ const EVENTS: Record<string, MultiplexLoadEvent> = {
   "panelGone (current)": { t: "panelGone", token: CUR }, "panelGone (stale)": { t: "panelGone", token: STALE },
 };
 const minted = (want: boolean, phase: "loading" | "off"): MultiplexLoadState => ({ phase, seq: CUR + 1, want, reason: null });
-
 const SPECIFIED = new Map<string, MultiplexLoadState>();
 const set = (st: string, ev: string, next: MultiplexLoadState) => SPECIFIED.set(`${st}|${ev}`, next);
 for (const st of Object.keys(STATES)) {
@@ -43,7 +41,6 @@ set("loading", "applied (current)", { ...loading, phase: "ready" });
 set("loading", "notApplied (current)", { ...loading, phase: "failed", reason: "not_applied" });
 set("loading", "panelGone (current)", { ...loading, phase: "failed", reason: "panel_gone" });
 set("loading", "identityWritten", { ...loading, phase: "failed", reason: "stale_identity" });
-
 describe("the MultiPlex load state machine: every state x every event", () => {
   for (const [sn, state] of Object.entries(STATES)) {
     for (const [en, event] of Object.entries(EVENTS)) {
@@ -53,7 +50,6 @@ describe("the MultiPlex load state machine: every state x every event", () => {
       });
     }
   }
-
   it("a click-minted token is the ONLY way out of `off`: nothing but `select` ever produces `loading` from `off`", () => {
     for (const [en, event] of Object.entries(EVENTS)) {
       const next = multiplexLoadStep(off, event);
@@ -62,7 +58,6 @@ describe("the MultiPlex load state machine: every state x every event", () => {
     }
     expect(multiplexSaveGate(multiplexLoadStep(MULTIPLEX_LOAD_INITIAL, { t: "settled", token: 1, result: "error" }))).toBe("open");
   });
-
   it("every token is minted ONCE per click and never reused: the sequence only goes up", () => {
     let s = MULTIPLEX_LOAD_INITIAL;
     const seen: number[] = [];
@@ -72,14 +67,12 @@ describe("the MultiPlex load state machine: every state x every event", () => {
     }
     expect(seen).toEqual([1, 2, 3, 4, 5, 5]);
   });
-
   it("the Save gate: held while loading, refused when failed, open otherwise", () => {
     expect(Object.fromEntries(Object.entries(STATES).map(([n, s]) => [n, multiplexSaveGate(s)]))).toEqual({
       off: "open", loading: "held", ready: "open",
       "failed:error": "refused", "failed:no_route": "refused", "failed:not_applied": "refused", "failed:panel_gone": "refused", "failed:stale_identity": "refused",
     });
   });
-
   it("every failed reason is retryable: select from it starts a fresh load", () => {
     for (const r of ["error", "no_route", "not_applied", "panel_gone", "stale_identity"] as const) {
       expect(multiplexLoadStep(failed(r), { t: "select" })).toEqual({ phase: "loading", seq: CUR + 1, want: true, reason: null });

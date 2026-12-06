@@ -3,11 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
-
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
 const afterCtl = vi.hoisted(() => ({ handed: [] as unknown[] }));
 vi.mock("next/server", () => ({ after: (task: unknown) => { afterCtl.handed.push(task); } }));
-
 import {
   recoverLeadAlertsOnReminderTrigger,
   LEAD_ALERT_SETTLE_RESERVE_MS,
@@ -15,10 +13,8 @@ import {
   REMINDER_TRIGGER_LEAD_ALERT_MAX,
   sweepPlatformLeadAlerts,
 } from "@/lib/platform-leads/alert-delivery";
-
 const OPS = "ops@hone.example";
 const ENV = { LEAD_ALERT_RECIPIENTS: OPS, ADMIN_EMAILS: OPS };
-
 function recordingAdmin(calls: string[], claims = 10): SupabaseClient {
   let left = claims;
   return {
@@ -47,7 +43,6 @@ function recordingAdmin(calls: string[], claims = 10): SupabaseClient {
   } as unknown as SupabaseClient;
 }
 const transport: IdempotentEmailTransport = { emails: { send: async () => ({ data: null, error: { name: "internal_server_error", message: "x", statusCode: 500 } }) as never } };
-
 describe("recoverLeadAlertsOnReminderTrigger", () => {
   it("UNCONFIGURED: no database call and no provider call at all (production reminders stay untouched)", async () => {
     for (const env of [{}, { ADMIN_EMAILS: OPS }, { LEAD_ALERT_RECIPIENTS: "not an address" }]) {
@@ -64,7 +59,6 @@ describe("recoverLeadAlertsOnReminderTrigger", () => {
       expect(sends).toBe(0);
     }
   });
-
   it("CONFIGURED: the same worker, draining until empty (drained) or its cap (not drained)", async () => {
     const small: string[] = [];
     const drained = await recoverLeadAlertsOnReminderTrigger({ admin: recordingAdmin(small, 3), transport, env: ENV, appOrigin: () => "https://hone.example" });
@@ -75,17 +69,14 @@ describe("recoverLeadAlertsOnReminderTrigger", () => {
     expect(calls.filter((c) => c === "claim_platform_lead_alert")).toHaveLength(REMINDER_TRIGGER_LEAD_ALERT_MAX);
     expect([...new Set(calls)].sort()).toEqual(["claim_platform_lead_alert", "expire_platform_lead_alerts", "freeze_platform_lead_alert_message", "settle_platform_lead_alert"]);
   });
-
   it("never throws: a database that throws is reported, not raised", async () => {
     const admin = { rpc: abortableRpc(async () => { throw new Error("connection reset"); }) } as unknown as SupabaseClient;
     const out = await recoverLeadAlertsOnReminderTrigger({ admin, transport, env: ENV, appOrigin: () => "https://hone.example" });
     expect(out.ran === false || out.summary.ok === false).toBe(true);
   });
 });
-
 describe("wiring in the reminders route (source guard)", () => {
   const SRC = readFileSync("app/api/cron/appointment-reminders/route.ts", "utf8");
-
   it("runs AFTER every reminder pass and the heartbeat on success, and AFTER the failure diagnostic on both failure paths (Codex P2 4254097611)", () => {
     const heartbeat = SRC.indexOf("await recordReminderRunSuccess(");
     const incomplete = SRC.indexOf('"reminder_scan_incomplete"');
@@ -106,7 +97,6 @@ describe("wiring in the reminders route (source guard)", () => {
     }
     expect(SRC.match(/recoverLeadAlertsOnReminderTrigger\(/g)).toHaveLength(1);
   });
-
   it("a lead-alert problem is an ops alert and a response field, never a failed reminders run", () => {
     const LIB = readFileSync("lib/platform-leads/alert-delivery.ts", "utf8");
     expect(LIB).toMatch(/event: "lead_alert_recovery_failed"[\s\S]*\{ signal: report\.signal \}/);
@@ -115,7 +105,6 @@ describe("wiring in the reminders route (source guard)", () => {
     expect(SRC).toMatch(/unknown: out\.summary\.unknown/);
   });
 });
-
 describe("the sweep deadline holds during a send", () => {
   it("a provider that never answers is CANCELLED at the send deadline, settled as a retry under the SAME key", async () => {
     afterCtl.handed.length = 0;
@@ -156,7 +145,6 @@ describe("the sweep deadline holds during a send", () => {
       vi.useRealTimers();
     }
   });
-
   it("no claim (a counted attempt) starts when too little of the budget is left", async () => {
     const calls: string[] = [];
     const out = await sweepPlatformLeadAlerts({ admin: recordingAdmin(calls, 10), transport, env: ENV, appOrigin: () => "https://hone.example", maxAlerts: 5, budgetMs: 3_000 });

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import {
@@ -28,7 +27,6 @@ import {
   type RecordedSetup,
 } from "@/lib/machines/charting";
 import { validateReading } from "@/lib/machines/validate-reading";
-
 const FIXTURE: MachineProfile = {
   profileId: "fixture:multineedle",
   version: 2,
@@ -125,13 +123,10 @@ const FIXTURE: MachineProfile = {
     },
   ],
 };
-
 const CAT = [FIXTURE, ...MACHINE_CATALOGUE];
-
 const ALICE: SelectionScope = { studioId: "studio-A", practitionerId: "alice" };
 const BOB: SelectionScope = { studioId: "studio-A", practitionerId: "bob" };
 const ALICE_AT_B: SelectionScope = { studioId: "studio-B", practitionerId: "alice" };
-
 const DEV = (over: Partial<StudioDevice> = {}): StudioDevice => ({
   deviceId: "room-1",
   studioId: "studio-A",
@@ -142,7 +137,6 @@ const DEV = (over: Partial<StudioDevice> = {}): StudioDevice => ({
   retiredAt: null,
   ...over,
 });
-
 const DEVICES = [
   DEV(),
   DEV({ deviceId: "room-2", displayName: "Room 2 Multineedle" }),
@@ -159,7 +153,6 @@ const DEVICES = [
     profileVersion: 1,
   }),
 ];
-
 function memoryStore() {
   const rows = new Map<string, StoredSelection>();
   const store: SelectionStore & { keys: () => string[] } = {
@@ -174,12 +167,10 @@ function memoryStore() {
   };
   return store;
 }
-
 let store: ReturnType<typeof memoryStore>;
 beforeEach(() => {
   store = memoryStore();
 });
-
 describe("the remembered choice is keyed by practitioner AND studio", () => {
   it("encodes both halves in the key", () => {
     expect(selectionKey(ALICE)).toBe("studio-A:alice");
@@ -187,16 +178,13 @@ describe("the remembered choice is keyed by practitioner AND studio", () => {
     expect(selectionKey(ALICE_AT_B)).not.toBe(selectionKey(ALICE));
   });
 });
-
 describe("machine first, and remembered", () => {
   it("starts with nothing selected", async () => {
     expect(await resolveSelection(ALICE, DEVICES, store, CAT)).toEqual({ state: "none" });
   });
-
   it("remembers an explicit choice", async () => {
     const picked = await selectDevice(ALICE, "room-1", "galvanic", DEVICES, store, CAT);
     expect(picked.ok).toBe(true);
-
     const r = await resolveSelection(ALICE, DEVICES, store, CAT);
     expect(r.state).toBe("ready");
     if (r.state !== "ready") return;
@@ -204,37 +192,28 @@ describe("machine first, and remembered", () => {
     expect(r.profile.profileId).toBe("fixture:multineedle");
     expect(r.mode?.key).toBe("galvanic");
   });
-
   it("SURVIVES RELOAD — a fresh resolve against the same store is unchanged", async () => {
     await selectDevice(ALICE, "room-2", "galvanic", DEVICES, store, CAT);
-
     for (let i = 0; i < 3; i++) {
       const r = await resolveSelection(ALICE, DEVICES, store, CAT);
       expect(r.state).toBe("ready");
       if (r.state === "ready") expect(r.device.deviceId).toBe("room-2");
     }
   });
-
   it("SURVIVES A NEW CHART — resolution cannot see a client or session", async () => {
     await selectDevice(ALICE, "room-2", "galvanic", DEVICES, store, CAT);
-
     const asFirstChartRendered = await resolveSelection(ALICE, DEVICES, store, CAT);
-
     const reordered = [...DEVICES].reverse();
     const asSecondChartRendered = await resolveSelection(ALICE, reordered, store, CAT);
-
     expect(asSecondChartRendered).toEqual(asFirstChartRendered);
     expect(asSecondChartRendered.state).toBe("ready");
     if (asSecondChartRendered.state === "ready") {
       expect(asSecondChartRendered.device.deviceId).toBe("room-2");
     }
   });
-
   it("ISOLATES practitioners within one studio", async () => {
     await selectDevice(ALICE, "room-1", "galvanic", DEVICES, store, CAT);
-
     expect(await resolveSelection(BOB, DEVICES, store, CAT)).toEqual({ state: "none" });
-
     await selectDevice(BOB, "room-2", "galvanic", DEVICES, store, CAT);
     const a = await resolveSelection(ALICE, DEVICES, store, CAT);
     const b = await resolveSelection(BOB, DEVICES, store, CAT);
@@ -245,7 +224,6 @@ describe("machine first, and remembered", () => {
       throw new Error("both should resolve");
     }
   });
-
   it("ISOLATES one practitioner across two studios", async () => {
     await selectDevice(ALICE, "room-1", "galvanic", DEVICES, store, CAT);
     expect(await resolveSelection(ALICE_AT_B, DEVICES, store, CAT)).toEqual({
@@ -253,18 +231,15 @@ describe("machine first, and remembered", () => {
     });
     expect(store.keys()).toEqual(["studio-A:alice"]);
   });
-
   it("an explicit change replaces the choice; clearing forgets it", async () => {
     await selectDevice(ALICE, "room-1", "galvanic", DEVICES, store, CAT);
     await selectDevice(ALICE, "room-2", "galvanic", DEVICES, store, CAT);
     const r = await resolveSelection(ALICE, DEVICES, store, CAT);
     if (r.state === "ready") expect(r.device.deviceId).toBe("room-2");
-
     await clearSelection(ALICE, store);
     expect(await resolveSelection(ALICE, DEVICES, store, CAT)).toEqual({ state: "none" });
   });
 });
-
 describe("an unavailable machine is shown, never silently replaced", () => {
   it("reports a device that left the studio's register", async () => {
     await selectDevice(ALICE, "room-1", "galvanic", DEVICES, store, CAT);
@@ -280,37 +255,30 @@ describe("an unavailable machine is shown, never silently replaced", () => {
       expect(JSON.stringify(r)).not.toContain("room-2");
     }
   });
-
   it("reports a retired device rather than falling through", async () => {
     await store.write(ALICE, { deviceId: "retired-1", modeKey: null });
     const r = await resolveSelection(ALICE, DEVICES, store, CAT);
     expect(r.state).toBe("unavailable");
     if (r.state === "unavailable") expect(r.reason).toMatch(/out of service/i);
   });
-
   it("refuses to remember a retired or cross-studio device in the first place", async () => {
     const retired = await selectDevice(ALICE, "retired-1", null, DEVICES, store, CAT);
     expect(retired.ok).toBe(false);
     if (!retired.ok) expect(retired.code).toBe("device_retired");
-
     const other = await selectDevice(ALICE, "b-room-1", null, DEVICES, store, CAT);
     expect(other.ok).toBe(false);
     if (!other.ok) expect(other.code).toBe("cross_studio_device");
-
     expect(store.keys()).toEqual([]);
   });
-
   it("refuses a mode needing an option this unit does not have", async () => {
     const r = await selectDevice(ALICE, "room-1", "adjunct", DEVICES, store, CAT);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("mode_requires_installed_option");
-
     const equipped = [DEV({ installedOptions: ["cataphoresis-head"] })];
     const ok = await selectDevice(ALICE, "room-1", "adjunct", equipped, store, CAT);
     expect(ok.ok).toBe(true);
   });
 });
-
 describe("an unverified model is never offered", () => {
   it("reports a device whose profile is blocked, with the catalogue's reason", async () => {
     await store.write(ALICE, { deviceId: "unverified-1", modeKey: null });
@@ -321,22 +289,18 @@ describe("an unverified model is never offered", () => {
       expect(r.reason).toMatch(/repeat upper bound|not offered/i);
     }
   });
-
   it("refuses to select it", async () => {
     const r = await selectDevice(ALICE, "unverified-1", null, DEVICES, store, CAT);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("profile_not_offered");
   });
-
   it("leaves it out of the selectable list", () => {
     const ids = selectableDevices(ALICE, DEVICES, CAT).map((d) => d.device.deviceId);
     expect(ids).toEqual(["room-1", "room-2"]);
   });
-
   it("offers nothing at all against the REAL catalogue today, honestly", () => {
     expect(selectableDevices(ALICE, DEVICES, MACHINE_CATALOGUE)).toEqual([]);
   });
-
   it("reports a device registered against a stale contract version", async () => {
     const stale = [DEV({ profileVersion: 1 })];
     await store.write(ALICE, { deviceId: "room-1", modeKey: null });
@@ -345,10 +309,8 @@ describe("an unverified model is never offered", () => {
     if (r.state === "not-verified") expect(r.reason).toMatch(/contract version 1/);
   });
 });
-
 describe("the chart shows that model's native fields", () => {
   const mode = FIXTURE.modes[0]!;
-
   it("renders the machine's own labels and units", () => {
     const groups = nativeFieldGroups(FIXTURE, mode);
     expect(groups).toHaveLength(1);
@@ -358,30 +320,25 @@ describe("the chart shows that model's native fields", () => {
       ["Time", "s"],
     ]);
   });
-
   it("writes no unit for a machine's own display scale", () => {
     expect(unitLabel("device-display")).toBe("");
     expect(unitLabel("none")).toBe("");
     expect(unitLabel("µA")).toBe("µA");
   });
-
   it("applies the SAME rule to a unit read back off the record", () => {
     expect(recordedUnitLabel("device-display")).toBe("");
     expect(recordedUnitLabel("none")).toBe("");
     expect(recordedUnitLabel("µA")).toBe("µA");
   });
-
   it("prints a HISTORICAL unit verbatim rather than harmonising it", () => {
     expect(recordedUnitLabel("mC")).toBe("mC");
     expect(recordedUnitLabel("UE")).toBe("UE");
   });
-
   it("treats a missing recorded unit as nothing to write, not as a crash", () => {
     expect(recordedUnitLabel("")).toBe("");
     expect(recordedUnitLabel(null)).toBe("");
     expect(recordedUnitLabel(undefined)).toBe("");
   });
-
   it("keeps MultiPlex's two stages as two visible groups, in order", () => {
     const xcell = MACHINE_CATALOGUE.find((p) => p.profileId === "dectro-apilus:xcell")!;
     const mp = xcell.modes.find((m) => m.key === "multiplex")!;
@@ -394,14 +351,12 @@ describe("the chart shows that model's native fields", () => {
       "Snaps",
     ]);
   });
-
   it("surfaces a disputed bound as advisory text, not a limit", () => {
     const current = nativeFieldGroups(FIXTURE, mode)[0]!.fields[0]!;
     expect(current.advisory.join(" ")).toMatch(/sources disagree/i);
     expect(current.advisory.join(" ")).toMatch(/Record what the machine shows/i);
   });
 });
-
 describe("GEMM's core is current and duration; sixteen rows are not mandatory", () => {
   it("starts with exactly ONE setting group despite sixteen channels", () => {
     expect(FIXTURE.channels!.count).toBe(16);
@@ -409,11 +364,9 @@ describe("GEMM's core is current and duration; sixteen rows are not mandatory", 
     expect(groups).toHaveLength(1);
     expect(groups[0]!.channels).toEqual([]);
   });
-
   it("saves with no channel association at all", () => {
     expect(settingGroupIssues(FIXTURE, defaultSettingGroups())).toEqual([]);
   });
-
   it("preserves two different settings groups when probes differ", () => {
     const two = addSettingGroup(defaultSettingGroups());
     two[0]!.channels = [1, 2];
@@ -424,18 +377,15 @@ describe("GEMM's core is current and duration; sixteen rows are not mandatory", 
     expect(two).toHaveLength(2);
     expect(two[0]!.readings.current).not.toEqual(two[1]!.readings.current);
   });
-
   it("rejects only the real errors: a channel the machine lacks, or a reused one", () => {
     const g = defaultSettingGroups();
     g[0]!.channels = [17];
     expect(settingGroupIssues(FIXTURE, g)[0]!.problem).toMatch(/outside 1\.\.16/);
-
     const two = addSettingGroup(defaultSettingGroups());
     two[0]!.channels = [4];
     two[1]!.channels = [4];
     expect(settingGroupIssues(FIXTURE, two)[0]!.problem).toMatch(/already recorded/i);
   });
-
   it("rejects a channel on a machine that has none", () => {
     const xcell = MACHINE_CATALOGUE.find((p) => p.profileId === "dectro-apilus:xcell")!;
     const g = defaultSettingGroups();
@@ -443,7 +393,6 @@ describe("GEMM's core is current and duration; sixteen rows are not mandatory", 
     expect(settingGroupIssues(xcell, g)[0]!.problem).toMatch(/no independently controlled/i);
   });
 });
-
 describe("a disputed manual range never blocks submission", () => {
   it("records a value above a disputed bound and does not block", () => {
     const outcome = validateReading(
@@ -461,7 +410,6 @@ describe("a disputed manual range never blocks submission", () => {
     expect(blocksSubmission(outcome)).toBe(false);
     if (outcome.ok) expect(outcome.recorded).toEqual({ kind: "value", value: 900 });
   });
-
   it("still blocks genuinely malformed input", () => {
     const outcome = validateReading(
       {
@@ -477,7 +425,6 @@ describe("a disputed manual range never blocks submission", () => {
     expect(blocksSubmission(outcome)).toBe(true);
   });
 });
-
 const PRIOR: RecordedSetup = {
   profileId: "fixture:multineedle",
   profileVersion: 2,
@@ -503,31 +450,26 @@ const PRIOR: RecordedSetup = {
     },
   ],
 };
-
 describe("next-visit retrieval gives the setup back accurately", () => {
   it("shows machine, mode, every group and channel, units, session and time", () => {
     const v = priorSetupView(PRIOR, CAT);
     expect("unavailable" in v).toBe(false);
     if ("unavailable" in v) return;
-
     expect(v.machine).toBe("Fixture Multineedle");
     expect(v.modeLabel).toBe("Galvanic");
     expect(v.recordedAt).toBe("2026-09-20T15:04:00Z");
     expect(v.sessionId).toBe("sess-77");
     expect(v.renderedAgainstHistoricalVersion).toBe(false);
-
     expect(v.groups.map((g) => g.channels)).toEqual([[1, 2], [3]]);
     expect(v.groups[0]!.rows).toEqual([
       { key: "current", label: "Current", unit: "µA", display: "120" },
       { key: "duration", label: "Time", unit: "s", display: "300" },
     ]);
   });
-
   it("distinguishes a reasoned absence from a zero", () => {
     const v = priorSetupView(PRIOR, CAT);
     if ("unavailable" in v) throw new Error("expected a view");
     expect(v.groups[1]!.rows[1]!.display).toBe("not recorded");
-
     const zeroed: RecordedSetup = {
       ...PRIOR,
       groups: [
@@ -538,7 +480,6 @@ describe("next-visit retrieval gives the setup back accurately", () => {
     if ("unavailable" in z) throw new Error("expected a view");
     expect(z.groups[0]!.rows[0]!.display).toBe("0");
   });
-
   it("does NOT relabel a setup recorded against an older contract version", () => {
     const old: RecordedSetup = { ...PRIOR, profileVersion: 1 };
     const v = priorSetupView(old, CAT);
@@ -549,21 +490,18 @@ describe("next-visit retrieval gives the setup back accurately", () => {
     expect(v.groups[0]!.rows[0]!.unit).toBe("");
     expect(v.groups[0]!.rows[0]!.display).toBe("120");
   });
-
   it("preserves readings recorded on a profile that left the catalogue", () => {
     const v = priorSetupView({ ...PRIOR, profileId: "gone:forever" }, CAT);
     expect("unavailable" in v).toBe(true);
     if ("unavailable" in v) expect(v.unavailable).toMatch(/preserved as recorded/i);
   });
 });
-
 describe("carry-forward is a reviewable proposal that clears on incompatibility", () => {
   const sameTarget = {
     profileId: "fixture:multineedle",
     profileVersion: 2,
     modeKey: "galvanic",
   };
-
   it("proposes the prior setup for the same machine, version and mode", () => {
     const p = proposeSetup(PRIOR, sameTarget, CAT);
     expect(p.propose).toBe(true);
@@ -572,7 +510,6 @@ describe("carry-forward is a reviewable proposal that clears on incompatibility"
     expect(p.groups).toHaveLength(2);
     expect(p.groups[0]!.readings.current).toEqual({ kind: "value", value: 120 });
   });
-
   it("CLEARS on a model change", () => {
     const p = proposeSetup(
       PRIOR,
@@ -585,25 +522,21 @@ describe("carry-forward is a reviewable proposal that clears on incompatibility"
       expect(p.message).toMatch(/do not transfer between models/i);
     }
   });
-
   it("CLEARS on a mode change", () => {
     const p = proposeSetup(PRIOR, { ...sameTarget, modeKey: "adjunct" }, CAT);
     expect(p.propose).toBe(false);
     if (!p.propose) expect(p.reason).toBe("mode");
   });
-
   it("CLEARS on a contract version change rather than converting units", () => {
     const p = proposeSetup(PRIOR, { ...sameTarget, profileVersion: 3 }, CAT);
     expect(p.propose).toBe(false);
     if (!p.propose) expect(p.reason).toBe("version");
   });
-
   it("CLEARING THE PROPOSAL CHANGES NO HISTORICAL DATA", () => {
     const before = JSON.stringify(PRIOR);
     proposeSetup(PRIOR, { profileId: "other:thing", profileVersion: 9, modeKey: "x" }, CAT);
     expect(JSON.stringify(PRIOR)).toBe(before);
   });
-
   it("editing an accepted proposal cannot reach the stored prior setup", () => {
     const p = proposeSetup(PRIOR, sameTarget, CAT);
     if (!p.propose) throw new Error("expected a proposal");
@@ -613,7 +546,6 @@ describe("carry-forward is a reviewable proposal that clears on incompatibility"
     expect(PRIOR.groups[0]!.channels).toEqual([1, 2]);
   });
 });
-
 describe("the negative-value rule is the SAME rule in both layers", () => {
   const MIGRATION = readFileSync(
     path.resolve(
@@ -626,7 +558,6 @@ describe("the negative-value rule is the SAME rule in both layers", () => {
     path.resolve(__dirname, "../../../lib/machines/validate-reading.ts"),
     "utf8",
   );
-
   function sqlQuantities(): Set<string> {
     const m = MIGRATION.match(
       /if v_quantity in \(([^)]*)\)\s*\n\s*and v_value < 0 then/,
@@ -637,7 +568,6 @@ describe("the negative-value rule is the SAME rule in both layers", () => {
     ).toBeTruthy();
     return new Set([...m![1].matchAll(/'([^']+)'/g)].map((q) => q[1]));
   }
-
   function appQuantities(): Set<string> {
     const m = VALIDATOR.match(/const NON_NEGATIVE = new Set\(\[([\s\S]*?)\]\)/);
     expect(
@@ -646,13 +576,11 @@ describe("the negative-value rule is the SAME rule in both layers", () => {
     ).toBeTruthy();
     return new Set([...m![1].matchAll(/"([^"]+)"/g)].map((q) => q[1]));
   }
-
   it("neither layer refuses a negative value the other accepts", () => {
     const sql = sqlQuantities();
     const app = appQuantities();
     expect(sql.size, "extracted no SQL quantities").toBeGreaterThan(0);
     expect(app.size, "extracted no application quantities").toBeGreaterThan(0);
-
     expect(
       [...sql].filter((q) => !app.has(q)).sort(),
       "the DATABASE refuses a negative value for these quantities while the application accepts one, so she learns it as a failed save",
@@ -662,7 +590,6 @@ describe("the negative-value rule is the SAME rule in both layers", () => {
       "the APPLICATION refuses a negative value for these quantities while the database accepts one, so a direct RPC caller can store it",
     ).toEqual([]);
   });
-
   const SIGNED: MachineProfile = {
     profileId: "fixture:signed",
     version: 1,
@@ -720,7 +647,6 @@ describe("the negative-value rule is the SAME rule in both layers", () => {
       },
     ],
   } as MachineProfile;
-
   it("and the rule FIRES, in the layer this file can execute", () => {
     for (const fieldKey of ["intensity", "shown"] as const) {
       const out = validateReading(
@@ -739,7 +665,6 @@ describe("the negative-value rule is the SAME rule in both layers", () => {
       );
     }
   });
-
   it("CONTROL: a positive value on the same fields is still accepted", () => {
     for (const fieldKey of ["intensity", "shown"] as const) {
       const out = validateReading(

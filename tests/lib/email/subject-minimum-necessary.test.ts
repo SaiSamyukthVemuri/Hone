@@ -12,14 +12,12 @@ import {
   build2hReminderEmail,
   buildNoShowFollowupEmail,
 } from "@/lib/email/templates/reminders";
-
 const CLIENT = "Zephyrine Synthetic-Client";
 const SERVICE = "Synthetic Upper Lip Electrolysis";
 const STUDIO = "Synthetic Studio";
 const TZ = "America/Toronto";
 const START = new Date("2031-03-04T20:45:00Z");
 const END = new Date("2031-03-04T21:30:00Z");
-
 const DATE_TIME_PATTERNS: RegExp[] = [
   /\b\d{1,2}:\d{2}\b/, // any clock time
   /\b(AM|PM)\b/i,
@@ -28,7 +26,6 @@ const DATE_TIME_PATTERNS: RegExp[] = [
   /\b(today|tomorrow|tonight)\b/i,
   /\b2031\b/,
 ];
-
 function assertMinimal(subject: string) {
   expect(subject).not.toContain(CLIENT);
   expect(subject).not.toMatch(/Zephyrine/);
@@ -36,7 +33,6 @@ function assertMinimal(subject: string) {
   expect(subject).not.toMatch(/Electrolysis|Upper Lip/i);
   for (const re of DATE_TIME_PATTERNS) expect(subject).not.toMatch(re);
 }
-
 const reminderProps = {
   clientName: CLIENT,
   studioName: STUDIO,
@@ -53,7 +49,6 @@ const reminderProps = {
   treatmentTimeLine: null,
   bookingReference: "K3M9QX",
 };
-
 const cases: Array<[string, () => { subject: string; text: string }]> = [
   [
     "client confirmation",
@@ -123,7 +118,6 @@ const cases: Array<[string, () => { subject: string; text: string }]> = [
   ["24h reminder", () => build24hReminderEmail(reminderProps)],
   ["2h reminder", () => build2hReminderEmail(reminderProps)],
 ];
-
 const subjectOnlyCases: Array<[string, () => { subject: string }]> = [
   [
     "no-show follow-up (Codex P1 on #859: 'We missed you today')",
@@ -154,25 +148,21 @@ const subjectOnlyCases: Array<[string, () => { subject: string }]> = [
       }),
   ],
 ];
-
 describe("email subjects carry no client name, service, date or time", () => {
   it.each(cases)("%s", (_label, build) => {
     const email = build();
     assertMinimal(email.subject);
     expect(email.text).toContain(SERVICE);
   });
-
   it.each(subjectOnlyCases)("%s", (_label, build) => {
     assertMinimal(build().subject);
   });
-
   it("the studio name stays in the subject (the From line already shows it)", () => {
     for (const [, build] of [...cases, ...subjectOnlyCases]) {
       expect(build().subject).toContain(STUDIO);
     }
   });
 });
-
 describe("move notification subjects (source)", () => {
   it("never interpolate the service, date or time", () => {
     const src = readFileSync(
@@ -186,11 +176,9 @@ describe("move notification subjects (source)", () => {
     }
   });
 });
-
 function normalizedSubject(subject: string): string {
   return subject.replace(/^\s*((re|fwd?|aw|sv)\s*:\s*)+/i, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
-
 const practitionerNotice = (bookingReference: string) =>
   buildPractitionerNotificationEmail({
     practitionerName: "Synthetic Practitioner",
@@ -207,7 +195,6 @@ const practitionerNotice = (bookingReference: string) =>
     referralSourceLabel: null,
     bookingReference,
   });
-
 describe("subjects keep unrelated messages out of one thread", () => {
   it("two different bookings' practitioner notices have different normalized subjects", () => {
     const a = practitionerNotice("K3M9QX").subject;
@@ -216,7 +203,6 @@ describe("subjects keep unrelated messages out of one thread", () => {
     assertMinimal(a);
     assertMinimal(b);
   });
-
   it("two different bookings' client confirmations have different normalized subjects (Codex P1 4355048639)", () => {
     const confirmation = (bookingReference: string) =>
       buildClientConfirmationEmail({ ...reminderProps, studioEmail: "studio@synthetic.invalid", intakeUrl: null, bookingReference }).subject;
@@ -224,11 +210,9 @@ describe("subjects keep unrelated messages out of one thread", () => {
     expect(confirmation("K3M9QX")).toBe(confirmation("K3M9QX"));
     assertMinimal(confirmation("K3M9QX"));
   });
-
   it("the same booking renders the same subject (a retry does not fork a thread)", () => {
     expect(practitionerNotice("K3M9QX").subject).toBe(practitionerNotice("K3M9QX").subject);
   });
-
   it("the 24-hour and 2-hour reminders have different normalized subjects", () => {
     const day = build24hReminderEmail(reminderProps).subject;
     const soon = build2hReminderEmail(reminderProps).subject;

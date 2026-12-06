@@ -18,15 +18,12 @@ import {
   resolveSelectedDay,
 } from "@/lib/dashboard/day-navigation";
 import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
-
 const TODAY = "2026-08-20";
 const TZ = "America/Toronto";
-
 describe("parseDashboardDay — browser input, calendar-aware", () => {
   it("accepts a canonical real date", () => {
     expect(parseDashboardDay("2026-08-20")).toBe("2026-08-20");
   });
-
   it("REJECTS an impossible date that every shape regex accepts", () => {
     for (const impossible of [
       "2026-02-31",
@@ -38,7 +35,6 @@ describe("parseDashboardDay — browser input, calendar-aware", () => {
       expect(parseDashboardDay(impossible), impossible).toBeNull();
     }
   });
-
   it("REJECTS non-canonical shapes that would THROW inside the date helpers", () => {
     for (const bad of [
       "2026-8-2",
@@ -52,18 +48,15 @@ describe("parseDashboardDay — browser input, calendar-aware", () => {
       expect(parseDashboardDay(bad), bad).toBeNull();
     }
   });
-
   it("handles the array Next hands through for a repeated param", () => {
     expect(parseDashboardDay(["2026-08-21", "2026-08-22"])).toBe("2026-08-21");
     expect(parseDashboardDay([])).toBeNull();
     expect(parseDashboardDay(undefined)).toBeNull();
   });
-
   it("accepts a leap day in a leap year and rejects it otherwise", () => {
     expect(parseDashboardDay("2028-02-29")).toBe("2028-02-29");
     expect(parseDashboardDay("2026-02-29")).toBeNull();
   });
-
   it("the round-trip is the authority: only a date's OWN canonical rendering survives", () => {
     for (const s of [
       "2026-8-20",
@@ -78,7 +71,6 @@ describe("parseDashboardDay — browser input, calendar-aware", () => {
       expect(out === null || out === s.trim(), s).toBe(true);
     }
   });
-
   it("every accepted value is safe to hand to the real date helpers", () => {
     for (const d of ["2026-08-20", "2028-02-29", "2026-12-31", "2026-01-01"]) {
       const parsed = parseDashboardDay(d)!;
@@ -88,22 +80,18 @@ describe("parseDashboardDay — browser input, calendar-aware", () => {
     }
   });
 });
-
 describe("resolveSelectedDay — always yields a usable day, never throws", () => {
   it("absent ⇒ actual today", () => {
     expect(resolveSelectedDay(undefined, TODAY)).toBe(TODAY);
   });
-
   it("valid ⇒ that day", () => {
     expect(resolveSelectedDay("2026-08-27", TODAY)).toBe("2026-08-27");
   });
-
   it("malformed or impossible ⇒ actual today, silently and safely", () => {
     for (const bad of ["foo", "2026-99-99", "2026-02-31", "2026-8-2", "1755600000000"]) {
       expect(resolveSelectedDay(bad, TODAY), bad).toBe(TODAY);
     }
   });
-
   it("beyond the horizon in either direction ⇒ actual today", () => {
     expect(resolveSelectedDay("9999-12-31", TODAY)).toBe(TODAY);
     expect(resolveSelectedDay("0001-01-01", TODAY)).toBe(TODAY);
@@ -112,14 +100,12 @@ describe("resolveSelectedDay — always yields a usable day, never throws", () =
     expect(resolveSelectedDay(addDays(TODAY, DASHBOARD_DAY_MAX_OFFSET_DAYS + 1), TODAY)).toBe(TODAY);
   });
 });
-
 describe("navigation arithmetic", () => {
   it("steps forward and back without skipping or repeating", () => {
     expect(nextDay(TODAY)).toBe("2026-08-21");
     expect(previousDay(TODAY)).toBe("2026-08-19");
     expect(previousDay(nextDay(TODAY))).toBe(TODAY);
   });
-
   it("crosses month, year and leap boundaries", () => {
     expect(nextDay("2026-08-31")).toBe("2026-09-01");
     expect(nextDay("2026-12-31")).toBe("2027-01-01");
@@ -127,7 +113,6 @@ describe("navigation arithmetic", () => {
     expect(nextDay("2028-02-28")).toBe("2028-02-29");
     expect(nextDay("2028-02-29")).toBe("2028-03-01");
   });
-
   it("crosses BOTH Toronto DST transitions by calendar date, not by hours", () => {
     expect(nextDay("2026-03-07")).toBe("2026-03-08");
     expect(nextDay("2026-03-08")).toBe("2026-03-09");
@@ -135,37 +120,30 @@ describe("navigation arithmetic", () => {
     expect(nextDay("2026-11-01")).toBe("2026-11-02");
   });
 });
-
 describe("the one-day window is two local midnights, never start + 24h", () => {
   const dayLengthHours = (day: string) =>
     (utcInstantFromLocal(addDays(day, 1), "00:00", TZ).getTime() -
       utcInstantFromLocal(day, "00:00", TZ).getTime()) /
     3_600_000;
-
   it("an ordinary Toronto day is 24 hours", () => {
     expect(dayLengthHours("2026-06-10")).toBe(24);
   });
-
   it("the SPRING-FORWARD day is 23 hours — a fixed 24h window would overrun it", () => {
     expect(dayLengthHours("2026-03-08")).toBe(23);
   });
-
   it("the FALL-BACK day is 25 hours — a fixed 24h window would DROP a late appointment", () => {
     expect(dayLengthHours("2026-11-01")).toBe(25);
   });
 });
-
 describe("dashboardDayHref — the URL contract", () => {
   it("actual today canonicalizes to /dashboard, with no redundant day", () => {
     expect(dashboardDayHref({ day: TODAY, todayLocal: TODAY })).toBe("/dashboard");
   });
-
   it("another day carries the day", () => {
     expect(dashboardDayHref({ day: "2026-08-21", todayLocal: TODAY })).toBe(
       "/dashboard?day=2026-08-21",
     );
   });
-
   it("PRESERVES period in both directions", () => {
     expect(dashboardDayHref({ day: "2026-08-21", todayLocal: TODAY, period: "month" })).toBe(
       "/dashboard?period=month&day=2026-08-21",
@@ -174,47 +152,39 @@ describe("dashboardDayHref — the URL contract", () => {
       "/dashboard?period=month",
     );
   });
-
   it("omits period when there is none", () => {
     expect(dashboardDayHref({ day: TODAY, todayLocal: TODAY, period: null })).toBe("/dashboard");
   });
 });
-
 describe("the horizon is ONE authority, and the CONTROLS respect it", () => {
   const { min, max } = dashboardDayBounds(TODAY);
-
   it("the bounds are derived from the exported constant, not a second copy", () => {
     expect(min).toBe(addDays(TODAY, -DASHBOARD_DAY_MAX_OFFSET_DAYS));
     expect(max).toBe(addDays(TODAY, DASHBOARD_DAY_MAX_OFFSET_DAYS));
   });
-
   it("today + 364: Next is available and targets +365", () => {
     const day = addDays(TODAY, DASHBOARD_DAY_MAX_OFFSET_DAYS - 1);
     expect(canNavigateNext(day, TODAY)).toBe(true);
     expect(nextDay(day)).toBe(max);
     expect(resolveSelectedDay(nextDay(day), TODAY)).toBe(max);
   });
-
   it("today + 365 (the MAX): Next is refused; Previous and Today still work", () => {
     expect(canNavigateNext(max, TODAY)).toBe(false);
     expect(canNavigatePrevious(max, TODAY)).toBe(true);
     expect(resolveSelectedDay(previousDay(max), TODAY)).toBe(previousDay(max));
     expect(dashboardDayHref({ day: TODAY, todayLocal: TODAY })).toBe("/dashboard");
   });
-
   it("today - 364: Previous is available and targets -365", () => {
     const day = addDays(TODAY, -(DASHBOARD_DAY_MAX_OFFSET_DAYS - 1));
     expect(canNavigatePrevious(day, TODAY)).toBe(true);
     expect(previousDay(day)).toBe(min);
     expect(resolveSelectedDay(previousDay(day), TODAY)).toBe(min);
   });
-
   it("today - 365 (the MIN): Previous is refused; Next and Today still work", () => {
     expect(canNavigatePrevious(min, TODAY)).toBe(false);
     expect(canNavigateNext(min, TODAY)).toBe(true);
     expect(resolveSelectedDay(nextDay(min), TODAY)).toBe(nextDay(min));
   });
-
   it("NO offered control ever produces a day the resolver rejects", () => {
     for (const day of [min, addDays(min, 1), addDays(max, -1), max, TODAY]) {
       if (canNavigateNext(day, TODAY)) {
@@ -228,7 +198,6 @@ describe("the horizon is ONE authority, and the CONTROLS respect it", () => {
     }
   });
 });
-
 describe("copy is truthful for the day on screen", () => {
   it("headings", () => {
     expect(dayHeading(TODAY, TODAY)).toBe("Today");
@@ -236,7 +205,6 @@ describe("copy is truthful for the day on screen", () => {
     expect(dayHeading("2026-08-19", TODAY)).toBe("Yesterday");
     expect(dayHeading("2026-08-27", TODAY)).toBe("Thursday, August 27");
   });
-
   it("the heading and its sub-line NEVER print the same string", () => {
     for (const offset of [-400, -366, -365, -30, -2, -1, 0, 1, 2, 30, 365, 366, 400]) {
       const day = addDays(TODAY, offset);
@@ -245,7 +213,6 @@ describe("copy is truthful for the day on screen", () => {
       expect(sub, `offset ${offset}`).not.toBe(heading);
     }
   });
-
   it("the sub-line exists ONLY to disambiguate a relative name", () => {
     expect(daySubLabel(TODAY, TODAY)).toBe("Thursday, August 20");
     expect(daySubLabel("2026-08-21", TODAY)).toBe("Friday, August 21");
@@ -253,7 +220,6 @@ describe("copy is truthful for the day on screen", () => {
     expect(daySubLabel("2026-08-23", TODAY)).toBeNull();
     expect(daySubLabel("2026-12-25", TODAY)).toBeNull();
   });
-
   it("a relative name exists for exactly three days", () => {
     expect(dayRelativeName(TODAY, TODAY)).toBe("Today");
     expect(dayRelativeName("2026-08-21", TODAY)).toBe("Tomorrow");
@@ -262,28 +228,23 @@ describe("copy is truthful for the day on screen", () => {
       expect(dayRelativeName(addDays(TODAY, offset), TODAY), `offset ${offset}`).toBeNull();
     }
   });
-
   it("Chloe's exact screenshot case renders ONE date", () => {
     expect(dayHeading("2026-08-23", TODAY)).toBe("Sunday, August 23");
     expect(daySubLabel("2026-08-23", TODAY)).toBeNull();
   });
-
   it("the empty sentence never says 'today' about another day", () => {
     expect(emptyDayMessage(TODAY, TODAY)).toBe("No appointments today.");
     expect(emptyDayMessage("2026-08-21", TODAY)).toBe("No appointments tomorrow.");
     expect(emptyDayMessage("2026-08-27", TODAY)).toBe("No appointments on Thursday, August 27.");
   });
-
   it("the today branch is the EXACT pre-existing literal", () => {
     expect(emptyDayMessage(TODAY, TODAY)).toBe("No appointments today.");
   });
-
   it("the label is rendered from the bare date, so it cannot shift a day", () => {
     expect(formatSelectedDayLabel("2026-08-20")).toBe("Thursday, August 20");
     expect(formatSelectedDayLabel("2026-01-01")).toBe("Thursday, January 1");
   });
 });
-
 describe("isViewingToday", () => {
   it("is true only on the real present day", () => {
     expect(isViewingToday(TODAY, TODAY)).toBe(true);
@@ -291,21 +252,17 @@ describe("isViewingToday", () => {
     expect(isViewingToday(previousDay(TODAY), TODAY)).toBe(false);
   });
 });
-
 describe("leaving for the Calendar keeps the day you were looking at", () => {
-
   it("1. on actual today the URL stays canonical — no redundant day", () => {
     expect(
       calendarHrefForDashboardDay({ selectedDay: TODAY, todayLocal: TODAY }),
     ).toBe("/calendar");
   });
-
   it("2. tomorrow carries the day", () => {
     expect(
       calendarHrefForDashboardDay({ selectedDay: "2026-08-21", todayLocal: TODAY }),
     ).toBe("/calendar?day=2026-08-21");
   });
-
   it("3. a distant day carries that EXACT canonical date", () => {
     for (const day of ["2026-12-15", "2027-01-01", "2028-02-29", "2025-11-02"]) {
       expect(
@@ -314,7 +271,6 @@ describe("leaving for the Calendar keeps the day you were looking at", () => {
       ).toBe(`/calendar?day=${day}`);
     }
   });
-
   it("4. Dashboard-only `period` is NOT forwarded", () => {
     const href = calendarHrefForDashboardDay({
       selectedDay: "2026-08-21",
@@ -323,7 +279,6 @@ describe("leaving for the Calendar keeps the day you were looking at", () => {
     expect(href).not.toMatch(/period/);
     expect(href).toBe("/calendar?day=2026-08-21");
   });
-
   it("5. RAW browser input is never forwarded — only the resolved day is", () => {
     for (const hostile of [
       "2026-02-31",
@@ -342,7 +297,6 @@ describe("leaving for the Calendar keeps the day you were looking at", () => {
       expect(href, hostile).not.toContain(hostile);
     }
   });
-
   it("anything it DOES emit is a day the resolver would accept back", () => {
     for (const offset of [-365, -40, -1, 1, 7, 40, 365]) {
       const day = addDays(TODAY, offset);

@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: nav.replace, push: nav.push, refresh: vi.fn() }),
@@ -23,23 +22,19 @@ const blockActions = vi.hoisted(() => ({
   createTreatmentAreaWithEntryAction: vi.fn(async () => ({ ok: false, error: "stand-in: the payload is what is under test" })),
 }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => blockActions);
-
 import { readFileSync } from "node:fs";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { StudioDevice } from "@/lib/machines/selection";
 import { multiplexPill as multiplexPillOf, ensureThermolysis, chooseMultiplex, modeButton } from "./helpers/multiplex-modality";
-
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
 const PUR: StudioDevice = { deviceId: "unit-pur", studioId: "studio-synthetic", profileId: "dectro-apilus:xcell-pur", profileVersion: 1, displayName: "Dectro xCell", installedOptions: [], retiredAt: null };
 const SENIOR: StudioDevice = { deviceId: "unit-senior", studioId: "studio-synthetic", profileId: "dectro-apilus:senior-3g", profileVersion: 3, displayName: "Senior room", installedOptions: [], retiredAt: null };
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 const { ChartingViewContext } = await import("@/components/charting-view-context");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const CTX = {
   scope: SCOPE, devices: [PUR, SENIOR], inventoryReason: null, remembered: null as unknown, rememberedUnavailable: null as unknown,
   persistence: { kind: "database", persisted: true }, catalogue: MACHINE_CATALOGUE, canManageMachines: false, priorSetup: [], recordedSetup: [],
@@ -53,11 +48,9 @@ const BLOCK = {
   probe_lot_confirmed: false, block_notes: null, machine_profile_id: null as string | null, studio_machine_id: null as string | null, machine_mode_key: null as string | null,
   updated_at: "2026-11-06T10:00:00.000Z", deleted_at: null,
 };
-
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; ctxBox.ctx = { ...CTX }; vi.clearAllMocks(); });
-
 ctxBox.ctx = { ...CTX };
 const BLOCK_NONE = null;
 async function mount() {
@@ -90,7 +83,6 @@ const labelled = (text: string) => {
 };
 const draftInputs = () => Array.from(host!.querySelectorAll<HTMLInputElement>('[data-testid="machine-setting-draft"] input')).filter((i) => i.type !== "hidden" && i.type !== "checkbox");
 const firstDraftValue = () => draftInputs().find((i) => i.type === "number" && i.value !== "")?.value ?? "";
-
 describe("a NEW area saved on MultiPlex after Thermolysis was typed (M1, M2)", () => {
   it("the create carries NO mode, modality, energy level or legacy reading; the shared entries (areas, minutes) still travel", async () => {
     await mount();
@@ -116,7 +108,6 @@ describe("a NEW area saved on MultiPlex after Thermolysis was typed (M1, M2)", (
     expect((sent.areas as Array<{ area: string }>).map((a) => a.area), "the chosen area travels").toContain("Chin");
   });
 });
-
 describe("Save pressed while the leave-MultiPlex request is HELD (M1, behavioural)", () => {
   it("a legacy pill click sets the draft's mode while the preference write is still settling (the kind is still native): the create still carries NO mode", async () => {
     await mount();
@@ -146,7 +137,6 @@ describe("Save pressed while the leave-MultiPlex request is HELD (M1, behavioura
     expect(sent.readings.thermolysisIntensityPercent).toBeNull();
   });
 });
-
 describe("what is parked belongs to ONE identity: unit, profile, version AND mode (M7, M9)", () => {
   it("two modes of one unit: values typed in each come back to their own mode, never the other's", async () => {
     ctxBox.ctx = { ...CTX };
@@ -181,7 +171,6 @@ describe("what is parked belongs to ONE identity: unit, profile, version AND mod
     expect(firstDraftValue(), "the xCell's own value").toBe("44");
   });
 });
-
 describe("saving the area drops what was parked for it (M6)", () => {
   it("once the area has a block (saved) the park is cleared: coming back to a new area shows nothing from before", async () => {
     await mount();
@@ -203,7 +192,6 @@ describe("saving the area drops what was parked for it (M6)", () => {
     expect(firstDraftValue(), "nothing parked before the save comes back").toBe("");
   });
 });
-
 describe("the create guard's mode line (M1) is defence in depth, so it is pinned by source", () => {
   it("the create payload's mode, modality and energy level are each gated on the native kind", () => {
     const FORM = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");

@@ -21,14 +21,11 @@ import {
 import { receiptsApi, RECEIPT_MUTANTS } from "./support/receipt-mutants.mjs";
 import { HOOK_TIMEOUT, cleanupTmp, inScope, redirectTmpdir } from "./support/tmp";
 import { timed } from "./support/timing";
-
 redirectTmpdir();
 afterAll(timed("receipts afterAll cleanupTmp", cleanupTmp), HOOK_TIMEOUT);
-
 const RECEIPTS = path.resolve(__dirname, "../../../../scripts/eng/v2/receipts.mjs");
 const rows: Record<string, any> = {};
 const mutantCaught: Record<string, string[]> = {};
-
 async function allRows(mutant: string) {
   const real = mutant === "real";
   return inScope(real ? "real" : mutant.slice(0, 6), async () => {
@@ -54,7 +51,6 @@ async function allRows(mutant: string) {
     return rows;
   });
 }
-
 beforeAll(timed("receipts beforeAll (real + 11 mutants)", async () => {
   for (const r of await allRows("real")) rows[r.row] = r;
   console.log(
@@ -69,7 +65,6 @@ beforeAll(timed("receipts beforeAll (real + 11 mutants)", async () => {
   }
   console.log("Receipt mutants → catching rows:\n" + Object.entries(mutantCaught).map(([m, rs]) => `${rs.length ? "CAUGHT" : "MISSED"} ${m}: ${rs.join(", ") || "-"}`).join("\n"));
 }), 1_800_000);
-
 describe("receipt rows (real receipts.mjs)", () => {
   for (const row of ["R-FROM", "R-APPEND", "R-TAMPER", "R-ENTRIES", "R-HANG", "R-FAULT", "R-COLLIDE", "R-CONC", "R-CRASH", "R-RACE", "R-LINKCRASH", "R-TOCTOU", "R-WSYMLINK"]) {
     test(row, () => {
@@ -80,7 +75,6 @@ describe("receipt rows (real receipts.mjs)", () => {
     });
   }
 });
-
 describe("receipt mutants", () => {
   const expected: [string, string][] = [
     ["R-M1 accepts a tampered checksum", "R-TAMPER"],

@@ -1,18 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-
 const { publicBookFormSurface } = await import("@/lib/booking/new-client-admission");
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
-
 const MODES = ["open", "waitlist", "closed", "unknown"] as const;
 const COUNTS = [0, 3] as const;
 const TYPES = ["new", "existing", null] as const;
-
 describe("THE REGRESSION: zero services never hides a new client's admission state", () => {
   for (const mode of ["waitlist", "closed", "unknown"] as const) {
     it(`${mode} + zero services + NEW does NOT fall through to the setup copy`, () => {
@@ -31,7 +26,6 @@ describe("THE REGRESSION: zero services never hides a new client's admission sta
             : "unknown_notice",
       );
     });
-
     it(`${mode} + zero services + NEW is the SAME surface as with services`, () => {
       expect(
         publicBookFormSurface({ clientType: "new", newClientAdmission: mode, servicesCount: 0, structurallyBookable: false }),
@@ -40,13 +34,11 @@ describe("THE REGRESSION: zero services never hides a new client's admission sta
       );
     });
   }
-
   it("OPEN + zero services + NEW still gets the generic setup copy", () => {
     expect(
       publicBookFormSurface({ clientType: "new", newClientAdmission: "open", servicesCount: 0, structurallyBookable: false }),
     ).toBe("no_services_notice");
   });
-
   it("the setup copy stays REACHABLE, so the repair deleted no state", () => {
     const reachable = MODES.flatMap((mode) =>
       COUNTS.map((servicesCount) =>
@@ -56,10 +48,8 @@ describe("THE REGRESSION: zero services never hides a new client's admission sta
     expect(reachable).toContain("no_services_notice");
   });
 });
-
 describe("the full cross-product: 4 modes x {0,3} services x {new, existing, unchosen}", () => {
   const seen = new Set<string>();
-
   for (const clientType of TYPES) {
     for (const mode of MODES) {
       for (const servicesCount of COUNTS) {
@@ -67,12 +57,10 @@ describe("the full cross-product: 4 modes x {0,3} services x {new, existing, unc
           it(`${clientType ?? "unchosen"} / ${mode} / ${servicesCount} services / ${structurallyBookable ? "ready" : "unready"}`, () => {
             const surface = publicBookFormSurface({ clientType, newClientAdmission: mode, servicesCount, structurallyBookable });
             seen.add(`${clientType}:${mode}:${servicesCount}:${structurallyBookable}`);
-
             if (clientType == null) {
               expect(surface).toBe("chooser");
               return;
             }
-
             if (clientType === "existing") {
               expect(surface).toBe(
                 servicesCount === 0
@@ -83,7 +71,6 @@ describe("the full cross-product: 4 modes x {0,3} services x {new, existing, unc
               );
               return;
             }
-
             expect(surface).toBe(
               mode === "closed"
                 ? "closed_notice"
@@ -100,12 +87,10 @@ describe("the full cross-product: 4 modes x {0,3} services x {new, existing, unc
       }
     }
   }
-
   it("covers every cell — 3 x 4 x 2 x 2 = 48, none omitted", () => {
     expect(seen.size, "a cell was dropped, and the dropped cell is where bugs live").toBe(48);
   });
 });
-
 describe("an existing client's authority is untouched by admission", () => {
   it("every admission mode yields the SAME existing-client surface", () => {
     for (const servicesCount of COUNTS) {
@@ -117,23 +102,19 @@ describe("an existing client's authority is untouched by admission", () => {
       }
     }
   });
-
   it("zero services keeps the SAME notice it had before the reorder", () => {
     expect(
       publicBookFormSurface({ clientType: "existing", newClientAdmission: "open", servicesCount: 0, structurallyBookable: false }),
     ).toBe("existing_no_services");
   });
-
   it("an existing client can still reach their portal route where valid", () => {
     expect(
       publicBookFormSurface({ clientType: "existing", newClientAdmission: "closed", servicesCount: 3, structurallyBookable: true }),
     ).toBe("existing_portal");
   });
 });
-
 describe("the component takes this decision rather than re-deriving it", () => {
   const FORM = read("app/book/[slug]/PublicBookForm.tsx");
-
   it("derives one surface and branches on it", () => {
     expect(FORM).toContain("publicBookFormSurface({");
     for (const s of [
@@ -149,14 +130,12 @@ describe("the component takes this decision rather than re-deriving it", () => {
       expect(FORM, `no branch for ${s}`).toContain(`surface === "${s}"`);
     }
   });
-
   it("no longer returns on services.length BEFORE a client type exists", () => {
     const chooserAt = FORM.indexOf('surface === "chooser"');
     const head = FORM.slice(0, chooserAt);
     expect(chooserAt).toBeGreaterThan(-1);
     expect(head).not.toMatch(/\n  if \(services\.length === 0\) \{/);
   });
-
   it("the shared notice is used by BOTH surviving zero-services paths", () => {
     expect(FORM).toContain("const noServicesNotice = (");
     expect(FORM.match(/return noServicesNotice;/g) ?? []).toHaveLength(2);

@@ -9,11 +9,9 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let s: SeededStudio;
 let member: { userId: string; practitionerId: string };
 let ownerIncidentId: string;
-
 beforeAll(async () => {
   s = await seedStudio("exposure");
   member = await seedMember(s, "exposure-member");
@@ -26,11 +24,9 @@ beforeAll(async () => {
     [ownerIncidentId, s.studioId, s.practitionerId],
   );
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("owner tier: owner keeps full access in their studio", () => {
   it("owner can SELECT exposure incidents", async () => {
     const rows = await userQuery(
@@ -42,7 +38,6 @@ describe("owner tier: owner keeps full access in their studio", () => {
     );
     expect(Number(rows.rowCount)).toBeGreaterThanOrEqual(1);
   });
-
   it("owner can UPDATE an exposure incident, and the audit trigger writes 'updated'", async () => {
     const result = await userQuery(
       s.userId,
@@ -62,7 +57,6 @@ describe("owner tier: owner keeps full access in their studio", () => {
     expect(audit.rows[0].changed_fields).toContain("action_taken");
   });
 });
-
 describe("owner tier: non-owner member can report but not browse", () => {
   it("member can INSERT a new incident, and the audit trigger writes 'created' with the member as actor", async () => {
     const incidentId = randomUUID();
@@ -86,7 +80,6 @@ describe("owner tier: non-owner member can report but not browse", () => {
     expect(audit.rows[0].actor_practitioner_id).toBe(member.practitionerId);
     expect(audit.rows[0].actor_user_id).toBe(member.userId);
   });
-
   it("member cannot SELECT exposure incidents (even ones they reported)", async () => {
     const rows = await userQuery(
       member.userId,
@@ -95,7 +88,6 @@ describe("owner tier: non-owner member can report but not browse", () => {
     );
     expect(rows.rowCount).toBe(0);
   });
-
   it("member cannot UPDATE exposure incidents", async () => {
     const result = await userQuery(
       member.userId,
@@ -106,7 +98,6 @@ describe("owner tier: non-owner member can report but not browse", () => {
     );
     expect(result.rowCount).toBe(0);
   });
-
   it("member cannot DELETE exposure incidents and rows survive", async () => {
     const result = await userQuery(
       member.userId,
@@ -120,7 +111,6 @@ describe("owner tier: non-owner member can report but not browse", () => {
     );
     expect(survives.rowCount).toBe(1);
   });
-
   it("owner cannot DELETE either (no DELETE policy for anyone)", async () => {
     const result = await userQuery(
       s.userId,
@@ -130,7 +120,6 @@ describe("owner tier: non-owner member can report but not browse", () => {
     expect(result.rowCount).toBe(0);
   });
 });
-
 describe("owner tier: cross-studio and audit carve-out", () => {
   it("an owner of ANOTHER studio cannot SELECT these incidents", async () => {
     const foreign = await seedStudio("exposure-foreign");
@@ -142,7 +131,6 @@ describe("owner tier: cross-studio and audit carve-out", () => {
     );
     expect(rows.rowCount).toBe(0);
   });
-
   it("member cannot read exposure-incident audit rows, owner can", async () => {
     await asUser(member.userId, async (q) => {
       const exposureAudit = await q(
@@ -160,7 +148,6 @@ describe("owner tier: cross-studio and audit carve-out", () => {
     );
     expect(Number(ownerView.rowCount)).toBeGreaterThanOrEqual(2);
   });
-
   it("member still reads NON-exposure audit rows (carve-out is narrow)", async () => {
     const itemId = randomUUID();
     await userQuery(

@@ -1,10 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { seedE2eStudio, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const T = 20_000;
-
 test("availability: Remove a blockout shows activity, ignores a second press, and removes it once", async ({ page }) => {
   const seed = await seedE2eStudio();
   await sql(`insert into public.studio_blockouts (studio_id, starts_on, ends_on, reason) values ($1, current_date + 40, current_date + 41, 'pending-state spec')`, [seed.studioId]);
@@ -15,7 +13,6 @@ test("availability: Remove a blockout shows activity, ignores a second press, an
   await expect(remove).toBeVisible({ timeout: T });
   const box = (await remove.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(43.5);
-
   let posts = 0;
   await page.route(
     (u) => u.pathname === "/settings/availability",
@@ -37,7 +34,6 @@ test("availability: Remove a blockout shows activity, ignores a second press, an
   expect(posts).toBe(1);
   expect((await sql(`select 1 from public.studio_blockouts where studio_id=$1`, [seed.studioId])).length).toBe(0);
 });
-
 test("reduced motion: while Remove is busy the spinner does not animate", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const seed = await seedE2eStudio();

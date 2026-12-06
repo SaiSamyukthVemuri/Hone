@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 import {
   EXPORT_RESOURCE_REGISTRY,
   auditEmissionContract,
@@ -12,7 +11,6 @@ import {
   type ExportedDisposition,
   type RegistryEntry,
 } from "@/lib/export/resource-registry";
-
 function sound(overrides: Partial<ExportedDisposition> = {}): RegistryEntry<ExportedDisposition> {
   return {
     resource: "fixture_table",
@@ -30,13 +28,11 @@ function sound(overrides: Partial<ExportedDisposition> = {}): RegistryEntry<Expo
     },
   };
 }
-
 describe("the real registry satisfies every invariant", () => {
   it("emission contract: included means emitted, and no header is unexplained", () => {
     const audit = auditEmissionContract();
     expect(audit.problems, JSON.stringify(audit.problems, null, 2)).toEqual([]);
   });
-
   it("filenames are unique across exported resources", () => {
     const audit = auditExportedFilenames();
     expect(audit.duplicates).toEqual([]);
@@ -44,7 +40,6 @@ describe("the real registry satisfies every invariant", () => {
       exportedResources().length,
     );
   });
-
   it("the only declared renames are the two laser flattenings and the decline answers' two function names, and they are documented", () => {
     const mapped = exportedResources().filter((e) => e.disposition.emittedAs);
     expect(mapped.map((e) => e.resource).sort()).toEqual(["laser_entries", "waitlist_decline_answers"]);
@@ -60,7 +55,6 @@ describe("the real registry satisfies every invariant", () => {
       expect(entry.note.trim().length).toBeGreaterThan(20);
     }
   });
-
   it("every derived header says where it comes from", () => {
     for (const { resource, disposition } of exportedResources()) {
       for (const [header, provenance] of Object.entries(disposition.derivedHeaders ?? {})) {
@@ -72,7 +66,6 @@ describe("the real registry satisfies every invariant", () => {
     }
   });
 });
-
 describe("negative control: a column declared included but never emitted", () => {
   it("RED when the included column is in no header and has no mapping", () => {
     const broken = sound({
@@ -88,7 +81,6 @@ describe("negative control: a column declared included but never emitted", () =>
         '"contraindications" is declared included but reaches no header: it is not in csvHeaders and has no emittedAs mapping',
     });
   });
-
   it("RED when a rename points at a header the file does not emit", () => {
     const broken = sound({
       includedColumns: ["id", "name", "session_number"],
@@ -100,7 +92,6 @@ describe("negative control: a column declared included but never emitted", () =>
     expect(audit.ok).toBe(false);
     expect(audit.problems.map((p) => p.kind)).toContain("emitted_as_missing_header");
   });
-
   it("RED when a rename names a column that is not included", () => {
     const broken = sound({
       emittedAs: { ghost: { headers: ["owner_name"], note: "n/a" } },
@@ -109,7 +100,6 @@ describe("negative control: a column declared included but never emitted", () =>
     expect(audit.ok).toBe(false);
     expect(audit.problems.map((p) => p.kind)).toContain("emitted_as_unknown_column");
   });
-
   it("GREEN when the rename is declared and lands on a real header", () => {
     const ok = sound({
       csvHeaders: ["id", "name", "owner_name", "treatment_number"],
@@ -120,7 +110,6 @@ describe("negative control: a column declared included but never emitted", () =>
     });
     expect(auditEmissionContract([ok]).ok).toBe(true);
   });
-
   it("RED when a column is called excluded while the file emits it", () => {
     const broken = sound({
       includedColumns: ["id"],
@@ -133,7 +122,6 @@ describe("negative control: a column declared included but never emitted", () =>
     expect(audit.ok).toBe(false);
     expect(audit.problems.map((p) => p.kind)).toContain("excluded_but_emitted");
   });
-
   it("RED when a header is neither a column, a rename target, nor a declared derivation", () => {
     const broken = sound({ derivedHeaders: {} });
     const audit = auditEmissionContract([broken]);
@@ -145,7 +133,6 @@ describe("negative control: a column declared included but never emitted", () =>
         'header "owner_name" is neither an included column, an emittedAs target, nor a declared derivation',
     });
   });
-
   it("RED when a derivation is used to paper over a real column of the table", () => {
     const broken = sound({
       csvHeaders: ["id", "name"],
@@ -161,36 +148,30 @@ describe("negative control: a column declared included but never emitted", () =>
     expect(audit.problems.map((p) => p.kind)).toContain("derived_header_shadows_column");
   });
 });
-
 describe("negative control: a column declared included but never selected", () => {
   const fixture = sound();
-
   it("GREEN when the exporter asks for every included column", () => {
     expect(auditSelectedColumns({ fixture_table: ["id", "name", "studio_id"] }, [fixture]).ok).toBe(
       true,
     );
   });
-
   it("RED when an included column is missing from the SELECT", () => {
     const audit = auditSelectedColumns({ fixture_table: ["id"] }, [fixture]);
     expect(audit.ok).toBe(false);
     expect(audit.notSelected).toEqual(["fixture_table.name"]);
   });
-
   it("RED when no SELECT was observed at all for an exported resource", () => {
     const audit = auditSelectedColumns({}, [fixture]);
     expect(audit.ok).toBe(false);
     expect(audit.notObserved).toEqual(["fixture_table"]);
   });
 });
-
 describe("negative control: two exported resources sharing a filename", () => {
   const a = sound();
   const b: RegistryEntry<ExportedDisposition> = {
     resource: "other_table",
     disposition: { ...sound().disposition, file: "fixture_table.csv" },
   };
-
   it("RED before any Set or archive operation can collapse them", () => {
     const audit = auditExportedFilenames([a, b]);
     expect(audit.ok).toBe(false);
@@ -198,7 +179,6 @@ describe("negative control: two exported resources sharing a filename", () => {
       { file: "fixture_table.csv", resources: ["fixture_table", "other_table"] },
     ]);
   });
-
   it("the refusal names both resources and says what would have happened", () => {
     const message = duplicateFilenameError(auditExportedFilenames([a, b]));
     expect(message).toContain("fixture_table.csv");
@@ -206,7 +186,6 @@ describe("negative control: two exported resources sharing a filename", () => {
     expect(message).toMatch(/overwrite/);
     expect(message).toMatch(/No export was produced/);
   });
-
   it("GREEN once the collision is removed", () => {
     const fixed: RegistryEntry<ExportedDisposition> = {
       resource: "other_table",
@@ -215,20 +194,16 @@ describe("negative control: two exported resources sharing a filename", () => {
     expect(auditExportedFilenames([a, fixed]).ok).toBe(true);
   });
 });
-
 const REGISTRY_SRC = readFileSync(
   path.resolve(__dirname, "../../../lib/export/resource-registry.ts"),
   "utf8",
 );
-
 const REGISTRY_PROSE = REGISTRY_SRC.split("\n")
   .filter((line) => /^\s*(\/\/|\/\*|\*)/.test(line))
   .join("\n");
-
 const CARDINAL =
   "\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|" +
   "thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty";
-
 const FORBIDDEN: ReadonlyArray<{ readonly why: string; readonly pattern: RegExp }> = [
   { why: "claims the payload is frozen", pattern: /byte-for-byte/i },
   {
@@ -252,20 +227,17 @@ const FORBIDDEN: ReadonlyArray<{ readonly why: string; readonly pattern: RegExp 
       /\bnothing\s+(?:below|here|above|in\s+this\s+\w+)\s+(?:changes|alters|affects|modifies|touches)\s+the\s+(?:payload|export|archive|zip)\b/i,
   },
 ];
-
 describe("the registry's prose cannot go stale about the payload", () => {
   it("the extracted prose is really the registry's comments", () => {
     expect(REGISTRY_PROSE.length).toBeGreaterThan(5_000);
     expect(REGISTRY_PROSE).toMatch(/THE EXPORT RESOURCE REGISTRY/);
   });
-
   for (const { why, pattern } of FORBIDDEN) {
     it(`no comment ${why}`, () => {
       const offending = REGISTRY_PROSE.split("\n").filter((l) => pattern.test(l));
       expect(offending, `registry prose ${why}: ${offending.join(" | ")}`).toEqual([]);
     });
   }
-
   it("NEGATIVE CONTROL - every shape trips on the prose it replaced", () => {
     const wasInTheRegistry = [
       "The payload is byte-for-byte what it was.",
@@ -280,7 +252,6 @@ describe("the registry's prose cannot go stale about the payload", () => {
       expect(caught, `no guard would have caught: ${line}`).toBe(true);
     }
   });
-
   it("POSITIVE CONTROL - legitimate payload statements are not rejected", () => {
     const mustStayLegal = [
       "These entries DEFINE the payload: changing one may legitimately change what ships",
@@ -298,7 +269,6 @@ describe("the registry's prose cannot go stale about the payload", () => {
       ).toEqual([]);
     }
   });
-
   it("the source-count split is derivable from the registry itself", () => {
     const exported = exportedResources();
     const kinds = exported.map(({ disposition }) => disposition.sourceCountCheck.kind);
@@ -309,7 +279,6 @@ describe("the registry's prose cannot go stale about the payload", () => {
     }
   });
 });
-
 describe("routine clinical reading history export disposition", () => {
   it("keeps clinical diffs and actor snapshots pending field review and out of exports", () => {
     const disposition = EXPORT_RESOURCE_REGISTRY.treatment_reading_change_events;

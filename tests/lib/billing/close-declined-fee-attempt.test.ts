@@ -3,11 +3,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { feeAttemptState } from "@/lib/billing/manual-fee-attempt-state";
 import { feeExecuteBlock, feePrepareBlock, ONE_FEE_PER_APPOINTMENT_MESSAGE, type OneFeeAttempt } from "@/lib/billing/manual-fee-one-per-appointment";
-
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const PI = "pi_declined_1";
-
 const h = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
   readError: null as unknown,
@@ -23,7 +21,6 @@ const h = vi.hoisted(() => ({
   creates: 0,
   alerts: [] as Array<{ severity: string; event: string }>,
 }));
-
 const fakeStripe = {
   paymentIntents: {
     create: async () => {
@@ -42,7 +39,6 @@ const fakeStripe = {
     },
   },
 };
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false, getStripe: () => fakeStripe }));
 vi.mock("@/lib/stripe/session-payment-stripe", () => ({ getSessionPaymentStripe: () => fakeStripe }));
@@ -75,9 +71,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { closeDeclinedFeeAttempt } = await import("@/lib/billing/close-declined-fee-attempt");
-
 const ROW = {
   id: ATTEMPT, studio_id: STUDIO, client_id: "c1", appointment_id: "a1", charge_reason: "no_show_fee",
   status: "failed", amount_cents: 5000, currency: "cad", stripe_livemode: false, stripe_account_id: "acct_test",
@@ -93,7 +87,6 @@ const stateAfter = () =>
     { status: "failed", failure_code: "card_declined", has_payment_intent: true, stripe_status: (h.updates[0]?.stripe_status as string) ?? (ROW.stripe_status as string), charged_at: null, stripe_charge_id: null },
     new Date(),
   );
-
 beforeEach(() => {
   h.row = { ...ROW };
   h.readError = null;
@@ -107,7 +100,6 @@ beforeEach(() => {
   h.retrieves = h.cancels = h.creates = 0;
   h.alerts = [];
 });
-
 describe("closes ONLY after Stripe confirms canceled with nothing captured", () => {
   for (const status of ["requires_action", "requires_payment_method", "requires_confirmation"]) {
     it(`${status}: cancels that same PaymentIntent once, records canceled, frees the appointment, creates nothing`, async () => {
@@ -132,7 +124,6 @@ describe("closes ONLY after Stripe confirms canceled with nothing captured", () 
     expect(h.retrieves + h.cancels + h.creates).toBe(0);
   });
 });
-
 describe("the appointment is freed by the close function's own write, and only by it", () => {
   const AT = "2026-11-12T10:00:00.000Z";
   const NOW = new Date("2026-11-12T12:00:00.000Z");
@@ -172,7 +163,6 @@ describe("the appointment is freed by the close function's own write, and only b
     });
   }
 });
-
 describe("anything unconfirmed, unknown or money-bearing BLOCKS and writes nothing", () => {
   it("the cancel call FAILS: no write, status unclear, still blocked", async () => {
     h.cancelError = new Error("network down");
@@ -243,7 +233,6 @@ describe("anything unconfirmed, unknown or money-bearing BLOCKS and writes nothi
     expect(await run()).toMatchObject({ ok: false, outcome: "unclear" });
   });
 });
-
 describe("only a failed, uncaptured MANUAL FEE attempt of this mode is closeable", () => {
   for (const [name, over] of [
     ["a session_payment", { charge_reason: "session_payment" }],
@@ -268,7 +257,6 @@ describe("only a failed, uncaptured MANUAL FEE attempt of this mode is closeable
     expect(await run()).toMatchObject({ ok: false, outcome: "not_found" });
   });
 });
-
 describe("the control is OFFERED only where it can apply (the server re-verifies everything)", () => {
   const base = { status: "failed", failure_code: "card_declined" };
   it("a failed row holding a PaymentIntent, no capture, not yet proven", () => {
@@ -282,7 +270,6 @@ describe("the control is OFFERED only where it can apply (the server re-verifies
     expect(feeAttemptState({ ...base, has_payment_intent: true, stripe_status: "canceled" }, new Date()).mayCloseDeclined).toBeFalsy();
   });
 });
-
 describe("source shape: one cancel site, no create, owner-only action", () => {
   const root = process.cwd();
   const runner = readFileSync(path.join(root, "lib/billing/session-payment-charge.ts"), "utf8");

@@ -14,7 +14,6 @@ import {
   roundHalfUpPercentCents,
 } from "@/lib/billing/manual-fee-percent";
 import { MANUAL_FEE_AMOUNT_CEILING_CENTS } from "@/lib/billing/manual-fee-types";
-
 describe("rounding: half-up to the cent, in integer arithmetic", () => {
   const cases: Array<[number, number, number, string]> = [
     [1, 7500, 1, "0.75 -> 1"],
@@ -51,7 +50,6 @@ describe("rounding: half-up to the cent, in integer arithmetic", () => {
     expect(src).toMatch(/Math\.floor\(\(basisCents \* percentBp \+ 5000\) \/ 10000\)/);
   });
 });
-
 describe("refusals: no fallback, no cap, no substitution", () => {
   it("basis 0 (an explicit $0 price) is a ZERO FEE, not an error", () => {
     expect(computePercentFee(0, 7500)).toEqual({ ok: false, reason: "no_fee_owed", basisCents: 0, percentBp: 7500 });
@@ -93,7 +91,6 @@ describe("refusals: no fallback, no cap, no substitution", () => {
     }
   });
 });
-
 describe("percentage text", () => {
   it.each([
     ["75", 7500], ["75%", 7500], [" 12.5 ", 1250], ["12.34", 1234], ["100", 10000], ["0.01", 1], ["0.1", 10],
@@ -107,7 +104,6 @@ describe("percentage text", () => {
     expect(formatBasisPoints(1234)).toBe("12.34%");
   });
 });
-
 describe("configuration validity: one validator", () => {
   const base = { late_cancel_fee_cents: 5000, no_show_fee_cents: 5000, late_cancel_fee_mode: "fixed", no_show_fee_mode: "fixed", late_cancel_fee_percent_bp: null, no_show_fee_percent_bp: null };
   it("fixed mode needs a usable amount; percent mode needs a valid percentage; an unknown mode fails closed", () => {
@@ -132,7 +128,6 @@ describe("configuration validity: one validator", () => {
     expect(fixedFeeCentsIssue(0)).toBe("not_configured");
   });
 });
-
 describe("what the owner sees before confirming", () => {
   it("percent: the basis, the percentage and the final amount, in the studio currency", () => {
     expect(describeFeeAmount({ calcMode: "percent", basisCents: 12000, percentBp: 7500, amountCents: 9000, currency: "cad" })).toBe("75% of $120.00 session price = $90.00 CAD");

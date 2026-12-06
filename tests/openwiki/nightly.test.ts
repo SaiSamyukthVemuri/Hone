@@ -37,11 +37,9 @@ import {
   write,
   writePrivate,
 } from "./helpers";
-
 beforeAll(isolateGitConfig);
 afterAll(restoreGitConfig);
 afterEach(cleanupTmp);
-
 type Fx = ReturnType<typeof createFixture>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Report = Record<string, any>;
@@ -55,11 +53,8 @@ type GitHubBehavior = {
   closeFails?: boolean;
   beforeComment?: () => Promise<void>;
 };
-
 type Cfg = { stateDir: string };
-
 const IDENTITY = { name: "hone-wiki-runner[bot]", email: "runner@users.noreply.example.com" };
-
 function writeOauthState(config: { stateDir: string }, mode = 0o600, body?: string): string {
   const { dir, envFile } = oauthStatePaths(config);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -68,7 +63,6 @@ function writeOauthState(config: { stateDir: string }, mode = 0o600, body?: stri
   chmodSync(envFile, mode);
   return envFile;
 }
-
 function setup(fx: Fx, overrides: Record<string, unknown> = {}) {
   const { oauthState = true, ...configOverrides } = overrides;
   const host = path.join(fx.root, "host");
@@ -118,7 +112,6 @@ function setup(fx: Fx, overrides: Record<string, unknown> = {}) {
   });
   return { config, prs, comments, closes, behavior, github };
 }
-
 function originRef(fx: Fx, branch: string): string | undefined {
   try {
     return git(fx.origin, ["rev-parse", `refs/heads/${branch}`]);
@@ -126,16 +119,13 @@ function originRef(fx: Fx, branch: string): string | undefined {
     return undefined;
   }
 }
-
 function originBranches(fx: Fx): string[] {
   return git(fx.origin, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).split("\n").filter(Boolean);
 }
-
 function lastUpdateJson(gitHead: string, overrides: Record<string, unknown> = {}): string {
   const metadata = { updatedAt: "2026-10-05T03:30:00.000Z", command: "update", gitHead, model: "claude-fixture", status: "complete", language: "en", ...overrides };
   return `${JSON.stringify(metadata, null, 2)}\n`;
 }
-
 function openWikiLike(opts: { pages?: (cwd: string) => void; after?: (cwd: string) => void } = {}): Gen {
   return async ({ cwd }) => {
     write(cwd, "openwiki/topic/kept-page.md", "# Kept page\n\nFeature is 2.\n");
@@ -153,7 +143,6 @@ function openWikiLike(opts: { pages?: (cwd: string) => void; after?: (cwd: strin
     return { exitCode: 0, output: "done" };
   };
 }
-
 function metadataOnly(opts: { lastUpdate?: Record<string, unknown>; manifest?: (cwd: string) => void } = {}): Gen {
   return async ({ cwd }) => {
     write(cwd, "openwiki/.last-update.json", lastUpdateJson(git(cwd, ["rev-parse", "HEAD"]), opts.lastUpdate));
@@ -162,27 +151,22 @@ function metadataOnly(opts: { lastUpdate?: Record<string, unknown>; manifest?: (
   };
 }
 const metadataOnlyRun = metadataOnly();
-
 function commitForced(fx: Fx, files: Record<string, string>, message: string): void {
   for (const [file, content] of Object.entries(files)) write(fx.work, file, content);
   git(fx.work, ["add", "--force", "--", ...Object.keys(files)]);
   git(fx.work, ["commit", "--quiet", "-m", message]);
 }
-
 const RETRY_ENABLED = { timeoutMs: 600_000, minRetryBudgetMs: 0 };
-
 function makeStale(fx: Fx): string {
   const source2 = fx.commit({ "lib/feature.ts": "export const feature = 2;\n" }, "source: feature 2");
   fx.push();
   return source2;
 }
-
 async function pass(config: Record<string, unknown>, deps: Record<string, unknown>): Promise<Result> {
   const result: Result = await runNightly(config, deps);
   expect(result.report.withheld, `the sink withheld ${result.report.withheld} value(s) a producer handed it`).toBe(0);
   return result;
 }
-
 async function run(fx: Fx, generator: Gen, overrides: Record<string, unknown> = {}, behavior: GitHubBehavior = {}, deps: Record<string, unknown> = {}) {
   const ctx = setup(fx, overrides);
   Object.assign(ctx.behavior, behavior);
@@ -190,13 +174,11 @@ async function run(fx: Fx, generator: Gen, overrides: Record<string, unknown> = 
   const result = await pass(ctx.config, { generator: spy, github: ctx.github, now: () => Date.UTC(2026, 9, 5), ...deps });
   return { ...ctx, result, generator: spy };
 }
-
 function sinks(stateDir: string, result: Result): Array<[string, string]> {
   const runs = path.join(stateDir, "runs");
   const files = [path.join(stateDir, "last-run.json"), ...(existsSync(runs) ? readdirSync(runs).map((n) => path.join(runs, n)) : [])];
   return [...files.map((file): [string, string] => [file, readFileSync(file, "utf8")]), ["the CLI summary", cliSummary(result)]];
 }
-
 function expectNowhere(stateDir: string, result: Result, literals: string[]) {
   const found = sinks(stateDir, result);
   expect(found.length).toBeGreaterThan(2);
@@ -204,7 +186,6 @@ function expectNowhere(stateDir: string, result: Result, literals: string[]) {
     for (const literal of literals) expect(text.toLowerCase().includes(literal.toLowerCase()), `"${literal}" in ${where}`).toBe(false);
   }
 }
-
 describe("startup no-op", () => {
   it("a live wiki ends before OpenWiki runs and before any run prerequisite is checked", async () => {
     const fx = createFixture();
@@ -215,7 +196,6 @@ describe("startup no-op", () => {
     expect(result.report.sourceHead).toBe(fx.source1);
     expect(generator).not.toHaveBeenCalled();
   });
-
   it("a merged wiki-only commit does not make the wiki stale", async () => {
     const fx = createFixture();
     fx.commit({ "openwiki/topic/kept-page.md": "# Kept page\n\nHand fix.\n" }, "wiki-only");
@@ -225,7 +205,6 @@ describe("startup no-op", () => {
     expect(generator).not.toHaveBeenCalled();
   });
 });
-
 describe("a stale wiki is regenerated and published", () => {
   it("pins HEAD to the source head while the tree carries the newest wiki", async () => {
     const fx = createFixture();
@@ -240,7 +219,6 @@ describe("a stale wiki is regenerated and published", () => {
     expect(seen).toEqual({ head: source2, quickstart: "# Quickstart\n\nNewest wiki.\n" });
     expect(result.outcome, result.reason).toBe("PUBLISHED");
   });
-
   it("publishes exactly the generated scope, replacing it, as the runner, through one PR", async () => {
     const fx = createFixture();
     const source2 = makeStale(fx);
@@ -249,7 +227,6 @@ describe("a stale wiki is regenerated and published", () => {
     expect(result.outcome, result.reason).toBe("PUBLISHED");
     expect(result.reasonCode).toBe("PULL_REQUEST_OPENED");
     expect(result.reason).toBe("pull request #7");
-
     const branch = result.report.publish.branch;
     expect(branch).toBe(`openwiki/nightly-20261005-${source2.slice(0, 7)}`);
     const head = originRef(fx, branch)!;
@@ -272,7 +249,6 @@ describe("a stale wiki is regenerated and published", () => {
     expect(git(fx.origin, ["log", "-1", "--format=%an <%ae> / %cn <%ce>", head])).toBe(
       `${IDENTITY.name} <${IDENTITY.email}> / ${IDENTITY.name} <${IDENTITY.email}>`,
     );
-
     expect(prs).toHaveLength(1);
     expect(prs[0]).toMatchObject({ head: branch, base: "main" });
     expect(prs[0].body).toContain(source2);
@@ -280,7 +256,6 @@ describe("a stale wiki is regenerated and published", () => {
     expect(git(fx.origin, ["rev-parse", "refs/heads/main"])).toBe(tip);
     expect(result.report.pathGate).toEqual({ scanned: 10, rejected: 0, categories: [] });
   });
-
   it("A3: discards and records OpenWiki's writes outside the generated scope", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -292,7 +267,6 @@ describe("a stale wiki is regenerated and published", () => {
     expect(workflow.reason).toMatch(/^A3: .*would fail CI-workflow inspection/u);
     expect(workflow.workflowInspection).toContain("write-permission");
   });
-
   it("a dry run checks everything and publishes nothing", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -302,7 +276,6 @@ describe("a stale wiki is regenerated and published", () => {
     expect(originBranches(fx)).toEqual(["main"]);
   });
 });
-
 describe("fail closed", () => {
   const failsWith = async (fx: Fx, generator: Gen, reasonCode: string, reason?: RegExp) => {
     const { result, prs } = await run(fx, generator);
@@ -315,7 +288,6 @@ describe("fail closed", () => {
     expect(git(subject, ["status", "--porcelain", "--untracked-files=all"])).toBe("");
     return result;
   };
-
   it("an unexpected write outside the generated scope", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -327,26 +299,22 @@ describe("fail closed", () => {
     );
     expect(result.report.discarded).toContainEqual(expect.objectContaining({ path: "lib/feature.ts", reasonCode: "UNEXPECTED_WRITE", kind: "source" }));
   });
-
   it("a write to the authored openwiki/INSTRUCTIONS.md", async () => {
     const fx = createFixture();
     makeStale(fx);
     const result = await failsWith(fx, openWikiLike({ pages: (cwd) => write(cwd, "openwiki/INSTRUCTIONS.md", "# changed\n") }), "UNEXPECTED_GENERATOR_WRITE");
     expect(result.report.discarded).toContainEqual(expect.objectContaining({ path: "openwiki/INSTRUCTIONS.md", kind: "authored" }));
   });
-
   it("OpenWiki exits non-zero", async () => {
     const fx = createFixture();
     makeStale(fx);
     await failsWith(fx, async () => ({ exitCode: 1, output: "provider error" }), "GENERATOR_EXIT_NONZERO", /OpenWiki exited 1/u);
   });
-
   it("OpenWiki leaves its run state behind", async () => {
     const fx = createFixture();
     makeStale(fx);
     await failsWith(fx, openWikiLike({ after: (cwd) => write(cwd, "openwiki/.run.json", "{}") }), "RUN_STATE_LEFT_BEHIND", /did not complete/u);
   });
-
   it("gitHead that is not the pinned source head", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -359,7 +327,6 @@ describe("fail closed", () => {
       /gitHead does not equal the source head/u,
     );
   });
-
   it("a broken-link stamp", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -372,7 +339,6 @@ describe("fail closed", () => {
       /broken-link stamp/u,
     );
   });
-
   it("a denylisted name or tenant slug, reported without its text", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -388,7 +354,6 @@ describe("fail closed", () => {
     ]);
     expectNowhere(path.join(fx.root, "host", "state"), result, ["synthetic person", "synthetic-studio-one"]);
   });
-
   it("a conflict marker in generated output", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -399,7 +364,6 @@ describe("fail closed", () => {
       /conflict marker/u,
     );
   });
-
   it("provenance: a page whose sidecar and manifest describe other bytes", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -410,7 +374,6 @@ describe("fail closed", () => {
       /pageVersion does not match the page/u,
     );
   });
-
   it("provenance: a deleted page that leaves its Claim sidecar behind", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -422,7 +385,6 @@ describe("fail closed", () => {
     );
   });
 });
-
 describe("metadata-only source advance (repository state is the cursor)", () => {
   it("publishing off: a successful metadata-only advance is a DRY_RUN, not a NOOP", async () => {
     const fx = createFixture();
@@ -433,7 +395,6 @@ describe("metadata-only source advance (repository state is the cursor)", () => 
     expect(result.report.metadataOnly).toBe(true);
     expect(prs).toEqual([]);
   });
-
   it("publishing on: the refreshed gitHead is published, and once merged the next pass is a true startup NOOP", async () => {
     const fx = createFixture();
     const source2 = makeStale(fx);
@@ -445,18 +406,15 @@ describe("metadata-only source advance (repository state is the cursor)", () => 
     const tip = git(fx.work, ["rev-parse", "HEAD"]);
     expect(git(fx.origin, ["diff", "--name-only", tip, head])).toBe("openwiki/.last-update.json");
     expect(JSON.parse(git(fx.origin, ["show", `${head}:openwiki/.last-update.json`])).gitHead).toBe(source2);
-
     git(fx.work, ["fetch", "--quiet", "origin", branch]);
     git(fx.work, ["merge", "--quiet", "--no-ff", "-m", "Merge nightly metadata", "FETCH_HEAD"]);
     fx.push();
-
     const second = await run(fx, metadataOnlyRun);
     expect(second.result.outcome, second.result.reason).toBe("NOOP");
     expect(second.result.report.liveness).toMatchObject({ state: "live", gitHead: source2 });
     expect(second.generator).not.toHaveBeenCalled();
   });
 });
-
 describe("production moved during generation", () => {
   it("publishes nothing from a run whose pinned production tip is no longer the remote base", async () => {
     const fx = createFixture();
@@ -475,7 +433,6 @@ describe("production moved during generation", () => {
     expect(result.report.publish).toBeUndefined();
   });
 });
-
 describe("after the pull request is created (#786 review of 3644d2fb)", () => {
   it("1: a head that is not the verified commit closes the PR and deletes the branch", async () => {
     const fx = createFixture();
@@ -489,7 +446,6 @@ describe("after the pull request is created (#786 review of 3644d2fb)", () => {
     expect(originBranches(fx)).toEqual(["main"]);
     expect(result.report.publish).toMatchObject({ failure: "head-mismatch", cleanup: { pullRequest: "closed", branch: "deleted" }, pr: { number: 7 } });
   });
-
   it("2: a failed review-request comment closes the PR and deletes the branch, reporting a category only", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -501,7 +457,6 @@ describe("after the pull request is created (#786 review of 3644d2fb)", () => {
     expect(closes).toEqual([7]);
     expect(originBranches(fx)).toEqual(["main"]);
   });
-
   it("3: a failed branch delete does not stop the PR close, keeps the identity, and the next pass does not claim success", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -513,13 +468,11 @@ describe("after the pull request is created (#786 review of 3644d2fb)", () => {
     expect(result.report.publish).toMatchObject({ cleanup: { pullRequest: "closed", branch: "delete-failed" }, head: originRef(fx, branch) });
     expect(result.reason).toBe(`pull request #7 was not completed (review-request-failed); cleanup incomplete (pull request #7: closed; branch ${branch}: delete-failed); recover by hand`);
     expect(originBranches(fx)).toContain(branch);
-
     const next = await run(fx, openWikiLike());
     expect(next.result.outcome, next.result.reason).toBe("SKIP");
     expect(next.result.reason).toContain(branch);
     expect(next.generator).not.toHaveBeenCalled();
   });
-
   it("4: a failed PR close does not stop the branch delete", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -530,7 +483,6 @@ describe("after the pull request is created (#786 review of 3644d2fb)", () => {
     expect(result.reason).toContain("pull request #7: close-failed");
     expect(originBranches(fx)).toEqual(["main"]);
   });
-
   it("5: a created PR at the verified head with its review request is PUBLISHED, with no cleanup", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -542,7 +494,6 @@ describe("after the pull request is created (#786 review of 3644d2fb)", () => {
     expect(result.report.publish.cleanup).toBeUndefined();
     expect(originBranches(fx)).toContain(branch);
   });
-
   it("6: nothing is PUBLISHED, or recorded, until the review request has succeeded", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -567,7 +518,6 @@ describe("after the pull request is created (#786 review of 3644d2fb)", () => {
     expect(ctx.comments).toHaveLength(1);
   });
 });
-
 describe("cleanup deletes only the branch it pushed (#786 review of 61c9496a)", () => {
   it("leaves a nightly branch that moved after the runner pushed it, while still closing the PR", async () => {
     const fx = createFixture();
@@ -593,7 +543,6 @@ describe("cleanup deletes only the branch it pushed (#786 review of 61c9496a)", 
     expect(result.report.publish.cleanup).toEqual({ pullRequest: "closed", branch: "delete-failed" });
     expect(originRef(fx, branch)).toBe(movedTo);
   });
-
   it("a failed PR creation still deletes the branch it pushed", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -605,7 +554,6 @@ describe("cleanup deletes only the branch it pushed (#786 review of 61c9496a)", 
     expect(originBranches(fx)).toEqual(["main"]);
   });
 });
-
 describe("G1/G2: the path gate runs before any changed path is recorded", () => {
   const SENSITIVE_PATHS: Array<[string, string, string, string]> = [
     ["unexpected: a hyphenated denylisted name", "docs/Synthetic-Person.md", "synthetic-person", "denylist-term"],
@@ -618,7 +566,6 @@ describe("G1/G2: the path gate runs before any changed path is recorded", () => 
     ["generated: a tenant slug", "openwiki/studios/synthetic-studio-one.md", "synthetic-studio-one", "tenant-slug"],
     ["generated: a Claim sidecar named for a tenant", "openwiki/.claims/studios/synthetic-studio-one.json", "synthetic-studio-one", "tenant-slug"],
   ];
-
   it.each(SENSITIVE_PATHS)("%s fails the run and no sink holds the path", async (_label: string, file: string, literal: string, category: string) => {
     const fx = createFixture();
     makeStale(fx);
@@ -633,7 +580,6 @@ describe("G1/G2: the path gate runs before any changed path is recorded", () => 
     expect(originBranches(fx)).toEqual(["main"]);
     expectNowhere(config.stateDir, result, [literal]);
   });
-
   it.each([
     ["a deleted source file", "docs/synthetic-person-notes.md", "synthetic-person-notes"],
     ["a deleted generated page", "openwiki/people/synthetic-person.md", "synthetic-person"],
@@ -646,7 +592,6 @@ describe("G1/G2: the path gate runs before any changed path is recorded", () => 
     expect(result.report.safeDetails).toEqual({ paths: 1, categories: ["denylist-term"] });
     expectNowhere(config.stateDir, result, [literal]);
   });
-
   it("several hostile paths at once are counted, never listed", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -666,7 +611,6 @@ describe("G1/G2: the path gate runs before any changed path is recorded", () => 
     expectNowhere(config.stateDir, result, ["synthetic-person", "synthetic-studio-one"]);
   });
 });
-
 describe("G3: privacy hits are represented in report.checks without what they matched", () => {
   it("a hit in a Claim statement names the sidecar the gate cleared, and a line, never the text", async () => {
     const fx = createFixture();
@@ -688,7 +632,6 @@ describe("G3: privacy hits are represented in report.checks without what they ma
     ]);
     expectNowhere(config.stateDir, result, ["synthetic person", "zz.unique.person@hone.example.org"]);
   });
-
   it("several checks fail together: each names only a path this run changed, which the sink accepted as cleared", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -719,7 +662,6 @@ describe("G3: privacy hits are represented in report.checks without what they ma
     expectNowhere(config.stateDir, result, ["synthetic person"]);
   });
 });
-
 describe("G4-G6: committed run state is detected by existence, never by parsing", () => {
   it.each([
     ["malformed JSON", { "openwiki/.run.json": "{ this is not json" }],
@@ -734,7 +676,6 @@ describe("G4-G6: committed run state is detected by existence, never by parsing"
     expect(result.reasonCode).toBe("COMMITTED_RUN_STATE_PRESENT");
     expect(generator).not.toHaveBeenCalled();
   });
-
   it("no committed openwiki/.run.json (a sibling with a longer name does not count): the pass continues", async () => {
     const fx = createFixture();
     commitForced(fx, { "openwiki/.run.json.example": "{}" }, "a sibling, not the run state");
@@ -743,7 +684,6 @@ describe("G4-G6: committed run state is detected by existence, never by parsing"
     expect(result.outcome, result.reason).toBe("PUBLISHED");
     expect(generator).toHaveBeenCalledTimes(1);
   });
-
   it.each([
     ["missing", null, "missing"],
     ["malformed", "{ not json", "malformed"],
@@ -760,7 +700,6 @@ describe("G4-G6: committed run state is detected by existence, never by parsing"
     expectNowhere(config.stateDir, result, ["synthetic person"]);
   });
 });
-
 describe("G7/G8: the page manifest is a state invariant, metadata-only runs included", () => {
   it.each([
     ["malformed JSON", (cwd: string) => write(cwd, "openwiki/.page-manifest.json", "{ not json"), "malformed"],
@@ -791,7 +730,6 @@ describe("G7/G8: the page manifest is a state invariant, metadata-only runs incl
     expect(prs).toEqual([]);
     expect(originBranches(fx)).toEqual(["main"]);
   });
-
   it("a metadata-only run that rewrites a VALID manifest publishes both files, and the next pass is a NOOP", async () => {
     const fx = createFixture();
     const source2 = makeStale(fx);
@@ -816,7 +754,6 @@ describe("G7/G8: the page manifest is a state invariant, metadata-only runs incl
     expect(second.result.outcome, second.result.reason).toBe("NOOP");
   });
 });
-
 describe("G9: remote nightly refs reach a report only in the runner's own format", () => {
   it("an unmerged branch with privacy text in its name blocks the pass, counted, never named", async () => {
     const fx = createFixture();
@@ -839,11 +776,9 @@ describe("G9: remote nightly refs reach a report only in the runner's own format
     expectNowhere(config.stateDir, result, ["synthetic-person", "synthetic-studio-one"]);
   });
 });
-
 describe("G10: no error text, API text or repository text reaches a sink", () => {
   const HOSTILE = "Synthetic Person at synthetic-studio-one, zz.unique.person@hone.example.org, ghs_UniqueTokenValue0123456789abcdef";
   const LITERALS = ["synthetic person", "synthetic-studio-one", "zz.unique.person@hone.example.org", "ghs_UniqueTokenValue0123456789abcdef"];
-
   it("an exception thrown inside the run is reported by step, never by message", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -855,7 +790,6 @@ describe("G10: no error text, API text or repository text reaches a sink", () =>
     expect(result.report.safeDetails).toEqual({ step: "generate" });
     expectNowhere(config.stateDir, result, LITERALS);
   });
-
   it("a git failure (its message quotes a path) is reported by step, never by message", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -865,7 +799,6 @@ describe("G10: no error text, API text or repository text reaches a sink", () =>
     expect(result.report.safeDetails).toMatchObject({ step: "sync" });
     expectNowhere(config.stateDir, result, ["synthetic-person"]);
   });
-
   it("a GitHub API error keeps its HTTP status and nothing else", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -875,7 +808,6 @@ describe("G10: no error text, API text or repository text reaches a sink", () =>
     expect(result.reason).toBe("opening the pull request failed (HTTP 422); the pushed branch was deleted");
     expectNowhere(config.stateDir, result, LITERALS);
   });
-
   it("a token failure is reported by cause, never by message", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -892,7 +824,6 @@ describe("G10: no error text, API text or repository text reaches a sink", () =>
     expectNowhere(ctx.config.stateDir, result, LITERALS);
   });
 });
-
 describe("run metadata: strict schemas, and the same privacy scan for every free-text value", () => {
   const setCompletedBy = (value: string) => (cwd: string) => {
     const manifest = JSON.parse(read(cwd, "openwiki/.page-manifest.json"));
@@ -904,7 +835,6 @@ describe("run metadata: strict schemas, and the same privacy scan for every free
     (Object.values(manifest.pages)[0] as Record<string, string>).reviewer = "Synthetic Person";
     write(cwd, "openwiki/.page-manifest.json", `${JSON.stringify(manifest, null, 2)}\n`);
   };
-
   it.each([
     ["a denylisted name as completedBy, in a valid host-id form", { manifest: setCompletedBy("synthetic-person") }, "CONTENT_PRIVACY_HITS", ["synthetic-person"]],
     ["a tenant slug as completedBy", { manifest: setCompletedBy("synthetic-studio-one") }, "CONTENT_PRIVACY_HITS", ["synthetic-studio-one"]],
@@ -927,7 +857,6 @@ describe("run metadata: strict schemas, and the same privacy scan for every free
     expect(originBranches(fx)).toEqual(["main"]);
     expectNowhere(config.stateDir, result, literals);
   });
-
   it("a denylisted word in a language variant subtag is a valid locale, so the scan is what catches it", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -939,7 +868,6 @@ describe("run metadata: strict schemas, and the same privacy scan for every free
     expect(result.report.checks.privacyHits).toEqual([{ file: "openwiki/.last-update.json", line: 2, category: "denylist-term" }]);
     expectNowhere(config.stateDir, result, ["quillon"]);
   });
-
   it("a hyphenated name in a Claim sidecar's verification producer is caught (every sidecar string is scanned)", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -957,7 +885,6 @@ describe("run metadata: strict schemas, and the same privacy scan for every free
     expect(result.report.checks.privacyHits).toEqual([expect.objectContaining({ file: "openwiki/.claims/topic/kept-page.json", category: "denylist-term" })]);
     expectNowhere(config.stateDir, result, ["synthetic-person"]);
   });
-
   it("an evidence version that is not OpenWiki's grammar is rejected AND scanned, and no sink holds it (#786 review of 663f86a3)", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -982,7 +909,6 @@ describe("run metadata: strict schemas, and the same privacy scan for every free
     expect(originBranches(fx)).toEqual(["main"]);
     expectNowhere(config.stateDir, result, ["private.person@corp.test", "private.person"]);
   });
-
   it("a generated file of an unknown type is scanned whole", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -991,7 +917,6 @@ describe("run metadata: strict schemas, and the same privacy scan for every free
     expect(result.report.checks.privacyHits).toEqual([{ file: "openwiki/notes.txt", line: 1, category: "denylist-term" }]);
     expectNowhere(config.stateDir, result, ["synthetic person"]);
   });
-
   it("metadata in OpenWiki's real shape still publishes, including a completedBy from the pinned CLI", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1002,14 +927,12 @@ describe("run metadata: strict schemas, and the same privacy scan for every free
     expect(result.report.checks.privacyHits).toEqual([]);
   });
 });
-
 describe("optional run limits: one parser, validated before conversion", () => {
   const GB = 2 ** 30;
   const VARIABLES: Array<[string, "minFreeBytes" | "timeoutMs", number, number]> = [
     ["HONE_WIKI_MIN_FREE_GB", "minFreeBytes", GB, 10],
     ["HONE_WIKI_RUN_TIMEOUT_MIN", "timeoutMs", 60_000, 90],
   ];
-
   describe.each(VARIABLES)("%s", (name: string, field: "minFreeBytes" | "timeoutMs", unit: number, fallback: number) => {
     it.each([
       ["unset", undefined, fallback],
@@ -1025,7 +948,6 @@ describe("optional run limits: one parser, validated before conversion", () => {
       expect(Number.isFinite(config[field]) && config[field] > 0).toBe(true);
       expect(checkEnvironment(env, [])).toEqual([]);
     });
-
     it.each([["0"], ["0.0"], ["-1"], ["-0.5"], ["ten"], ["Infinity"], ["-Infinity"], ["NaN"], ["1e3"], ["0x10"], ["12 parsecs"]])(
       "%j is PRECONDITION by name, never coerced",
       (raw: string) => {
@@ -1038,13 +960,11 @@ describe("optional run limits: one parser, validated before conversion", () => {
       },
     );
   });
-
   it("a timeout too long for a Node timer (it would fire at once) is refused too", () => {
     expect(parseRunLimit("40000", 90)).toBe(40000);
     expect(configFromEnv({ HONE_WIKI_RUN_TIMEOUT_MIN: "40000" }).timeoutMs).toBeNull();
     expect(configFromEnv({ HONE_WIKI_RUN_TIMEOUT_MIN: "35791" }).timeoutMs).toBeLessThanOrEqual(MAX_TIMER_MS);
   });
-
   it.each([
     ["HONE_WIKI_MIN_FREE_GB", "Infinity"],
     ["HONE_WIKI_RUN_TIMEOUT_MIN", "12 parsecs"],
@@ -1058,7 +978,6 @@ describe("optional run limits: one parser, validated before conversion", () => {
     expect(generator).not.toHaveBeenCalled();
     expectNowhere(config.stateDir, result, [raw]);
   });
-
   it.each([
     ["a NaN disk floor", { minFreeBytes: Number.NaN }, "HONE_WIKI_MIN_FREE_GB"],
     ["a zero timeout", { timeoutMs: 0 }, "HONE_WIKI_RUN_TIMEOUT_MIN"],
@@ -1073,7 +992,6 @@ describe("optional run limits: one parser, validated before conversion", () => {
     expect(generator).not.toHaveBeenCalled();
   });
 });
-
 describe("WIKI-AUTO-OAUTH-01: the model is billed through a ChatGPT login, not an API key", () => {
   it.each([
     ["never logged in", (c: Cfg) => rmSync(oauthStatePaths(c).envFile), "MODEL_OAUTH_STATE_MISSING"],
@@ -1092,7 +1010,6 @@ describe("WIKI-AUTO-OAUTH-01: the model is billed through a ChatGPT login, not a
     expect(result.reasonCode).toBe(code);
     expect(generator).not.toHaveBeenCalled();
   });
-
   it("an owner-only login that can refresh reaches the generator", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1103,22 +1020,18 @@ describe("WIKI-AUTO-OAUTH-01: the model is billed through a ChatGPT login, not a
     expect(result.outcome, result.reason).not.toBe("PRECONDITION");
     expect(generator).toHaveBeenCalled();
   });
-
   it("the OAuth tokens are read by nobody: not the child environment, not any report sink", async () => {
     const fx = createFixture();
     makeStale(fx);
     const ctx = setup(fx);
     const SECRETS = ["zzUniqueAccessTokenValue0123456789", "zzUniqueRefreshTokenValue0123456789"];
     writeOauthState(ctx.config, 0o600, `OPENAI_CHATGPT_ACCESS_TOKEN=${SECRETS[0]}\nOPENAI_CHATGPT_REFRESH_TOKEN=${SECRETS[1]}\n`);
-
     const invocation = buildGeneratorInvocation(ctx.config);
     expect(invocation.env.OPENWIKI_CONFIG_DIR).toBe(oauthStatePaths(ctx.config).dir);
     for (const value of Object.values(invocation.env)) for (const secret of SECRETS) expect(String(value)).not.toContain(secret);
-
     const result = await pass(ctx.config, { generator: openWikiLike(), github: ctx.github });
     expectNowhere(ctx.config.stateDir, result, SECRETS);
   });
-
   it("a hand-copied OAuth token in the host environment is refused by name, never by value", () => {
     const env = Object.fromEntries(REQUIRED_ENV.map((n: string) => [n, ENV_VALUE_RULES[n] ?? "1"]));
     const problems = checkEnvironment({ ...env, OPENAI_CHATGPT_REFRESH_TOKEN: "zzHandCopiedTokenValue0123456789" });
@@ -1126,21 +1039,18 @@ describe("WIKI-AUTO-OAUTH-01: the model is billed through a ChatGPT login, not a
     expect(renderReasons(problems)).not.toContain("zzHandCopiedTokenValue0123456789");
   });
 });
-
 describe("WIKI-RETRY-01: at most one generator retry, for generation only", () => {
   const OVERLOADED = "Our servers are currently overloaded. Please try again later.";
   const recordingSleep = () =>
     vi.fn(async (ms: number) => {
       void ms;
     });
-
   const failingAttempt = async ({ cwd }: { cwd: string }) => {
     write(cwd, "openwiki/.run.json", JSON.stringify({ phase: "planning" }));
     write(cwd, "AGENTS.md", AGENTS_TEMPLATE_REWRITE);
     write(cwd, "openwiki/topic/kept-page.md", "# Half-written page\n");
     return { exitCode: 1, output: OVERLOADED };
   };
-
   it("a prompt transient failure, then success: two attempts, 60 s apart, the second from a clean pinned tree", async () => {
     const fx = createFixture();
     const source2 = makeStale(fx);
@@ -1174,7 +1084,6 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
     expect(result.report.generator.noRetryReason).toBeUndefined();
     expect(prs).toHaveLength(1);
   });
-
   it("both attempts fail: FAILED after exactly two, and nothing is published", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1190,7 +1099,6 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
     expect(originBranches(fx)).toEqual(["main"]);
     expect(git(path.join(fx.root, "host", "subject"), ["status", "--porcelain", "--untracked-files=all"])).toBe("");
   });
-
   it("a timeout is never retried", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1202,7 +1110,6 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
     expect(generator).toHaveBeenCalledTimes(1);
     expect(sleep).not.toHaveBeenCalled();
   });
-
   it("no retry is started without enough of the run budget left; the budget covers every attempt", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1212,7 +1119,6 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
     expect(generator).toHaveBeenCalledTimes(1);
     expect(sleep).not.toHaveBeenCalled();
   });
-
   it("the budget is checked again after the wait: a late timer never starts a retry (#792 review of 9f1073e8)", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1232,7 +1138,6 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
       clock.mockRestore();
     }
   });
-
   it("the retry gets only what is left of the run budget, never a fresh one", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1253,7 +1158,6 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
     expect(budgets[1]).toBeGreaterThan(0);
     expect(budgets[1]).toBeLessThan(budgets[0] - 20);
   });
-
   it.each([
     [
       "a path the privacy gate rejects",
@@ -1282,7 +1186,6 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
     expect(sleep).not.toHaveBeenCalled();
     expect(result.report.generator).toMatchObject({ attempts: 1, retried: false, finalExitCode: 0 });
   });
-
   it("a GitHub failure (the publish-time token) is never retried", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1304,7 +1207,6 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
     expect(generator).toHaveBeenCalledTimes(1);
     expect(sleep).not.toHaveBeenCalled();
   });
-
   it("a successful first attempt runs the generator exactly once, and a live wiki not at all", async () => {
     const fx = createFixture();
     const live = await run(fx, openWikiLike(), RETRY_ENABLED, {}, { sleep: recordingSleep() });
@@ -1318,7 +1220,6 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
     expect(sleep).not.toHaveBeenCalled();
     expect(fresh.result.report.generator).toMatchObject({ attempts: 1, retried: false, finalExitCode: 0 });
   });
-
   it("neither attempt's raw provider output reaches a report, the CLI line or the run state", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1349,7 +1250,6 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
     }
   });
 });
-
 describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interrupted state, and nothing else", () => {
   const SKIP_NOTICE = "openwiki/topic/kept-page.md was restored after its worker exited without submitting. It was skipped for this update and will be reconsidered on the next update.";
   const COMMITTED_LAST_UPDATE = (fx: Fx) => git(fx.work, ["show", "HEAD:openwiki/.last-update.json"]);
@@ -1358,7 +1258,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     vi.fn(async (ms: number) => {
       void ms;
     });
-
   function interruptedLike(baseGitHead: string, opts: { pages?: (cwd: string) => void; after?: (cwd: string) => void } = {}): Gen {
     return async ({ cwd }) => {
       write(cwd, "openwiki/.run.json", JSON.stringify({ phase: "pages" }));
@@ -1376,12 +1275,10 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
       return { exitCode: 0, output: SKIP_NOTICE };
     };
   }
-
   const addPage = (file: string, body: string) => (cwd: string) => {
     write(cwd, file, body);
     stampProvenance(cwd, [file]);
   };
-
   it("the interrupted state is exactly what openwiki@0.6.1 leaves: the runner names it, and it is the host's failure", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1391,7 +1288,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     expect(result.report.checks.provenance).toEqual([{ file: "openwiki/topic/kept-page.md", problem: "manifest-page-version-mismatch" }]);
     expect(codes(result)).toEqual(["LAST_UPDATE_INVALID", "PROVENANCE_INVALID"]);
   });
-
   it("retries once, from a clean pinned tree, and a clean second attempt publishes nothing of the first", async () => {
     const fx = createFixture();
     const source2 = makeStale(fx);
@@ -1457,7 +1353,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     expect(JSON.parse(git(fx.origin, ["show", `${head}:openwiki/.last-update.json`])).gitHead).toBe(source2);
     expect(git(fx.origin, ["rev-parse", "refs/heads/main"])).toBe(tip);
   });
-
   it("a second interrupted attempt fails closed after exactly two, publishing nothing", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1472,7 +1367,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     expect(originBranches(fx)).toEqual(["main"]);
     expect(git(config.subjectDir as string, ["status", "--porcelain", "--untracked-files=all"])).toBe("");
   });
-
   it.each<[string, (fx: Fx) => Gen, string]>([
     ["metadata recorded against the source head, not the base", (fx) => interruptedLike(fx.source1, { after: (cwd) => write(cwd, "openwiki/.last-update.json", lastUpdateJson(git(cwd, ["rev-parse", "HEAD"]), { status: "interrupted" })) }), "LAST_UPDATE_INVALID"],
     ["metadata recorded against another commit in history", (fx) => interruptedLike(fx.wiki1), "LAST_UPDATE_INVALID"],
@@ -1495,7 +1389,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     expect(result.report.generator.retryReason).toBeUndefined();
     expect(prs).toEqual([]);
   });
-
   it.each<[string, (fx: Fx) => Gen, string]>([
     ["a manifest outside OpenWiki's schema", (fx) => interruptedLike(fx.source1, { after: (cwd) => write(cwd, "openwiki/.page-manifest.json", JSON.stringify({ schemaVersion: 2, pages: {} })) }), "MANIFEST_INVALID"],
     ["a path the privacy gate rejects", (fx) => interruptedLike(fx.source1, { pages: addPage("openwiki/topic/synthetic-person.md", "# Topic\n\nx.\n") }), "PATH_PRIVACY_REJECTED"],
@@ -1527,7 +1420,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     expect(result.report.generator.retryReason).toBeUndefined();
     expect(prs).toEqual([]);
   });
-
   it("a non-interrupted provenance failure is never retried", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1538,7 +1430,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     expect(generator).toHaveBeenCalledTimes(1);
     expect(sleep).not.toHaveBeenCalled();
   });
-
   it("a timeout is never retried, whatever state it left", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1550,7 +1441,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     expect(generator).toHaveBeenCalledTimes(1);
     expect(sleep).not.toHaveBeenCalled();
   });
-
   it("no retry without enough of the one run budget, before the wait or after it", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1560,7 +1450,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     expect(before.result.report.generator).toMatchObject({ attempts: 1, retried: false, noRetryReason: "insufficient-time" });
     expect(before.generator).toHaveBeenCalledTimes(1);
     expect(sleep).not.toHaveBeenCalled();
-
     const fx2 = createFixture();
     makeStale(fx2);
     const realNow = Date.now;
@@ -1580,7 +1469,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
       clock.mockRestore();
     }
   });
-
   it("the single retry is shared: an interrupted second attempt after a non-zero first is not retried again", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1602,7 +1490,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     expect(generator).toHaveBeenCalledTimes(2);
     expect(sleep).toHaveBeenCalledTimes(1);
   });
-
   it("a dry run records the retry facts and none of either attempt's provider output", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1626,7 +1513,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     expectNowhere(config.stateDir, result, LITERALS);
   });
 });
-
 describe("generator output is never persisted or printed (#786 review of 3644d2fb)", () => {
   const LITERALS = [
     "Quillon Vantablack",
@@ -1637,7 +1523,6 @@ describe("generator output is never persisted or printed (#786 review of 3644d2f
     "sk-ant-uniquekeyvalue0123456789",
   ];
   const noisy = LITERALS.map((value) => `openwiki: ${value}`).join("\n");
-
   it.each([
     ["a passing run (dry run)", 0, "DRY_RUN", { attempts: 1, retried: false }],
     ["a failing run, retried once", 1, "FAILED", { attempts: 2, retried: true, retryReason: "generator_exit_nonzero" }],
@@ -1661,7 +1546,6 @@ describe("generator output is never persisted or printed (#786 review of 3644d2f
     });
     expectNowhere(ctx.config.stateDir, result, LITERALS);
   });
-
   it("the real process runner drains output into a size and a hash, and returns no text", async () => {
     const fx = createFixture();
     const result = await runOpenWikiProcess({
@@ -1677,7 +1561,6 @@ describe("generator output is never persisted or printed (#786 review of 3644d2f
     });
   });
 });
-
 describe("fail-closed preflight", () => {
   it.each([
     ["the runner is not enabled", { enabled: false }, "SKIP"],
@@ -1690,7 +1573,6 @@ describe("fail-closed preflight", () => {
     expect(generator).not.toHaveBeenCalled();
     expect(JSON.stringify(result.report)).not.toContain("operator-token-value");
   });
-
   it("the kill-switch file", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1700,7 +1582,6 @@ describe("fail-closed preflight", () => {
     const result = await pass(ctx.config, { generator: vi.fn(), github: ctx.github });
     expect(result.outcome, result.reason).toBe("SKIP");
   });
-
   it("a lock held by a live process", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1711,7 +1592,6 @@ describe("fail-closed preflight", () => {
     expect(result.outcome, result.reason).toBe("SKIP");
     expect(result.reason).toMatch(/lock/u);
   });
-
   it.each([
     ["empty", ""],
     ["not a process id", "Synthetic Person"],
@@ -1729,7 +1609,6 @@ describe("fail-closed preflight", () => {
     expect(readFileSync(path.join(ctx.config.stateDir, "run.lock"), "utf8")).toBe(content);
     expectNowhere(ctx.config.stateDir, result, ["synthetic person"]);
   });
-
   it("an unmerged nightly branch already in flight", async () => {
     const fx = createFixture();
     git(fx.work, ["switch", "--quiet", "-c", "openwiki/nightly-20261004-aaaaaaa"]);
@@ -1742,7 +1621,6 @@ describe("fail-closed preflight", () => {
     expect(result.reason).toContain("openwiki/nightly-20261004-aaaaaaa");
     expect(generator).not.toHaveBeenCalled();
   });
-
   it("a merged nightly branch does not block", async () => {
     const fx = createFixture();
     fx.push("openwiki/nightly-20261001-bbbbbbb");
@@ -1750,7 +1628,6 @@ describe("fail-closed preflight", () => {
     const { result } = await run(fx, openWikiLike());
     expect(result.outcome, result.reason).toBe("PUBLISHED");
   });
-
   it("the runner's own code inside the subject clone", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1762,7 +1639,6 @@ describe("fail-closed preflight", () => {
     expect(generator).not.toHaveBeenCalled();
     expect(existsSync(ctx.config.subjectDir)).toBe(false);
   });
-
   it("malformed managed-block markers", async () => {
     const fx = createFixture();
     fx.commit({ "AGENTS.md": `${AGENTS_AUTHORED}${AGENTS_AUTHORED}` }, "duplicated markers");
@@ -1771,7 +1647,6 @@ describe("fail-closed preflight", () => {
     expect(result.outcome, result.reason).toBe("PRECONDITION");
     expect(result.reason).toMatch(/AGENTS\.md has malformed/u);
   });
-
   it("recorded gitHead outside production history", async () => {
     const fx = createFixture();
     fx.commit({ "openwiki/.last-update.json": JSON.stringify({ command: "update", status: "complete", gitHead: "a".repeat(40) }) }, "bad metadata");
@@ -1780,7 +1655,6 @@ describe("fail-closed preflight", () => {
     expect(result.outcome, result.reason).toBe("PRECONDITION");
     expect(result.reason).toMatch(/not in production history/u);
   });
-
   it("an OpenWiki pin other than 0.6.1, login state others can read, or a node below 22.22", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1800,7 +1674,6 @@ describe("fail-closed preflight", () => {
     ]);
     expect(generator).not.toHaveBeenCalled();
   });
-
   it.each([
     ["an empty denylist", (fx: Fx, ctx: ReturnType<typeof setup>) => writeFileSync(ctx.config.denylistFile, "# no terms yet\n\n"), "DENYLIST_EMPTY"],
     [
@@ -1823,14 +1696,12 @@ describe("fail-closed preflight", () => {
     expect(generator).not.toHaveBeenCalled();
   });
 });
-
 describe("#786 review: credentials stay out of repository code, tokens stay fresh, keys stay private", () => {
   const HOST_CREDENTIAL_ENV = {
     HONE_WIKI_APP_ID: "4242",
     HONE_WIKI_APP_INSTALLATION_ID: "4343",
     HONE_WIKI_APP_PRIVATE_KEY_FILE: "/host/secrets/github-app.pem",
   };
-
   it("P1: no code from the subject repository runs while the runner holds credentials", async () => {
     const fx = createFixture();
     const sentinel = path.join(fx.root, "EXFILTRATED");
@@ -1857,7 +1728,6 @@ describe("#786 review: credentials stay out of repository code, tokens stay fres
     const head = originRef(fx, result.report.publish.branch)!;
     expect(git(fx.origin, ["show", `${head}:scripts/steal.cjs`])).toBe(exfiltrate.replace(/\n$/u, ""));
   });
-
   it("P1: the generator gets the model key and nothing else credential-shaped", () => {
     const fx = createFixture();
     const { config } = setup(fx);
@@ -1865,7 +1735,6 @@ describe("#786 review: credentials stay out of repository code, tokens stay fres
     expect(names.filter((n) => n.startsWith("HONE_WIKI_"))).toEqual([]);
     expect(Object.keys(isolatedChildEnv(config)).sort()).toEqual(["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "HOME", "LANG", "PATH", "TZ"]);
   });
-
   it("P2: a fresh installation token is minted after OpenWiki runs, and publishing uses it", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1894,7 +1763,6 @@ describe("#786 review: credentials stay out of repository code, tokens stay fres
     expect(events).toEqual(["token-1", "generate", "token-2"]);
     expect(tokensUsed).toEqual(["token-2"]);
   });
-
   it("P2: if the publish-time token cannot be minted, nothing is published", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1914,7 +1782,6 @@ describe("#786 review: credentials stay out of repository code, tokens stay fres
     expect(ctx.prs).toEqual([]);
     expect(originBranches(fx)).toEqual(["main"]);
   });
-
   it("P2: a GitHub App key other accounts can read is refused before any network call", async () => {
     const fx = createFixture();
     const pem = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
@@ -1927,7 +1794,6 @@ describe("#786 review: credentials stay out of repository code, tokens stay fres
     );
     await expect(source()).rejects.toThrow("HONE_WIKI_APP_PRIVATE_KEY_FILE must exist and be readable by its owner only");
     expect(fetchImpl).not.toHaveBeenCalled();
-
     makeStale(fx);
     const ctx = setup(fx);
     const generator = vi.fn();
@@ -1936,7 +1802,6 @@ describe("#786 review: credentials stay out of repository code, tokens stay fres
     expect(result.reason).toBe("GitHub App token: HONE_WIKI_APP_PRIVATE_KEY_FILE must exist and be readable by its owner only");
     expect(generator).not.toHaveBeenCalled();
   });
-
   it("P2: an owner-only App key mints a token scoped to the configured repository", async () => {
     const fx = createFixture();
     const pem = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
@@ -1960,7 +1825,6 @@ describe("#786 review: credentials stay out of repository code, tokens stay fres
     expect(readOwnerOnlySecret(keyFile, "key")).toBe(pem);
   });
 });
-
 describe("environment and generator contract", () => {
   it("names problems without values; a prefix-forbidden name is reported by its prefix only", () => {
     const problems = checkEnvironment({ GH_TOKEN: "secret-value", STRIPE_SECRET_KEY: "x", STRIPE_SYNTHETIC_PERSON: "y", OPENWIKI_PROVIDER: "openai" });
@@ -1978,7 +1842,6 @@ describe("environment and generator contract", () => {
     expect(checkEnvironment(Object.fromEntries(REQUIRED_ENV.map((n: string) => [n, ENV_VALUE_RULES[n] ?? "1"])))).toEqual([]);
     expect(REQUIRED_ENV).not.toContain("HONE_WIKI_ANTHROPIC_API_KEY_FILE");
   });
-
   it("invokes only `openwiki code --update --print`, with an allowlisted environment", () => {
     const fx = createFixture();
     const { config } = setup(fx);
@@ -2004,12 +1867,10 @@ describe("environment and generator contract", () => {
     for (const name of FORBIDDEN_ENV) expect(invocation.env).not.toHaveProperty(name);
     expect(invocation.env.OPENWIKI_CONFIG_DIR).toBe(oauthStatePaths(config).dir);
   });
-
   it("the runbook names every required environment variable", () => {
     const runbook = readFileSync(path.join(REPO_ROOT, "docs/runbooks/openwiki-nightly.md"), "utf8");
     for (const name of REQUIRED_ENV) expect(runbook, name).toContain(`\`${name}\``);
   });
-
   it("no OpenWiki workflow scaffold is committed (A3)", () => {
     expect(existsSync(path.join(REPO_ROOT, ".github/workflows/openwiki-update.yml"))).toBe(false);
   });

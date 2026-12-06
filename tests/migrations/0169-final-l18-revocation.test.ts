@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
-
 const TABLES = [
   "sessions",
   "session_blocks",
@@ -9,10 +8,8 @@ const TABLES = [
   "laser_entries",
   "treatment_images",
 ] as const;
-
 describe("0169 — the writer census it depends on is still zero", () => {
   const ROOTS = ["app", "lib", "components"];
-
   function sourceFiles(): string[] {
     const out: string[] = [];
     const walk = (dir: string) => {
@@ -25,7 +22,6 @@ describe("0169 — the writer census it depends on is still zero", () => {
     for (const r of ROOTS) walk(r);
     return out;
   }
-
   function writerCount(table: string): number {
     let n = 0;
     for (const file of sourceFiles()) {
@@ -49,13 +45,11 @@ describe("0169 — the writer census it depends on is still zero", () => {
     }
     return n;
   }
-
   for (const t of TABLES) {
     it(`${t} has zero runtime direct writers`, () => {
       expect(writerCount(t)).toBe(0);
     });
   }
-
   it("the writer-guard exception list is still empty", () => {
     const guard = readFileSync("tests/security/entry-direct-dml-guard.test.ts", "utf8");
     expect(guard).toMatch(

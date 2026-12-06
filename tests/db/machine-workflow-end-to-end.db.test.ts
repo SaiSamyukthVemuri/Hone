@@ -1,6 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-
 import {
   adminQuery,
   asUser,
@@ -32,7 +31,6 @@ import { resolveSelection, selectableDevices } from "@/lib/machines/selection";
 import { machinesByIds } from "@/lib/machines/machine-queries";
 import { nativeFieldGroups, priorSetupView } from "@/lib/machines/charting";
 import { activeModes, type MachineProfile } from "@/lib/machines/profile-contract";
-
 const SYNTH: MachineProfile = {
   profileId: "synthetic:e2e-demo",
   version: 1,
@@ -97,13 +95,10 @@ const SYNTH: MachineProfile = {
     },
   ],
 };
-
 const CAT = [SYNTH];
-
 afterAll(async () => {
   await closePool();
 });
-
 function pgMachineDb(q: UserQuery): MachineDb {
   const run = async (sql: string, params: unknown[]) => {
     try {
@@ -120,7 +115,6 @@ function pgMachineDb(q: UserQuery): MachineDb {
       };
     }
   };
-
   return {
     async rpc(fn, args) {
       const names = Object.keys(args);
@@ -219,11 +213,9 @@ function pgMachineDb(q: UserQuery): MachineDb {
     },
   };
 }
-
 function asDb<T>(userId: string, fn: (db: MachineDb) => Promise<T>): Promise<T> {
   return asUser(userId, (q) => fn(pgMachineDb(q)));
 }
-
 async function registerSynthetic(
   studio: SeededStudio,
   name: string,
@@ -240,7 +232,6 @@ async function registerSynthetic(
     return made.value;
   });
 }
-
 async function publishSyntheticContract(): Promise<void> {
   for (const mode of activeModes(SYNTH)) {
     const fields = nativeFieldGroups(SYNTH, mode).flatMap((g) =>
@@ -277,7 +268,6 @@ async function publishSyntheticContract(): Promise<void> {
     );
   }
 }
-
 const READINGS = [
   {
     stageKey: null,
@@ -296,14 +286,11 @@ const READINGS = [
     observationSource: "practitioner-entered" as const,
   },
 ];
-
 const ANOTHER_VISIT = randomUUID();
-
 describe("MPX-03 · the inventory reader reads real rows", () => {
   it("registers a machine and reads it back as a selectable device", async () => {
     const studio = await seedStudio("e2e-inv");
     const id = await registerSynthetic(studio, "Room 1");
-
     const inv = await asDb(studio.userId, (db) =>
       listStudioDevices(db, studio.studioId),
     );
@@ -313,7 +300,6 @@ describe("MPX-03 · the inventory reader reads real rows", () => {
     expect(inv.devices[0]!.displayName).toBe("Room 1");
     expect(inv.devices[0]!.profileId).toBe(SYNTH.profileId);
     expect(inv.devices[0]!.profileVersion).toBe(1);
-
     const offerable = selectableDevices(
       { studioId: studio.studioId, practitionerId: studio.practitionerId },
       inv.devices,
@@ -321,7 +307,6 @@ describe("MPX-03 · the inventory reader reads real rows", () => {
     );
     expect(offerable).toHaveLength(1);
   });
-
   it("a studio with nothing registered reports empty, not unreadable", async () => {
     const studio = await seedStudio("e2e-inv-empty");
     const inv = await asDb(studio.userId, (db) =>
@@ -330,7 +315,6 @@ describe("MPX-03 · the inventory reader reads real rows", () => {
     expect(inv.devices).toEqual([]);
     expect(inv.source).toBe("empty-for-studio");
   });
-
   it("a retired machine leaves the inventory", async () => {
     const studio = await seedStudio("e2e-inv-retire");
     const id = await registerSynthetic(studio, "Room 1");
@@ -341,7 +325,6 @@ describe("MPX-03 · the inventory reader reads real rows", () => {
     expect(inv.devices).toEqual([]);
     expect(inv.source).toBe("empty-for-studio");
   });
-
   it("another studio's machines are invisible", async () => {
     const mine = await seedStudio("e2e-inv-a");
     const other = await seedStudio("e2e-inv-b");
@@ -351,7 +334,6 @@ describe("MPX-03 · the inventory reader reads real rows", () => {
     );
     expect(inv.devices).toEqual([]);
   });
-
   it("a NON-OWNER cannot register one through the data layer", async () => {
     const studio = await seedStudio("e2e-inv-nonowner");
     const member = await seedMember(studio, "plain");
@@ -367,7 +349,6 @@ describe("MPX-03 · the inventory reader reads real rows", () => {
     if (!out.ok) expect(out.error).toMatch(/only the studio owner/i);
   });
 });
-
 describe("MPX-03 · the remembered selection SAVES and RELOADS through the store", () => {
   it("saves, then reloads on a fresh connection, then resolves to ready", async () => {
     const studio = await seedStudio("e2e-remember");
@@ -376,14 +357,12 @@ describe("MPX-03 · the remembered selection SAVES and RELOADS through the store
       studioId: studio.studioId,
       practitionerId: studio.practitionerId,
     };
-
     await asDb(studio.userId, (db) =>
       createVerifyingStore(
         async () => scope,
         createDatabaseStore(db, (s) => s.practitionerId),
       ).write(scope, { deviceId: id, modeKey: "galvanic" }),
     );
-
     const reloaded = await asDb(studio.userId, (db) =>
       createVerifyingStore(
         async () => scope,
@@ -391,7 +370,6 @@ describe("MPX-03 · the remembered selection SAVES and RELOADS through the store
       ).read(scope),
     );
     expect(reloaded).toEqual({ deviceId: id, modeKey: "galvanic" });
-
     const resolved = await asDb(studio.userId, async (db) => {
       const inv = await listStudioDevices(db, scope.studioId);
       return resolveSelection(
@@ -410,7 +388,6 @@ describe("MPX-03 · the remembered selection SAVES and RELOADS through the store
       expect(resolved.mode?.key).toBe("galvanic");
     }
   });
-
   it("the raw column agrees with what the store reported", async () => {
     const studio = await seedStudio("e2e-remember-raw");
     const id = await registerSynthetic(studio, "Room 1");
@@ -429,20 +406,17 @@ describe("MPX-03 · the remembered selection SAVES and RELOADS through the store
     expect(row.rows[0].default_machine_id).toBe(id);
     expect(row.rows[0].default_machine_mode).toBe("galvanic");
   });
-
   it("ISOLATES two practitioners in one studio", async () => {
     const studio = await seedStudio("e2e-iso");
     const member = await seedMember(studio, "second");
     const a = await registerSynthetic(studio, "Room A");
     const b = await registerSynthetic(studio, "Room B");
-
     await asDb(studio.userId, (db) =>
       rememberMachine(db, { studioId: studio.studioId, machineId: a, modeKey: null }),
     );
     await asDb(member.userId, (db) =>
       rememberMachine(db, { studioId: studio.studioId, machineId: b, modeKey: null }),
     );
-
     const mineBack = await asDb(studio.userId, (db) =>
       readRememberedMachine(db, studio.practitionerId),
     );
@@ -452,7 +426,6 @@ describe("MPX-03 · the remembered selection SAVES and RELOADS through the store
     expect(mineBack.ok && mineBack.value.machineId).toBe(a);
     expect(theirsBack.ok && theirsBack.value.machineId).toBe(b);
   });
-
   it("a non-member's write is refused, not silently dropped", async () => {
     const mine = await seedStudio("e2e-nonmember-a");
     const theirs = await seedStudio("e2e-nonmember-b");
@@ -469,7 +442,6 @@ describe("MPX-03 · the remembered selection SAVES and RELOADS through the store
       ),
     ).rejects.toBeInstanceOf(ScopeMismatchError);
   });
-
   it("a machine from another studio is refused by the database", async () => {
     const mine = await seedStudio("e2e-xs-a");
     const theirs = await seedStudio("e2e-xs-b");
@@ -484,7 +456,6 @@ describe("MPX-03 · the remembered selection SAVES and RELOADS through the store
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.error).toMatch(/belongs to another studio/i);
   });
-
   it("clearing removes both halves", async () => {
     const studio = await seedStudio("e2e-clear");
     const id = await registerSynthetic(studio, "Room 1");
@@ -507,13 +478,11 @@ describe("MPX-03 · the remembered selection SAVES and RELOADS through the store
     expect(back).toBeNull();
   });
 });
-
 describe("MPX-03 · readings SAVE and are RETRIEVED for the chart", () => {
   it("saves a group and reads it back for the same block", async () => {
     const studio = await seedStudio("e2e-read");
     const { blockId, sessionId } = await seedSession(studio);
     const id = await registerSynthetic(studio, "Room 1");
-
     const wrote = await asDb(studio.userId, (db) =>
       recordSetupGroup(db, {
         sessionId: sessionId,
@@ -528,7 +497,6 @@ describe("MPX-03 · readings SAVE and are RETRIEVED for the chart", () => {
       }),
     );
     expect(wrote.ok && wrote.value).toBe(2);
-
     const back = await asDb(studio.userId, (db) => readingsForBlock(db, blockId, sessionId));
     expect(back.ok).toBe(true);
     if (!back.ok) return;
@@ -539,7 +507,6 @@ describe("MPX-03 · readings SAVE and are RETRIEVED for the chart", () => {
     expect(byField.get("duration")!.decimals).toBe(1);
     expect(byField.get("current")!.profileVersion).toBe(1);
   });
-
   it("a recorded ZERO round-trips as a value, not an absence", async () => {
     const studio = await seedStudio("e2e-zero");
     const { blockId, sessionId } = await seedSession(studio);
@@ -577,7 +544,6 @@ describe("MPX-03 · readings SAVE and are RETRIEVED for the chart", () => {
     const back = await asDb(studio.userId, (db) => readingsForBlock(db, blockId, sessionId));
     expect(back.ok && back.value[0]!.value).toEqual({ kind: "value", value: 0 });
   });
-
   it("an absence round-trips with its reason", async () => {
     const studio = await seedStudio("e2e-absent");
     const { blockId, sessionId } = await seedSession(studio);
@@ -619,7 +585,6 @@ describe("MPX-03 · readings SAVE and are RETRIEVED for the chart", () => {
       reason: "not-legible",
     });
   });
-
   it("two probe groups both persist", async () => {
     const studio = await seedStudio("e2e-groups");
     const { blockId, sessionId } = await seedSession(studio);
@@ -668,7 +633,6 @@ describe("MPX-03 · readings SAVE and are RETRIEVED for the chart", () => {
     ]);
     }
   });
-
   it("another studio cannot read them", async () => {
     const mine = await seedStudio("e2e-read-a");
     const other = await seedStudio("e2e-read-b");
@@ -694,12 +658,10 @@ describe("MPX-03 · readings SAVE and are RETRIEVED for the chart", () => {
     }
   });
 });
-
 describe("MPX-03 · the prior setup belongs to THIS CLIENT, against a real DB", () => {
   it("does not return a studio-mate's newer setup", async () => {
     const studio = await seedStudio("e2e-two-clients");
     const machineId = await registerSynthetic(studio, "Room 1");
-
     const ana = await seedSession(studio);
     await asDb(studio.userId, (db) =>
       recordSetupGroup(db, {
@@ -731,7 +693,6 @@ describe("MPX-03 · the prior setup belongs to THIS CLIENT, against a real DB", 
         ],
       }),
     );
-
     const beaClientId = randomUUID();
     await adminQuery(
       `insert into public.clients (id, studio_id, name) values ($1, $2, $3)`,
@@ -779,7 +740,6 @@ describe("MPX-03 · the prior setup belongs to THIS CLIENT, against a real DB", 
         ],
       }),
     );
-
     const forAna = await asDb(studio.userId, (db) =>
       latestRecordedSetup(db, studio.studioId, studio.clientId, ANOTHER_VISIT),
     );
@@ -800,7 +760,6 @@ describe("MPX-03 · the prior setup belongs to THIS CLIENT, against a real DB", 
       // exactly what makes this swap safe.
     ).toMatchObject({ kind: "value", value: 70 });
     expect(forAna.value[0]!.blockId).toBe(ana.blockId);
-
     const forBea = await asDb(studio.userId, (db) =>
       latestRecordedSetup(db, studio.studioId, beaClientId, ANOTHER_VISIT),
     );
@@ -809,11 +768,9 @@ describe("MPX-03 · the prior setup belongs to THIS CLIENT, against a real DB", 
     expect(forBea.value[0]!.value).toMatchObject({ kind: "value", value: 410 });
     expect(forBea.value[0]!.blockId).toBe(beaBlockId);
   });
-
   it("does NOT offer a SOFT-DELETED block as next-visit guidance", async () => {
     const studio = await seedStudio("e2e-softdel");
     const machineId = await registerSynthetic(studio, "Room 1");
-
     const kept = await seedSession(studio);
     await asDb(studio.userId, (db) =>
       recordSetupGroup(db, {
@@ -845,7 +802,6 @@ describe("MPX-03 · the prior setup belongs to THIS CLIENT, against a real DB", 
         ],
       }),
     );
-
     const removed = await seedSession(studio);
     await asDb(studio.userId, (db) =>
       recordSetupGroup(db, {
@@ -877,18 +833,15 @@ describe("MPX-03 · the prior setup belongs to THIS CLIENT, against a real DB", 
         ],
       }),
     );
-
     await adminQuery(
       `update public.session_blocks set deleted_at = now() where id = $1`,
       [removed.blockId],
     );
-
     const prior = await asDb(studio.userId, (db) =>
       latestRecordedSetup(db, studio.studioId, studio.clientId, ANOTHER_VISIT),
     );
     expect(prior.ok).toBe(true);
     if (!prior.ok) return;
-
     expect(
       prior.value[0]?.blockId,
       "a retired block was offered as next-visit guidance",
@@ -896,7 +849,6 @@ describe("MPX-03 · the prior setup belongs to THIS CLIENT, against a real DB", 
     expect(
       prior.value.find((r) => r.fieldKey === "current")!.value,
     ).toMatchObject({ kind: "value", value: 60 });
-
     const survived = await adminQuery(
       `select count(*)::int as n from public.treatment_setup_readings
         where session_block_id = $1`,
@@ -904,7 +856,6 @@ describe("MPX-03 · the prior setup belongs to THIS CLIENT, against a real DB", 
     );
     expect(survived.rows[0].n).toBe(2);
   });
-
   it("returns nothing for a client in ANOTHER studio, even to a member of both", async () => {
     const mine = await seedStudio("e2e-scope-mine");
     const other = await seedStudio("e2e-scope-other");
@@ -923,7 +874,6 @@ describe("MPX-03 · the prior setup belongs to THIS CLIENT, against a real DB", 
         readings: READINGS,
       }),
     );
-
     const out = await asDb(mine.userId, (db) =>
       latestRecordedSetup(db, mine.studioId, other.clientId, ANOTHER_VISIT),
     );
@@ -931,7 +881,6 @@ describe("MPX-03 · the prior setup belongs to THIS CLIENT, against a real DB", 
     if (!out.ok) return;
     expect(out.value).toEqual([]);
   });
-
   it("returns nothing to a NON-MEMBER asking about a studio's client", async () => {
     const target = await seedStudio("e2e-scope-target");
     const stranger = await seedStudio("e2e-scope-stranger");
@@ -950,7 +899,6 @@ describe("MPX-03 · the prior setup belongs to THIS CLIENT, against a real DB", 
         readings: READINGS,
       }),
     );
-
     const leaked = await asDb(stranger.userId, (db) =>
       latestRecordedSetup(db, target.studioId, target.clientId, ANOTHER_VISIT),
     );
@@ -959,12 +907,10 @@ describe("MPX-03 · the prior setup belongs to THIS CLIENT, against a real DB", 
     expect(leaked.value, "a non-member read another studio's setup").toEqual([]);
   });
 });
-
 describe("MPX-03 · NEXT-VISIT retrieval returns one coherent prior setup", () => {
   it("returns the most recent block's whole group, not a mixture of visits", async () => {
     const studio = await seedStudio("e2e-next");
     const id = await registerSynthetic(studio, "Room 1");
-
     const first = await seedSession(studio);
     await asDb(studio.userId, (db) =>
       recordSetupGroup(db, {
@@ -996,7 +942,6 @@ describe("MPX-03 · NEXT-VISIT retrieval returns one coherent prior setup", () =
         ],
       }),
     );
-
     const second = await seedSession(studio);
     await asDb(studio.userId, (db) =>
       recordSetupGroup(db, {
@@ -1011,20 +956,17 @@ describe("MPX-03 · NEXT-VISIT retrieval returns one coherent prior setup", () =
         readings: READINGS,
       }),
     );
-
     const prior = await asDb(studio.userId, (db) =>
       latestRecordedSetup(db, studio.studioId, studio.clientId, ANOTHER_VISIT),
     );
     expect(prior.ok).toBe(true);
     if (!prior.ok) return;
-
     expect(new Set(prior.value.map((r) => r.blockId)).size).toBe(1);
     expect(prior.value[0]!.blockId).toBe(second.blockId);
     expect(prior.value.map((r) => r.fieldKey).sort()).toEqual([
       "current",
       "duration",
     ]);
-
     const firstStill = await adminQuery(
       `select value_numeric::text as v from public.treatment_setup_readings
         where session_block_id = $1 and field_key = 'current'`,
@@ -1032,7 +974,6 @@ describe("MPX-03 · NEXT-VISIT retrieval returns one coherent prior setup", () =
     );
     expect(firstStill.rows[0].v).toBe("80");
   });
-
   it("renders into the next-visit view the panel shows, with units and provenance", async () => {
     const studio = await seedStudio("e2e-next-view");
     const id = await registerSynthetic(studio, "Room 1");
@@ -1050,12 +991,10 @@ describe("MPX-03 · NEXT-VISIT retrieval returns one coherent prior setup", () =
         readings: READINGS,
       }),
     );
-
     const prior = await asDb(studio.userId, (db) =>
       latestRecordedSetup(db, studio.studioId, studio.clientId, ANOTHER_VISIT),
     );
     if (!prior.ok) throw new Error("expected a prior setup");
-
     const view = priorSetupView(
       {
         profileId: prior.value[0]!.profileId,
@@ -1077,7 +1016,6 @@ describe("MPX-03 · NEXT-VISIT retrieval returns one coherent prior setup", () =
     );
     expect("unavailable" in view).toBe(false);
     if ("unavailable" in view) return;
-
     expect(view.machine).toBe("Synthetic E2E Demo");
     expect(view.modeLabel).toBe("Galvanic");
     expect(view.renderedAgainstHistoricalVersion).toBe(false);
@@ -1087,7 +1025,6 @@ describe("MPX-03 · NEXT-VISIT retrieval returns one coherent prior setup", () =
     expect(rows.get("current")!.display).toBe("120");
     expect(rows.get("duration")!.display).toBe("300.5");
   });
-
   it("and the chart shows that model's native fields for entry", async () => {
     const groups = nativeFieldGroups(SYNTH, SYNTH.modes[0]!);
     expect(groups).toHaveLength(1);
@@ -1096,7 +1033,6 @@ describe("MPX-03 · NEXT-VISIT retrieval returns one coherent prior setup", () =
       ["Time", "s"],
     ]);
   });
-
   it("a studio with no history gets an empty prior setup, not an error", async () => {
     const studio = await seedStudio("e2e-next-none");
     const prior = await asDb(studio.userId, (db) =>
@@ -1105,7 +1041,6 @@ describe("MPX-03 · NEXT-VISIT retrieval returns one coherent prior setup", () =
     expect(prior.ok && prior.value).toEqual([]);
   });
 });
-
 describe("MPX-03 · the adapter itself is not lying", () => {
   it("surfaces a database refusal as an error, never as empty data", async () => {
     const studio = await seedStudio("e2e-adapter");
@@ -1126,7 +1061,6 @@ describe("MPX-03 · the adapter itself is not lying", () => {
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.error).toMatch(/unknown machine/i);
   });
-
   it("a persistence failure reaches the store as PersistenceUnavailableError", async () => {
     const studio = await seedStudio("e2e-adapter-store");
     await expect(
@@ -1139,12 +1073,10 @@ describe("MPX-03 · the adapter itself is not lying", () => {
     ).rejects.toBeInstanceOf(PersistenceUnavailableError);
   });
 });
-
 describe("naming a RETIRED unit", () => {
   it("is still named after retirement, while being absent from the picker", async () => {
     const studio = await seedStudio("retired-name");
     const machineId = await registerSynthetic(studio, "Room 1 retired");
-
     const before = await asDb(studio.userId, (db) =>
       listStudioDevices(db, studio.studioId),
     );
@@ -1152,11 +1084,9 @@ describe("naming a RETIRED unit", () => {
       before.devices.map((d) => d.deviceId),
       "the unit must be offered before it is retired",
     ).toContain(machineId);
-
     await asUser(studio.userId, (q) =>
       q(`select public.retire_studio_machine($1)`, [machineId]),
     );
-
     const after = await asDb(studio.userId, (db) =>
       listStudioDevices(db, studio.studioId),
     );
@@ -1164,7 +1094,6 @@ describe("naming a RETIRED unit", () => {
       after.devices.map((d) => d.deviceId),
       "a retired unit must never reach the picker",
     ).not.toContain(machineId);
-
     const named = await asDb(studio.userId, (db) =>
       machinesByIds(db, studio.studioId, [machineId]),
     );
@@ -1177,7 +1106,6 @@ describe("naming a RETIRED unit", () => {
       "and it reports that it IS retired, so the wording can say so",
     ).not.toBeNull();
   });
-
   it("names only units of the CALLER's studio, retired or not", async () => {
     const mine = await seedStudio("retired-name-mine");
     const theirs = await seedStudio("retired-name-theirs");
@@ -1185,7 +1113,6 @@ describe("naming a RETIRED unit", () => {
     await asUser(theirs.userId, (q) =>
       q(`select public.retire_studio_machine($1)`, [hers]),
     );
-
     const named = await asDb(mine.userId, (db) =>
       machinesByIds(db, mine.studioId, [hers]),
     );
@@ -1193,7 +1120,6 @@ describe("naming a RETIRED unit", () => {
     if (!named.ok) return;
     expect(named.value, "another studio's unit is not nameable here").toEqual([]);
   });
-
   it("an empty id list performs no query and returns nothing", async () => {
     const studio = await seedStudio("retired-name-none");
     const named = await asDb(studio.userId, (db) =>
@@ -1204,7 +1130,6 @@ describe("naming a RETIRED unit", () => {
     expect(named.value).toEqual([]);
   });
 });
-
 describe("0223 · guidance never offers the session on screen back as history", () => {
   it("returns the EARLIER visit's setup, not the one being charted", async () => {
     const studio = await seedStudio("prior-excl");
@@ -1218,7 +1143,6 @@ describe("0223 · guidance never offers the session on screen back as history", 
       }),
     ).then((r) => (r.ok ? r.value : ""));
     expect(machineId).not.toBe("");
-
     const first = await seedSession(studio);
     await asDb(studio.userId, (db) =>
       recordSetupGroup(db, {
@@ -1250,7 +1174,6 @@ describe("0223 · guidance never offers the session on screen back as history", 
         ],
       }),
     );
-
     const todaySessionId = randomUUID();
     const todayBlockId = randomUUID();
     await adminQuery(
@@ -1293,7 +1216,6 @@ describe("0223 · guidance never offers the session on screen back as history", 
         ],
       }),
     );
-
     const asSeenToday = await asDb(studio.userId, (db) =>
       latestRecordedSetup(db, studio.studioId, studio.clientId, todaySessionId),
     );
@@ -1304,7 +1226,6 @@ describe("0223 · guidance never offers the session on screen back as history", 
       "today's own capture was offered back as Previous treatment",
     ).toMatchObject({ kind: "value", value: 111 });
     expect(asSeenToday.value[0]?.blockId).toBe(first.blockId);
-
     const asSeenFromVisitOne = await asDb(studio.userId, (db) =>
       latestRecordedSetup(db, studio.studioId, studio.clientId, first.sessionId),
     );
@@ -1315,7 +1236,6 @@ describe("0223 · guidance never offers the session on screen back as history", 
       value: 222,
     });
   });
-
   it("returns NOTHING when the only capture is the one being charted", async () => {
     const studio = await seedStudio("prior-excl-only");
     const machineId = await asDb(studio.userId, (db) =>
@@ -1327,7 +1247,6 @@ describe("0223 · guidance never offers the session on screen back as history", 
         installedOptions: [],
       }),
     ).then((r) => (r.ok ? r.value : ""));
-
     const only = await seedSession(studio);
     await asDb(studio.userId, (db) =>
       recordSetupGroup(db, {
@@ -1359,7 +1278,6 @@ describe("0223 · guidance never offers the session on screen back as history", 
         ],
       }),
     );
-
     const guidance = await asDb(studio.userId, (db) =>
       latestRecordedSetup(db, studio.studioId, studio.clientId, only.sessionId),
     );
@@ -1369,7 +1287,6 @@ describe("0223 · guidance never offers the session on screen back as history", 
       guidance.value,
       "a first visit was shown its own capture as Previous treatment",
     ).toEqual([]);
-
     const fromElsewhere = await asDb(studio.userId, (db) =>
       latestRecordedSetup(db, studio.studioId, studio.clientId, ANOTHER_VISIT),
     );

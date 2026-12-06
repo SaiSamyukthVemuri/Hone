@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -9,7 +8,6 @@ const GUARD = read("app/(app)/clients/[id]/sessions/[sessionId]/DoneChartingButt
 const KEYBOARD = read("components/use-dialog-keyboard.ts");
 const PAGE = read("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx");
 const ACTIONS = read("app/(app)/records/actions.ts");
-
 describe("Done-charting guard: non-blocking aftercare prompt", () => {
   it("shows the warning only when NOT already marked; already-marked proceeds directly", () => {
     expect(GUARD).toMatch(/if \(aftercareExplained\) \{\s*proceed\(\);/);
@@ -42,7 +40,6 @@ describe("Done-charting guard: non-blocking aftercare prompt", () => {
     );
   });
 });
-
 describe("session page wires the guard from the existing stamp", () => {
   it("passes aftercareExplained derived from aftercare_and_risks_explained_at + the Done href + the existing action", () => {
     expect(PAGE).toMatch(/<DoneChartingButton/);
@@ -53,7 +50,6 @@ describe("session page wires the guard from the existing stamp", () => {
     expect(PAGE).toMatch(/markAction=\{markAftercareExplainedAction\}/);
   });
 });
-
 describe("markAftercareExplainedAction hardened to explicit intent", () => {
   it("rejects any value that is not literally 'true' or 'false' (no silent clear)", () => {
     expect(ACTIONS).toMatch(/const explainedRaw = str\(formData\.get\("explained"\), 10\)/);

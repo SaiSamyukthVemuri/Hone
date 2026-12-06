@@ -2,20 +2,17 @@ import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { MACHINE_CATALOGUE } from "../lib/machines/catalogue";
 import { modeFields } from "../lib/machines/profile-contract";
 import { planContractPublication } from "../lib/machines/contract-publication";
 import { unsupportedModes } from "../lib/machines/unsupported-modes";
-
 const T = 20_000;
 const DEMO_DIR = process.env.HON8_DEMO_DIR;
 const REAL_PATH = process.env.HON8_REAL_PATH === "1";
 const PATH_LABEL = REAL_PATH ? "owner path" : "fast SQL shortcut";
 const REAL = MACHINE_CATALOGUE.filter((p) => p.version === 3 && p.availability === "active" && p.profileId.startsWith("dectro-apilus:"));
-
 async function shot(page: Page, name: string) {
   if (!DEMO_DIR) return;
   mkdirSync(DEMO_DIR, { recursive: true });
@@ -42,12 +39,10 @@ const blockIdOf = async (sessionId: string) =>
   (await sql<{ id: string }>(`select id from public.session_blocks where session_id=$1 and deleted_at is null order by sort_order limit 1`, [sessionId]))[0]?.id ?? "";
 const storedFor = (blockId: string) => sql<{ stage_key: string | null; field_key: string; value_numeric: string | null; value_text: string | null; machine_profile_version: number; native_unit: string }>(
   `select stage_key, field_key, value_numeric::text as value_numeric, value_text, machine_profile_version, native_unit from public.treatment_setup_readings where session_block_id=$1`, [blockId]);
-
 test.beforeAll(() => {
   expect(process.env.HONE_SYNTHETIC_MACHINE_PROFILE, "the synthetic gate must be OFF: this spec proves the REAL contracts").not.toBe("1");
   expect(REAL.map((p) => p.profileId).sort(), "the real first-slice profiles are active in the catalogue").toEqual(["dectro-apilus:junior-3g", "dectro-apilus:senior-3g"]);
 });
-
 for (const device of [
   { name: "desktop 1280", viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false },
   { name: "mobile 390", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
@@ -81,7 +76,6 @@ for (const device of [
               : (index + 1 + 27 / 10 ** field.decimals).toFixed(field.decimals),
           }));
           const tag = `${profile.profileId.split(":")[1]}-${mode.key}-${device.isMobile ? "390" : "1280"}`;
-
           await loginAsOwner(page, seed);
           await page.goto("/settings/machines");
           await expect(page.locator("#machine-model")).toBeVisible({ timeout: T });
@@ -129,7 +123,6 @@ for (const device of [
             });
           }
           expect(saved.every((r) => r.machine_profile_version === 3)).toBe(true);
-
           await page.reload();
           await page.getByTestId(`edit-area-${blockId}`).click({ timeout: T });
           await openMachinePanel(page);
@@ -138,7 +131,6 @@ for (const device of [
           for (const { field, value } of observations) await expect(capture).toContainText(field.valueKind === "text" ? value.trim() : value);
           await noOverflow(page);
           await shot(page, `${tag}-3-reload-history`);
-
           await sql("update public.sessions set started_at=now()-interval '2 hours' where client_id=$1", [clientId]);
           await page.goto(`/clients/${clientId}/sessions/new`);
           await page.locator('[data-modality="electrolysis"]').click({ timeout: T });

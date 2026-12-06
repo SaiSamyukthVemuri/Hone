@@ -1,16 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const T = 20_000;
-
 const PROFILE_ID = "synthetic:demo-multineedle";
 const VERSION = 2;
 const CHANNELS = 4;
-
 async function registerMachine(studioId: string, displayName: string) {
   const id = randomUUID();
   await sql(
@@ -40,7 +36,6 @@ async function registerMachine(studioId: string, displayName: string) {
   );
   return id;
 }
-
 async function totals(sessionId: string) {
   const rows = await sql<{
     blocks: string;
@@ -74,7 +69,6 @@ async function totals(sessionId: string) {
     claims: Number(r.claims),
   };
 }
-
 async function openMachinePanel(page: Page): Promise<boolean> {
   const panel = page.getByTestId("machine-first-panel");
   const opener = page.getByTestId("machine-first-open");
@@ -88,7 +82,6 @@ async function openMachinePanel(page: Page): Promise<boolean> {
   if ((await select.count()) === 0) return (await chosen.count()) > 0;
   return (await select.locator("option").count()) > 1 || (await chosen.count()) > 0;
 }
-
 test("a lost response on the initial save is retried, not duplicated @390px", async ({
   page,
 }) => {
@@ -96,7 +89,6 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
-
   const lost = { arm: false, fired: 0 };
   await page.route(`**/clients/${clientId}/sessions/${sessionId}**`, async (route) => {
     if (route.request().method() !== "POST" || !lost.arm) {
@@ -114,14 +106,12 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
     }
     await route.abort("failed");
   });
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await expect(page.getByText(/Areas treated with these settings/i)).toBeVisible({
     timeout: T,
   });
   const gateOpen = await openMachinePanel(page);
-
   if (!gateOpen) {
     await test.step("GATE CLOSED: no real model is offered, and nothing is recorded", async () => {
       await expect(
@@ -148,12 +138,10 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
     });
     return;
   }
-
   test.info().annotations.push({
     type: "gate-open",
     description: "The lost-response retry of the initial save executed.",
   });
-
   await test.step("1: the settings are entered, and the first Save's answer is LOST", async () => {
     await page.getByTestId("machine-select").selectOption(machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
@@ -162,16 +150,13 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
     await page.getByTestId("reading-current").fill("120");
     await page.getByTestId("reading-duration").fill("300.5");
     await page.getByTestId("reading-energy_shown").fill("1.25");
-
     lost.arm = true;
     await page.getByTestId("save-treatment-area").click({ timeout: T });
-
     await expect(
       page.getByRole("alert").filter({ hasText: /press save again/i }),
     ).toBeVisible({ timeout: T });
     expect(lost.fired, "the interception never fired").toBe(1);
   });
-
   await test.step("2: the area IS already there — the save committed, the answer did not", async () => {
     await expect
       .poll(async () => (await totals(sessionId)).blocks, {
@@ -184,14 +169,12 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
     expect(t.readings).toBe(3);
     expect(t.claims, "the save left its receipt").toBe(1);
   });
-
   await test.step("2b: while the outcome is unknown, the payload is FROZEN", async () => {
     await expect(page.getByTestId("setting-draft-frozen")).toBeVisible({
       timeout: T,
     });
     await expect(page.getByTestId("reading-current")).toBeDisabled();
     await expect(page.getByTestId("setting-group-g1-channel-1")).toBeDisabled();
-
     await page.getByTestId("reading-current").evaluate((el) => {
       const input = el as HTMLInputElement;
       const setter = Object.getOwnPropertyDescriptor(
@@ -201,7 +184,6 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
       setter.call(input, "999");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-
     // THE PROOF OF THAT IS IN STEP 4, NOT HERE, and the first spelling got
     // this wrong. It asserted the input had snapped back to "120" — but the
     // handler refusing means NO state change, so React never re-renders and
@@ -216,14 +198,11 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
     // BEFORE this forced edit. If the guard had let 999 through, the retry
     // would have carried it and step 4 would fail.
   });
-
   await test.step("3: pressing Save again is ABSORBED — one area, not two", async () => {
     await page.getByTestId("save-treatment-area").click({ timeout: T });
-
     await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, {
       timeout: T,
     });
-
     expect(
       await totals(sessionId),
       "the retry created a second treatment area",
@@ -235,7 +214,6 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
       claims: 1,
     });
   });
-
   await test.step("4: and the one area holds the values she entered, once", async () => {
     const rows = await sql<{ field_key: string; value_numeric: string | null }>(
       `select r.field_key, r.value_numeric::text as value_numeric
@@ -251,7 +229,6 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
       "energy_shown=1.25",
     ]);
   });
-
   await test.step("5: the NEXT VISIT reads that save ONCE, not twice", async () => {
     await sql(
       `update public.sessions
@@ -259,7 +236,6 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
         where id = $1`,
       [sessionId],
     );
-
     await page.goto(`/clients/${clientId}/sessions/new`);
     await page.locator('[data-modality="electrolysis"]').click({ timeout: T });
     await page.waitForURL(/\/clients\/[^/]+\/sessions\/[0-9a-f-]{36}/, {
@@ -270,7 +246,6 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
       nextVisit,
       "the app reused the charted session, so this is not a next visit",
     ).not.toBe(sessionId);
-
     const caps = await sql<{ n: string }>(
       `select count(*)::text as n
          from public.treatment_setup_captures c
@@ -282,10 +257,8 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
       caps[0]!.n,
       "the absorbed retry left a second capture after all",
     ).toBe("1");
-
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     expect(await openMachinePanel(page)).toBe(true);
-
     const prior = page.getByTestId("machine-prior-setup");
     await expect(prior).toBeVisible({ timeout: T });
     await expect(page.getByTestId("prior-setup-g1-current")).toContainText("120");
@@ -294,7 +267,6 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
     await expect(draft).toBeVisible({ timeout: T });
     await expect(draft.getByTestId("reading-current")).toHaveValue("");
   });
-
   await test.step("6: the REVISION save freezes the same way, and absorbs its retry", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
@@ -304,28 +276,23 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
     await expect(page.getByTestId("machine-reading-entry")).toBeVisible({
       timeout: T,
     });
-
     const before = await totals(sessionId);
-
     await page.getByTestId("reading-current").fill("140");
     await page.getByTestId("reading-duration").fill("290.0");
     await page.getByTestId("reading-energy_shown").fill("1.30");
     lost.arm = true;
     await page.getByTestId("machine-reading-save").click();
-
     await expect
       .poll(async () => (await totals(sessionId)).submissions, {
         timeout: T,
         message: "the intercepted revision never reached the database",
       })
       .toBe(before.submissions + 1);
-
     await expect(page.getByTestId("setting-draft-frozen")).toBeVisible({
       timeout: T,
     });
     await expect(page.getByTestId("reading-current")).toBeDisabled();
     await expect(page.getByTestId("setting-group-add")).toBeDisabled();
-
     await expect(
       page.getByTestId("machine-select"),
       "the machine could be changed while a revision save was unresolved",
@@ -345,7 +312,6 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
           "Mode-button freeze NOT proven at runtime: this profile has one mode, so no picker renders. The machine select above proves `identityFrozen` reaches the identity controls; the mode button is the same flag at a sibling call site and is asserted only at source level.",
       });
     }
-
     await page.getByTestId("machine-reading-save").click();
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({
       timeout: T,
@@ -361,7 +327,6 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
     ).toBe(before.readings + 3);
   });
 });
-
 test("a setup write that is not this route's is refused, and SAID @390px", async ({
   page,
 }) => {
@@ -369,7 +334,6 @@ test("a setup write that is not this route's is refused, and SAID @390px", async
   await loginAsOwner(page, seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
-
   const prac = await sql<{ id: string }>(
     `select id from public.practitioners
       where studio_id = $1 and role = 'owner' limit 1`,
@@ -390,15 +354,12 @@ test("a setup write that is not this route's is refused, and SAID @390px", async
     [seed.studioId, prac[0]!.id],
   );
   const victimBlockId = victim[0]!.block_id;
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   const gateOpen = await openMachinePanel(page);
   test.skip(!gateOpen, "the machine panel is gated off in this environment");
-
   await page.getByTestId("machine-select").selectOption(machineId);
   await page.getByTestId("save-treatment-area").click({ timeout: T });
-
   let blockId = "";
   await expect
     .poll(
@@ -415,13 +376,11 @@ test("a setup write that is not this route's is refused, and SAID @390px", async
       { timeout: T, message: "the treatment area was not created" },
     )
     .not.toBe("");
-
   await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
   expect(await openMachinePanel(page)).toBe(true);
   await expect(page.getByTestId("machine-reading-entry")).toBeVisible({
     timeout: T,
   });
-
   const swapped = { count: 0 };
   await page.route(`**/clients/${clientId}/sessions/${sessionId}**`, async (route) => {
     const body = route.request().postData();
@@ -432,20 +391,15 @@ test("a setup write that is not this route's is refused, and SAID @390px", async
     swapped.count += 1;
     await route.continue({ postData: body.split(blockId).join(victimBlockId) });
   });
-
   await page.getByTestId("reading-current").fill("120");
   await page.getByTestId("reading-duration").fill("300.5");
   await page.getByTestId("reading-energy_shown").fill("1.25");
   await page.getByTestId("machine-reading-save").click();
-
   const message = page.getByTestId("machine-reading-message");
   await expect(message, "the refusal was silent").toBeVisible({ timeout: T });
   expect((await message.innerText()).trim().length).toBeGreaterThan(0);
-
   await expect(page.getByTestId("machine-reading-saved")).toHaveCount(0);
-
   expect(swapped.count, "the block id was never swapped").toBeGreaterThan(0);
-
   const rows = await sql<{ n: string }>(
     `select count(*)::text as n from public.treatment_setup_readings
       where session_block_id = $1`,
@@ -453,7 +407,6 @@ test("a setup write that is not this route's is refused, and SAID @390px", async
   );
   expect(rows[0]!.n, "a reading reached another client's chart").toBe("0");
 });
-
 test("another client's recorded captures never render on this chart @390px", async ({
   page,
 }) => {
@@ -461,12 +414,10 @@ test("another client's recorded captures never render on this chart @390px", asy
   await loginAsOwner(page, seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   const gateOpen = await openMachinePanel(page);
   test.skip(!gateOpen, "the machine panel is gated off in this environment");
-
   const prac = await sql<{ id: string }>(
     `select id from public.practitioners
       where studio_id = $1 and role = 'owner' limit 1`,
@@ -487,7 +438,6 @@ test("another client's recorded captures never render on this chart @390px", asy
     [seed.studioId, prac[0]!.id],
   );
   const victimBlockId = victim[0]!.block_id;
-
   await sql(
     `with cap as (
        insert into public.treatment_setup_captures
@@ -509,10 +459,8 @@ test("another client's recorded captures never render on this chart @390px", asy
        from cap`,
     [seed.studioId, victimBlockId, machineId],
   );
-
   await page.getByTestId("machine-select").selectOption(machineId);
   await page.getByTestId("save-treatment-area").click({ timeout: T });
-
   let blockId = "";
   await expect
     .poll(
@@ -529,7 +477,6 @@ test("another client's recorded captures never render on this chart @390px", asy
       { timeout: T, message: "the treatment area was not created" },
     )
     .not.toBe("");
-
   const swapped = { count: 0 };
   await page.route(`**/clients/${clientId}/sessions/${sessionId}**`, async (route) => {
     const body = route.request().postData();
@@ -540,7 +487,6 @@ test("another client's recorded captures never render on this chart @390px", asy
     swapped.count += 1;
     await route.continue({ postData: body.split(blockId).join(victimBlockId) });
   });
-
   const bodies: string[] = [];
   page.on("response", (res) => {
     if (res.request().method() !== "POST") return;
@@ -552,22 +498,17 @@ test("another client's recorded captures never render on this chart @390px", asy
         // assertion below is what carries the claim.
       });
   });
-
   await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
   expect(await openMachinePanel(page)).toBe(true);
-
   expect(swapped.count, "the block id was never swapped").toBeGreaterThan(0);
-
   await expect(
     page.locator("body"),
     "another client's recorded value is on this page",
   ).not.toContainText("777");
-
   expect(
     bodies.filter((b) => b.includes("777")),
     "another client's recorded value reached this page in a response body",
   ).toEqual([]);
-
   await expect(
     page.getByTestId("machine-recorded-setups-unavailable"),
     "the tampered read did not come back unavailable",
@@ -577,7 +518,6 @@ test("another client's recorded captures never render on this chart @390px", asy
     "the entry rendered on an identity read that failed",
   ).toHaveCount(0);
 });
-
 test("POSITIVE CONTROL: her OWN block reads and renders normally @390px", async ({
   page,
 }) => {
@@ -585,7 +525,6 @@ test("POSITIVE CONTROL: her OWN block reads and renders normally @390px", async 
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   const gateOpen = await openMachinePanel(page);
@@ -597,7 +536,6 @@ test("POSITIVE CONTROL: her OWN block reads and renders normally @390px", async 
     });
     return;
   }
-
   await page.getByTestId("machine-select").selectOption(machineId);
   await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
     timeout: T,
@@ -609,7 +547,6 @@ test("POSITIVE CONTROL: her OWN block reads and renders normally @390px", async 
   await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, {
     timeout: T,
   });
-
   await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
   expect(await openMachinePanel(page)).toBe(true);
   await expect(
@@ -620,13 +557,11 @@ test("POSITIVE CONTROL: her OWN block reads and renders normally @390px", async 
     page.getByTestId("machine-recorded-setups-unavailable"),
   ).toHaveCount(0);
   await expect(page.getByTestId("machine-first-panel")).toContainText("123");
-
   test.info().annotations.push({
     type: "gate-open",
     description: "An untampered read rendered the entry and her own value.",
   });
 });
-
 const SINGLE_PROBE = {
   profileId: "synthetic:demo-single-probe",
   version: 1,
@@ -648,7 +583,6 @@ const SINGLE_PROBE = {
     ],
   },
 } as const;
-
 async function registerSingleProbe(studioId: string, displayName: string) {
   const id = randomUUID();
   await sql(
@@ -671,7 +605,6 @@ async function registerSingleProbe(studioId: string, displayName: string) {
   }
   return id;
 }
-
 test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
   page,
 }) => {
@@ -679,7 +612,6 @@ test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerSingleProbe(seed.studioId, "Room 2 single");
   await loginAsOwner(page, seed);
-
   const lost = { arm: false, fired: 0 };
   await page.route(`**/clients/${clientId}/sessions/${sessionId}**`, async (route) => {
     if (route.request().method() !== "POST" || !lost.arm) {
@@ -696,11 +628,9 @@ test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
     }
     await route.abort("failed");
   });
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   const gateOpen = await openMachinePanel(page);
-
   if (!gateOpen) {
     test.info().annotations.push({
       type: "gate-closed",
@@ -717,15 +647,12 @@ test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
     });
     return;
   }
-
   test.info().annotations.push({
     type: "gate-open",
     description: "The mode-button freeze executed against a two-mode unit.",
   });
-
   const picker = page.getByTestId("machine-mode-picker");
   const modeButtons = picker.getByRole("button");
-
   await test.step("0: the fixture really does offer a choice of mode", async () => {
     await page.getByTestId("machine-select").selectOption(machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 2 single", {
@@ -739,7 +666,6 @@ test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
     await expect(modeButtons.nth(0)).toBeEnabled();
     await expect(modeButtons.nth(1)).toBeEnabled();
   });
-
   await test.step("1: the initial settings are recorded", async () => {
     await page.getByTestId("reading-current").fill("1.20");
     await page.getByTestId("reading-pulse_width").fill("9");
@@ -748,7 +674,6 @@ test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
       .poll(async () => (await totals(sessionId)).blocks, { timeout: T })
       .toBe(1);
   });
-
   await test.step("2: a REVISION is saved and its answer is LOST", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
@@ -756,13 +681,10 @@ test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
     await expect(page.getByTestId("machine-reading-entry")).toBeVisible({
       timeout: T,
     });
-
     const before = await totals(sessionId);
-
     await page.getByTestId("reading-current").fill("1.40");
     lost.arm = true;
     await page.getByTestId("machine-reading-save").click();
-
     await expect
       .poll(async () => (await totals(sessionId)).submissions, {
         timeout: T,
@@ -770,7 +692,6 @@ test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
       })
       .toBe(before.submissions + 1);
     expect(lost.fired, "the interception never fired").toBe(1);
-
     await expect(page.getByTestId("setting-draft-frozen")).toBeVisible({
       timeout: T,
     });
@@ -783,7 +704,6 @@ test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
       ).toBeDisabled();
     }
     await expect(page.getByTestId("machine-select")).toBeDisabled();
-
     await page.getByTestId("machine-reading-save").click();
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({
       timeout: T,
@@ -793,12 +713,10 @@ test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
       after.submissions,
       "the retry minted a new save instead of being absorbed",
     ).toBe(before.submissions + 1);
-
     await expect(modeButtons.nth(0)).toBeEnabled();
     await expect(page.getByTestId("machine-select")).toBeEnabled();
   });
 });
-
 function areaOpOf(url: string): string | null {
   try {
     return new URL(url).searchParams.get("area_op");
@@ -806,7 +724,6 @@ function areaOpOf(url: string): string | null {
     return null;
   }
 }
-
 test("a lost response SURVIVES a reload: she is told the area exists @390px", async ({
   page,
 }) => {
@@ -814,7 +731,6 @@ test("a lost response SURVIVES a reload: she is told the area exists @390px", as
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
-
   const lost = { arm: false, fired: 0 };
   await page.route(`**/clients/${clientId}/sessions/${sessionId}**`, async (route) => {
     if (route.request().method() !== "POST" || !lost.arm) {
@@ -831,14 +747,12 @@ test("a lost response SURVIVES a reload: she is told the area exists @390px", as
     }
     await route.abort("failed");
   });
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await expect(page.getByText(/Areas treated with these settings/i)).toBeVisible({
     timeout: T,
   });
   const gateOpen = await openMachinePanel(page);
-
   if (!gateOpen) {
     test.info().annotations.push({
       type: "gate-closed",
@@ -853,9 +767,7 @@ test("a lost response SURVIVES a reload: she is told the area exists @390px", as
     type: "gate-open",
     description: "The reload reconciliation of a lost initial save executed.",
   });
-
   let carried: string | null = null;
-
   await test.step("1: the settings are entered and the first Save's answer is LOST", async () => {
     await page.getByTestId("machine-select").selectOption(machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
@@ -864,7 +776,6 @@ test("a lost response SURVIVES a reload: she is told the area exists @390px", as
     await page.getByTestId("reading-current").fill("120");
     await page.getByTestId("reading-duration").fill("300.5");
     await page.getByTestId("reading-energy_shown").fill("1.25");
-
     lost.arm = true;
     await page.getByTestId("save-treatment-area").click({ timeout: T });
     await expect(
@@ -872,7 +783,6 @@ test("a lost response SURVIVES a reload: she is told the area exists @390px", as
     ).toBeVisible({ timeout: T });
     expect(lost.fired, "the interception never fired").toBe(1);
   });
-
   await test.step("2: the key is in the ADDRESS BAR, which is what a reload keeps", async () => {
     await expect
       .poll(() => areaOpOf(page.url()), { timeout: T })
@@ -882,7 +792,6 @@ test("a lost response SURVIVES a reload: she is told the area exists @390px", as
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
     );
   });
-
   await test.step("3: the area IS already there — the save committed, the answer did not", async () => {
     await expect
       .poll(async () => (await totals(sessionId)).blocks, {
@@ -892,21 +801,16 @@ test("a lost response SURVIVES a reload: she is told the area exists @390px", as
       .toBe(1);
     expect((await totals(sessionId)).claims, "the save left its receipt").toBe(1);
   });
-
   await test.step("4: SHE RELOADS, and is TOLD the area was saved", async () => {
     await page.reload();
     expect(areaOpOf(page.url()), "the reload lost the save's identity").toBe(carried);
-
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-
     await expect(page.getByTestId("initial-save-already-saved")).toBeVisible({
       timeout: T,
     });
     await expect.poll(() => areaOpOf(page.url()), { timeout: T }).toBeNull();
-
     await expect(page.getByTestId("save-treatment-area")).toBeDisabled();
   });
-
   await test.step("5: and closing it leaves ONE area, with her values, once", async () => {
     await page.getByTestId("initial-save-already-saved-close").click({ timeout: T });
     expect(
@@ -921,7 +825,6 @@ test("a lost response SURVIVES a reload: she is told the area exists @390px", as
     });
   });
 });
-
 test("SAM'S RULE: a deliberate identical second area is still TWO areas @390px", async ({
   page,
 }) => {
@@ -929,7 +832,6 @@ test("SAM'S RULE: a deliberate identical second area is still TWO areas @390px",
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   const gateOpen = await openMachinePanel(page);
@@ -946,7 +848,6 @@ test("SAM'S RULE: a deliberate identical second area is still TWO areas @390px",
     type: "gate-open",
     description: "A deliberate identical second area was created.",
   });
-
   async function saveIdentical() {
     await page.getByTestId("machine-select").selectOption(machineId);
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
@@ -960,18 +861,15 @@ test("SAM'S RULE: a deliberate identical second area is still TWO areas @390px",
       timeout: T,
     });
   }
-
   await test.step("the first area is saved normally", async () => {
     await saveIdentical();
     expect((await totals(sessionId)).blocks).toBe(1);
     expect(areaOpOf(page.url()), "a closed save left its id behind").toBeNull();
   });
-
   await test.step("a FRESH form with byte-identical settings creates a SECOND area", async () => {
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     expect(await openMachinePanel(page)).toBe(true);
     await saveIdentical();
-
     const t = await totals(sessionId);
     expect(
       t.blocks,
@@ -980,7 +878,6 @@ test("SAM'S RULE: a deliberate identical second area is still TWO areas @390px",
     expect(t.claims, "each save left its own receipt").toBe(2);
   });
 });
-
 async function requireGateOpen(page: Page) {
   if (await openMachinePanel(page)) return;
   test.info().annotations.push({
@@ -994,7 +891,6 @@ async function requireGateOpen(page: Page) {
   });
   test.skip(true, "machine gate closed — see the gate-closed annotation");
 }
-
 async function unsettledThenClose(
   page: Page,
   clientId: string,
@@ -1010,7 +906,6 @@ async function unsettledThenClose(
     lost.arm = false;
     await route.abort("failed");
   });
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await requireGateOpen(page);
@@ -1021,28 +916,21 @@ async function unsettledThenClose(
   await page.getByTestId("reading-current").fill("120");
   await page.getByTestId("reading-duration").fill("300.5");
   await page.getByTestId("reading-energy_shown").fill("1.25");
-
   lost.arm = true;
   await page.getByTestId("save-treatment-area").click({ timeout: T });
-
   await expect.poll(() => areaOpOf(page.url()), { timeout: T }).not.toBeNull();
   const key = areaOpOf(page.url());
   expect(key).not.toBeNull();
-
   expect((await totals(sessionId)).blocks).toBe(0);
-
   await page.reload();
-
   expect(
     areaOpOf(page.url()),
     "the reload lost the key, so there is no operation left to resume",
   ).toBe(key);
-
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await expect(page.getByTestId("initial-save-resume-choice")).toBeVisible({
     timeout: T,
   });
-
   await page.getByTestId("cancel-treatment-area").click({ timeout: T });
   expect(
     areaOpOf(page.url()),
@@ -1050,7 +938,6 @@ async function unsettledThenClose(
   ).toBe(key);
   return key as string;
 }
-
 async function enterIdentical(page: Page, machineId: string) {
   await page.getByTestId("machine-select").selectOption(machineId);
   await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
@@ -1060,7 +947,6 @@ async function enterIdentical(page: Page, machineId: string) {
   await page.getByTestId("reading-duration").fill("300.5");
   await page.getByTestId("reading-energy_shown").fill("1.25");
 }
-
 async function readingsPerBlock(sessionId: string) {
   const rows = await sql<{ block: string; shape: string }>(
     `select b.id::text as block,
@@ -1074,7 +960,6 @@ async function readingsPerBlock(sessionId: string) {
   );
   return rows.map((r) => r.shape);
 }
-
 test("(i) an unsettled close keeps the key, and RESUME creates exactly ONE area @390px", async ({
   page,
 }) => {
@@ -1082,9 +967,7 @@ test("(i) an unsettled close keeps the key, and RESUME creates exactly ONE area 
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
-
   const key = await unsettledThenClose(page, clientId, sessionId, machineId);
-
   await test.step("the next Add ASKS, rather than resuming silently", async () => {
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     expect(areaOpOf(page.url())).toBe(key);
@@ -1093,17 +976,14 @@ test("(i) an unsettled close keeps the key, and RESUME creates exactly ONE area 
     });
     await expect(page.getByTestId("save-treatment-area")).toBeDisabled();
   });
-
   await test.step("RESUME re-uses the held key and creates ONE area", async () => {
     await page.getByTestId("initial-save-resume-choice-resume").click({ timeout: T });
     expect(
       areaOpOf(page.url()),
       "resuming minted a fresh key, so the original could not be absorbed",
     ).toBe(key);
-
     expect(await openMachinePanel(page)).toBe(true);
     await enterIdentical(page, machineId);
-
     await expect(
       page.getByTestId("save-treatment-area"),
       "save was reachable with only the machine group re-entered",
@@ -1112,24 +992,20 @@ test("(i) an unsettled close keeps the key, and RESUME creates exactly ONE area 
     await expect(page.getByTestId("save-treatment-area")).toBeEnabled({
       timeout: T,
     });
-
     await page.getByTestId("save-treatment-area").click({ timeout: T });
     await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, {
       timeout: T,
     });
-
     const t = await totals(sessionId);
     expect(t.blocks, "the resumed save did not create the area").toBe(1);
     expect(t.claims, "the resumed save left no receipt under its key").toBe(1);
     expect(t.captures).toBe(1);
   });
-
   test.info().annotations.push({
     type: "gate-open",
     description: "An unsettled close was recovered by RESUME into one area.",
   });
 });
-
 test("(ii) START NEW creates a SECOND area with IDENTICAL values @390px", async ({
   page,
 }) => {
@@ -1137,9 +1013,7 @@ test("(ii) START NEW creates a SECOND area with IDENTICAL values @390px", async 
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
-
   const key = await unsettledThenClose(page, clientId, sessionId, machineId);
-
   await test.step("START NEW releases the key", async () => {
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await expect(page.getByTestId("initial-save-resume-choice")).toBeVisible({
@@ -1151,7 +1025,6 @@ test("(ii) START NEW creates a SECOND area with IDENTICAL values @390px", async 
       "start-new kept the old key, so an intentional second area would be absorbed",
     ).not.toBe(key);
   });
-
   await test.step("the first area saves with those values", async () => {
     expect(await openMachinePanel(page)).toBe(true);
     await enterIdentical(page, machineId);
@@ -1161,7 +1034,6 @@ test("(ii) START NEW creates a SECOND area with IDENTICAL values @390px", async 
     });
     expect((await totals(sessionId)).blocks).toBe(1);
   });
-
   await test.step("and a BYTE-IDENTICAL second area is still a second area", async () => {
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     expect(await openMachinePanel(page)).toBe(true);
@@ -1170,14 +1042,12 @@ test("(ii) START NEW creates a SECOND area with IDENTICAL values @390px", async 
     await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, {
       timeout: T,
     });
-
     const t = await totals(sessionId);
     expect(
       t.blocks,
       "the identical second area was suppressed — she would have had to change a clinical value",
     ).toBe(2);
     expect(t.claims, "each save left its own receipt").toBe(2);
-
     const shapes = await readingsPerBlock(sessionId);
     expect(shapes).toHaveLength(2);
     expect(
@@ -1185,14 +1055,12 @@ test("(ii) START NEW creates a SECOND area with IDENTICAL values @390px", async 
       "the two areas do not hold identical readings, so this is not Sam's case",
     ).toBe(shapes[1]);
   });
-
   test.info().annotations.push({
     type: "gate-open",
     description:
       "An identical second area was created deliberately, with no value changed.",
   });
 });
-
 test("(iii) CONTROL: a SETTLED close clears the key, and the next Add is ordinary @390px", async ({
   page,
 }) => {
@@ -1200,12 +1068,10 @@ test("(iii) CONTROL: a SETTLED close clears the key, and the next Add is ordinar
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await requireGateOpen(page);
   await enterIdentical(page, machineId);
-
   await test.step("a save that SETTLES leaves nothing behind", async () => {
     await page.getByTestId("save-treatment-area").click({ timeout: T });
     await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, {
@@ -1217,7 +1083,6 @@ test("(iii) CONTROL: a SETTLED close clears the key, and the next Add is ordinar
       "a settled save left its key in the URL, so the next Add would resume it",
     ).toBeNull();
   });
-
   await test.step("so the next Add is an ORDINARY form, with no choice to make", async () => {
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await expect(page.getByTestId("initial-save-resume-choice")).toHaveCount(0);
@@ -1228,19 +1093,16 @@ test("(iii) CONTROL: a SETTLED close clears the key, and the next Add is ordinar
     });
     expect((await totals(sessionId)).blocks).toBe(2);
   });
-
   test.info().annotations.push({
     type: "gate-open",
     description: "A settled close cleared the key and the next Add was ordinary.",
   });
 });
-
 test("an abandoned save does not poison the next one @390px", async ({ page }) => {
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   const gateOpen = await openMachinePanel(page);
@@ -1256,7 +1118,6 @@ test("an abandoned save does not poison the next one @390px", async ({ page }) =
     type: "gate-open",
     description: "The abandon and edit-mode cases executed.",
   });
-
   await test.step("a save is started, then abandoned with Cancel", async () => {
     await page.getByTestId("machine-select").selectOption(machineId);
     await page.getByTestId("reading-current").fill("120");
@@ -1267,7 +1128,6 @@ test("an abandoned save does not poison the next one @390px", async ({ page }) =
       timeout: T,
     });
   });
-
   await test.step("and EDIT on the saved area is not frozen by a stale id", async () => {
     expect(areaOpOf(page.url())).toBeNull();
     await page

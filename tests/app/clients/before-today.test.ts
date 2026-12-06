@@ -5,15 +5,12 @@ import {
   buildBeforeToday,
   type BeforeTodayInput,
 } from "@/lib/sessions/before-today";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const PAGE = read("app/(app)/clients/[id]/page.tsx");
 const CARD = read("components/before-today-card.tsx");
 const BUILDER = read("lib/sessions/before-today.ts");
-
 function input(over: Partial<BeforeTodayInput> = {}): BeforeTodayInput {
   return {
     lastTreatment: {
@@ -59,7 +56,6 @@ function input(over: Partial<BeforeTodayInput> = {}): BeforeTodayInput {
     ...over,
   };
 }
-
 describe("buildBeforeToday", () => {
   it("no charted history returns the empty briefing", () => {
     const b = buildBeforeToday(input({ lastTreatment: null }));
@@ -69,7 +65,6 @@ describe("buildBeforeToday", () => {
     expect(b.response.hasAny).toBe(false);
     expect(b.reminders).toEqual([]);
   });
-
   it("last treated joins areas naturally and keeps the date", () => {
     const b = buildBeforeToday(input());
     expect(b.lastTreated?.areasLine).toBe("Upper lip and Chin");
@@ -84,7 +79,6 @@ describe("buildBeforeToday", () => {
     );
     expect(single.lastTreated?.areasLine).toBe("Chin");
   });
-
   it("remember today carries watch/plan only; empty watch+plan flags hasNotes false", () => {
     const b = buildBeforeToday(input());
     expect(b.remember.hasNotes).toBe(true);
@@ -98,7 +92,6 @@ describe("buildBeforeToday", () => {
     expect(none.remember.hasNotes).toBe(false);
     expect(none.remember.plan).toBeNull();
   });
-
   it("client response carries tolerance, reaction, and the last treatment's reaction notes", () => {
     const b = buildBeforeToday(input());
     expect(b.response).toEqual({
@@ -123,7 +116,6 @@ describe("buildBeforeToday", () => {
     expect(none.response.hasAny).toBe(false);
     expect(none.response.reactionNotes).toBeNull();
   });
-
   it("last treatment snapshot sums recorded minutes and keeps distinct probe lots", () => {
     const b = buildBeforeToday(input());
     expect(b.lastTreated?.minutes).toBe(30);
@@ -140,7 +132,6 @@ describe("buildBeforeToday", () => {
     expect(mixed.lastTreated?.probeLot).toBe("A1, B2");
     expect(mixed.lastTreated?.minutes).toBeNull();
   });
-
   it("latest recorded setup comes from the most recently treated area; missing -> null", () => {
     const b = buildBeforeToday(input());
     expect(b.setup).toEqual({
@@ -159,7 +150,6 @@ describe("buildBeforeToday", () => {
     expect(empty.setup).toBeNull();
     expect(empty.latestSetupLine).toBeNull();
   });
-
   it("record reminders mirror the completeness rules", () => {
     const complete = buildBeforeToday(input());
     expect(complete.reminders).toEqual([]);
@@ -193,7 +183,6 @@ describe("buildBeforeToday", () => {
     );
   });
 });
-
 describe("placement + card", () => {
   it("renders on Overview below Client info and above Treatment Intelligence", () => {
     const overview = PAGE.slice(
@@ -207,11 +196,9 @@ describe("placement + card", () => {
     expect(before).toBeGreaterThan(info);
     expect(intel).toBeGreaterThan(before);
   });
-
   it("not in Record Keeping or Settings", () => {
     expect(read("app/(app)/records/page.tsx")).not.toMatch(/BeforeToday/);
   });
-
   it("PR #237: briefing reading order is Remember today, Last treatment, Client response, Record reminders", () => {
     const remember = CARD.indexOf("Remember today");
     const last = CARD.indexOf("Last treatment</SectionLabel>");
@@ -222,7 +209,6 @@ describe("placement + card", () => {
     expect(response).toBeGreaterThan(last);
     expect(reminders).toBeGreaterThan(response);
   });
-
   it("title, helper, and the required empty states render", () => {
     expect(CARD).toMatch(/>\s*\n?\s*Before today\s*\n?\s*<\/h2>/);
     expect(CARD).toMatch(
@@ -247,14 +233,12 @@ describe("placement + card", () => {
       /Procedure record looks complete based on recorded fields\./,
     );
   });
-
   it("uses the blue treatment-memory styling for Remember today, first in the body", () => {
     expect(CARD).toMatch(/Remember today/);
     expect(CARD).toMatch(/border-blue-200 bg-blue-50/);
     expect(CARD).toMatch(/Watch:<\/span>/);
     expect(CARD).toMatch(/For next visit:<\/span>/);
   });
-
   it("snapshot and response render as wrapping chips; long notes wrap", () => {
     expect(CARD).toMatch(/flex flex-wrap gap-1\.5/);
     expect(CARD).toMatch(/Lot \{last\.probeLot\}/);
@@ -266,7 +250,6 @@ describe("placement + card", () => {
     expect(CARD.match(/break-words/g)?.length).toBeGreaterThanOrEqual(4);
     expect(CARD).toMatch(/whitespace-pre-wrap break-words/);
   });
-
   it("callsites pass the last treatment's minutes and reaction notes through", () => {
     expect(PAGE).toMatch(/blockMinutes: lastTreatmentBlocks\.map/);
     expect(PAGE).toMatch(/blockReactionNotes: lastTreatmentBlocks\.map/);
@@ -275,7 +258,6 @@ describe("placement + card", () => {
     expect(previews).toMatch(/blockReactionNotes: lastBlocks\.map/);
   });
 });
-
 describe("safety", () => {
   it("no overclaiming wording in card or builder", () => {
     for (const src of [CARD, BUILDER]) {
@@ -288,35 +270,29 @@ describe("safety", () => {
       expect(src).not.toMatch(/\bsafe\b|\bunsafe\b/i);
     }
   });
-
   it("read-only: builder is pure; no Supabase writes anywhere in the feature", () => {
     expect(BUILDER).not.toMatch(/supabase|createClient/);
     expect(CARD).not.toMatch(/supabase|createClient/);
   });
 });
-
 describe("imported treatment memory in Before Today (PR #259)", () => {
   const importedStart = CARD.indexOf("importedMemory?.hasItems");
   const importedSection = CARD.slice(importedStart);
-
   it("the card accepts an optional importedMemory prop (existing call sites unaffected)", () => {
     expect(CARD).toMatch(/importedMemory\?: ImportedMemoryList/);
     expect(CARD).toMatch(/from "@\/lib\/imported-treatment-memory"/);
   });
-
   it("renders a clearly labelled, provenance-noted section gated on hasItems", () => {
     expect(importedStart).toBeGreaterThan(-1);
     expect(importedSection).toMatch(/Imported treatment memory/);
     expect(importedSection).toMatch(/IMPORTED_PROVENANCE_NOTE/);
     expect(importedSection).toMatch(/History imported from paper, Jane, or a spreadsheet/);
   });
-
   it("renders separately from live charted history (after the hasHistory block, regardless of it)", () => {
     expect(importedStart).toBeGreaterThan(
       CARD.indexOf("Procedure record looks complete"),
     );
   });
-
   it("shows safe useful fields and skips empties", () => {
     for (const field of [
       "m.sourceLabel",
@@ -334,12 +310,10 @@ describe("imported treatment memory in Before Today (PR #259)", () => {
       expect(importedSection).toContain(field);
     }
   });
-
   it("shows a 'latest N of M' line only when more imported records exist than displayed", () => {
     expect(importedSection).toMatch(/totalFound > importedMemory\.items\.length/);
     expect(importedSection).toMatch(/Showing the latest/);
   });
-
   it("uses no clinical-advice / false-assurance wording in the imported section", () => {
     expect(importedSection).not.toMatch(/\bverified\b/i);
     expect(importedSection).not.toMatch(/\bcomplete\b/i);
@@ -350,7 +324,6 @@ describe("imported treatment memory in Before Today (PR #259)", () => {
     expect(importedSection).not.toMatch(/\bcaused\b/i);
     expect(importedSection).not.toMatch(/compliance/i);
   });
-
   it("the page loads imported memory RLS-scoped (studio+client), capped, voided excluded, and passes it to the card", () => {
     expect(PAGE).toMatch(
       /getImportedTreatmentMemoriesForClient\(studio\.id, client\.id/,

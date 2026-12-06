@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { APILUS_3G_NATIVE_FIXTURES } from "@/lib/machines/apilus-3g-fixtures";
 import { modeFields } from "@/lib/machines/profile-contract";
 import { nativeFieldGroups } from "@/lib/machines/charting";
-
 describe("modes use the shared contract-driven flow", () => {
   const modes = APILUS_3G_NATIVE_FIXTURES.flatMap((p) => p.modes.map((m) => ({ p, m })));
   it("the fixtures include modes to check", () => {

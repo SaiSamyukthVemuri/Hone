@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const read = (p: string) => readFileSync(p, "utf8");
-
 describe("the page and 0301 count the same readings: live (not deleted) ones", () => {
   it("the page loads only live entries (migration 0114 voided passes are excluded)", () => {
     const q = read("lib/supabase/queries.ts");

@@ -24,31 +24,26 @@ import {
   type ReminderSchedulerStatus,
 } from "@/lib/cron/reminder-heartbeat";
 import { CRON_INTERVAL_MINUTES } from "@/lib/cron/reminder-schedule";
-
 const NOW = Date.parse("2026-06-26T12:00:00.000Z");
 const atMinutesAgo = (m: number): ReminderHeartbeat => ({
   at: new Date(NOW - m * 60_000).toISOString(),
 });
-
 describe("health thresholds derive from the shipped cadence contract", () => {
   it("degraded = 2x cadence, stale = 3x cadence", () => {
     expect(REMINDER_DEGRADED_AFTER_MINUTES).toBe(CRON_INTERVAL_MINUTES * 2);
     expect(REMINDER_STALE_AFTER_MINUTES).toBe(CRON_INTERVAL_MINUTES * 3);
   });
-
   it("degraded is strictly tighter than stale (the band must be non-empty)", () => {
     expect(REMINDER_DEGRADED_AFTER_MINUTES).toBeLessThan(
       REMINDER_STALE_AFTER_MINUTES,
     );
   });
-
   it("the current 15-minute contract yields 30 / 45", () => {
     expect(CRON_INTERVAL_MINUTES).toBe(15);
     expect(REMINDER_DEGRADED_AFTER_MINUTES).toBe(30);
     expect(REMINDER_STALE_AFTER_MINUTES).toBe(45);
   });
 });
-
 describe("computeReminderSchedulerStatus", () => {
   it("is healthy for a recent success", () => {
     const s = computeReminderSchedulerStatus(atMinutesAgo(10), NOW);
@@ -56,7 +51,6 @@ describe("computeReminderSchedulerStatus", () => {
     expect(s.ageMinutes).toBe(10);
     expect(s.lastSuccessAt).not.toBeNull();
   });
-
   it("is healthy exactly at the degraded boundary (inclusive)", () => {
     const s = computeReminderSchedulerStatus(
       atMinutesAgo(REMINDER_DEGRADED_AFTER_MINUTES),
@@ -65,7 +59,6 @@ describe("computeReminderSchedulerStatus", () => {
     expect(s.status).toBe("healthy");
     expect(s.ageMinutes).toBe(REMINDER_DEGRADED_AFTER_MINUTES);
   });
-
   it("is DEGRADED one minute past the degraded boundary (not healthy)", () => {
     const s = computeReminderSchedulerStatus(
       atMinutesAgo(REMINDER_DEGRADED_AFTER_MINUTES + 1),
@@ -74,7 +67,6 @@ describe("computeReminderSchedulerStatus", () => {
     expect(s.status).toBe("degraded");
     expect(s.status).not.toBe("healthy");
   });
-
   it("reports degraded across the whole 31-45 minute band", () => {
     for (
       let age = REMINDER_DEGRADED_AFTER_MINUTES + 1;
@@ -86,7 +78,6 @@ describe("computeReminderSchedulerStatus", () => {
       );
     }
   });
-
   it("is degraded exactly at the stale boundary (inclusive)", () => {
     const s = computeReminderSchedulerStatus(
       atMinutesAgo(REMINDER_STALE_AFTER_MINUTES),
@@ -94,7 +85,6 @@ describe("computeReminderSchedulerStatus", () => {
     );
     expect(s.status).toBe("degraded");
   });
-
   it("is stale one minute past the stale boundary", () => {
     const s = computeReminderSchedulerStatus(
       atMinutesAgo(REMINDER_STALE_AFTER_MINUTES + 1),
@@ -102,20 +92,17 @@ describe("computeReminderSchedulerStatus", () => {
     );
     expect(s.status).toBe("stale");
   });
-
   it("is stale for a long-ago success", () => {
     expect(computeReminderSchedulerStatus(atMinutesAgo(180), NOW).status).toBe(
       "stale",
     );
   });
-
   it("is missing when there is no heartbeat", () => {
     const s = computeReminderSchedulerStatus(null, NOW);
     expect(s.status).toBe("missing");
     expect(s.lastSuccessAt).toBeNull();
     expect(s.ageMinutes).toBeNull();
   });
-
   it("is missing when the heartbeat timestamp is invalid", () => {
     expect(
       computeReminderSchedulerStatus({ at: "not-a-timestamp" }, NOW).status,
@@ -124,13 +111,11 @@ describe("computeReminderSchedulerStatus", () => {
       computeReminderSchedulerStatus({ at: "" } as ReminderHeartbeat, NOW).status,
     ).toBe("missing");
   });
-
   it("never reports a negative age (clock skew)", () => {
     const s = computeReminderSchedulerStatus(atMinutesAgo(-5), NOW);
     expect(s.ageMinutes).toBe(0);
     expect(s.status).toBe("healthy");
   });
-
   it("always reports the cadence + both thresholds so the card cannot drift", () => {
     const s = computeReminderSchedulerStatus(atMinutesAgo(1), NOW);
     expect(s.cadenceMinutes).toBe(CRON_INTERVAL_MINUTES);
@@ -138,7 +123,6 @@ describe("computeReminderSchedulerStatus", () => {
     expect(s.staleAfterMinutes).toBe(REMINDER_STALE_AFTER_MINUTES);
   });
 });
-
 const statusOf = (s: ReminderSchedulerHealth): ReminderSchedulerStatus =>
   computeReminderSchedulerStatus(
     s === "missing"
@@ -152,7 +136,6 @@ const statusOf = (s: ReminderSchedulerHealth): ReminderSchedulerStatus =>
         ),
     NOW,
   );
-
 describe("statusOf helper actually produces the state it claims (non-vacuity)", () => {
   it.each(["healthy", "degraded", "stale", "missing"] as const)(
     "%s",
@@ -161,7 +144,6 @@ describe("statusOf helper actually produces the state it claims (non-vacuity)", 
     },
   );
 });
-
 describe("reminderSchedulerAlertEventFor", () => {
   it("maps every unhealthy state to a distinct event, healthy to none", () => {
     expect(reminderSchedulerAlertEventFor("healthy")).toBeNull();
@@ -175,7 +157,6 @@ describe("reminderSchedulerAlertEventFor", () => {
       "reminder_scheduler_missing",
     );
   });
-
   it("the three unhealthy events are distinct (so dedupe cannot collapse them)", () => {
     const events = (["degraded", "stale", "missing"] as const).map((s) =>
       reminderSchedulerAlertEventFor(s),
@@ -183,18 +164,15 @@ describe("reminderSchedulerAlertEventFor", () => {
     expect(new Set(events).size).toBe(3);
   });
 });
-
 const NONE = null;
 const openWarning = { severity: "warning" as const };
 const openCritical = { severity: "critical" as const };
-
 describe("decideReminderSchedulerAlert", () => {
   it("healthy never alerts", () => {
     const plan = decideReminderSchedulerAlert(statusOf("healthy"), NONE);
     expect(plan.shouldAlert).toBe(false);
     if (!plan.shouldAlert) expect(plan.reason).toBe("healthy");
   });
-
   it("degraded + nothing open -> one warning reminder_scheduler_degraded", () => {
     const plan = decideReminderSchedulerAlert(statusOf("degraded"), NONE);
     expect(plan.shouldAlert).toBe(true);
@@ -203,7 +181,6 @@ describe("decideReminderSchedulerAlert", () => {
       expect(plan.event).toBe("reminder_scheduler_degraded");
     }
   });
-
   it("stale + nothing open -> one CRITICAL reminder_scheduler_stale", () => {
     const plan = decideReminderSchedulerAlert(statusOf("stale"), NONE);
     expect(plan.shouldAlert).toBe(true);
@@ -213,7 +190,6 @@ describe("decideReminderSchedulerAlert", () => {
       expect(plan.event).toBe("reminder_scheduler_stale");
     }
   });
-
   it("missing + nothing open -> one critical reminder_scheduler_missing", () => {
     const plan = decideReminderSchedulerAlert(statusOf("missing"), NONE);
     expect(plan.shouldAlert).toBe(true);
@@ -222,7 +198,6 @@ describe("decideReminderSchedulerAlert", () => {
       expect(plan.event).toBe("reminder_scheduler_missing");
     }
   });
-
   it("every state that needs an operator email is critical", () => {
     for (const state of ["stale", "missing"] as const) {
       const plan = decideReminderSchedulerAlert(statusOf(state), NONE);
@@ -230,13 +205,11 @@ describe("decideReminderSchedulerAlert", () => {
       if (plan.shouldAlert) expect(plan.severity).toBe("critical");
     }
   });
-
   it("D1 degraded warning + open degraded warning -> dedupe", () => {
     const plan = decideReminderSchedulerAlert(statusOf("degraded"), openWarning);
     expect(plan.shouldAlert).toBe(false);
     if (!plan.shouldAlert) expect(plan.reason).toBe("deduped");
   });
-
   it.each(["stale", "missing"] as const)(
     "D3/D5 %s critical + open critical -> dedupe",
     (state) => {
@@ -245,7 +218,6 @@ describe("decideReminderSchedulerAlert", () => {
       if (!plan.shouldAlert) expect(plan.reason).toBe("deduped");
     },
   );
-
   it("D4 stale critical + open LEGACY stale WARNING -> records the critical escalation", () => {
     const plan = decideReminderSchedulerAlert(statusOf("stale"), openWarning);
     expect(plan.shouldAlert).toBe(true);
@@ -254,25 +226,21 @@ describe("decideReminderSchedulerAlert", () => {
       expect(plan.event).toBe("reminder_scheduler_stale");
     }
   });
-
   it("D4b missing critical + open legacy warning -> records the critical escalation", () => {
     const plan = decideReminderSchedulerAlert(statusOf("missing"), openWarning);
     expect(plan.shouldAlert).toBe(true);
     if (plan.shouldAlert) expect(plan.severity).toBe("critical");
   });
-
   it("degraded warning + open critical -> dedupe (never downgrade-spam)", () => {
     const plan = decideReminderSchedulerAlert(statusOf("degraded"), openCritical);
     expect(plan.shouldAlert).toBe(false);
   });
-
   it("severity ordering is explicit: warning < critical", () => {
     expect(isAtLeastAsSevere("critical", "warning")).toBe(true);
     expect(isAtLeastAsSevere("critical", "critical")).toBe(true);
     expect(isAtLeastAsSevere("warning", "warning")).toBe(true);
     expect(isAtLeastAsSevere("warning", "critical")).toBe(false);
   });
-
   it("repeated same-severity checks after the first alert record nothing (multi-caller spam guard)", () => {
     const status = statusOf("stale");
     expect(decideReminderSchedulerAlert(status, NONE).shouldAlert).toBe(true);
@@ -280,7 +248,6 @@ describe("decideReminderSchedulerAlert", () => {
       expect(decideReminderSchedulerAlert(status, openCritical).shouldAlert).toBe(false);
     }
   });
-
   it("an unresolved degraded alert does NOT suppress the stale escalation", () => {
     const plan = decideReminderSchedulerAlert(statusOf("stale"), NONE);
     expect(plan.shouldAlert).toBe(true);
@@ -290,7 +257,6 @@ describe("decideReminderSchedulerAlert", () => {
     }
   });
 });
-
 describe("reminderSchedulerAlertSafeDetails is non-sensitive", () => {
   it("carries exactly the safe timing keys, nothing else", () => {
     const details = reminderSchedulerAlertSafeDetails(statusOf("stale"), NOW);
@@ -316,20 +282,17 @@ describe("reminderSchedulerAlertSafeDetails is non-sensitive", () => {
     expect(details.stale_after_minutes).toBe(REMINDER_STALE_AFTER_MINUTES);
     expect(details.checked_at).toBe(new Date(NOW).toISOString());
   });
-
   it("degraded status reports its own age + both thresholds", () => {
     const details = reminderSchedulerAlertSafeDetails(statusOf("degraded"), NOW);
     expect(details.status).toBe("degraded");
     expect(details.age_minutes).toBe(REMINDER_DEGRADED_AFTER_MINUTES + 1);
   });
-
   it("missing status reports null last_success_at + age (no fabricated values)", () => {
     const details = reminderSchedulerAlertSafeDetails(statusOf("missing"), NOW);
     expect(details.status).toBe("missing");
     expect(details.last_success_at).toBeNull();
     expect(details.age_minutes).toBeNull();
   });
-
   it.each(["degraded", "stale", "missing"] as const)(
     "%s contains no secret / PII / reminder-content keys or values",
     (state) => {
@@ -342,23 +305,19 @@ describe("reminderSchedulerAlertSafeDetails is non-sensitive", () => {
     },
   );
 });
-
 const isoAt = (hhmm: string) => `2026-08-13T${hhmm}:00.000Z`;
 const msAt = (hhmm: string) => Date.parse(isoAt(hhmm));
-
 const beat = (lastSuccess: string, previousSuccess?: string): ReminderHeartbeat => ({
   at: isoAt(lastSuccess),
   invokedAt: isoAt(lastSuccess),
   ...(previousSuccess ? { previousInvokedAt: isoAt(previousSuccess) } : {}),
 });
-
 describe("P1-A: the reported 40-minute-cadence scenario", () => {
   const scenario = [
     { checkAt: "08:00", last: "07:50", prev: "07:10", age: 10 },
     { checkAt: "09:00", last: "08:30", prev: "07:50", age: 30 },
     { checkAt: "09:30", last: "09:10", prev: "08:30", age: 20 },
   ];
-
   it("recency alone would call every one of these observations healthy", () => {
     for (const o of scenario) {
       const s = computeReminderSchedulerStatus(beat(o.last), msAt(o.checkAt));
@@ -366,7 +325,6 @@ describe("P1-A: the reported 40-minute-cadence scenario", () => {
       expect(s.status).toBe("healthy");
     }
   });
-
   it("with real inter-run evidence NONE of them is healthy", () => {
     for (const o of scenario) {
       const s = computeReminderSchedulerStatus(
@@ -380,7 +338,6 @@ describe("P1-A: the reported 40-minute-cadence scenario", () => {
     }
   });
 });
-
 describe("P1-A regression matrix: worst of (recency, observed interval)", () => {
   it("C1 age 10 + interval 15 => healthy", () => {
     const s = computeReminderSchedulerStatus(beat("09:00", "08:45"), msAt("09:10"));
@@ -388,42 +345,36 @@ describe("P1-A regression matrix: worst of (recency, observed interval)", () => 
     expect(s.observedIntervalMinutes).toBe(15);
     expect(s.status).toBe("healthy");
   });
-
   it("C2 age 30 + interval 40 => degraded", () => {
     const s = computeReminderSchedulerStatus(beat("08:30", "07:50"), msAt("09:00"));
     expect(s.ageMinutes).toBe(30);
     expect(s.observedIntervalMinutes).toBe(40);
     expect(s.status).toBe("degraded");
   });
-
   it("C3 age 10 + interval 40 => degraded (NOT healthy)", () => {
     const s = computeReminderSchedulerStatus(beat("09:00", "08:20"), msAt("09:10"));
     expect(s.ageMinutes).toBe(10);
     expect(s.observedIntervalMinutes).toBe(40);
     expect(s.status).toBe("degraded");
   });
-
   it("C4 age 10 + interval 46 => stale (critical-bound)", () => {
     const s = computeReminderSchedulerStatus(beat("09:00", "08:14"), msAt("09:10"));
     expect(s.ageMinutes).toBe(10);
     expect(s.observedIntervalMinutes).toBe(46);
     expect(s.status).toBe("stale");
   });
-
   it("C5 age 31 + interval 15 => degraded", () => {
     const s = computeReminderSchedulerStatus(beat("08:29", "08:14"), msAt("09:00"));
     expect(s.ageMinutes).toBe(31);
     expect(s.observedIntervalMinutes).toBe(15);
     expect(s.status).toBe("degraded");
   });
-
   it("C6 age 46 + interval 15 => stale", () => {
     const s = computeReminderSchedulerStatus(beat("08:14", "07:59"), msAt("09:00"));
     expect(s.ageMinutes).toBe(46);
     expect(s.observedIntervalMinutes).toBe(15);
     expect(s.status).toBe("stale");
   });
-
   it("the worse axis always wins, in both directions", () => {
     expect(
       computeReminderSchedulerStatus(beat("08:00", "07:45"), msAt("09:00")).status,
@@ -432,14 +383,12 @@ describe("P1-A regression matrix: worst of (recency, observed interval)", () => 
       computeReminderSchedulerStatus(beat("09:00", "08:00"), msAt("09:05")).status,
     ).toBe("stale");
   });
-
   it("a healthy cadence never rescues bad recency", () => {
     const s = computeReminderSchedulerStatus(beat("08:00", "07:45"), msAt("09:00"));
     expect(s.observedIntervalMinutes).toBe(15);
     expect(s.status).not.toBe("healthy");
   });
 });
-
 describe("P1-A backward compatibility and corrupt evidence", () => {
   it("C7 old heartbeat shape still classifies on recency, and says so", () => {
     const healthy = computeReminderSchedulerStatus(beat("09:00"), msAt("09:10"));
@@ -447,12 +396,10 @@ describe("P1-A backward compatibility and corrupt evidence", () => {
     expect(healthy.observedIntervalMinutes).toBeNull();
     expect(healthy.previousInvokedAt).toBeNull();
     expect(healthy.cadenceEvidence).toBe("unavailable");
-
     const stale = computeReminderSchedulerStatus(beat("08:00"), msAt("09:00"));
     expect(stale.status).toBe("stale");
     expect(stale.cadenceEvidence).toBe("unavailable");
   });
-
   it("C7b an old-shape heartbeat object with extra unknown keys still works", () => {
     const s = computeReminderSchedulerStatus(
       { at: isoAt("09:00"), emailAttempted: 3, smsFailed: 0 },
@@ -461,7 +408,6 @@ describe("P1-A backward compatibility and corrupt evidence", () => {
     expect(s.status).toBe("healthy");
     expect(s.cadenceEvidence).toBe("unavailable");
   });
-
   it.each([
     ["unparseable", "not-a-timestamp"],
     ["empty", ""],
@@ -474,7 +420,6 @@ describe("P1-A backward compatibility and corrupt evidence", () => {
     expect(s.cadenceEvidence).toBe("unavailable");
     expect(s.status).toBe("healthy");
   });
-
   it("C8b a FUTURE-dated previousInvokedAt is corrupt, not a 0-minute interval", () => {
     const s = computeReminderSchedulerStatus(
       { at: isoAt("09:00"), previousInvokedAt: isoAt("09:30") },
@@ -483,13 +428,11 @@ describe("P1-A backward compatibility and corrupt evidence", () => {
     expect(s.observedIntervalMinutes).toBeNull();
     expect(s.cadenceEvidence).toBe("unavailable");
   });
-
   it("never claims cadence was proven when it was not", () => {
     const s = computeReminderSchedulerStatus(beat("09:00"), msAt("09:10"));
     expect(s.cadenceEvidence).not.toBe("measured");
   });
 });
-
 describe("P1-A safe details carry the cadence evidence, non-sensitively", () => {
   it("includes the interval scalars", () => {
     const s = computeReminderSchedulerStatus(beat("09:00", "08:20"), msAt("09:10"));
@@ -498,7 +441,6 @@ describe("P1-A safe details carry the cadence evidence, non-sensitively", () => 
     expect(d.previous_invoked_at).toBe(isoAt("08:20"));
     expect(d.cadence_evidence).toBe("measured");
   });
-
   it("reports nulls rather than invented values when evidence is absent", () => {
     const s = computeReminderSchedulerStatus(beat("09:00"), msAt("09:10"));
     const d = reminderSchedulerAlertSafeDetails(s, msAt("09:10"));
@@ -506,7 +448,6 @@ describe("P1-A safe details carry the cadence evidence, non-sensitively", () => 
     expect(d.previous_invoked_at).toBeNull();
     expect(d.cadence_evidence).toBe("unavailable");
   });
-
   it("the new fields introduce no secret or PII", () => {
     const s = computeReminderSchedulerStatus(beat("09:00", "08:20"), msAt("09:10"));
     const serialized = JSON.stringify(reminderSchedulerAlertSafeDetails(s, msAt("09:10")));
@@ -515,7 +456,6 @@ describe("P1-A safe details carry the cadence evidence, non-sensitively", () => 
     );
   });
 });
-
 describe("failing axis is attributed, so operator copy cannot contradict itself", () => {
   it("cadence-only failure is attributed to cadence, not recency", () => {
     const s = computeReminderSchedulerStatus(beat("09:00", "08:20"), msAt("09:10"));
@@ -524,31 +464,26 @@ describe("failing axis is attributed, so operator copy cannot contradict itself"
     expect(s.status).toBe("degraded");
     expect(s.failingAxis).toBe("cadence");
   });
-
   it("recency-only failure is attributed to recency", () => {
     const s = computeReminderSchedulerStatus(beat("08:00", "07:45"), msAt("09:00"));
     expect(s.observedIntervalMinutes).toBe(15);
     expect(s.failingAxis).toBe("recency");
   });
-
   it("both-bad is attributed to both", () => {
     const s = computeReminderSchedulerStatus(beat("08:00", "07:00"), msAt("09:00"));
     expect(s.failingAxis).toBe("both");
   });
-
   it("healthy and missing have no failing axis", () => {
     expect(
       computeReminderSchedulerStatus(beat("09:00", "08:45"), msAt("09:10")).failingAxis,
     ).toBeNull();
     expect(computeReminderSchedulerStatus(null, msAt("09:00")).failingAxis).toBeNull();
   });
-
   it("no-cadence-evidence failures attribute to recency (never a phantom cadence)", () => {
     const s = computeReminderSchedulerStatus(beat("08:00"), msAt("09:00"));
     expect(s.cadenceEvidence).toBe("unavailable");
     expect(s.failingAxis).toBe("recency");
   });
-
   it("safe_details carry the attribution", () => {
     const s = computeReminderSchedulerStatus(beat("09:00", "08:20"), msAt("09:10"));
     expect(reminderSchedulerAlertSafeDetails(s, msAt("09:10")).failing_axis).toBe(
@@ -556,12 +491,10 @@ describe("failing axis is attributed, so operator copy cannot contradict itself"
     );
   });
 });
-
 describe("sub-minute precision at the threshold boundaries", () => {
   const at = (msFromEpoch: number) => new Date(msFromEpoch).toISOString();
   const T0 = Date.parse("2026-08-13T09:00:00.000Z");
   const MIN = 60_000;
-
   it.each([
     ["exactly 30:00", 30 * MIN, "healthy"],
     ["30:01", 30 * MIN + 1_000, "degraded"],
@@ -576,7 +509,6 @@ describe("sub-minute precision at the threshold boundaries", () => {
     );
     expect(s.status).toBe(expected);
   });
-
   it.each([
     ["exactly 30:00", 30 * MIN, "healthy"],
     ["30:29 (would round DOWN to 30)", 30 * MIN + 29_000, "degraded"],
@@ -589,7 +521,6 @@ describe("sub-minute precision at the threshold boundaries", () => {
     );
     expect(s.status).toBe(expected);
   });
-
   it("the DISPLAYED value never contradicts its health band", () => {
     const s = computeReminderSchedulerStatus(
       { at: at(T0), invokedAt: at(T0), previousInvokedAt: at(T0 - (30 * MIN + 29_000)) },
@@ -599,7 +530,6 @@ describe("sub-minute precision at the threshold boundaries", () => {
     expect(s.observedIntervalMinutes).toBe(31);
     expect(s.observedIntervalMinutes).toBeGreaterThan(30);
   });
-
   it.each([
     [30 * MIN, 30, "healthy"],
     [30 * MIN + 1_000, 31, "degraded"],
@@ -616,7 +546,6 @@ describe("sub-minute precision at the threshold boundaries", () => {
       expect(s.status).toBe(expected);
     },
   );
-
   it("a 29:59 interval is still healthy (no over-correction)", () => {
     const s = computeReminderSchedulerStatus(
       { at: at(T0), invokedAt: at(T0), previousInvokedAt: at(T0 - (29 * MIN + 59_000)) },
@@ -625,11 +554,9 @@ describe("sub-minute precision at the threshold boundaries", () => {
     expect(s.status).toBe("healthy");
   });
 });
-
 describe("P2-A: cadence comes from invocation times, not completion times", () => {
   const T = (s: string) => `2026-08-13T${s}.000Z`;
   const M = (s: string) => Date.parse(T(s));
-
   it("a 31-minute scheduler interval is degraded even though completions are 30 apart", () => {
     const s = computeReminderSchedulerStatus(
       {
@@ -642,13 +569,11 @@ describe("P2-A: cadence comes from invocation times, not completion times", () =
     expect(s.observedIntervalMinutes).toBe(31);
     expect(s.status).toBe("degraded");
   });
-
   it("completion spacing of exactly 30 does not rescue it", () => {
     const completionSpacingMinutes =
       (M("10:32:00") - M("10:02:00")) / 60000;
     expect(completionSpacingMinutes).toBe(30);
   });
-
   it("invocations exactly 30 min apart are healthy even with very different durations", () => {
     const s = computeReminderSchedulerStatus(
       {
@@ -661,7 +586,6 @@ describe("P2-A: cadence comes from invocation times, not completion times", () =
     expect(s.observedIntervalMinutes).toBe(30);
     expect(s.status).toBe("healthy");
   });
-
   it("a slow run cannot fabricate a slow scheduler", () => {
     const s = computeReminderSchedulerStatus(
       { at: T("10:15:10"), invokedAt: T("10:15:00"), previousInvokedAt: T("10:00:00") },
@@ -670,14 +594,12 @@ describe("P2-A: cadence comes from invocation times, not completion times", () =
     expect(s.observedIntervalMinutes).toBe(15);
     expect(s.status).toBe("healthy");
   });
-
   it("a legacy heartbeat (no invocation fields) reports cadence unavailable", () => {
     const s = computeReminderSchedulerStatus({ at: T("10:30:00") }, M("10:31:00"));
     expect(s.cadenceEvidence).toBe("unavailable");
     expect(s.observedIntervalMinutes).toBeNull();
     expect(s.status).toBe("healthy");
   });
-
   it("an invocation-bearing heartbeat with no predecessor is still unavailable", () => {
     const s = computeReminderSchedulerStatus(
       { at: T("10:30:00"), invokedAt: T("10:29:00") },
@@ -688,14 +610,12 @@ describe("P2-A: cadence comes from invocation times, not completion times", () =
     expect(s.previousInvokedAt).toBeNull();
   });
 });
-
 describe("P2-B: monotonic heartbeat merge", () => {
   const T = (s: string) => `2026-08-13T${s}.000Z`;
   const run = (invoked: string, completed: string): ReminderHeartbeat => ({
     at: T(completed),
     invokedAt: T(invoked),
   });
-
   it("RACE 1: a late-arriving OLDER invocation does not regress the cadence point", () => {
     const A = run("10:00:00", "10:02:00");
     const B = run("10:15:00", "10:16:00");
@@ -704,7 +624,6 @@ describe("P2-B: monotonic heartbeat merge", () => {
     expect(afterA.invokedAt).toBe(T("10:15:00"));
     expect(afterA.previousInvokedAt).toBe(T("10:00:00"));
   });
-
   it("RACE 1b: the in-order arrival produces the same cadence state", () => {
     const A = run("10:00:00", "10:02:00");
     const B = run("10:15:00", "10:16:00");
@@ -712,7 +631,6 @@ describe("P2-B: monotonic heartbeat merge", () => {
     expect(inOrder.invokedAt).toBe(T("10:15:00"));
     expect(inOrder.previousInvokedAt).toBe(T("10:00:00"));
   });
-
   it("RACE 2: cadence is 15 min regardless of which run finished first", () => {
     const A = run("10:00:00", "10:20:00");
     const B = run("10:15:00", "10:16:00");
@@ -722,7 +640,6 @@ describe("P2-B: monotonic heartbeat merge", () => {
     expect(s.status).toBe("healthy");
     expect(merged.at).toBe(T("10:20:00"));
   });
-
   it("RACE 2b: recency never moves backwards when an older completion arrives late", () => {
     const newer = run("10:15:00", "10:16:00");
     const olderCompletion = run("10:00:00", "10:02:00");
@@ -732,7 +649,6 @@ describe("P2-B: monotonic heartbeat merge", () => {
     );
     expect(merged.at).toBe(T("10:16:00"));
   });
-
   it("RACE 3: replaying the same update is non-regressive", () => {
     const A = run("10:00:00", "10:02:00");
     const B = run("10:15:00", "10:16:00");
@@ -743,17 +659,14 @@ describe("P2-B: monotonic heartbeat merge", () => {
     expect(thrice.invokedAt).toBe(once.invokedAt);
     expect(thrice.previousInvokedAt).toBe(once.previousInvokedAt);
   });
-
   it("RACE 4: an absent or corrupt current value still records the new success", () => {
     const B = run("10:15:00", "10:16:00");
     const fromNothing = mergeReminderHeartbeat(null, B);
     expect(fromNothing.at).toBe(T("10:16:00"));
     expect(fromNothing.invokedAt).toBe(T("10:15:00"));
-
     const fromCorrupt = mergeReminderHeartbeat({ at: "not-a-date" }, B);
     expect(fromCorrupt.at).toBe(T("10:16:00"));
   });
-
   it("a legacy stored value (no invocation) is upgraded by the first new run", () => {
     const legacy: ReminderHeartbeat = { at: T("10:00:00") };
     const B = run("10:15:00", "10:16:00");
@@ -765,7 +678,6 @@ describe("P2-B: monotonic heartbeat merge", () => {
         .cadenceEvidence,
     ).toBe("unavailable");
   });
-
   it("an out-of-order arrival improves the predecessor when it is closer", () => {
     const stored: ReminderHeartbeat = {
       at: T("10:31:00"),
@@ -776,7 +688,6 @@ describe("P2-B: monotonic heartbeat merge", () => {
     expect(merged.invokedAt).toBe(T("10:30:00"));
     expect(merged.previousInvokedAt).toBe(T("10:15:00"));
   });
-
   it("a far-older straggler does not worsen a good predecessor", () => {
     const stored: ReminderHeartbeat = {
       at: T("10:31:00"),
@@ -787,24 +698,20 @@ describe("P2-B: monotonic heartbeat merge", () => {
     expect(merged.previousInvokedAt).toBe(T("10:15:00"));
   });
 });
-
 describe("P2: a corrupt stored heartbeat is replaced, not preserved", () => {
   const T = (s: string) => `2026-08-13T${s}.000Z`;
   const good: ReminderHeartbeat = {
     at: T("10:16:00"),
     invokedAt: T("10:15:00"),
   };
-
   it("lexicographic order alone would keep the corrupt value (the defect)", () => {
     expect(T("10:16:00") >= "not-a-date").toBe(false);
   });
-
   it("a corrupt `at` is replaced by the successful run", () => {
     const merged = mergeReminderHeartbeat({ at: "not-a-date" }, good);
     expect(merged.at).toBe(T("10:16:00"));
     expect(merged.invokedAt).toBe(T("10:15:00"));
   });
-
   it("a corrupt `at` AND `invokedAt` are both replaced", () => {
     const merged = mergeReminderHeartbeat(
       { at: "not-a-date", invokedAt: "not-a-date" },
@@ -813,7 +720,6 @@ describe("P2: a corrupt stored heartbeat is replaced, not preserved", () => {
     expect(merged.at).toBe(T("10:16:00"));
     expect(merged.invokedAt).toBe(T("10:15:00"));
   });
-
   it("a valid `at` with a corrupt `invokedAt` still adopts the new invocation", () => {
     const merged = mergeReminderHeartbeat(
       { at: T("10:00:00"), invokedAt: "not-a-date" },
@@ -821,7 +727,6 @@ describe("P2: a corrupt stored heartbeat is replaced, not preserved", () => {
     );
     expect(merged.invokedAt).toBe(T("10:15:00"));
   });
-
   it("a corrupt `previousInvokedAt` does not poison the cadence axis", () => {
     const merged = mergeReminderHeartbeat(
       { at: T("10:00:00"), invokedAt: T("10:00:00"), previousInvokedAt: "junk" },
@@ -832,22 +737,18 @@ describe("P2: a corrupt stored heartbeat is replaced, not preserved", () => {
     const s = computeReminderSchedulerStatus(merged, Date.parse(T("10:17:00")));
     expect(s.observedIntervalMinutes).toBe(15);
   });
-
   it("the heartbeat can therefore self-heal on the very next successful run", () => {
     const healed = mergeReminderHeartbeat({ at: "not-a-date" }, good);
     const s = computeReminderSchedulerStatus(healed, Date.parse(T("10:17:00")));
     expect(s.status).not.toBe("missing");
   });
 });
-
 describe("P2: impossible dates are rejected, not merely ill-shaped ones", () => {
   const T = (s: string) => `2026-08-13T${s}.000Z`;
   const good: ReminderHeartbeat = { at: T("10:16:00"), invokedAt: T("10:15:00") };
-
   it("the impossible value sorts AFTER a real one (why it is dangerous)", () => {
     expect("9999-99-99T99:99:99.000Z" >= T("10:16:00")).toBe(true);
   });
-
   it.each([
     "9999-99-99T99:99:99.000Z",
     "2026-13-01T00:00:00.000Z", // month 13
@@ -861,7 +762,6 @@ describe("P2: impossible dates are rejected, not merely ill-shaped ones", () => 
     expect(merged.at).toBe(T("10:16:00"));
     expect(merged.invokedAt).toBe(T("10:15:00"));
   });
-
   it("an impossible invokedAt does not block the cadence point", () => {
     const merged = mergeReminderHeartbeat(
       { at: T("10:00:00"), invokedAt: "9999-99-99T99:99:99.000Z" },
@@ -869,39 +769,32 @@ describe("P2: impossible dates are rejected, not merely ill-shaped ones", () => 
     );
     expect(merged.invokedAt).toBe(T("10:15:00"));
   });
-
   it("health recovers rather than staying missing", () => {
     const healed = mergeReminderHeartbeat({ at: "9999-99-99T99:99:99.000Z" }, good);
     const s = computeReminderSchedulerStatus(healed, Date.parse(T("10:17:00")));
     expect(s.status).not.toBe("missing");
   });
-
   it("genuinely valid timestamps are still accepted (no over-correction)", () => {
     const merged = mergeReminderHeartbeat({ at: T("10:00:00") }, good);
     expect(merged.at).toBe(T("10:16:00"));
   });
 });
-
 describe("P2: hour-24 timestamps are not orderable", () => {
   const T = (s: string) => `2026-08-13T${s}.000Z`;
   const good: ReminderHeartbeat = { at: T("10:16:00"), invokedAt: T("10:15:00") };
-
   it("Date.parse rejects hour 24 unless the rest is zero (the asymmetry)", () => {
     expect(Number.isNaN(Date.parse("9999-12-31T24:59:59.000Z"))).toBe(true);
     expect(Number.isNaN(Date.parse("2026-08-13T24:00:00.000Z"))).toBe(false);
   });
-
   it("toISOString never produces hour 24, so rejecting it loses nothing", () => {
     expect(new Date(Date.UTC(2026, 7, 13, 24, 0, 0)).toISOString()).toBe(
       "2026-08-14T00:00:00.000Z",
     );
   });
-
   it("a stored `at` that Date.parse REJECTS is replaced by a successful run", () => {
     const merged = mergeReminderHeartbeat({ at: "9999-12-31T24:59:59.000Z" }, good);
     expect(merged.at).toBe(T("10:16:00"));
   });
-
   it("an hour-24 instant that is in the future is replaced, not preserved", () => {
     const merged = mergeReminderHeartbeat(
       { at: "2026-08-13T24:00:00.000Z" },
@@ -910,7 +803,6 @@ describe("P2: hour-24 timestamps are not orderable", () => {
     );
     expect(merged.at).toBe(T("10:16:00"));
   });
-
   it("health recovers rather than staying missing", () => {
     const healed = mergeReminderHeartbeat({ at: "9999-12-31T24:59:59.000Z" }, good);
     expect(
@@ -918,32 +810,26 @@ describe("P2: hour-24 timestamps are not orderable", () => {
     ).not.toBe("missing");
   });
 });
-
 describe("P2: implausibly future heartbeats cannot mask an outage", () => {
   const T = (s: string) => `2026-08-13T${s}.000Z`;
   const NOW = Date.parse(T("10:17:00"));
   const good: ReminderHeartbeat = { at: T("10:16:00"), invokedAt: T("10:15:00") };
-
   it("a future value sorts after every real candidate (why it is dangerous)", () => {
     expect("2099-01-01T00:00:00.000Z" >= T("10:16:00")).toBe(true);
   });
-
   it("without a bound the negative age would clamp to 0 and read healthy", () => {
     expect(Math.max(0, Math.ceil((NOW - Date.parse("2099-01-01T00:00:00.000Z")) / 60000))).toBe(0);
   });
-
   it("a far-future stored `at` is REPLACED by a real successful run", () => {
     const merged = mergeReminderHeartbeat({ at: "2099-01-01T00:00:00.000Z" }, good, NOW);
     expect(merged.at).toBe(T("10:16:00"));
     expect(merged.invokedAt).toBe(T("10:15:00"));
   });
-
   it("a far-future heartbeat does NOT report healthy — it reports missing", () => {
     const s = computeReminderSchedulerStatus({ at: "2099-01-01T00:00:00.000Z" }, NOW);
     expect(s.status).toBe("missing");
     expect(s.status).not.toBe("healthy");
   });
-
   it("a far-future invokedAt cannot fabricate cadence evidence", () => {
     const s = computeReminderSchedulerStatus(
       { at: T("10:16:00"), invokedAt: "2099-01-01T00:00:00.000Z", previousInvokedAt: T("10:00:00") },
@@ -952,14 +838,12 @@ describe("P2: implausibly future heartbeats cannot mask an outage", () => {
     expect(s.cadenceEvidence).toBe("unavailable");
     expect(s.observedIntervalMinutes).toBeNull();
   });
-
   it("modest clock skew inside the tolerance is still accepted", () => {
     const skewed = new Date(NOW + 60_000).toISOString();
     const s = computeReminderSchedulerStatus({ at: skewed }, NOW);
     expect(s.status).toBe("healthy");
     expect(s.ageMinutes).toBe(0);
   });
-
   it("the tolerance is a named constant, not a literal", () => {
     expect(REMINDER_FUTURE_TOLERANCE_MINUTES).toBeGreaterThan(0);
     const beyond = new Date(
@@ -967,13 +851,11 @@ describe("P2: implausibly future heartbeats cannot mask an outage", () => {
     ).toISOString();
     expect(computeReminderSchedulerStatus({ at: beyond }, NOW).status).toBe("missing");
   });
-
   it("health recovers on the next successful run instead of staying wrong", () => {
     const healed = mergeReminderHeartbeat({ at: "2099-01-01T00:00:00.000Z" }, good, NOW);
     expect(computeReminderSchedulerStatus(healed, NOW).status).not.toBe("missing");
   });
 });
-
 type ScanRow = { id: string; starts_at: string; eligible: boolean };
 type ScanOutcome = { kind: "processed" | "skipped" | "claim_unavailable"; attempted: boolean };
 function scanFixture() {
@@ -1031,7 +913,6 @@ function scanFixture() {
   };
   return { coordinator, redis, rows, sent, readPage, handle, run, populate, values, expires, scripts, now: () => clock, advance: (ms: number) => { clock += ms; }, failSave: () => { failSave = true; }, delaySave: (ms: number) => { delaySave = ms; } };
 }
-
 describe("#995 unwired bounded scan/coordinator proposal", () => {
   it("bounds every batch and reaches the eligible tail across invocations without restarting its 1000-row skipped prefix", async () => {
     const f = scanFixture(); f.populate("email24h", 1001, 1000);
@@ -1325,7 +1206,6 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
       expect(f.readPage).not.toHaveBeenCalled(); expect(f.handle).not.toHaveBeenCalled();
     } finally { vi.useRealTimers(); }
   });
-
   it("incident diagnostics tolerate a throwing SQLSTATE getter and retain a coarse handler category", async () => {
     const f = scanFixture(); f.populate("email24h", 1, 0);
     f.handle.mockRejectedValueOnce(Object.defineProperty(new Error("PRIVATE body/token"), "code", {
@@ -1337,9 +1217,7 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
     expect(result.failure).not.toHaveProperty("sqlState");
     expect(JSON.stringify(result)).not.toMatch(/PRIVATE|body|token|00000000-/);
   });
-
 });
-
 describe("bounded timeout READ retry", () => {
   afterEach(() => vi.useRealTimers());
   it("recovers one timed-out read using the same fence/cursor and one extra query", async () => {
@@ -1463,7 +1341,6 @@ describe("bounded timeout READ retry", () => {
     expect(f.handle).toHaveBeenCalledTimes(failure === "handler" ? 1 : 0);
     expect(JSON.stringify(result)).not.toContain("SYNTHETIC_PRIVATE");
   });
-
   it("rechecks the reserve after a slow lease renewal before retrying", async () => {
     const f = scanFixture(); const renew = f.coordinator.renew; let renewals = 0;
     f.coordinator.renew = async (token) => {
@@ -1474,7 +1351,6 @@ describe("bounded timeout READ retry", () => {
       failure: { stage: "read", category: "read_timeout" }, readRetry: { attempted: false } });
     expect(f.readPage).toHaveBeenCalledTimes(1); expect(f.handle).not.toHaveBeenCalled();
   });
-
   it.each(["42703", "42501", "57014", "PGRST200", "PGRST301"])("known query code %s refuses retry even when abort signal already expired", async (code) => {
     const f = scanFixture(); f.populate("email24h", 1, 0);
     f.readPage.mockRejectedValueOnce(new ReminderScanReadFailure(code, true));
@@ -1503,5 +1379,4 @@ describe("bounded timeout READ retry", () => {
     expect(f.readPage).toHaveBeenCalledTimes(1); expect(f.handle).not.toHaveBeenCalled();
     expect(JSON.stringify(result)).not.toContain("SYNTHETIC_PRIVATE");
   });
-
 });

@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- mutants wrap untyped functions under test */
 import { describe, expect, it } from "vitest";
-
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { parsePrKey } from "../../../../scripts/eng/v2/contract/pr-key.mjs";
@@ -21,7 +20,6 @@ import { evaluate, type Impl } from "./support/pipeline";
 import { ADVERSARIAL, SCENARIOS, matches, orderScenarios, type Scenario } from "./support/scenarios";
 import { WORKFLOW_ID, type World } from "./support/world";
 import { budgetGuard, SLOW_ROW_MS } from "./support/budgets";
-
 const REAL_IMPL: Impl = {
   parsePrKey,
   parseCompare,
@@ -35,11 +33,8 @@ const REAL_IMPL: Impl = {
   requiredJobs,
   bindCi,
 };
-
 const TABLE: Scenario[] = [...SCENARIOS, ...orderScenarios(), ...ADVERSARIAL];
-
 type MutantFactory = (w: World) => Impl;
-
 const MUTANTS: Array<[string, MutantFactory, string[]]> = [
   [
     "(a) any successful run at the head SHA counts, regardless of event/branch/workflow/repository",
@@ -178,15 +173,12 @@ const MUTANTS: Array<[string, MutantFactory, string[]]> = [
     ["NC2-force-push-after", "A5-rerun-after-rewrite"],
   ],
 ];
-
 describe("mutation detection C: the real pipeline, mutated, is rejected by the table", { timeout: SLOW_ROW_MS }, () => {
   const realResults = new Map(TABLE.map((s) => [s.id, evaluate(s.world(), REAL_IMPL).result]));
   const realPasses = TABLE.filter((s) => matches(realResults.get(s.id)!, s.expect));
-
   it("baseline: the rows the real implementation satisfies (reported, not asserted here)", () => {
     expect(realPasses.length).toBeGreaterThan(0);
   });
-
   for (const [name, factory, mustDetect] of MUTANTS) {
     it(`detects the UNSAFE mutant: ${name}`, () => {
       const detected = realPasses.filter((s) => !matches(evaluate(s.world(), factory(s.world())).result, s.expect)).map((s) => s.id);
@@ -196,5 +188,4 @@ describe("mutation detection C: the real pipeline, mutated, is rejected by the t
     });
   }
 });
-
 budgetGuard("mutants-pipeline.verify.test.ts");

@@ -6,15 +6,12 @@ import {
   type IntelligenceBlockInput,
   type IntelligenceSessionInput,
 } from "@/lib/sessions/treatment-intelligence";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const PAGE = read("app/(app)/clients/[id]/page.tsx");
 const CARD = read("components/treatment-intelligence-card.tsx");
 const BUILDER = read("lib/sessions/treatment-intelligence.ts");
-
 function session(
   id: string,
   startedAt: string,
@@ -30,7 +27,6 @@ function session(
     ...over,
   };
 }
-
 function block(
   sessionId: string,
   over: Partial<IntelligenceBlockInput> = {},
@@ -53,7 +49,6 @@ function block(
     ...over,
   };
 }
-
 describe("buildTreatmentIntelligence: overall", () => {
   it("no charted history returns the empty state", () => {
     const out = buildTreatmentIntelligence({
@@ -63,7 +58,6 @@ describe("buildTreatmentIntelligence: overall", () => {
     expect(out.charted).toBe(false);
     expect(out.overall.chartedSessions).toBe(0);
   });
-
   it("sums sessions, areas, minutes, hairs and computes hairs/min", () => {
     const out = buildTreatmentIntelligence({
       sessionsNewestFirst: [
@@ -83,7 +77,6 @@ describe("buildTreatmentIntelligence: overall", () => {
     expect(out.overall.firstTreated).toBe("2026-06-01T10:00:00Z");
     expect(out.overall.lastTreated).toBe("2026-06-10T10:00:00Z");
   });
-
   it("missing minutes/hairs stay null; hairs/min only with both", () => {
     const out = buildTreatmentIntelligence({
       sessionsNewestFirst: [session("a", "2026-06-01T10:00:00Z")],
@@ -95,7 +88,6 @@ describe("buildTreatmentIntelligence: overall", () => {
     expect(out.overall.hairs).toBeNull();
     expect(out.overall.hairsPerMinute).toBeNull();
   });
-
   it("ignores non-positive values and never double-counts blockless entries", () => {
     const out = buildTreatmentIntelligence({
       sessionsNewestFirst: [
@@ -114,7 +106,6 @@ describe("buildTreatmentIntelligence: overall", () => {
     expect(out.overall.minutes).toBeNull();
   });
 });
-
 describe("buildTreatmentIntelligence: areas", () => {
   it("groups by trimmed case-insensitive name, newest spelling wins", () => {
     const out = buildTreatmentIntelligence({
@@ -137,7 +128,6 @@ describe("buildTreatmentIntelligence: areas", () => {
     expect(a.firstTreated).toBe("2026-06-01T10:00:00Z");
     expect(a.lastTreated).toBe("2026-06-10T10:00:00Z");
   });
-
   it("migration 0128: a multi-area block credits EVERY structured area, not just primary_area", () => {
     const out = buildTreatmentIntelligence({
       sessionsNewestFirst: [session("s1", "2026-06-10T10:00:00Z")],
@@ -158,7 +148,6 @@ describe("buildTreatmentIntelligence: areas", () => {
     expect(names).toEqual(["Cheeks", "Sideburns"]);
     expect(out.areas.find((a) => a.name === "Sideburns")?.sessions).toBe(1);
   });
-
   it("migration 0128: legacy single-area grouping is unchanged (no split by side)", () => {
     const out = buildTreatmentIntelligence({
       sessionsNewestFirst: [
@@ -173,7 +162,6 @@ describe("buildTreatmentIntelligence: areas", () => {
     expect(out.areas.map((a) => a.name)).toEqual(["Cheek"]);
     expect(out.areas[0].sessions).toBe(2);
   });
-
   it("blank/null area names never crash and are excluded from cards", () => {
     const out = buildTreatmentIntelligence({
       sessionsNewestFirst: [session("a", "2026-06-01T10:00:00Z")],
@@ -184,7 +172,6 @@ describe("buildTreatmentIntelligence: areas", () => {
     expect(out.areas.length).toBe(0);
     expect(out.overall.minutes).toBe(10);
   });
-
   it("latest setup comes from the most recent block; missing settings render null", () => {
     const out = buildTreatmentIntelligence({
       sessionsNewestFirst: [
@@ -208,7 +195,6 @@ describe("buildTreatmentIntelligence: areas", () => {
     expect(a.latestModeLabel).toBeNull();
     expect(a.latestEnergyLevel).toBeNull();
   });
-
   it("common reaction picks the most frequent; ties prefer most recent", () => {
     const out = buildTreatmentIntelligence({
       sessionsNewestFirst: [
@@ -236,7 +222,6 @@ describe("buildTreatmentIntelligence: areas", () => {
     });
     expect(tie.commonReactionLabel).toBe("Swelling");
   });
-
   it("latest tolerance, watch note, and plan surface from the most recent records", () => {
     const out = buildTreatmentIntelligence({
       sessionsNewestFirst: [
@@ -257,7 +242,6 @@ describe("buildTreatmentIntelligence: areas", () => {
     expect(out.latestPlan).toBe("Chin: shorter intervals.");
   });
 });
-
 describe("placement + UI", () => {
   it("renders on the client profile Overview after Client info (Pricing moved to Billing)", () => {
     const overview = PAGE.slice(
@@ -270,7 +254,6 @@ describe("placement + UI", () => {
     expect(intel).toBeGreaterThan(info);
     expect(overview).not.toMatch(/>\s*Pricing\s*</);
   });
-
   it("titled Treatment Intelligence with the required helper + judgment copy", () => {
     expect(CARD).toMatch(/Treatment Intelligence/);
     expect(CARD).toMatch(
@@ -280,18 +263,15 @@ describe("placement + UI", () => {
       /Use\s*\n?\s*professional judgment\. This summary reflects recorded history only\./,
     );
   });
-
   it("empty state and Not recorded handling render", () => {
     expect(CARD).toMatch(/No charted treatment history yet\./);
     expect(CARD).toMatch(/Not recorded/);
   });
-
   it("not under Record Keeping or Settings", () => {
     const records = read("app/(app)/records/page.tsx");
     expect(records).not.toMatch(/TreatmentIntelligence/);
   });
 });
-
 describe("safety wording", () => {
   it("no overclaiming language in the card or builder", () => {
     for (const src of [CARD, BUILDER]) {
@@ -303,13 +283,11 @@ describe("safety wording", () => {
       expect(src).not.toMatch(/treatment is working|works best|predicted|success/i);
     }
   });
-
   it("read-only: builder is pure (no imports of supabase) and page query is a select", () => {
     expect(BUILDER).not.toMatch(/supabase|createClient/);
     expect(PAGE).toMatch(/from\("session_blocks"\)[\s\S]{0,700}\.is\("deleted_at", null\)/);
   });
 });
-
 describe("session-level plans share the clinical recency rule", () => {
   it.each([
     ["2026-03-04T10:00:00Z", "2026-03-04T10:00:00Z", "plan B"],
@@ -324,7 +302,6 @@ describe("session-level plans share the clinical recency rule", () => {
       expect(rows.map((s) => s.id)).toEqual(inputOrder);
     }
   });
-
   it("keeps the latest nonblank plan when the newest session has no plan", () => {
     const rows = [
       session("b", "2026-03-04T10:00:00Z", { next_session_note: "  " }),

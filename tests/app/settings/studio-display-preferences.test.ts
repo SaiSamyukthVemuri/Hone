@@ -1,12 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const scenario = { role: "owner" as "owner" | "practitioner" };
 type Update = { table: string; values: Record<string, unknown>; id: unknown };
 const updates: Update[] = [];
 let failTimeFormat: null | { code?: string; message: string } = null;
-
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
@@ -30,24 +28,20 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/booking/client-self-service-form", () => ({ parseClientSelfServiceForm: vi.fn() }));
-
 import {
   updateStudioAction,
   updateStudioDisplayPreferencesAction,
 } from "@/app/(app)/settings/studio/actions";
-
 function form(entries: Record<string, string>): FormData {
   const fd = new FormData();
   for (const [k, v] of Object.entries(entries)) fd.set(k, v);
   return fd;
 }
-
 beforeEach(() => {
   scenario.role = "owner";
   updates.length = 0;
   failTimeFormat = null;
 });
-
 describe("updateStudioAction (studio details)", () => {
   it("a studio-details save leaves non-default time format and birthday colour untouched", async () => {
     await updateStudioAction(
@@ -61,14 +55,12 @@ describe("updateStudioAction (studio details)", () => {
     expect(updates).toHaveLength(1);
     expect(Object.keys(updates[0].values).sort()).toEqual(["legal_entity_name", "name"]);
   });
-
   it("a save with NO display fields at all does not write the 12h / purple defaults", async () => {
     await updateStudioAction(form({ name: "Studio", legal_entity_name: "" }));
     const written = updates.flatMap((u) => Object.keys(u.values));
     expect(written).not.toContain("birthday_reminder_color");
     expect(written).not.toContain("time_format_preference");
   });
-
   it("still refuses a practitioner", async () => {
     scenario.role = "practitioner";
     expect(await updateStudioAction(form({ name: "Studio" }))).toEqual({
@@ -78,7 +70,6 @@ describe("updateStudioAction (studio details)", () => {
     expect(updates).toHaveLength(0);
   });
 });
-
 describe("updateStudioDisplayPreferencesAction", () => {
   it("a practitioner is refused and nothing is written", async () => {
     scenario.role = "practitioner";
@@ -88,7 +79,6 @@ describe("updateStudioDisplayPreferencesAction", () => {
     expect(result.ok).toBe(false);
     expect(updates).toHaveLength(0);
   });
-
   it("an owner writes only the two display columns", async () => {
     const result = await updateStudioDisplayPreferencesAction(
       form({ birthday_reminder_color: "blue", time_format: "24h" }),
@@ -99,7 +89,6 @@ describe("updateStudioDisplayPreferencesAction", () => {
     ]);
     expect(updates.every((u) => u.id === "studio-1" && u.table === "studios")).toBe(true);
   });
-
   it.each([
     ["unknown colour", { birthday_reminder_color: "red", time_format: "24h" }],
     ["unknown time format", { birthday_reminder_color: "blue", time_format: "36h" }],
@@ -110,7 +99,6 @@ describe("updateStudioDisplayPreferencesAction", () => {
     expect(result.ok).toBe(false);
     expect(updates).toHaveLength(0);
   });
-
   it("reports a missing time_format_preference column as an error, never as Saved", async () => {
     failTimeFormat = { code: "42703", message: "column does not exist" };
     const result = await updateStudioDisplayPreferencesAction(
@@ -119,7 +107,6 @@ describe("updateStudioDisplayPreferencesAction", () => {
     expect(result.ok).toBe(false);
     expect(updates).toHaveLength(1);
   });
-
   it("surfaces any other error with NOTHING written (no partial save)", async () => {
     failTimeFormat = { code: "42501", message: "permission denied" };
     const result = await updateStudioDisplayPreferencesAction(
@@ -132,7 +119,6 @@ describe("updateStudioDisplayPreferencesAction", () => {
     expect(updates).toHaveLength(1);
   });
 });
-
 describe("the Studio form no longer carries the display controls", () => {
   const src = readFileSync(
     path.resolve(__dirname, "../../../app/(app)/settings/studio/StudioSettingsForm.tsx"),

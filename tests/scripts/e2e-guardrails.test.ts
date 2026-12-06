@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
 }
-
 const ENV = read("e2e/helpers/local-env.ts");
 const SEED = read("e2e/helpers/seed.ts");
 const SPEC = read("e2e/core-memory-loop.spec.ts");
@@ -15,7 +13,6 @@ const RESOURCES = read("scripts/worktree-resources.mjs");
 const CI = read(".github/workflows/ci.yml");
 const PKG = read("package.json");
 const UNIT_CONFIG = read("vitest.config.ts");
-
 describe("e2e lane is local-only by construction", () => {
   it("every endpoint is hardcoded to the local stack", () => {
     expect(ENV).toMatch(/LOCAL_SUPABASE_URL = "http:\/\/127\.0\.0\.1:54321"/);
@@ -29,13 +26,11 @@ describe("e2e lane is local-only by construction", () => {
     expect(RESOURCES).not.toMatch(/E2E_HOST\s*=\s*(process\.)?env/);
     expect(RESOURCES).not.toMatch(/HONE_E2E_(HOST|ORIGIN|URL|BASE_URL)/);
   });
-
   it("hosted-URL overrides are refused before anything runs", () => {
     expect(ENV).toMatch(/supabase\\\.co\|supabase\\\.com/);
     expect(ENV).toMatch(/refuseHostedOverrides\(\);/);
     expect(ENV).toMatch(/e2e refuses to run/);
   });
-
   it("live Stripe is refused and the env ships only dummy provider keys", () => {
     expect(ENV).toMatch(/if \(parseStripeSecretKey\(process\.env\.STRIPE_SECRET_KEY \?\? ""\)\?\.mode === "live"\) \{/);
     expect(ENV).toMatch(/STRIPE_ALLOW_LIVE_MODE === "true"/);
@@ -43,7 +38,6 @@ describe("e2e lane is local-only by construction", () => {
     expect(ENV).toMatch(/RESEND_API_KEY: "re_dummy_resend_key"/);
     expect(ENV).not.toMatch(/sk_live_[a-zA-Z0-9]/);
   });
-
   it("the only JWTs are the public supabase-demo local keys", () => {
     const jwts = ENV.match(/eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/g) ?? [];
     for (const jwt of jwts) {
@@ -55,7 +49,6 @@ describe("e2e lane is local-only by construction", () => {
     expect(jwts.length).toBeGreaterThan(0);
   });
 });
-
 describe("no auth bypass and no runtime change", () => {
   it("login happens through the REAL magic-link UI + Mailpit capture", () => {
     expect(FLOWS).toMatch(/send magic link/i);
@@ -63,7 +56,6 @@ describe("no auth bypass and no runtime change", () => {
     expect(SPEC).toMatch(/loginAsOwner/);
     expect(SEED).toMatch(/pending_invitations/);
   });
-
   it("no service-role browser route or app-side test hook exists", () => {
     for (const dir of ["app", "lib", "components", "middleware.ts"]) {
       const grepTargets = [SPEC, SEED, ENV, CONFIG];
@@ -76,19 +68,16 @@ describe("no auth bypass and no runtime change", () => {
       false,
     );
   });
-
   it("seed data is e2e-prefixed and cleanup relies on the disposable local DB", () => {
     expect(SEED).toMatch(/e2e-owner-/);
     expect(SEED).toMatch(/e2e-client-/);
     expect(SEED).not.toMatch(/delete from public\./i);
   });
-
   it("the spec asserts anonymous lockout of Records, print, and Dashboard", () => {
     expect(SPEC).toMatch(/anonymous access to Records and print redirects to login/);
     expect(SPEC).toMatch(/waitForURL\(\/login\//);
   });
 });
-
 describe("lane isolation", () => {
   it("vitest never picks up e2e specs and npm run ci stays browser-free", () => {
     expect(UNIT_CONFIG).toMatch(/include: \["tests\/\*\*\/\*\.test\.ts"\]/);
@@ -96,7 +85,6 @@ describe("lane isolation", () => {
     expect(scripts["test:e2e"]).toBe("playwright test");
     expect(scripts.ci).not.toMatch(/test:e2e/);
   });
-
   it("the CI job is separate, pinned, secret-free, and local-only", () => {
     const job = CI.slice(CI.indexOf("browser-e2e:"));
     expect(job).toMatch(/supabase start -x/);
@@ -112,7 +100,6 @@ describe("lane isolation", () => {
     expect(executable).not.toMatch(/--linked/);
     expect(executable).not.toMatch(/SUPABASE_ACCESS_TOKEN/);
   });
-
   it("the web server under test is a production build, not the dev watcher", () => {
     expect(CONFIG).toMatch(/npm run e2e:server/);
     const scripts = JSON.parse(PKG).scripts as Record<string, string>;
@@ -122,7 +109,6 @@ describe("lane isolation", () => {
     }
     expect(ENV).toMatch(/PORT: String\(E2E_APP_PORT\)/);
   });
-
   it("no lane may adopt an already-running server", () => {
     for (const cfg of [
       "playwright.config.ts",

@@ -1,18 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const CONSUMERS: Array<{ label: string; file: string }> = [
   { label: "clients-needing-attention", file: "lib/dashboard/clients-needing-attention.ts" },
   { label: "treatment-intelligence caller (client page)", file: "app/(app)/clients/[id]/page.tsx" },
   { label: "treatment-intelligence caller (before-today previews)", file: "lib/dashboard/before-today-previews.ts" },
   { label: "onboarding", file: "lib/onboarding/getting-started.ts" },
 ];
-
 describe("(15) reaction consumers read the unified rep via ONE set-based embedded query (no N+1)", () => {
   for (const { label, file } of CONSUMERS) {
     it(`${label}: embeds electrolysis_entries(observation_chips ...) — not a per-row query`, () => {
@@ -23,7 +20,6 @@ describe("(15) reaction consumers read the unified rep via ONE set-based embedde
     });
   }
 });
-
 describe("(14) reaction consumer queries are studio-scoped (no cross-studio leakage)", () => {
   for (const { label, file } of CONSUMERS) {
     it(`${label}: filters session_blocks by studio_id`, () => {
@@ -32,7 +28,6 @@ describe("(14) reaction consumer queries are studio-scoped (no cross-studio leak
     });
   }
 });
-
 describe("consumers derive reactions ONLY via the shared unified helper (no ad-hoc string guessing)", () => {
   it("clients-needing-attention uses notableReactionLabel from the shared helper", () => {
     const src = read("lib/dashboard/clients-needing-attention.ts");

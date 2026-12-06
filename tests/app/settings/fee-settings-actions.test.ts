@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 type Upd = { column: string; value: unknown; filters: Array<[string, string, unknown]> };
 const h = vi.hoisted(() => ({
   role: "owner" as string,
@@ -42,15 +41,12 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/logging/error-class", () => ({ dbErrorCode: () => "x" }));
-
 const { setManualFeeEnabledAction, setManualFeeModeAction, setManualFeePercentAction } = await import("@/app/(app)/settings/payments/fee-settings-actions");
-
 const FIXED_OK = {
   late_cancel_fee_cents: 5000, no_show_fee_cents: 5000, late_cancel_fee_enabled: false, no_show_fee_enabled: false,
   late_cancel_fee_mode: "fixed", no_show_fee_mode: "fixed", late_cancel_fee_percent_bp: null, no_show_fee_percent_bp: null,
 };
 beforeEach(() => { h.role = "owner"; h.row = { ...FIXED_OK }; h.updates = []; h.matchRows = 1; h.updateError = false; h.readError = false; h.beforeUpdate = null; h.evaluate = false; });
-
 describe("owner only", () => {
   it("a practitioner who is not the owner changes nothing, through every action", async () => {
     h.role = "practitioner";
@@ -60,7 +56,6 @@ describe("owner only", () => {
     expect(h.updates).toEqual([]);
   });
 });
-
 describe("compare-and-set: a stale tab cannot overwrite a newer choice", () => {
   it("the UPDATE carries the value the page loaded as its condition; zero rows matched is 'changed elsewhere' and writes nothing else", async () => {
     h.matchRows = 0;
@@ -90,7 +85,6 @@ describe("compare-and-set: a stale tab cannot overwrite a newer choice", () => {
     expect(h.updates.map((u) => u.column)).toEqual(["no_show_fee_enabled", "late_cancel_fee_mode", "late_cancel_fee_percent_bp"]);
   });
 });
-
 describe("validity: a fee can be turned ON only when it could produce a charge", () => {
   it("fixed mode with no amount cannot be turned on", async () => {
     h.row = { ...FIXED_OK, late_cancel_fee_cents: null };
@@ -132,7 +126,6 @@ describe("validity: a fee can be turned ON only when it could produce a charge",
     expect(h.updates).toEqual([]);
   });
 });
-
 describe("interleaved tabs: a concurrent change to a value the validity check read makes the write STALE", () => {
   const stale = { ok: false, error: expect.stringMatching(/changed somewhere else/i) };
   it("mode -> percent while another tab turns the fee ON: stale, so no ON + percent + no percentage", async () => {

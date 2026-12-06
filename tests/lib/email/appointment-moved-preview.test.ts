@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clientPreheader } from "@/lib/email/preheader";
 import { plainTextPreview, previewLeaks, simulatedPreview } from "./helpers/email-preview";
-
 const sent = vi.hoisted(() => [] as Array<{ subject: string; html: string; text: string }>);
-
 vi.mock("@/lib/email/send-appointment", () => ({
   sendEmailSafely: async (opts: { subject: string; html: string; text: string }) => {
     sent.push({ subject: opts.subject, html: opts.html, text: opts.text });
@@ -12,11 +10,8 @@ vi.mock("@/lib/email/send-appointment", () => ({
 }));
 vi.mock("@/lib/booking/tokens", () => ({ generateCancellationToken: () => "tok_SYNTH" }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => {} }));
-
 import { notifyAppointmentMoved, type MoveNotificationKind } from "@/lib/email/notify-appointment-moved";
-
 const STUDIO_NAMES = ["Q", "Synthetic Studio"];
-
 function admin(STUDIO: string) {
   const row = {
     id: "appt",
@@ -33,12 +28,10 @@ function admin(STUDIO: string) {
   };
   return { from: () => chain } as never;
 }
-
 describe.each(STUDIO_NAMES)("appointment moved email, studio %j: the preview names only the studio", (STUDIO) => {
   beforeEach(() => {
     sent.length = 0;
   });
-
   it.each<MoveNotificationKind>(["moved", "reassigned", "moved_and_reassigned"])("%s", async (kind) => {
     const status = await notifyAppointmentMoved(admin(STUDIO), {
       appointmentId: "appt",

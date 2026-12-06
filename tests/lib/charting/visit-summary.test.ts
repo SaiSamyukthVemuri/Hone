@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { buildVisitSummary } from "@/lib/charting/visit-summary";
-
 const block = (area: string, deleted: string | null = null) => ({ deleted_at: deleted, primary_area: area, side: "center" });
 const pass = (zone: string, deleted: string | null = null) => ({ deleted_at: deleted, zone });
-
 const multi = (areas: Array<[string, string]>, deleted: string | null = null) => ({
   deleted_at: deleted,
   primary_area: areas[0]?.[0] ?? null, // the legacy projection keeps ONLY the first area
   side: null,
   structured_areas: areas.map(([area, laterality]) => ({ area, laterality })),
 });
-
 describe("electrolysis areas come from the saved child rows (structured_areas), not the legacy first-area field", () => {
   const sum = (blocks: unknown[]) =>
     buildVisitSummary({ modality: "electrolysis", blocks: blocks as never, laserEntries: [], nextSessionNote: null });
@@ -47,7 +44,6 @@ describe("electrolysis areas come from the saved child rows (structured_areas), 
     expect(s).toMatchObject({ count: 0, areas: [] });
   });
 });
-
 describe("the This-visit summary follows the session's modality", () => {
   it("electrolysis: areas and settings blocks from the live blocks only", () => {
     const s = buildVisitSummary({

@@ -5,7 +5,6 @@ import {
   SCHEMA_FINGERPRINT_ENV,
 } from "./helpers/schema-preflight";
 import { SENTRY_EGRESS_MARK_ENV, sentryEgressReport } from "./helpers/sentry-egress";
-
 function reportSentryEgress(): void {
   const mark = process.env[SENTRY_EGRESS_MARK_ENV];
   if (mark === undefined) return;
@@ -17,15 +16,12 @@ function reportSentryEgress(): void {
     );
   }
 }
-
 export default async function globalTeardown(): Promise<void> {
   reportSentryEgress();
-
   const expected = process.env[SCHEMA_FINGERPRINT_ENV];
   if (!expected) {
     return;
   }
-
   let actual: string;
   try {
     actual = fingerprintDatabaseState(await readLocalDatabaseState(E2E_DB_URL, "teardown"));
@@ -47,9 +43,7 @@ export default async function globalTeardown(): Promise<void> {
       ].join("\n"),
     );
   }
-
   if (actual === expected) return;
-
   throw new Error(
     [
       "",

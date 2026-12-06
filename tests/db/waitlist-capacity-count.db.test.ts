@@ -1,13 +1,10 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedStudio } from "./helpers/harness";
-
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
-
 afterAll(async () => {
   await closePool();
 });
-
 const COUNT = `
   select count(*)::int as n
     from public.new_client_waitlist_invitations
@@ -15,7 +12,6 @@ const COUNT = `
      and redeemed_at is null and expired_at is null
      and released_at is null and declined_at is null
      and expires_at > now()`;
-
 async function invitedStudio(label: string) {
   const s = await seedStudio(`c1-${label}`);
   const svc = await q<{ id: string }>(
@@ -37,21 +33,18 @@ async function invitedStudio(label: string) {
   expect(a[0].result).toBe("admitted");
   return s;
 }
-
 describe("capacity panel invitation count", () => {
   it("the owner's own session can run the count and sees its live invitation", async () => {
     const s = await invitedStudio("own");
     const rows = await asUser(s.userId, (query) => query(COUNT, [s.studioId]));
     expect(rows.rows[0].n).toBe(1);
   });
-
   it("another studio's owner sees none of it (RLS), and no error", async () => {
     const s = await invitedStudio("a");
     const other = await seedStudio("c1-other");
     const rows = await asUser(other.userId, (query) => query(COUNT, [s.studioId]));
     expect(rows.rows[0].n).toBe(0);
   });
-
   it("service_role CANNOT run it: the admin-client path this replaced was refused at the privilege layer", async () => {
     const s = await invitedStudio("svc");
     await expect(asRole("service_role", (query) => query(COUNT, [s.studioId]))).rejects.toMatchObject({
@@ -59,11 +52,9 @@ describe("capacity panel invitation count", () => {
     });
   });
 });
-
 describe("waitlist_invitation_bookings privileges (0313), by role name", () => {
   const priv = async (role: string, p: string) =>
     (await q<{ ok: boolean }>(`select has_table_privilege($1,'public.waitlist_invitation_bookings',$2) as ok`, [role, p]))[0].ok;
-
   it("RLS is on and anon, authenticated and service_role hold no privilege at all", async () => {
     const rls = await q<{ r: boolean }>(
       `select relrowsecurity as r from pg_class where oid = 'public.waitlist_invitation_bookings'::regclass`,
@@ -75,7 +66,6 @@ describe("waitlist_invitation_bookings privileges (0313), by role name", () => {
       }
     }
   });
-
   it("a member of another studio (and the owner) sees nothing through the API roles", async () => {
     const s = await invitedStudio("bk");
     const other = await seedStudio("c1-bk-other");

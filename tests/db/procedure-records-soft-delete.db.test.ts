@@ -7,7 +7,6 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 const FILTERED_SQL = `
   select id
   from public.sessions
@@ -16,11 +15,9 @@ const FILTERED_SQL = `
   order by started_at desc
   limit 30
 `;
-
 let s: SeededStudio;
 let activeId: string;
 let deletedId: string;
-
 beforeAll(async () => {
   s = await seedStudio("rk-procedure-softdelete");
   const active = await seedSession(s);
@@ -32,11 +29,9 @@ beforeAll(async () => {
     [deletedId],
   );
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("getClientProcedureRecords sessions filter on the real migrated DB", () => {
   it("returns the active session and EXCLUDES the soft-deleted one", async () => {
     const res = await asUser(s.userId, (q) => q(FILTERED_SQL, [s.studioId]));
@@ -44,7 +39,6 @@ describe("getClientProcedureRecords sessions filter on the real migrated DB", ()
     expect(ids).toContain(activeId);
     expect(ids).not.toContain(deletedId);
   });
-
   it("without the deleted_at filter the soft-deleted session WOULD leak (proves the filter is the exclusion)", async () => {
     const res = await asUser(s.userId, (q) =>
       q(

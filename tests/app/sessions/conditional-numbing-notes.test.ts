@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -12,7 +11,6 @@ const SIMPLE = read(`${BASE}/simplified-entry-form.tsx`);
 const ACTIONS = read(`${BASE}/block-actions.ts`);
 const VIEW = read(`${BASE}/session-blocks-view.tsx`);
 const SNAPSHOT = read("lib/sessions/treatment-setup-snapshot.ts");
-
 describe("charting UX: the notes field is conditional on 'used'", () => {
   it("the numbing-notes textarea renders ONLY when numbingStatus === 'used'", () => {
     expect(FORM).toMatch(
@@ -43,7 +41,6 @@ describe("charting UX: the notes field is conditional on 'used'", () => {
     expect(FORM).toMatch(/numbingNotes: draft\.numbingNotes/);
   });
 });
-
 describe("server: notes kept only when used; status validated; no inference", () => {
   it("normalizeClinicalResponse uses the shared normalizeNumbingNotes helper", () => {
     expect(ACTIONS).toMatch(/normalizeNumbingNotes\(numbing, input\.numbingNotes\)/);
@@ -58,7 +55,6 @@ describe("server: notes kept only when used; status validated; no inference", ()
     expect(ACTIONS).not.toMatch(/numbing_notes:\s*input\./);
   });
 });
-
 describe("read parity: shared presenter shows the note only when used + present", () => {
   it("session-blocks-view renders via numbingDisplay (label + optional note)", () => {
     expect(VIEW).toMatch(/numbingDisplay\(\s*block\.numbing_status,\s*block\.numbing_notes/);
@@ -66,7 +62,6 @@ describe("read parity: shared presenter shows the note only when used + present"
     expect(VIEW).toMatch(/whitespace-pre-wrap/);
   });
 });
-
 describe("copy-safety + scope containment", () => {
   it("the treatment-setup snapshot (Copy settings source) excludes numbing entirely", () => {
     expect(SNAPSHOT).not.toMatch(/numbing_notes/);

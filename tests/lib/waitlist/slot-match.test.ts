@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { matchSlot, type MatchCandidate, type OpenedSlot } from "@/lib/waitlist/slot-match";
-
 const SAT: OpenedSlot = { practitionerId: "p1", startsAt: "2026-11-28T15:00:00Z", durationMinutes: 60, timeZone: "America/Toronto" };
 const TUE: OpenedSlot = { ...SAT, startsAt: "2026-11-24T15:00:00Z" };
 const c = (entryId: string, o: Partial<MatchCandidate> = {}): MatchCandidate => ({ entryId, joinedAt: "2026-10-01T00:00:00Z", dayPreference: null, practitionerId: null, minimumMinutes: null, ...o });
 const ids = (r: ReturnType<typeof matchSlot>) => (r.ok ? r.eligible.map((x) => x.entryId) : []);
 const why = (r: ReturnType<typeof matchSlot>) => (r.ok ? Object.fromEntries(r.excluded.map((x) => [x.entryId, x.reason])) : {});
-
 describe("matchSlot", () => {
   it("a named practitioner is a requirement; any matches every practitioner", () => {
     const r = matchSlot(SAT, [c("any"), c("mine", { practitionerId: "p1" }), c("other", { practitionerId: "p2" })]);

@@ -2,17 +2,13 @@ import { afterAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl, seedStudio } from "./helpers/harness";
 import { waitUntilBlocked } from "./helpers/waitlist-concurrency";
-
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
-
 afterAll(async () => {
   await closePool();
 });
-
 type Row = Record<string, unknown> & { result: string; raw_token: string };
 type Fixture = { studioId: string; userId: string; serviceId: string };
-
 async function fixture(label: string, roundAllowance: number): Promise<Fixture> {
   const s = await seedStudio(`r324-${label}`);
   const svc = await q<{ id: string }>(
@@ -23,7 +19,6 @@ async function fixture(label: string, roundAllowance: number): Promise<Fixture> 
   await q(`select * from public.open_new_client_waitlist_admission_round($1,$2,$3)`, [s.studioId, s.userId, roundAllowance]);
   return { studioId: s.studioId, userId: s.userId, serviceId: svc[0].id };
 }
-
 async function entry(f: Fixture, label: string): Promise<string> {
   const e = await q<{ result: string; entry_id: string }>(
     `select * from public.create_practitioner_waitlist_entry($1,$2,'Prospect',$3,null,null)`,
@@ -32,15 +27,12 @@ async function entry(f: Fixture, label: string): Promise<string> {
   expect(e[0].result).toBe("created");
   return e[0].entry_id as string;
 }
-
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 const ADMIT = `select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,$5,$6,$7::smallint[],72,$8)`;
-
 async function admit(f: Fixture, entryId: string, fit: number, serviceId = f.serviceId) {
   const r = await q<Row>(ADMIT, [f.studioId, f.userId, entryId, serviceId, day(1), day(14), null, fit]);
   return r[0];
 }
-
 type Round = { id: string; allowance: number; closed_at: string | null; closed_by_practitioner_id: string | null };
 const rounds = (studioId: string) =>
   q<Round>(
@@ -49,7 +41,6 @@ const rounds = (studioId: string) =>
     [studioId],
   );
 const openRounds = async (studioId: string) => (await rounds(studioId)).filter((r) => r.closed_at === null);
-
 const liveCount = (studioId: string) =>
   q<{ n: number }>(
     `select count(*)::int as n from public.new_client_waitlist_invitations
@@ -57,7 +48,6 @@ const liveCount = (studioId: string) =>
         and released_at is null and declined_at is null and expires_at > now()`,
     [studioId],
   ).then((r) => r[0].n);
-
 async function fullRoundWithLiveOffer(label: string, allowance = 1) {
   const f = await fixture(label, allowance);
   const firstTokens: string[] = [];
@@ -76,14 +66,12 @@ async function fullRoundWithLiveOffer(label: string, allowance = 1) {
   expect(closeTry[0].close_new_client_waitlist_admission_round).toBe("live_offers_outstanding");
   return { f, firstTokens, fullRound: before[0] };
 }
-
 describe("a full round with live offers does not stop a send that the studio-wide fit allows", () => {
   it("full round + live offer + room -> admitted, in a fresh 100-seat round", async () => {
     const { f, fullRound } = await fullRoundWithLiveOffer("room");
     const e = await entry(f, "next");
     const r = await admit(f, e, 5);
     expect(r.result).toBe("admitted");
-
     const all = await rounds(f.studioId);
     expect(all).toHaveLength(2);
     const open = await openRounds(f.studioId);
@@ -96,7 +84,6 @@ describe("a full round with live offers does not stop a send that the studio-wid
     expect(old.closed_by_practitioner_id).toBe(owner[0].id);
     expect(await liveCount(f.studioId)).toBe(2);
   });
-
   it("a legacy small owner-typed round that is full of live offers -> admitted", async () => {
     const { f } = await fullRoundWithLiveOffer("legacy", 3);
     const e = await entry(f, "next");
@@ -104,7 +91,6 @@ describe("a full round with live offers does not stop a send that the studio-wid
     expect(await openRounds(f.studioId)).toHaveLength(1);
     expect((await openRounds(f.studioId))[0].allowance).toBe(100);
   });
-
   it("full round + NO room -> no_capacity, and the round is left exactly as it was", async () => {
     const { f, fullRound } = await fullRoundWithLiveOffer("noroom");
     const e = await entry(f, "next");
@@ -114,7 +100,6 @@ describe("a full round with live offers does not stop a send that the studio-wid
     expect(open[0].id).toBe(fullRound.id);
     expect(await rounds(f.studioId)).toHaveLength(1);
   });
-
   it("a send refused for another reason does not rotate the round", async () => {
     const { f, fullRound } = await fullRoundWithLiveOffer("refused");
     const e = await entry(f, "next");
@@ -126,14 +111,12 @@ describe("a full round with live offers does not stop a send that the studio-wid
     expect(open[0].id).toBe(fullRound.id);
     expect(await rounds(f.studioId)).toHaveLength(1);
   });
-
   it("an offer left behind in the closed round still counts in the guard and still redeems", async () => {
     const { f, firstTokens, fullRound } = await fullRoundWithLiveOffer("behind");
     const e2 = await entry(f, "second");
     expect((await admit(f, e2, 2)).result).toBe("admitted");
     const e3 = await entry(f, "third");
     expect((await admit(f, e3, 2)).result).toBe("no_capacity");
-
     const red = await q<{ result: string }>(`select result from public.redeem_new_client_waitlist_invitation($1)`, [firstTokens[0]]);
     expect(["invalid_token", "not_live"]).not.toContain(red[0].result);
     const inv = await q<{ redeemed_at: string | null; admission_round_id: string }>(
@@ -144,7 +127,6 @@ describe("a full round with live offers does not stop a send that the studio-wid
     expect(inv[0].redeemed_at).not.toBeNull();
   });
 });
-
 describe("rotation is conditional", () => {
   it("a round that is NOT full is never rotated", async () => {
     const f = await fixture("notfull", 100);
@@ -158,7 +140,6 @@ describe("rotation is conditional", () => {
     expect(await rounds(f.studioId)).toHaveLength(1);
   });
 });
-
 describe("rotation racing a concurrent send", () => {
   it("two sends that both find the round full: one rotates, the other uses the fresh round and does not close it", async () => {
     const { f } = await fullRoundWithLiveOffer("bothfull");
@@ -190,7 +171,6 @@ describe("rotation racing a concurrent send", () => {
     expect(await openRounds(f.studioId)).toHaveLength(1);
     expect(await rounds(f.studioId)).toHaveLength(2);
   });
-
   it("two sends at the last seat of a full round: exactly one wins, the other no_capacity, no deadlock", async () => {
     const { f } = await fullRoundWithLiveOffer("race");
     const a = await entry(f, "a");
@@ -204,15 +184,12 @@ describe("rotation racing a concurrent send", () => {
       await B.query("set statement_timeout = 15000");
       const pidB = (await B.query("select pg_backend_pid() as pid")).rows[0].pid as number;
       const args = (entryId: string) => [f.studioId, f.userId, entryId, f.serviceId, day(1), day(14), null, 2];
-
       await A.query("begin");
       const ra = await A.query(ADMIT, args(a));
       expect(ra.rows[0].result).toBe("admitted");
-
       await B.query("begin");
       const pendingB = B.query(ADMIT, args(b));
       expect(await waitUntilBlocked(pidB, 8000), "B never parked on A's studio lock").not.toBeNull();
-
       await A.query("commit");
       const rb = await pendingB;
       await B.query("commit");
@@ -227,7 +204,6 @@ describe("rotation racing a concurrent send", () => {
     expect(await rounds(f.studioId)).toHaveLength(2);
   });
 });
-
 describe("no new callable surface", () => {
   it("the round is rotated only inside admit: no rotate function exists, and admit stays service_role only", async () => {
     const fns = await q<{ proname: string }>(

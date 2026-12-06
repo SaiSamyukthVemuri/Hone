@@ -1,10 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
 const src = readFileSync(join(process.cwd(), "app/(app)/clients/[id]/actions.ts"), "utf8");
 const fn = src.slice(src.indexOf("export async function updateClientAction"), src.indexOf("export async function archiveClientAction"));
-
 describe("updateClientAction saves through the atomic database function", () => {
   it("sends the patch and the loaded values to update_client_profile_if_unchanged in one call", () => {
     expect(fn).toContain('supabase.rpc("update_client_profile_if_unchanged"');

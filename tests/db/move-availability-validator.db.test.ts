@@ -2,7 +2,6 @@ import { afterAll, beforeEach, afterEach, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
@@ -11,7 +10,6 @@ const DATE = "2031-09-15";
 const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay();
 const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -38,7 +36,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 async function seedAppt(practitionerId: string, start: string, durMin = 30) {
   const end = new Date(new Date(start).getTime() + durMin * 60_000).toISOString();
   const r = await adminQuery(
@@ -57,7 +54,6 @@ const move = (
     `select * from public.move_or_reassign_appointment($1,$2,$3,$4,$5::timestamptz,$6::timestamptz,$7::timestamptz,$8)`,
     [id, B.studioId, actor, target, es, ee, ns, outside],
   ).then((r) => r.rows[0] as { result: string });
-
 describe("0148 — move/reassign availability validation", () => {
   it("time-only move WITHIN hours → moved; move OUTSIDE hours → outside_availability", async () => {
     const a = await seedAppt(P(1), T("10:00"));
@@ -65,7 +61,6 @@ describe("0148 — move/reassign availability validation", () => {
     const a2 = await seedAppt(P(1), T("12:00"));
     expect((await move(a2.id, owner(), null, a2.exp, a2.expEnd, T("08:00"))).result).toBe("outside_availability");
   });
-
   it("move onto a CLOSED day (date override is_open=false) → practitioner_closed", async () => {
     await adminQuery(
       `insert into public.studio_availability_overrides
@@ -78,12 +73,10 @@ describe("0148 — move/reassign availability validation", () => {
       "practitioner_closed",
     );
   });
-
   it("OWNER outside-availability bypass skips ONLY working hours (moves outside hours)", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     expect((await move(a.id, owner(), null, a.exp, a.expEnd, T("08:00"), true)).result).toBe("moved");
   });
-
   it("blockout is NEVER bypassed, even with the owner override", async () => {
     const BLOCKED = "2031-09-16";
     await adminQuery(
@@ -95,12 +88,10 @@ describe("0148 — move/reassign availability validation", () => {
       (await move(a.id, owner(), null, a.exp, a.expEnd, `${BLOCKED}T14:00:00.000Z`, true)).result,
     ).toBe("practitioner_closed");
   });
-
   it("a MEMBER cannot forge the outside-availability bypass on their own move", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     expect((await move(a.id, P(1), null, a.exp, a.expEnd, T("08:00"), true)).result).toBe("not_authorized");
   });
-
   it("reassignment validates the NEW target's own hours (practitioner-specific window)", async () => {
     await adminQuery(
       `insert into public.studio_availability_overrides

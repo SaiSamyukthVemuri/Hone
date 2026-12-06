@@ -2,9 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import { WaitlistNavLink } from "@/components/waitlist/waitlist-nav-link";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -15,12 +13,10 @@ beforeEach(() => {
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
 });
 afterEach(() => { vi.useRealTimers(); act(() => root.unmount()); host.remove(); document.removeEventListener("click", stop); });
-
 const mount = (href: string) => act(() => root.render(createElement(WaitlistNavLink, { href, "data-testid": "l" } as never, "Open")));
 const link = () => host.querySelector("a") as HTMLAnchorElement;
 const press = (init: MouseEventInit = {}) => act(() => { link().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init })); });
 const acknowledged = () => link().getAttribute("aria-busy") === "true" && !!link().querySelector('[data-link-pending="true"]') && link().querySelector('[role="status"]')!.textContent === "Opening…";
-
 describe("WaitlistNavLink acknowledges only a navigation that replaces the document", () => {
   it("a different page: acknowledged (spinner mark, aria-busy, the live string)", () => {
     mount("/waitlist/other"); press();
@@ -43,7 +39,6 @@ describe("WaitlistNavLink acknowledges only a navigation that replaces the docum
     expect(link().getAttribute("aria-busy")).toBeNull();
   });
 });
-
 describe("a navigation that never completes does not leave the link busy", () => {
   const busy = () => link().getAttribute("aria-busy") === "true";
   it("Escape clears it", () => {

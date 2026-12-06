@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
-
 import { EVIDENCE_LABELS, MISSING_PRICE_EVIDENCE_LABEL, SERVICE_VALUE_LABEL, COLLECTED_LABEL, noNextBookingNote, beyondUsualNote, SERVICE_VALUE_DEFINITION, COLLECTED_DEFINITION, NEVER_SUMMED_NOTE } from "@/lib/business-analytics/copy";
 import { PRICE_EVIDENCE_CLASSES, resolveVisitPrice, serviceValue, type PriceCandidate } from "@/lib/business-analytics/service-value";
-
 const rec = (cents: number | null): PriceCandidate => ({ evidence: "recorded_at_visit", cents });
 const onl = (cents: number | null): PriceCandidate => ({ evidence: "online_booking", cents });
-
 describe("resolving one visit by the evidence it has", () => {
   it("the price recorded with the visit is its own class", () => {
     expect(resolveVisitPrice([rec(9000)])).toEqual({ state: "evidence", evidence: "recorded_at_visit", cents: 9000 });
@@ -37,7 +34,6 @@ describe("resolving one visit by the evidence it has", () => {
     expect([...PRICE_EVIDENCE_CLASSES]).toEqual(["recorded_at_visit", "online_booking"]);
   });
 });
-
 describe("service value: subtotals per class plus the count with no evidence", () => {
   const visits = [
     { appointmentId: "a", candidates: [rec(9000)] },
@@ -70,7 +66,6 @@ describe("service value: subtotals per class plus the count with no evidence", (
     expect(serviceValue([...visits].reverse())).toEqual(v);
   });
 });
-
 describe("fixed labels and definitions", () => {
   it("the two money labels are exactly these", () => {
     expect(COLLECTED_LABEL).toBe("Collected (by visit date)");

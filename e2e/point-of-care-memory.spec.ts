@@ -2,20 +2,16 @@ import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 const T = 20_000;
-
 const PREVIOUS_AT = "2026-01-01T10:00:00Z";
 const NEWER_EMPTY_AT = "2026-05-01T10:00:00Z";
 const CURRENT_AT = "2026-06-01T10:00:00Z";
-
 type Fixture = {
   clientId: string;
   previousSessionId: string;
   newerEmptySessionId: string;
   currentSessionId: string;
 };
-
 async function seedMemoryFixture(seed: E2eSeed): Promise<Fixture> {
   const prac = (
     await sql<{ id: string }>(
@@ -23,14 +19,12 @@ async function seedMemoryFixture(seed: E2eSeed): Promise<Fixture> {
       [seed.studioId],
     )
   )[0];
-
   const clientId = randomUUID();
   const previousSessionId = randomUUID();
   const newerEmptySessionId = randomUUID();
   const currentSessionId = randomUUID();
   const blockId = randomUUID();
   const uniq = randomUUID().slice(0, 8);
-
   await sql(
     `insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`,
     [
@@ -40,7 +34,6 @@ async function seedMemoryFixture(seed: E2eSeed): Promise<Fixture> {
       `e2e-memory-${seed.runId}-${uniq}@harness.local`,
     ],
   );
-
   await sql(
     `insert into public.sessions
        (id, studio_id, client_id, practitioner_id, modality, started_at, next_session_note)
@@ -92,7 +85,6 @@ async function seedMemoryFixture(seed: E2eSeed): Promise<Fixture> {
       where session_id = $1 and created_at = '2026-01-01T10:05:00Z'`,
     [previousSessionId, JSON.stringify(["Sensitive skin", "Coarse hair"])],
   );
-
   await sql(
     `insert into public.client_clinical_notes
        (id, client_id, studio_id, practitioner_id, kind, body, occurred_at)
@@ -108,21 +100,18 @@ async function seedMemoryFixture(seed: E2eSeed): Promise<Fixture> {
       "Fitzpatrick III, coarse dark hair, no post-inflammatory pigmentation.",
     ],
   );
-
   await sql(
     `insert into public.sessions
        (id, studio_id, client_id, practitioner_id, modality, started_at)
      values ($1,$2,$3,$4,'electrolysis',$5)`,
     [newerEmptySessionId, seed.studioId, clientId, prac.id, NEWER_EMPTY_AT],
   );
-
   await sql(
     `insert into public.sessions
        (id, studio_id, client_id, practitioner_id, modality, started_at)
      values ($1,$2,$3,$4,'electrolysis',$5)`,
     [currentSessionId, seed.studioId, clientId, prac.id, CURRENT_AT],
   );
-
   return {
     clientId,
     previousSessionId,
@@ -130,11 +119,9 @@ async function seedMemoryFixture(seed: E2eSeed): Promise<Fixture> {
     currentSessionId,
   };
 }
-
 function memoryCard(page: Page) {
   return page.getByTestId("last-treatment-memory");
 }
-
 async function assertNoHorizontalOverflow(page: Page) {
   const overflow = await page.evaluate(() => {
     const doc = document.documentElement;
@@ -145,7 +132,6 @@ async function assertNoHorizontalOverflow(page: Page) {
   });
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
 }
-
 test.describe("point-of-care treatment memory", () => {
   test("the Last treatment card is on the charting screen and shows the real previous treatment", async ({
     page,
@@ -153,16 +139,13 @@ test.describe("point-of-care treatment memory", () => {
     const seed = await seedE2eStudio();
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
-
     await test.step("open the CURRENT charting session", async () => {
       await page.goto(`/clients/${fx.clientId}/sessions/${fx.currentSessionId}`);
       await expect(
         page.getByRole("heading", { name: /electrolysis session/i }),
       ).toBeVisible({ timeout: T });
     });
-
     const card = memoryCard(page);
-
     await test.step("the memory is visible WITHOUT leaving the page", async () => {
       await expect(card).toBeVisible({ timeout: T });
       await expect(card.getByText("Last treatment")).toBeVisible();
@@ -173,7 +156,6 @@ test.describe("point-of-care treatment memory", () => {
       expect(ctaBox).not.toBeNull();
       expect(cardBox!.y).toBeLessThan(ctaBox!.y);
     });
-
     await test.step("it uses the CHARTED session, not the newer empty one", async () => {
       await expect(
         card.getByRole("link", { name: /Open full chart/i }),
@@ -185,7 +167,6 @@ test.describe("point-of-care treatment memory", () => {
         card.getByText(/newer session has no treatment details yet/i),
       ).toBeVisible();
     });
-
     await test.step("the FULL structured area label, with laterality", async () => {
       await expect(card.getByTestId("last-treatment-areas")).toHaveText(
         "Left Cheek · Right Sideburn",
@@ -194,7 +175,6 @@ test.describe("point-of-care treatment memory", () => {
         card.getByTestId("last-treatment-setup-area").first(),
       ).toContainText("Left Cheek · Right Sideburn");
     });
-
     await test.step("frequency, probe lot, numbing and hairs", async () => {
       await expect(card.getByText("13.56 MHz")).toBeVisible();
       await expect(card.getByText(/Lot #LOT-A12 \(confirmed\)/)).toBeVisible();
@@ -204,7 +184,6 @@ test.describe("point-of-care treatment memory", () => {
       await expect(card.getByText("2 passes")).toBeVisible();
       await expect(card.getByText("30 min", { exact: true })).toBeVisible();
     });
-
     await test.step("mode-valid readings at full stored precision", async () => {
       await expect(card.getByText("Blend", { exact: true })).toBeVisible();
       await expect(card.getByText("PicoBlend", { exact: true })).toBeVisible();
@@ -213,19 +192,16 @@ test.describe("point-of-care treatment memory", () => {
       await expect(card.getByText("30 UL")).toBeVisible();
       await expect(card.getByText(/galvanic intensity/i)).toHaveCount(0);
     });
-
     await test.step("a Session 1A safety-response chip reaches the card", async () => {
       await expect(card.getByText(/Sensitive skin/)).toBeVisible();
       await expect(card.getByText(/Coarse hair/)).toHaveCount(0);
     });
-
     await test.step("response, tolerance and caution", async () => {
       await expect(card.getByText(/Mild redness/)).toBeVisible();
       await expect(card.getByText(/3\/5 - Moderate discomfort/)).toBeVisible();
       await expect(card.getByText(/Settled within the hour/)).toBeVisible();
       await expect(card.getByText(/Watch the sideburn/)).toBeVisible();
     });
-
     await test.step("consultation and skin/hair context, as excerpts with a link out", async () => {
       await expect(card.getByText(/Goal is full clearance/)).toBeVisible();
       await expect(card.getByText(/Fitzpatrick III/)).toBeVisible();
@@ -234,13 +210,11 @@ test.describe("point-of-care treatment memory", () => {
         `/clients/${fx.clientId}?tab=treatment`,
       );
     });
-
     await test.step("the plan is shown once, not twice", async () => {
       await expect(
         page.getByText("Start lower on the sideburn"),
       ).toHaveCount(1);
     });
-
     await test.step("charting still works with the card on the page", async () => {
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await expect(
@@ -255,7 +229,6 @@ test.describe("point-of-care treatment memory", () => {
       )[0].n;
       expect(before).toBe(0);
     });
-
     await test.step("the memory panel wrote nothing", async () => {
       const rows = await sql<{ n: number }>(
         `select count(*)::int as n from public.session_blocks
@@ -265,7 +238,6 @@ test.describe("point-of-care treatment memory", () => {
       expect(rows[0].n).toBe(0);
     });
   });
-
   test("with NO newer empty session, the card does not claim one exists", async ({
     page,
   }) => {
@@ -276,7 +248,6 @@ test.describe("point-of-care treatment memory", () => {
     ]);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/${fx.currentSessionId}`);
-
     const card = memoryCard(page);
     await expect(card).toBeVisible({ timeout: T });
     await expect(
@@ -289,7 +260,6 @@ test.describe("point-of-care treatment memory", () => {
       card.getByText(/newer session has no treatment details yet/i),
     ).toHaveCount(0);
   });
-
   test("a LASER prior visit says what it is instead of claiming nothing was recorded", async ({
     page,
   }) => {
@@ -312,10 +282,8 @@ test.describe("point-of-care treatment memory", () => {
       `insert into public.laser_entries (id, session_id, zone) values ($1,$2,'Chin')`,
       [randomUUID(), laserId],
     );
-
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/${fx.currentSessionId}`);
-
     const card = memoryCard(page);
     await expect(card).toBeVisible({ timeout: T });
     await expect(
@@ -327,14 +295,12 @@ test.describe("point-of-care treatment memory", () => {
     await expect(card.getByTestId("last-treatment-areas")).toHaveCount(0);
     await expect(card.getByText("Area not recorded")).toHaveCount(0);
   });
-
   test("the new-session context also uses the charted session, not the newest row", async ({
     page,
   }) => {
     const seed = await seedE2eStudio();
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
-
     await page.goto(`/clients/${fx.clientId}/sessions/new`);
     await expect(page.getByText("Previous session context")).toBeVisible({
       timeout: T,
@@ -353,7 +319,6 @@ test.describe("point-of-care treatment memory", () => {
       page.getByText("Left Cheek · Right Sideburn", { exact: true }),
     ).toBeVisible();
   });
-
   test("/sessions/new: a LASER-only newest charted visit gets a truthful fallback", async ({
     page,
   }) => {
@@ -365,7 +330,6 @@ test.describe("point-of-care treatment memory", () => {
         [seed.studioId],
       )
     )[0];
-
     const laserId = randomUUID();
     await sql(
       `insert into public.sessions
@@ -383,10 +347,8 @@ test.describe("point-of-care treatment memory", () => {
        values ($1,$2,$3,$4,'electrolysis','2026-05-25T10:00:00Z')`,
       [randomUUID(), seed.studioId, fx.clientId, prac.id],
     );
-
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/new`);
-
     await expect(page.getByText("Previous session context")).toBeVisible({
       timeout: T,
     });
@@ -400,7 +362,6 @@ test.describe("point-of-care treatment memory", () => {
     await expect(page.getByText("Treatment area 1")).toHaveCount(0);
     await expect(page.getByText("Recheck the patch test")).toBeVisible();
   });
-
   test("/sessions/new: a LEGACY entry-only electrolysis visit gets its own fallback", async ({
     page,
   }) => {
@@ -441,10 +402,8 @@ test.describe("point-of-care treatment memory", () => {
        values ($1,$2,$3,$4,'electrolysis','2026-06-01T10:00:00Z')`,
       [randomUUID(), seed.studioId, clientId, prac.id],
     );
-
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}/sessions/new`);
-
     await expect(page.getByText("Previous session context")).toBeVisible({
       timeout: T,
     });
@@ -458,7 +417,6 @@ test.describe("point-of-care treatment memory", () => {
     await expect(page.getByText("Treatment area 1")).toHaveCount(0);
     await expect(page.getByText("Go gently on the chin")).toBeVisible();
   });
-
   test("/sessions/new: a visit WITH blocks still renders the ordinary area summary", async ({
     page,
   }) => {
@@ -466,37 +424,30 @@ test.describe("point-of-care treatment memory", () => {
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/new`);
-
     await expect(page.getByTestId("previous-context-blockless")).toHaveCount(0);
     await expect(
       page.getByText("Left Cheek · Right Sideburn", { exact: true }),
     ).toBeVisible();
   });
-
   test("multi-area treatment time is credited to the combined area exactly once", async ({
     page,
   }) => {
     const seed = await seedE2eStudio();
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
-
     await page.goto(`/clients/${fx.clientId}?tab=sessions`);
     const tracker = page
       .locator("section")
       .filter({ hasText: "Total electrolysis treatment time" })
       .first();
     await expect(tracker).toBeVisible({ timeout: T });
-
     await expect(tracker.getByTitle("Cheek · Sideburn")).toBeVisible();
     await expect(tracker.getByTitle("Cheek · Sideburn")).toHaveCount(1);
     await expect(tracker.getByText("30m", { exact: true })).toHaveCount(2);
-
     await expect(tracker.getByTitle("Cheek", { exact: true })).toHaveCount(0);
     await expect(tracker.getByTitle("Sideburn", { exact: true })).toHaveCount(0);
-
     await expect(tracker.getByText("100%", { exact: true })).toHaveCount(1);
     await expect(tracker.getByText("200%")).toHaveCount(0);
-
     const stored = await sql<{ total: number }>(
       `select coalesce(sum(minutes_performed),0)::int as total
          from public.session_blocks
@@ -506,10 +457,8 @@ test.describe("point-of-care treatment memory", () => {
     expect(stored[0].total).toBe(30);
   });
 });
-
 test.describe("narrow mobile — 390px", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
   test("the headline is readable, nothing scrolls sideways, and Save stays usable", async ({
     page,
   }) => {
@@ -517,10 +466,8 @@ test.describe("narrow mobile — 390px", () => {
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/${fx.currentSessionId}`);
-
     const card = memoryCard(page);
     await expect(card).toBeVisible({ timeout: T });
-
     await test.step("the important summary is visible with zero taps", async () => {
       await expect(card.getByTestId("last-treatment-areas")).toHaveText(
         "Left Cheek · Right Sideburn",
@@ -528,13 +475,11 @@ test.describe("narrow mobile — 390px", () => {
       await expect(card.getByText(/Mild redness/)).toBeVisible();
       await expect(card.getByText(/Watch the sideburn/)).toBeVisible();
     });
-
     await test.step("no horizontal overflow at 390px", async () => {
       await assertNoHorizontalOverflow(page);
       const box = await card.boundingBox();
       expect(box!.width).toBeLessThanOrEqual(390);
     });
-
     await test.step("the setup disclosure is reachable and collapses", async () => {
       const summary = card.getByText("Setup used");
       await expect(summary).toBeVisible();
@@ -544,7 +489,6 @@ test.describe("narrow mobile — 390px", () => {
       await summary.click();
       await expect(card.getByText("13.56 MHz")).toBeVisible();
     });
-
     await test.step("the charting form is still usable below the card", async () => {
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       const save = page.getByRole("button", { name: /save/i }).first();
@@ -557,10 +501,8 @@ test.describe("narrow mobile — 390px", () => {
     });
   });
 });
-
 test.describe("iPad — 820px, Chloe's device", () => {
   test.use({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
-
   test("the card is default-expanded and does not crowd the charting form", async ({
     page,
   }) => {
@@ -568,7 +510,6 @@ test.describe("iPad — 820px, Chloe's device", () => {
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/${fx.currentSessionId}`);
-
     const card = memoryCard(page);
     await expect(card).toBeVisible({ timeout: T });
     await expect(card.getByTestId("last-treatment-areas")).toHaveText(
@@ -577,7 +518,6 @@ test.describe("iPad — 820px, Chloe's device", () => {
     await expect(card.getByText(/Lot #LOT-A12/)).toBeVisible();
     await expect(card.getByText("65 hairs")).toBeVisible();
     await assertNoHorizontalOverflow(page);
-
     await test.step("the charting form opens and remains fully on screen", async () => {
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await expect(
@@ -590,13 +530,10 @@ test.describe("iPad — 820px, Chloe's device", () => {
     });
   });
 });
-
 test.describe("clinical dates hydrate deterministically (fr-CA browser)", () => {
   test.use({ locale: "fr-CA", timezoneId: "America/Toronto" });
-
   const HYDRATION_RE =
     /hydrat|did not match|Text content does not match|server-rendered/i;
-
   const IRRELEVANT = [
     /Download the React DevTools/i,
     /Failed to load resource/i,
@@ -607,7 +544,6 @@ test.describe("clinical dates hydrate deterministically (fr-CA browser)", () => 
     /Permissions-Policy header/i,
   ];
   const isIrrelevant = (text: string) => IRRELEVANT.some((re) => re.test(text));
-
   function captureConsole(page: import("@playwright/test").Page) {
     const errors: string[] = [];
     const hydration: string[] = [];
@@ -625,7 +561,6 @@ test.describe("clinical dates hydrate deterministically (fr-CA browser)", () => 
     });
     return { errors, hydration };
   }
-
   test("the note date is stable, correct and hydration-clean at fr-CA / Toronto", async ({
     page,
   }) => {
@@ -649,27 +584,21 @@ test.describe("clinical dates hydrate deterministically (fr-CA browser)", () => 
         "Hydration probe consultation.",
       ],
     );
-
     const { errors, hydration } = captureConsole(page);
-
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}?tab=consultation`);
-
     const section = page.getByText("Consultation notes").first();
     await expect(section).toBeVisible({ timeout: T });
-
     await test.step("the stored day is shown, not the prior day", async () => {
       await expect(page.getByText("Jul 21, 2026").first()).toBeVisible({
         timeout: T,
       });
       await expect(page.getByText("Jul 20, 2026")).toHaveCount(0);
     });
-
     await test.step("the text follows Hone's en-CA contract, NOT the fr-CA browser", async () => {
       await expect(page.getByText(/juill\./)).toHaveCount(0);
       await expect(page.getByText(/juillet/)).toHaveCount(0);
     });
-
     await test.step("the date does NOT change after hydration", async () => {
       const before = await page
         .getByText("Jul 21, 2026")
@@ -681,40 +610,32 @@ test.describe("clinical dates hydrate deterministically (fr-CA browser)", () => 
       expect(after).toBe(before);
       expect(after?.trim()).toBe("Jul 21, 2026");
     });
-
     await test.step("no React hydration mismatch was reported", async () => {
       expect(hydration, hydration.join("\n")).toEqual([]);
       expect(errors, errors.join("\n")).toEqual([]);
     });
   });
-
   test("the memory card's note date is deterministic while the session time stays an instant", async ({
     page,
   }) => {
     const seed = await seedE2eStudio();
     const fx = await seedMemoryFixture(seed);
     const { errors, hydration } = captureConsole(page);
-
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/${fx.currentSessionId}`);
-
     const card = memoryCard(page);
     await expect(card).toBeVisible({ timeout: T });
-
     const noteDates = card.getByTestId("last-treatment-note-date");
     await expect(noteDates.first()).toContainText("Jan 1, 2026");
     for (const dt of await noteDates.all()) {
       await expect(dt).not.toContainText("janv.");
     }
-
     await expect(card.getByText(/janv\./).first()).toBeVisible();
-
     const noteBefore = await noteDates.first().textContent();
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(750);
     expect(await noteDates.first().textContent()).toBe(noteBefore);
     await expect(noteDates.first()).toContainText("Jan 1, 2026");
-
     expect(hydration, hydration.join("\n")).toEqual([]);
     expect(errors, errors.join("\n")).toEqual([]);
   });

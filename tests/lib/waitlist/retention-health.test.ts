@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({
   health: { data: null as unknown, error: null as { code?: string } | null },
@@ -57,7 +56,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 import {
   RETENTION_EVENTS,
   RETENTION_MISSED_AFTER_SECONDS,
@@ -67,7 +65,6 @@ import {
   parseRetentionHealth,
   type RetentionHealth,
 } from "@/lib/waitlist/retention-health";
-
 const NOW = Date.parse("2026-11-12T08:00:00.000Z");
 const hoursAgo = (n: number) => new Date(NOW - n * 3_600_000).toISOString();
 const healthy = (o: Partial<RetentionHealth> = {}): RetentionHealth => ({
@@ -80,7 +77,6 @@ const row = (o: Record<string, unknown> = {}) => ({
   last_success_at: hoursAgo(22), last_run_at: hoursAgo(22), last_outcome: "success", last_erased_count: 4, last_failed_count: 0,
   overdue_unerased_count: 0, oldest_overdue_age_hours: null, ...o,
 });
-
 beforeEach(() => {
   h.health = { data: [row()], error: null };
   h.alertsRows = [];
@@ -95,7 +91,6 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => vi.restoreAllMocks());
-
 describe("the alert rules", () => {
   it("a healthy daily run raises nothing", () => {
     expect(kinds(healthy())).toEqual([]);
@@ -146,7 +141,6 @@ describe("the alert rules", () => {
     expect(text).not.toMatch(/@/);
   });
 });
-
 describe("parsing the health row", () => {
   it("accepts numeric as a number or a string; a missing or malformed count is unknown, never healthy", () => {
     expect(parseRetentionHealth([row({ overdue_unerased_count: 2, oldest_overdue_age_hours: "30.5" })])).toMatchObject({ overdueUnerasedCount: 2, oldestOverdueAgeHours: 30.5 });
@@ -156,7 +150,6 @@ describe("parsing the health row", () => {
     expect(parseRetentionHealth(null)).toBeNull();
   });
 });
-
 describe("the check raises the alerts, once per day", () => {
   it("a MISSED run raises one critical missed alert", async () => {
     h.health = { data: [row({ last_success_at: hoursAgo(46) })], error: null };

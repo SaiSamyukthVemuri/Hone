@@ -4,7 +4,6 @@ import {
   outstandingFromLoad,
   type OutstandingInput,
 } from "@/lib/billing/outstanding-balance";
-
 const base: OutstandingInput = {
   status: "completed",
   endsAt: "2026-10-01T15:00:00Z",
@@ -22,7 +21,6 @@ const card = (o: Partial<OutstandingInput["cards"][number]> = {}) => ({
   currency: "cad",
   ...o,
 });
-
 describe("outstandingForAppointment", () => {
   it("unpaid: the whole quote, studio currency", () => {
     expect(outstandingForAppointment(base)).toMatchObject({
@@ -167,7 +165,6 @@ describe("outstandingForAppointment", () => {
     expect(outstandingFromLoad({ ok: true, input: base })).toMatchObject({ kind: "owed" });
   });
 });
-
 describe("quoteIsCurrentPrice (OPS ruling, #1356)", () => {
   const base = { status: "completed", endsAt: "2026-11-01T15:00:00Z", now: "2026-11-04T12:00:00Z", studioCurrency: "cad", settlements: [] };
   const card = { status: "succeeded", amountCents: 10000, refundStatus: null, refundAmountCents: null, providerRefundStatus: null, currency: "cad" };

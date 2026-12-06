@@ -5,9 +5,7 @@ import { APILUS_3G_TEXT_FIXTURES } from "../../lib/machines/apilus-3g-fixtures";
 import { modeFields } from "../../lib/machines/profile-contract";
 import { planContractPublication } from "../../lib/machines/contract-publication";
 import { asRole, closePool, RECORD_GROUP_SQL, seedSession, seedStudio } from "./helpers/harness";
-
 afterAll(closePool);
-
 for (const original of APILUS_3G_PROFILES) {
   const eligible = original.modes.filter((m) => !m.captureHold && !modeFields(m).some(({ field }) => field.unverified?.length));
   describe(`${original.model} native numeric storage`, () => {
@@ -58,7 +56,6 @@ for (const original of APILUS_3G_PROFILES) {
     });
   });
 }
-
 for (const original of APILUS_3G_TEXT_FIXTURES) {
   describe(`${original.model} v3 faithful categorical/text storage`, () => {
     it.each(original.modes.filter((m) => m.fields.some((f) => f.valueKind === "choice")))("$key records both native starting-current choices and preserves program text", async (mode) => {

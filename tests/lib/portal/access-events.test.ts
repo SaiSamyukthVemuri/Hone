@@ -3,11 +3,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { logPortalAccessEvent } from "@/lib/portal/access-events";
 import { computePortalPendingTasks } from "@/lib/portal/pending-tasks";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
-
 function fakeAdmin(capture: { row?: Record<string, unknown> }, behavior: "ok" | "error" | "throw" = "ok") {
   return {
     from: (_t: string) => ({
@@ -19,7 +17,6 @@ function fakeAdmin(capture: { row?: Record<string, unknown> }, behavior: "ok" | 
     }),
   };
 }
-
 describe("logPortalAccessEvent — safe fields only, metadata allowlist, fail-soft", () => {
   it("inserts only ids + event_type + channel + allowlisted metadata", async () => {
     const cap: { row?: Record<string, unknown> } = {};
@@ -53,7 +50,6 @@ describe("logPortalAccessEvent — safe fields only, metadata allowlist, fail-so
     ).resolves.toBeUndefined();
   });
 });
-
 describe("computePortalPendingTasks — accurate quick status", () => {
   const templates = [{ id: "t1", version: 2, status: "active" }, { id: "t2", version: 1, status: "active" }];
   it("intake in_progress → incomplete; submitted/reviewed → complete", () => {
@@ -84,14 +80,12 @@ describe("computePortalPendingTasks — accurate quick status", () => {
     expect(computePortalPendingTasks({ intakeStatus: "in_progress", activeConsentTemplates: [], latestSignatures: [], portalMessages: [] }).hasAny).toBe(true);
   });
 });
-
 describe("event logging wired at safe points; enumeration path untouched", () => {
   const SEND = read("app/(app)/clients/[id]/portal-link-actions.ts");
   const VERIFY = read("app/portal/verify/[token]/actions.ts");
   const CARD = read("app/(app)/clients/[id]/PortalAccessCard.tsx");
   const LOGIN = read("app/portal/login/actions.ts");
   const HELPER = read("lib/portal/access-events.ts");
-
   it("practitioner send logs portal_link_sent (success) + portal_link_rate_limited (throttle)", () => {
     expect(SEND).toMatch(/eventType: "portal_link_sent"/);
     expect(SEND).toMatch(/eventType: "portal_link_rate_limited"/);

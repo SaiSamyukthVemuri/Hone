@@ -2,18 +2,15 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("next/link", () => ({
   default: (p: { href: string; className?: string; children?: unknown }) =>
     createElement("a", { href: p.href, className: p.className }, p.children as never),
   useLinkStatus: () => ({ pending: false }),
 }));
 const { ContactSidebar } = await import("@/app/(app)/clients/[id]/_profile/ContactSidebar");
-
 type Props = Parameters<typeof ContactSidebar>[0];
 const html = (over: Partial<Props> = {}) =>
   renderToStaticMarkup(createElement(ContactSidebar, { clientId: "c1", phone: null, email: null, address: null, ...over }));
-
 describe("the contact column", () => {
   it("phone and email are real tel:/mailto: links; address is plain text; Edit goes to the edit page", () => {
     const out = html({ phone: "(416) 555-0142", email: "a@example.test", address: "1 Main St\nToronto" });
@@ -31,7 +28,6 @@ describe("the contact column", () => {
     expect(html({ phone: "5551234567", email: "a@example.test" })).toMatch(/min-h-\[44px\]/);
   });
 });
-
 describe("the page puts the contact column beside every tab and the header keeps no duplicate", () => {
   const PAGE = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
   it("one two-column layout after the tab bar wraps all tab blocks", () => {
@@ -49,7 +45,6 @@ describe("the page puts the contact column beside every tab and the header keeps
     expect(header).toContain("client-profile-avatar");
   });
 });
-
 describe("the profile header name", () => {
   const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
   it("breaks an unbroken long word anywhere, so it never widens the page (HON-69)", () => {
@@ -68,7 +63,6 @@ describe("the profile header name", () => {
     expect(aside).toMatch(/className="[^"]*\bmd:order-none\b[^"]*"/);
   });
 });
-
 describe("every paragraph, heading and link that prints the client's name breaks an unbroken long word (HON-69)", () => {
   const NAME = String.raw`\{(?:clientName|clientDisplay|client\.name|data\.client\.name|c\.name|d\.clientName|clientDisplayName\((?:[^{}]|\{[^{}]*\})*\))\}`;
   const ELEMENT = new RegExp(String.raw`<(p|h1|h2|h3|Link|PendingLink)\b([^>]*)>([^<]*?${NAME}[^<]*)<\/\1>`, "g");
@@ -82,7 +76,6 @@ describe("every paragraph, heading and link that prints the client's name breaks
   };
   const FILES = [...walk("components"), ...walk("app/(app)/clients/[id]")];
   const hits = FILES.flatMap((f) => [...readFileSync(f, "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n").matchAll(ELEMENT)].map((m) => ({ f, tag: m[1], attrs: m[2] })));
-
   it("the scan reaches the pinned files (not vacuous)", () => {
     const files = new Set(hits.map((h) => h.f));
     for (const f of ["components/consent-signatures-card.tsx", "components/payment-method-card.tsx", "components/portal-messages-card.tsx", "app/(app)/clients/[id]/page.tsx", "app/(app)/clients/[id]/intake/page.tsx", "app/(app)/clients/[id]/sessions/new/page.tsx", "app/(app)/clients/[id]/edit/page.tsx", "components/client-form.tsx"]) {

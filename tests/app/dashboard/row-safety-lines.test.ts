@@ -4,10 +4,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { RowSafetyLines } from "@/app/(app)/dashboard/row-safety-lines";
 import { CLINICAL_UNAVAILABLE_HEADLINE } from "@/components/clinical-unavailable-notice";
-
 const html = (p: { pinnedNotes?: { id: string; text: string }[] | null; unavailable?: boolean; caution?: string | null }) =>
   renderToStaticMarkup(createElement(RowSafetyLines, { pinnedNotes: p.pinnedNotes ?? null, unavailable: p.unavailable ?? false, caution: p.caution ?? null }));
-
 describe("RowSafetyLines", () => {
   it("a failed Before-Today read renders the unavailable marker, in the profile's own words", () => {
     const out = html({ unavailable: true });
@@ -15,19 +13,16 @@ describe("RowSafetyLines", () => {
     expect(out).toContain(CLINICAL_UNAVAILABLE_HEADLINE);
     expect(out).not.toContain("today-row-caution");
   });
-
   it("the marker is not gated on history, caution or pinned notes", () => {
     expect(html({ unavailable: true, caution: null, pinnedNotes: null })).toContain("today-row-unavailable");
     const both = html({ unavailable: true, pinnedNotes: [{ id: "n1", text: "Prefers the afternoon" }] });
     expect(both).toContain("today-row-unavailable");
     expect(both).toContain("Prefers the afternoon");
   });
-
   it("an answered read renders no marker and, with no caution, no safety line at all (a silent absence is not a claim)", () => {
     const out = html({});
     expect(out).toBe("");
   });
-
   it("the caution line is rendered in full with its text, and only when there is one", () => {
     const text = "Avoid the jawline and keep the energy low on the upper lip for the whole visit, per the last session";
     const out = html({ caution: text });
@@ -36,7 +31,6 @@ describe("RowSafetyLines", () => {
     expect(out).toContain("whitespace-pre-wrap break-words");
     expect(out).not.toContain("today-row-unavailable");
   });
-
   it("every pinned note is rendered in full, newest first, wrapped (never truncated)", () => {
     const long = "park at the rear entrance and bring the shorter cable for the second appointment of the day";
     const out = html({ pinnedNotes: [{ id: "a", text: long }, { id: "b", text: "second" }] });
@@ -45,12 +39,10 @@ describe("RowSafetyLines", () => {
     expect(out).toContain("Pinned");
     expect(out).not.toMatch(/truncate|line-clamp/);
   });
-
   it("an empty pinned list renders nothing", () => {
     expect(html({ pinnedNotes: [] })).toBe("");
   });
 });
-
 describe("compact row layout pins (OPS 1308: full-width visit information)", () => {
   const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
   const row = page.slice(page.indexOf("function AppointmentRow("), page.indexOf("function AppointmentStatusPill("));

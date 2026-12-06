@@ -4,7 +4,6 @@ import { tierStudio, tierRules, tierFrozen, TIER_TIMING } from "./helpers/cancel
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { feeExecuteBlock, feePrepareBlock } from "@/lib/billing/manual-fee-one-per-appointment";
-
 const h = vi.hoisted(() => ({
   createError: null as unknown,
   createReply: null as Record<string, unknown> | null,
@@ -29,7 +28,6 @@ const h = vi.hoisted(() => ({
   order: [] as string[],
   heldSignal: (() => {}) as () => void,
 }));
-
 const fakeStripe = {
   paymentIntents: {
     create: async (_params: unknown, opts: { idempotencyKey: string }) => {
@@ -48,7 +46,6 @@ const fakeStripe = {
     },
   },
 };
-
 vi.mock("@/lib/billing/stripe-error-outcome", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/billing/stripe-error-outcome")>();
   const { default: S } = await import("stripe");
@@ -92,7 +89,6 @@ vi.mock("@/lib/consent/current-card-authorization", () => {
     getCardAuthorizationStatus: signed,
   };
 });
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const CLIENT = "22222222-2222-4222-8222-222222222222";
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
@@ -100,7 +96,6 @@ const PRACTITIONER = "44444444-4444-4444-8444-444444444444";
 const SESSION = "55555555-5555-4555-8555-555555555555";
 const APPOINTMENT = "66666666-6666-4666-8666-666666666666";
 const AMOUNT = 12000;
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -181,9 +176,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { runSessionPaymentCharge } = await import("@/lib/billing/session-payment-charge");
-
 const ATTEMPT_ROW = {
   id: ATTEMPT,
   studio_id: STUDIO,
@@ -208,7 +201,6 @@ const ATTEMPT_ROW = {
   basis_cents: null,
   percent_bp: null,
 };
-
 beforeEach(() => {
   h.createError = null;
   h.createReply = null;
@@ -259,17 +251,14 @@ beforeEach(() => {
     },
   };
 });
-
 const run = () =>
   runSessionPaymentCharge({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: PRACTITIONER } as never);
-
 const OK_PI = { id: "pi_ok", status: "succeeded", amount: AMOUNT, currency: "cad", latest_charge: "ch_ok" };
 const sib = (over: Record<string, unknown>) => ({
   id: "77777777-7777-4777-8777-777777777777", charge_reason: "late_cancellation_fee", status: "succeeded",
   created_at: "2026-11-12T09:00:00.000Z", failure_code: null, stripe_payment_intent_id: "pi_other",
   charged_at: "2026-11-12T09:01:00.000Z", stripe_status: null, stripe_charge_id: null, updated_at: new Date().toISOString(), ...over,
 });
-
 describe("runner: the cross-type one-fee check runs before the claim and before any Stripe call", () => {
   it("control: no other fee -> the claim happens and Stripe is called once", async () => {
     h.createReply = OK_PI;
@@ -341,7 +330,6 @@ describe("runner: the cross-type one-fee check runs before the claim and before 
     expect(h.claimCalls).toBe(1);
   });
 });
-
 describe("a refused REPLAY of an ambiguous first request never frees the appointment", () => {
   const raw = (over: Record<string, unknown> = {}) => ({ message: "synthetic", ...over });
   const NOW = new Date();
@@ -416,7 +404,6 @@ describe("a refused REPLAY of an ambiguous first request never frees the appoint
     expect(feePrepareBlock([att], "late_cancel", NOW)).toBeNull();
   });
 });
-
 describe("a fee is sent once per call: no SDK-level resend with the same key", () => {
   it("the fee create carries maxNetworkRetries: 0 as a per-request option", async () => {
     h.createReply = OK_PI;
@@ -455,7 +442,6 @@ describe("a fee is sent once per call: no SDK-level resend with the same key", (
     expect(src.match(/maxNetworkRetries/g)).toHaveLength(1);
   });
 });
-
 describe("one sender per fee attempt: the claim winner (P1 interleaving and a crashed winner)", () => {
   it("the winner is parked after its claim while a second invocation reaches already_pending: the second makes NO create; the winner is the only sender", async () => {
     let release!: () => void;
@@ -531,7 +517,6 @@ describe("one sender per fee attempt: the claim winner (P1 interleaving and a cr
     expect(src.slice(guard - 900, guard)).toMatch(/"late_cancellation_fee"[\s\S]*"no_show_fee"/);
   });
 });
-
 describe("the Stripe client is obtained BEFORE the claim: a client failure claims nothing and blocks nothing", () => {
   const asReason = (reason: string) => {
     h.rows = { ...h.rows, payment_charge_attempts: { ...(h.rows.payment_charge_attempts as object), charge_reason: reason } };
@@ -570,7 +555,6 @@ describe("the Stripe client is obtained BEFORE the claim: a client failure claim
     expect(h.claimCalls).toBe(1);
   });
 });
-
 describe("an ALREADY-CLAIMED attempt keeps the existing manual-review handling when the client cannot be built", () => {
   const asRow = (reason: string, status: string) => {
     h.rows = { ...h.rows, payment_charge_attempts: { ...(h.rows.payment_charge_attempts as object), charge_reason: reason, status } };
@@ -604,7 +588,6 @@ describe("an ALREADY-CLAIMED attempt keeps the existing manual-review handling w
     expect(src.slice(at, at + 200)).toMatch(/if \(attemptRow\.status === "ready"\)/);
   });
 });
-
 describe("0351 post-claim read: the owner's settings are read once more before the Stripe request", () => {
   it("CONTROL: with the settings unchanged the claimed fee is sent exactly once", async () => {
     h.createReply = OK_PI;

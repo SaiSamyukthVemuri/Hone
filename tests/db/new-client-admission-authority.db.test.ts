@@ -6,25 +6,21 @@ import {
   seedStudio,
   type SeededStudio,
 } from "@/tests/db/helpers/harness";
-
 const REST = `${E2E_SUPABASE_URL}/rest/v1`;
 const SERVICE_HEADERS = {
   apikey: E2E_SERVICE_ROLE_KEY,
   Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}`,
 };
-
 const ADMISSION_COLUMNS = [
   "new_client_admission_mode",
   "new_client_admission_mode_set_at",
   "new_client_admission_mode_set_by",
 ] as const;
-
 type StoredAdmission = {
   mode: string;
   set_at: string | null;
   set_by: string | null;
 };
-
 async function readAdmission(studioId: string): Promise<StoredAdmission> {
   const { rows } = await adminQuery(
     `select new_client_admission_mode        as mode,
@@ -37,27 +33,22 @@ async function readAdmission(studioId: string): Promise<StoredAdmission> {
   expect(rows).toHaveLength(1);
   return rows[0] as StoredAdmission;
 }
-
 describe("0204 new-client admission mode — one writer, DB-derived evidence", () => {
   let A: SeededStudio;
   let B: SeededStudio;
-
   beforeAll(async () => {
     A = await seedStudio("ncm-admission-a");
     B = await seedStudio("ncm-admission-b");
   });
-
   for (const column of ADMISSION_COLUMNS) {
     it(`refuses a direct owner PATCH of ${column}`, async () => {
       const before = await readAdmission(A.studioId);
-
       const value =
         column === "new_client_admission_mode"
           ? "'closed'"
           : column === "new_client_admission_mode_set_at"
             ? "now()"
             : `'${A.practitionerId}'::uuid`;
-
       await expect(
         asUser(A.userId, (query) =>
           query(
@@ -66,14 +57,11 @@ describe("0204 new-client admission mode — one writer, DB-derived evidence", (
           ),
         ),
       ).rejects.toThrow(/exactly one writer/);
-
       expect(await readAdmission(A.studioId)).toEqual(before);
     });
   }
-
   it("refuses a FORGED combined patch that sets mode, set_at and set_by together", async () => {
     const before = await readAdmission(A.studioId);
-
     await expect(
       asUser(A.userId, (query) =>
         query(
@@ -86,13 +74,10 @@ describe("0204 new-client admission mode — one writer, DB-derived evidence", (
         ),
       ),
     ).rejects.toThrow(/exactly one writer/);
-
     expect(await readAdmission(A.studioId)).toEqual(before);
   });
-
   it("a studio-A permit cannot mutate studio B", async () => {
     const before = await readAdmission(B.studioId);
-
     await expect(
       asUser(B.userId, async (query) => {
         await query(
@@ -105,14 +90,11 @@ describe("0204 new-client admission mode — one writer, DB-derived evidence", (
         );
       }),
     ).rejects.toThrow(/exactly one writer/);
-
     expect(await readAdmission(B.studioId)).toEqual(before);
   });
-
   it("leaves an ordinary studios UPDATE untouched", async () => {
     const renamed = `ncm guard passthrough ${A.studioId.slice(0, 8)}`;
     const before = await readAdmission(A.studioId);
-
     const result = await asUser(A.userId, (query) =>
       query("update public.studios set name = $2 where id = $1", [
         A.studioId,
@@ -120,7 +102,6 @@ describe("0204 new-client admission mode — one writer, DB-derived evidence", (
       ]),
     );
     expect(result.rowCount).toBe(1);
-
     const { rows } = await adminQuery(
       "select name from public.studios where id = $1",
       [A.studioId],
@@ -128,18 +109,15 @@ describe("0204 new-client admission mode — one writer, DB-derived evidence", (
     expect(rows[0].name).toBe(renamed);
     expect(await readAdmission(A.studioId)).toEqual(before);
   });
-
   it("the owner command succeeds and records DB-derived actor and timestamp", async () => {
     const { rows: clock } = await adminQuery("select now() as before");
     const dbBefore = new Date(clock[0].before as string).getTime();
-
     const result = await asUser(A.userId, (query) =>
       query("select * from public.set_new_client_admission_mode($1, $2)", [
         A.studioId,
         "waitlist",
       ]),
     );
-
     expect(result.rows).toHaveLength(1);
     const returned = result.rows[0] as {
       outcome: string;
@@ -148,10 +126,8 @@ describe("0204 new-client admission mode — one writer, DB-derived evidence", (
     };
     expect(returned.outcome).toBe("ok");
     expect(returned.mode).toBe("waitlist");
-
     const stored = await readAdmission(A.studioId);
     expect(stored.mode).toBe("waitlist");
-
     expect(stored.set_by).toBe(A.practitionerId);
     const { rows: actor } = await adminQuery(
       `select studio_id, active, role
@@ -163,7 +139,6 @@ describe("0204 new-client admission mode — one writer, DB-derived evidence", (
     expect(actor[0].studio_id).toBe(A.studioId);
     expect(actor[0].active).toBe(true);
     expect(actor[0].role).toBe("owner");
-
     expect(stored.set_at).not.toBeNull();
     const storedAt = new Date(stored.set_at as string).getTime();
     expect(new Date(returned.set_at).getTime()).toBe(storedAt);
@@ -173,10 +148,8 @@ describe("0204 new-client admission mode — one writer, DB-derived evidence", (
       new Date(after[0].now as string).getTime(),
     );
   });
-
   it("refuses a caller who is not an owner of the target studio", async () => {
     const before = await readAdmission(B.studioId);
-
     const result = await asUser(A.userId, (query) =>
       query("select * from public.set_new_client_admission_mode($1, $2)", [
         B.studioId,
@@ -185,13 +158,10 @@ describe("0204 new-client admission mode — one writer, DB-derived evidence", (
     );
     expect(result.rows[0].outcome).toBe("not_authorized");
     expect(result.rows[0].mode).toBeNull();
-
     expect(await readAdmission(B.studioId)).toEqual(before);
   });
-
   it("refuses an unknown mode without touching the row", async () => {
     const before = await readAdmission(A.studioId);
-
     const result = await asUser(A.userId, (query) =>
       query("select * from public.set_new_client_admission_mode($1, $2)", [
         A.studioId,
@@ -199,10 +169,8 @@ describe("0204 new-client admission mode — one writer, DB-derived evidence", (
       ]),
     );
     expect(result.rows[0].outcome).toBe("invalid_mode");
-
     expect(await readAdmission(A.studioId)).toEqual(before);
   });
-
   it("0204 creates no second practitioners<->studios relationship", async () => {
     const { rows } = await adminQuery(
       `select conname
@@ -215,7 +183,6 @@ describe("0204 new-client admission mode — one writer, DB-derived evidence", (
         order by conname`,
     );
     expect(rows.map((r) => r.conname)).toEqual(["practitioners_studio_id_fkey"]);
-
     const { rows: col } = await adminQuery(
       `select data_type
          from information_schema.columns
@@ -226,13 +193,11 @@ describe("0204 new-client admission mode — one writer, DB-derived evidence", (
     expect(col).toHaveLength(1);
     expect(col[0].data_type).toBe("uuid");
   });
-
   it("PostgREST still resolves the studio:studios(*) embed on practitioners", async () => {
     const response = await fetch(
       `${REST}/practitioners?select=*,studio:studios(*)&id=eq.${A.practitionerId}`,
       { headers: SERVICE_HEADERS },
     );
-
     expect(response.status).toBe(200);
     const body = (await response.json()) as Array<{
       id: string;

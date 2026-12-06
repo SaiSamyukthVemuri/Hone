@@ -7,10 +7,8 @@ import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage
 import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
 import { createWorkStore } from "next/dist/server/async-storage/work-store";
 import { createRequestStoreForRender } from "next/dist/server/async-storage/request-store";
-
 const captureMock = vi.fn();
 const identifyMock = vi.fn();
-
 vi.mock("@/lib/posthog-server", () => ({
   getPostHogClient: () => ({
     capture: captureMock,
@@ -18,18 +16,13 @@ vi.mock("@/lib/posthog-server", () => ({
     flush: async () => {},
   }),
 }));
-
 import { captureServerEvent, identifyServerUser } from "@/lib/analytics/server";
-
 const UID = "11111111-1111-4111-8111-111111111111";
 const SID = "22222222-2222-4222-8222-222222222222";
 const SESSION_COOKIE_NAME = "sb-test-auth-token";
 const SESSION_COOKIE_VALUE = "opaque-session";
-
 type RequestStoreArgs = Parameters<typeof createRequestStoreForRender>;
-
 const opened: Array<{ settle(): Promise<void> }> = [];
-
 function openRequest(route: string) {
   const response = new EventEmitter();
   const keptAlive: Array<Promise<unknown>> = [];
@@ -91,7 +84,6 @@ function openRequest(route: string) {
   opened.push(request);
   return request;
 }
-
 async function readRequest(): Promise<{ session?: string; cookieHeader: string | null }> {
   const jar = await cookies();
   const requestHeaders = await headers();
@@ -100,16 +92,13 @@ async function readRequest(): Promise<{ session?: string; cookieHeader: string |
     cookieHeader: requestHeaders.get("cookie"),
   };
 }
-
 beforeEach(() => {
   captureMock.mockReset();
   identifyMock.mockReset();
 });
-
 afterEach(async () => {
   for (const request of opened.splice(0)) await request.settle();
 });
-
 const SCENARIOS = [
   {
     name: "an authenticated page render",
@@ -129,7 +118,6 @@ const SCENARIOS = [
       }),
   },
 ];
-
 describe.each(SCENARIOS)("SENTRY-AFTER-01: $name", (scenario) => {
   it("CONTROL: a callback handed to after() makes the rest of the request unreadable once the client goes away", async () => {
     const request = openRequest(scenario.route);
@@ -138,10 +126,8 @@ describe.each(SCENARIOS)("SENTRY-AFTER-01: $name", (scenario) => {
       after(async () => {});
     });
     request.requestStore.phase = "render";
-
     await request.run(async () => {
       await request.clientGoesAway();
-
       expect(request.requestStore.phase).toBe("after");
       expect(() => cookies()).toThrow(
         `Route ${scenario.route} used "cookies" inside "after(...)"`,
@@ -151,7 +137,6 @@ describe.each(SCENARIOS)("SENTRY-AFTER-01: $name", (scenario) => {
       );
     });
   });
-
   it("analytics leaves the request readable after the client goes away", async () => {
     const request = openRequest(scenario.route);
     request.requestStore.phase = scenario.registerIn;
@@ -159,21 +144,17 @@ describe.each(SCENARIOS)("SENTRY-AFTER-01: $name", (scenario) => {
       scenario.schedule();
     });
     request.requestStore.phase = "render";
-
     await request.run(async () => {
       await request.clientGoesAway();
-
       await expect(readRequest()).resolves.toEqual({
         session: SESSION_COOKIE_VALUE,
         cookieHeader: `${SESSION_COOKIE_NAME}=${SESSION_COOKIE_VALUE}`,
       });
       expect(request.requestStore.phase).toBe("render");
     });
-
     expect(request.closeSubscribers()).toBe(0);
   });
 });
-
 describe("SENTRY-AFTER-01: the dispatch itself is unchanged", () => {
   it("runs off the caller's synchronous path, kept alive by after(), and still sends", async () => {
     const request = openRequest("/dashboard");
@@ -187,11 +168,9 @@ describe("SENTRY-AFTER-01: the dispatch itself is unchanged", () => {
       expect(identifyMock).not.toHaveBeenCalled();
       expect(captureMock).not.toHaveBeenCalled();
     });
-
     expect(request.keptAlive).toHaveLength(2);
     expect(request.closeSubscribers()).toBe(0);
     await Promise.all(request.keptAlive);
-
     expect(identifyMock).toHaveBeenCalledTimes(1);
     expect(identifyMock).toHaveBeenCalledWith({
       distinctId: UID,
@@ -204,7 +183,6 @@ describe("SENTRY-AFTER-01: the dispatch itself is unchanged", () => {
       properties: { studio_id: SID },
     });
   });
-
   it("outside any request scope it never throws and the work still runs", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {

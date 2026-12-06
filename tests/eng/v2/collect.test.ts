@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the collector is fed raw, untyped GitHub JSON on purpose */
 import { describe, expect, it } from "vitest";
-
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { collect } from "../../../scripts/eng/v2/adapter/collect.mjs";
@@ -24,7 +23,6 @@ import {
   type Res,
   type Routes,
 } from "./support/fake-github";
-
 const LOCAL = Object.freeze({
   classify,
   blobs: Object.freeze({
@@ -34,7 +32,6 @@ const LOCAL = Object.freeze({
   tablePinned: true,
 });
 const NOW = Date.parse("2026-10-07T21:00:00Z");
-
 function run(routes: Routes, opts: { fault?: (req: Req, position: number) => Res | undefined; local?: any; pr?: number } = {}) {
   const gh = fakeGitHub(routes, opts.fault);
   const result = collect({
@@ -45,7 +42,6 @@ function run(routes: Routes, opts: { fault?: (req: Req, position: number) => Res
   });
   return { result, log: gh.log };
 }
-
 const PASS_800 = [
   "pr-key",
   "compare",
@@ -63,7 +59,6 @@ const PASS_800 = [
   "run-jobs",
   "pr-key",
 ];
-
 describe("collect: #800 end to end (recorded answers)", () => {
   it("collects, confirms and binds every row, in exactly two passes of fifteen requests", () => {
     const { result, log } = run(routes800());
@@ -80,20 +75,17 @@ describe("collect: #800 end to end (recorded answers)", () => {
     expect(log.map((r) => r.label)).toEqual([...PASS_800, ...PASS_800]);
     expect(Object.isFrozen(result.evidence.rows.ci)).toBe(true);
   });
-
   it("today's unprotected production: the CI row is base_history_unverified, and the other rows stand", () => {
     const { result } = run(routes800({ rules: load("base/rules-production-unprotected.json") }));
     expect(result.ok).toBe(true);
     expect(result.evidence.rows.ci).toMatchObject({ ok: false, reason: "base_history_unverified" });
     expect(result.evidence.rows.base.ok && result.evidence.rows.reviews.ok && result.evidence.rows.external.ok).toBe(true);
   });
-
   it("a merged PR reads its key only — four requests, no body and no rows", () => {
     const { result, log } = run(routes809(), { pr: 809 });
     expect(result).toMatchObject({ ok: true, evidence: { terminal: true, rows: null }, diagnostics: { confirmed: true } });
     expect(log.map((r) => r.label)).toEqual(["pr-key", "pr-key", "pr-key", "pr-key"]);
   });
-
   it("is deterministic, and GitHub's listing order never changes the evidence hash", () => {
     const a = run(routes800()).result;
     const b = run(routes800()).result;
@@ -115,7 +107,6 @@ describe("collect: #800 end to end (recorded answers)", () => {
     };
     expect(run(shuffled).result.evidenceHash).toBe(a.evidenceHash);
   });
-
   it("the observation time is reported but never hashed: the same evidence later has the same hash", () => {
     const gh1 = fakeGitHub(routes800());
     const gh2 = fakeGitHub(routes800());
@@ -126,7 +117,6 @@ describe("collect: #800 end to end (recorded answers)", () => {
     expect(b.evidence.observedAt).toBe("2026-10-07T22:00:00Z");
     expect(b.evidenceHash).toBe(a.evidenceHash);
   });
-
   it("jobs are read only for applicable successful runs: an unrelated run at the same SHA costs no request", () => {
     const routes = routes800();
     const runsRoute = `${REPO_PATH}/actions/workflows/289443461/runs?head_sha=${HEAD_800}&event=pull_request&per_page=100`;
@@ -148,7 +138,6 @@ describe("collect: #800 end to end (recorded answers)", () => {
       `${REPO_PATH}/actions/runs/${RUN_800}/jobs?filter=latest&per_page=100`,
     ]);
   });
-
   it("the evidence hash changes when the evidence does", () => {
     const a = run(routes800()).result;
     const routes = routes800();
@@ -165,7 +154,6 @@ describe("collect: #800 end to end (recorded answers)", () => {
     expect(b.evidenceHash).not.toBe(a.evidenceHash);
   });
 });
-
 describe("collect: options outside the contract fail closed before any request", () => {
   it("null options, missing or partial local CI, incomplete readers or a bad clock: malformed, zero requests, no throw", () => {
     const gh = fakeGitHub(routes800());
@@ -200,7 +188,6 @@ describe("collect: options outside the contract fail closed before any request",
       );
     }
   });
-
   it("the evidence hash covers the local CI definition the rows were bound with", () => {
     const a = run(routes800()).result;
     const other = { ...LOCAL, blobs: { ...LOCAL.blobs, "scripts/classify-changes.mjs": "1".repeat(40) } };
@@ -210,10 +197,8 @@ describe("collect: options outside the contract fail closed before any request",
     expect(run(routes800(), { local: { ...LOCAL, tablePinned: false } }).result.evidenceHash).not.toBe(a.evidenceHash);
   });
 });
-
 describe("collect: fault injection at every request of both passes", () => {
   const positions = Array.from({ length: 30 }, (_, i) => i + 1);
-
   it("an interruption anywhere is read_failed naming the reader — never partial evidence", () => {
     for (const at of positions) {
       const { result } = run(routes800(), {
@@ -227,14 +212,12 @@ describe("collect: fault injection at every request of both passes", () => {
       expect(result).not.toHaveProperty("evidence");
     }
   });
-
   it("a malformed answer anywhere is malformed", () => {
     for (const at of positions) {
       const { result } = run(routes800(), { fault: (_req, position) => (position === at ? { ok: true, body: {} } : undefined) });
       expect(result, `position ${at}`).toMatchObject({ ok: false, reason: "malformed" });
     }
   });
-
   it("a transport that throws is read_failed, never an exception", () => {
     for (const at of [1, 2, 9, 14, 15, 16, 30]) {
       const fault = (_req: Req, position: number): Res | undefined => {
@@ -245,7 +228,6 @@ describe("collect: fault injection at every request of both passes", () => {
       expect(run(routes800(), { fault }).result, `position ${at}`).toMatchObject({ ok: false, reason: "read_failed" });
     }
   });
-
   it("a missing permission names the endpoint and the HTTP status", () => {
     const { result } = run(routes800(), {
       fault: (req) =>
@@ -257,7 +239,6 @@ describe("collect: fault injection at every request of both passes", () => {
     expect(result.detail).toContain("candidate-runs");
     expect(result.detail).toContain("HTTP 403");
   });
-
   const keyRoute = `pr-key {"n":800,"name":"Hone","owner":"SaiSamyukthVemuri"}`;
   const draftBy = (isDraft: (call: number) => boolean): Routes => {
     const routes = routes800();
@@ -268,23 +249,19 @@ describe("collect: fault injection at every request of both passes", () => {
     };
     return routes;
   };
-
   it("a draft toggle inside the first pass uses the one retry, then confirms", () => {
     const { result } = run(draftBy((call) => call === 1));
     expect(result).toMatchObject({ ok: true, diagnostics: { attempts: 2, confirmed: true } });
     expect(result.evidence.key.isDraft).toBe(false);
   });
-
   it("a key that keeps moving is pr_key_moved", () => {
     const { result } = run(draftBy((call) => call % 2 === 1));
     expect(result).toMatchObject({ ok: false, reason: "pr_key_moved", stage: "collect", diagnostics: { attempts: 2 } });
   });
-
   it("a key change between the passes is pr_key_moved at the confirming pass, never unstable_snapshot", () => {
     const { result } = run(draftBy((call) => call <= 2));
     expect(result).toMatchObject({ ok: false, reason: "pr_key_moved", stage: "confirm" });
   });
-
   it("CI evidence that changes between the passes is unstable_snapshot, naming what changed", () => {
     const routes = routes800();
     const runsRoute = `${REPO_PATH}/actions/workflows/289443461/runs?head_sha=${HEAD_800}&event=pull_request&per_page=100`;
@@ -298,7 +275,6 @@ describe("collect: fault injection at every request of both passes", () => {
     expect(result.diagnostics.changedFields).toEqual(["jobsByRunId", "runs"]);
     expect(log.slice(0, 14).some((r) => r.label === "run-jobs")).toBe(false);
   });
-
   it("a review comment posted between the passes is unstable_snapshot", () => {
     const routes = routes800();
     const reviewKey = `review-evidence {"n":800,"name":"Hone","owner":"SaiSamyukthVemuri"}`;
@@ -314,7 +290,6 @@ describe("collect: fault injection at every request of both passes", () => {
     const { result } = run(routes);
     expect(result).toMatchObject({ ok: false, reason: "unstable_snapshot", diagnostics: { changedFields: ["reviewEvidence"] } });
   });
-
   it("a shepherd whose classifier or ci.yml is not production's cannot certify CI: ci_definition_mismatch", () => {
     const wrongClassifier = { ...LOCAL, blobs: { ...LOCAL.blobs, "scripts/classify-changes.mjs": "0".repeat(40) } };
     const wrongCiYml = { ...LOCAL, blobs: { ...LOCAL.blobs, ".github/workflows/ci.yml": "0".repeat(40) } };

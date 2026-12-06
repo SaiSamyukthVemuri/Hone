@@ -11,11 +11,8 @@ import { followDeskMagicLink, prepareDeskPage } from "./helpers/desk";
 import { isWebKit } from "./helpers/webkit-localhost";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN, E2E_SUPABASE_URL } from "./helpers/local-env";
-
 test.use({ bypassCSP: true, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
 const T = 30_000;
-
 test.beforeAll(async () => {
   const up = await fetch(`${E2E_SUPABASE_URL}/storage/v1/version`).then(
     (r) => r.ok,
@@ -23,13 +20,11 @@ test.beforeAll(async () => {
   );
   test.skip(!up, "storage-api is not running on this stack (CI browser lanes exclude it)");
 });
-
 async function syntheticPng(): Promise<Buffer> {
   const w = 1600;
   const h = 1200;
   return sharp(Buffer.alloc(w * h * 3, 110), { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
 }
-
 async function stageInDb(sessionId: string): Promise<string | null> {
   const rows = await sql<{ capture_stage: string | null }>(
     `select capture_stage from public.treatment_images where session_id = $1 and deleted_at is null`,
@@ -38,7 +33,6 @@ async function stageInDb(sessionId: string): Promise<string | null> {
   expect(rows).toHaveLength(1);
   return rows[0].capture_stage;
 }
-
 async function phoneTarget(control: Locator): Promise<void> {
   await expect(control).toBeVisible();
   const box = await control.boundingBox();
@@ -46,16 +40,13 @@ async function phoneTarget(control: Locator): Promise<void> {
   expect(box!.width).toBeGreaterThanOrEqual(44);
   expect(box!.height).toBeGreaterThanOrEqual(44);
 }
-
 async function focusedButton(page: Page): Promise<string | null> {
   return page.evaluate(() => {
     const el = document.activeElement;
     return el instanceof HTMLButtonElement ? (el.textContent ?? "").trim() : null;
   });
 }
-
 const AWAY_FROM_APP = /\/(front-desk|desk|no-access)/;
-
 async function loginAsReceptionist(page: Page, email: string): Promise<void> {
   await prepareDeskPage(page);
   await page.goto("/login");
@@ -67,7 +58,6 @@ async function loginAsReceptionist(page: Page, email: string): Promise<void> {
   await followDeskMagicLink(page, link);
   await page.waitForURL(AWAY_FROM_APP, { timeout: 30_000 });
 }
-
 test("a practitioner labels a visit photo at upload, relabels and clears it by keyboard; a receptionist is refused", async ({
   page,
   browser,
@@ -76,7 +66,6 @@ test("a practitioner labels a visit photo at upload, relabels and clears it by k
   const seed = await seedE2eStudio();
   const { clientId, previousSessionId } = await seedE2eClientWithPreviousAreas(seed);
   await loginAsOwner(page, seed);
-
   await page.goto(`/clients/${clientId}/images`);
   await page.getByRole("radio", { name: "Session photo" }).check();
   await page.locator("main select").first().selectOption(previousSessionId);
@@ -116,13 +105,11 @@ test("a practitioner labels a visit photo at upload, relabels and clears it by k
   const badge = page.getByTestId("capture-stage-badge");
   await expect(badge).toHaveText("Before", { timeout: T });
   expect(await stageInDb(previousSessionId)).toBe("before");
-
   await page.reload();
   await expect(badge).toHaveText("Before", { timeout: T });
   await page.goto(`/clients/${clientId}/sessions/${previousSessionId}`);
   await expect(page.getByTestId("session-photos-group-before").locator("img")).toHaveCount(1, { timeout: T });
   await expect(page.getByTestId("session-photos-group-after")).toHaveCount(0);
-
   await page.goto(`/clients/${clientId}/images`);
   const control = page.getByTestId("capture-stage");
   const before = control.getByRole("button", { name: "Before", exact: true });
@@ -131,7 +118,6 @@ test("a practitioner labels a visit photo at upload, relabels and clears it by k
   await expect(before).toHaveAttribute("aria-pressed", "true", { timeout: T });
   await expect(before).toBeEnabled();
   for (const b of [before, after, clear]) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-
   await after.focus();
   await page.keyboard.press("Space");
   await expect(badge).toHaveText("After", { timeout: T });
@@ -143,7 +129,6 @@ test("a practitioner labels a visit photo at upload, relabels and clears it by k
   await page.goto(`/clients/${clientId}/sessions/${previousSessionId}`);
   await expect(page.getByTestId("session-photos-group-after").locator("img")).toHaveCount(1, { timeout: T });
   await expect(page.getByTestId("session-photos-group-before")).toHaveCount(0);
-
   await page.goto(`/clients/${clientId}/images`);
   await expect(clear).toBeVisible({ timeout: T });
   await clear.focus();
@@ -158,7 +143,6 @@ test("a practitioner labels a visit photo at upload, relabels and clears it by k
   await expect(page.getByTestId("session-photos").locator("img")).toHaveCount(1, { timeout: T });
   await expect(page.getByTestId("session-photos-group-before")).toHaveCount(0);
   await expect(page.getByTestId("session-photos-group-after")).toHaveCount(0);
-
   await page.goto(`/clients/${clientId}/images`);
   const openPreview = page.getByRole("button", { name: "View larger", exact: true });
   await phoneTarget(openPreview);
@@ -203,7 +187,6 @@ test("a practitioner labels a visit photo at upload, relabels and clears it by k
   await page.reload();
   expect(await stageInDb(previousSessionId)).toBeNull();
   await expect(page.getByTestId("capture-stage").getByText("Not labelled", { exact: true })).toBeVisible({ timeout: T });
-
   const imageId = (
     await sql<{ id: string }>(`select id from public.treatment_images where session_id = $1 and deleted_at is null`, [
       previousSessionId,

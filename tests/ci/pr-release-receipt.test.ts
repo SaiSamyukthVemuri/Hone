@@ -2,18 +2,14 @@ import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
 const RECORD_ONLY = /^docs\/production\//;
 const MIGRATION = /^supabase\/migrations\//;
 const KEYS = new Set(["pr", "runtime", "migrations", "release_receipt"]);
-
 export type Verdict = { ok: true } | { ok: false; reason: string };
-
 export function isRecordOnly(changed: string[]): boolean {
   return changed.length > 0 && changed.every((f) => RECORD_ONLY.test(f));
 }
-
 export function checkPrReceipt(pr: number, changed: string[], text: string | null): Verdict {
   if (isRecordOnly(changed)) return { ok: true };
   const file = `docs/production/pending-releases/${pr}.json`;
@@ -48,34 +44,28 @@ export function checkPrReceipt(pr: number, changed: string[], text: string | nul
   }
   return { ok: true };
 }
-
 const good = (over: Record<string, unknown> = {}) =>
   JSON.stringify({ pr: 7, runtime: true, migrations: [], release_receipt: "01-ops/7-release-receipt.json", ...over });
 const APP = ["app/page.tsx"];
-
 describe("G1: PR-time pending-release receipt", () => {
   it("record-only PRs need no receipt", () => {
     expect(checkPrReceipt(7, ["docs/production/current-state.md"], null)).toEqual({ ok: true });
     expect(checkPrReceipt(7, ["docs/production/pending-releases/3.json"], null)).toEqual({ ok: true });
   });
-
   it("a well-formed receipt passes, with and without migrations", () => {
     expect(checkPrReceipt(7, APP, good())).toEqual({ ok: true });
     const m = "supabase/migrations/0300_x.sql";
     expect(checkPrReceipt(7, [...APP, m], good({ migrations: [m] }))).toEqual({ ok: true });
   });
-
   it("N1: a non-record PR with no receipt fails", () => {
     const v = checkPrReceipt(7, APP, null);
     expect(v.ok).toBe(false);
     expect(v.ok === false && v.reason).toMatch(/pending-releases\/7\.json is missing/);
   });
-
   it("N1b: docs outside docs/production/ is not record-only", () => {
     expect(checkPrReceipt(7, ["docs/09_DATABASE_AND_RLS.md"], null).ok).toBe(false);
     expect(checkPrReceipt(7, ["docs/production/a.md", "README.md"], null).ok).toBe(false);
   });
-
   it.each([
     ["not JSON", "{"],
     ["an array", "[]"],
@@ -90,13 +80,11 @@ describe("G1: PR-time pending-release receipt", () => {
   ])("N2: %s fails", (_n, text) => {
     expect(checkPrReceipt(7, APP, text).ok).toBe(false);
   });
-
   it("N3: migrations that disagree with the diff fail, both ways", () => {
     const m = "supabase/migrations/0300_x.sql";
     expect(checkPrReceipt(7, [...APP, m], good()).ok).toBe(false);
     expect(checkPrReceipt(7, APP, good({ migrations: [m] })).ok).toBe(false);
   });
-
   it("the live PR carries its receipt (pull_request runs only)", () => {
     const eventPath = process.env.GITHUB_EVENT_PATH;
     if (process.env.GITHUB_EVENT_NAME !== "pull_request" || !eventPath || !existsSync(eventPath)) return;

@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const RUN_BUDGET_MS = 5_000;
 const TICK_MS = 100;
-
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
   type Delay = number | "hang";
@@ -39,7 +37,6 @@ const h = vi.hoisted(() => {
     },
     practitioner: null,
   });
-
   type Filter = [op: string, column: string, value: unknown];
   function query(table: string) {
     const filters: Filter[] = [];
@@ -66,13 +63,11 @@ const h = vi.hoisted(() => {
       Promise.resolve(answer()).then(resolve, reject);
     return b;
   }
-
   function after<T>(delay: Delay, value: T): Promise<T> {
     if (delay === "hang") return new Promise(() => undefined);
     if (delay === 0) return Promise.resolve(value);
     return new Promise((r) => setTimeout(() => r(value), delay));
   }
-
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args: Record<string, unknown>) => {
@@ -94,7 +89,6 @@ const h = vi.hoisted(() => {
   };
   return { state, admin };
 });
-
 vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>();
   return { ...actual, createUpstashReminderScanCoordinator: () => ({
@@ -112,10 +106,8 @@ vi.mock("@/lib/cron/reminder-heartbeat", () => ({
 }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
-
 import { GET } from "@/app/api/cron/appointment-reminders/route";
 import { LEDGER_RUN_BUDGET_MS, LEDGER_STEP_BOUND_MS } from "@/lib/sms/send-appointment";
-
 const ENV_KEYS = [
   "VERCEL_ENV",
   "TWILIO_ACCOUNT_SID",
@@ -125,7 +117,6 @@ const ENV_KEYS = [
 ] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-08T17:00:00.000Z"));
@@ -158,11 +149,9 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
 });
-
 const fns = (fn: string) => h.state.rpcs.filter((r) => r.fn === fn);
 const statusCallbacks = () =>
   fetchMock.mock.calls.map(([, init]) => new URLSearchParams(String((init as { body?: unknown }).body)).has("StatusCallback"));
-
 async function runTimed(capMs = 300_000, expectedStatus = 200) {
   vi.useFakeTimers();
   let done = false;
@@ -181,12 +170,10 @@ async function runTimed(capMs = 300_000, expectedStatus = 200) {
   const body = (await res.json()) as Record<string, Record<string, number>>;
   return { elapsedMs, body };
 }
-
 describe("the reminder cron holds ONE five-second ledger budget per run", () => {
   it("the budget is the five seconds this file drives", () => {
     expect(LEDGER_RUN_BUDGET_MS).toBe(RUN_BUDGET_MS);
   });
-
   it("a ledger that never answers costs the WHOLE run one budget, then no further ledger request", async () => {
     h.state.beginDelay = () => "hang";
     const { elapsedMs, body } = await runTimed();
@@ -200,7 +187,6 @@ describe("the reminder cron holds ONE five-second ledger budget per run", () => 
     expect(fns("settle_sms_message")).toHaveLength(0);
     expect(statusCallbacks()).toEqual([false, false, false, false]);
   });
-
   it("a SLOW ledger (each step answering just inside its bound) is capped by the same budget", async () => {
     h.state.rows = { "24h": 3, "2h": 3 };
     h.state.beginDelay = () => LEDGER_STEP_BOUND_MS - 1;
@@ -213,7 +199,6 @@ describe("the reminder cron holds ONE five-second ledger budget per run", () => 
       RUN_BUDGET_MS + 2 * TICK_MS,
     );
   });
-
   it("BOTH passes draw on the same budget: what the 24h pass spends, the 2h pass cannot", async () => {
     h.state.rows = { "24h": 1, "2h": 1 };
     h.state.beginDelay = () => 2_000;
@@ -230,7 +215,6 @@ describe("the reminder cron holds ONE five-second ledger budget per run", () => 
     expect(statusCallbacks()).toEqual([true, false]);
   });
 });
-
 describe("a ledger answer that arrives LATE changes nothing", () => {
   it("a row that comes back after its step ran out of time: never settled, and no request after it", async () => {
     h.state.beginDelay = (i) => (i === 0 ? LEDGER_STEP_BOUND_MS + 2_000 : 0);
@@ -245,7 +229,6 @@ describe("a ledger answer that arrives LATE changes nothing", () => {
     expect(fns("record_sms_result")).toHaveLength(4);
     expect(statusCallbacks()).toEqual([false, false, false, false]);
   });
-
   it("a settle that answers late: the reminder was recorded first, and the run moves on without the ledger", async () => {
     h.state.settleDelay = (i) => (i === 0 ? LEDGER_STEP_BOUND_MS + 2_000 : 0);
     const { elapsedMs } = await runTimed();
@@ -261,7 +244,6 @@ describe("a ledger answer that arrives LATE changes nothing", () => {
     expect(h.state.heartbeat).toHaveLength(1);
   });
 });
-
 describe("controls: a healthy ledger is untouched", () => {
   it("every reminder in both passes gets its row and its settle", async () => {
     h.state.rows = { "24h": 3, "2h": 3 };
@@ -271,7 +253,6 @@ describe("controls: a healthy ledger is untouched", () => {
     expect(fns("settle_sms_message")).toHaveLength(6);
     expect(statusCallbacks().every(Boolean)).toBe(true);
   });
-
   it("a full run (both passes at 50) with 20 ms ledger answers is ledgered end to end", async () => {
     h.state.rows = { "24h": 50, "2h": 50 };
     h.state.beginDelay = () => 20;
@@ -282,7 +263,6 @@ describe("controls: a healthy ledger is untouched", () => {
     expect(fns("begin_appointment_sms_message")).toHaveLength(100);
     expect(fns("settle_sms_message")).toHaveLength(100);
   });
-
   it("the budget belongs to ONE run: the next run ledgers again", async () => {
     h.state.beginDelay = () => "hang";
     await runTimed();

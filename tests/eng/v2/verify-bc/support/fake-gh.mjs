@@ -1,14 +1,11 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-
 export const OWNER = "SaiSamyukthVemuri";
 export const NAME = "Hone";
 export const PRODUCTION_REF = "claude/build-hone-saas-hOex7";
 export const WORKFLOW_ID = 289443461;
-
 const PREFIX = `repos/${OWNER}/${NAME}/`;
-
 const VALUE_FLAGS = new Map([
   ["-X", "method"], ["--method", "method"],
   ["-H", "header"], ["--header", "header"],
@@ -18,7 +15,6 @@ const VALUE_FLAGS = new Map([
   ["--cache", "cache"], ["--hostname", "hostname"], ["-p", "preview"], ["--preview", "preview"],
 ]);
 const BOOL_FLAGS = new Set(["--paginate", "--slurp", "-i", "--include", "--silent", "--verbose"]);
-
 export function parseGhArgv(argv) {
   const out = { command: argv[0], endpoint: null, method: null, headers: [], fields: {}, fieldKinds: {}, flags: [], unknown: [], positionals: [] };
   if (argv[0] !== "api") return out;
@@ -47,14 +43,12 @@ export function parseGhArgv(argv) {
   out.effectiveMethod = effective;
   return out;
 }
-
 export function isReadOnlyQuery(doc) {
   if (typeof doc !== "string") return false;
   const stripped = doc.replace(/#[^\n]*/g, "").trim();
   if (!(/^query\b/.test(stripped) || stripped.startsWith("{"))) return false;
   return !/\b(mutation|subscription)\b/i.test(stripped);
 }
-
 export function routeRest(endpoint) {
   if (typeof endpoint !== "string" || !endpoint.startsWith(PREFIX)) return null;
   const rest = endpoint.slice(PREFIX.length);
@@ -79,7 +73,6 @@ export function routeRest(endpoint) {
   }
   return null;
 }
-
 export function routeGraphql(query, variables) {
   if (!isReadOnlyQuery(query)) return null;
   if (variables?.owner !== OWNER || variables?.name !== NAME) return null;
@@ -89,25 +82,19 @@ export function routeGraphql(query, variables) {
   if (query.includes("headRefOid")) return { kind: "pr-key", number: Number(variables.n) };
   return null;
 }
-
 const FIXTURES = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../fixtures");
-
 export function fixture(rel) {
   return JSON.parse(fs.readFileSync(path.join(FIXTURES, rel), "utf8"));
 }
-
 const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../../..");
-
 function localBlob(rel) {
   const bytes = fs.readFileSync(path.join(REPO_ROOT, rel));
   return crypto.createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), bytes])).digest("hex");
 }
-
 function blobAnswer(rel, recorded) {
   const bytes = fs.statSync(path.join(REPO_ROOT, rel)).size;
   return { ...recorded, sha: localBlob(rel), size: bytes };
 }
-
 export function world800() {
   return {
     "pr-key": fixture("pr-key/pr-800-open-draft.json"),
@@ -126,13 +113,11 @@ export function world800() {
     "file-blob:scripts/classify-changes.mjs": blobAnswer("scripts/classify-changes.mjs", fixture("blob/contents-classify-changes.mjs-6cdd830b.json")),
   };
 }
-
 function worldKey(route) {
   if (route.kind === "activity") return `activity:${route.activityType}`;
   if (route.kind === "file-blob") return `file-blob:${route.path}`;
   return route.kind;
 }
-
 function answer(world, route, counts) {
   const key = worldKey(route);
   const n = counts[key] ?? 0;
@@ -143,7 +128,6 @@ function answer(world, route, counts) {
   if (v === undefined) return { fail: { status: 1, stderr: `gh: Not Found (HTTP 404) [fake: no ${key}]` } };
   return v;
 }
-
 function consistent(world, route) {
   const key = world["pr-key"];
   const first = key && typeof key === "object" && Array.isArray(key.__seq) ? key.__seq[0] : key;
@@ -158,7 +142,6 @@ function consistent(world, route) {
     default: return true;
   }
 }
-
 export function makeFakeRequest(world, log = []) {
   const counts = {};
   const request = (req) => {
@@ -179,7 +162,6 @@ export function makeFakeRequest(world, log = []) {
   };
   return request;
 }
-
 export function makeGhResponder(world, log = [], opts = {}) {
   const counts = opts.counts ?? {};
   return (argv, env = {}) => {
@@ -229,7 +211,6 @@ export function makeGhResponder(world, log = [], opts = {}) {
     return { status: 0, stdout: JSON.stringify(a), stderr: opts.echoToken ? `gh: notice${echo}\n` : "" };
   };
 }
-
 export function makeFakeSpawn(world, log = [], opts = {}) {
   const gh = makeGhResponder(world, log, opts);
   return (cmd, args, options = {}) => {
@@ -243,7 +224,6 @@ export function makeFakeSpawn(world, log = [], opts = {}) {
     return { pid: 4242, status: r.status, signal: r.signal ?? null, stdout: wrap(r.stdout), stderr: wrap(r.stderr), output: [null, wrap(r.stdout), wrap(r.stderr)], error: r.error };
   };
 }
-
 export function writeGhShim({ dir, world, logFile, nodePath, opts = {} }) {
   fs.mkdirSync(dir, { recursive: true });
   const worldFile = path.join(dir, "world.json");
@@ -271,7 +251,6 @@ export function writeGhShim({ dir, world, logFile, nodePath, opts = {} }) {
   fs.chmodSync(shim, 0o755);
   return shim;
 }
-
 export function readShimLog(logFile) {
   if (!fs.existsSync(logFile)) return [];
   return fs.readFileSync(logFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));

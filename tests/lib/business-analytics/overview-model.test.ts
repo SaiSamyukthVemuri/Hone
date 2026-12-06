@@ -1,13 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 import type { AssembleAppointment } from "@/lib/finance/statement-document-assemble";
 import type { StatementCardRow } from "@/lib/finance/statement";
 import { buildOverview, SUPPLIED_EVIDENCE_CLASSES, type OverviewInput, type WindowData } from "@/lib/business-analytics/overview-model";
 import { resolvePeriod } from "@/lib/business-analytics/period";
 import { FORMER_TEAM_MEMBER_LABEL, UNATTRIBUTED_LABEL } from "@/lib/business-analytics/copy";
-
 const NOW = "2026-11-30T20:00:00Z";
 const appt = (id: string, status: string, startsAt: string, practitionerId: string | null, clientId = `client-${id}`): AssembleAppointment => ({ id, clientId, startsAt, status, practitionerId, serviceId: null, durationMinutes: 60 });
 const card = (appointmentId: string, amountCents: number, over: Partial<StatementCardRow> = {}): StatementCardRow => ({
@@ -15,7 +12,6 @@ const card = (appointmentId: string, amountCents: number, over: Partial<Statemen
   providerRefundStatus: null, stripeRefundId: null, cumulativeFullRefundVerified: false, stripeLivemode: true, ...over,
 });
 const cash = (appointmentId: string, amountCents: number, quoted: number | null, method = "paid_cash") => ({ appointmentId, method, amountCents, currency: "cad", quotedAmountCents: quoted });
-
 const appointments: AssembleAppointment[] = [
   appt("done-quoted", "completed", "2026-11-05T15:00:00Z", "pr-1"), //   quote 9000, kept 9000
   appt("done-over", "completed", "2026-11-06T15:00:00Z", "pr-1"), //     quote 9000, kept 9500
@@ -52,7 +48,6 @@ const must = <T,>(f: { available: true; value: T } | { available: false; reason:
   if (!f.available) throw new Error(`unavailable: ${f.reason}`);
   return f.value;
 };
-
 describe("the Overview model", () => {
   const v = buildOverview(input());
   it("collected is the all-money total with its four lines, and every money figure is available", () => {
@@ -89,7 +84,6 @@ describe("the Overview model", () => {
     expect(must(v.completedVisits).change).toEqual({ kind: "percent", percent: ((3 - 2) / 2) * 100 });
   });
 });
-
 describe("a price class that could not be read is never a zero and never 'none'", () => {
   it("the unread online-booking class is not available, with no count and no amount", () => {
     const sv = must(buildOverview(input()).serviceValue);
@@ -130,7 +124,6 @@ describe("a price class that could not be read is never a zero and never 'none'"
     expect([...SUPPLIED_EVIDENCE_CLASSES]).toEqual(["recorded_at_visit"]);
   });
 });
-
 describe("a money read that fails or hits its cap hides only the money figures", () => {
   const MONEY = ["collected", "averagePaid", "series", "byPractitioner", "serviceValue", "reconciliation"] as const;
   for (const [what, reason] of [["fails", "read_failed"], ["hits its row cap", "read_failed"]] as const) {
@@ -143,7 +136,6 @@ describe("a money read that fails or hits its cap hides only the money figures",
     });
   }
 });
-
 describe("the practitioner filter", () => {
   it("one practitioner: the figures are that practitioner's, reconciled against the statement's own bucket", () => {
     const f = buildOverview(input({ filter: { kind: "one", practitionerId: "pr-1" } }));
@@ -160,7 +152,6 @@ describe("the practitioner filter", () => {
     expect(rows.reduce((n, r) => n + r.collectedCents, 0)).toBe(30000);
   });
 });
-
 describe("people labels: former, unnamed and unattributed", () => {
   const rows = must(buildOverview(input()).byPractitioner);
   it("keys are opaque indexes, never an id or a name", () => {
@@ -175,14 +166,12 @@ describe("people labels: former, unnamed and unattributed", () => {
     expect(r.map((x) => x.label)).toEqual([FORMER_TEAM_MEMBER_LABEL, FORMER_TEAM_MEMBER_LABEL, UNATTRIBUTED_LABEL]);
   });
 });
-
 describe("the view holds aggregates only", () => {
   it("no appointment id, client id or practitioner id appears anywhere in what is sent to the browser", () => {
     const json = JSON.stringify(buildOverview(input({ filter: { kind: "one", practitionerId: "pr-1" } })));
     for (const id of [...appointments.map((a) => a.id), ...appointments.map((a) => a.clientId), "pr-1", "pr-2"]) expect(json, id).not.toContain(id);
   });
 });
-
 describe("failures make only the figures that needed them unavailable", () => {
   it("the current window failing: every figure carries the reason, none is zero", () => {
     const v = buildOverview(input({ current: { ok: false, reason: "too_many_appointments" } }));
@@ -208,7 +197,6 @@ describe("failures make only the figures that needed them unavailable", () => {
     expect(must(v.completedVisits).count).toBe(3);
   });
 });
-
 describe("what may be claimed about Statements", () => {
   it("a whole calendar month may say it matches that Statements month; a month to date may not", () => {
     expect(buildOverview(input()).statementsClaim).toEqual({ kind: "one_whole_month", month: "2026-11" });
@@ -217,7 +205,6 @@ describe("what may be claimed about Statements", () => {
     expect(buildOverview(input({ period: mtd.period })).statementsClaim.kind).toBe("same_rules_same_dates");
   });
 });
-
 describe("history figures", () => {
   const hist = (id: string, clientId: string, startsAt: string, status = "completed", practitionerId: string | null = "pr-1"): AssembleAppointment => ({ id, clientId, startsAt, status, practitionerId, serviceId: null, durationMinutes: 60 });
   const prior = [hist("h1", "ada", "2026-09-10T15:00:00Z"), hist("h2", "ada", "2026-10-10T15:00:00Z"), hist("h3", "bea", "2026-10-01T15:00:00Z", "completed", "pr-2"), hist("h4", "dan", "2026-10-02T15:00:00Z", "cancelled")];
@@ -227,7 +214,6 @@ describe("history figures", () => {
     history: { ok: true, value: { appointments: prior } },
     ...over,
   });
-
   it("returning versus first-time: had a completed visit before the period began; a cancelled one does not count", () => {
     const r = must(buildOverview(base()).returning);
     expect(r).toMatchObject({ activeClients: 3, returning: 2, firstTime: 1 });
@@ -283,7 +269,6 @@ describe("history figures", () => {
     expect(must(v.completedVisits).count).toBe(3);
     expect(v.collected.available).toBe(true);
   });
-
   const NOW_MS = Date.parse(NOW);
   const future = (id: string, clientId: string, status = "confirmed", dayOffset = 3) => hist(id, clientId, new Date(NOW_MS + dayOffset * 86_400_000).toISOString(), status);
   const follow = (past: AssembleAppointment[], fut: AssembleAppointment[]) => ({ ok: true as const, value: { past, future: fut } });
@@ -319,7 +304,6 @@ describe("history figures", () => {
     for (const f of [v.returning, v.interval, v.noNextBooking]) expect(f).toEqual({ available: false, reason: "read_failed" });
   });
 });
-
 describe("the figures the layout draws", () => {
   it("the comparison period's collected is carried so the difference can be said in words, and is null when the comparison could not be read", () => {
     expect(must(buildOverview(input()).collected).previousCents).toBe(12000);
@@ -377,7 +361,6 @@ describe("the figures the layout draws", () => {
     for (const f of [v.previousSeries, v.visitFrequency]) expect(f).toEqual({ available: false, reason: "read_failed" });
   });
 });
-
 describe("beyond their usual visit interval", () => {
   const past: AssembleAppointment[] = [
     appt("x1", "completed", "2026-08-01T15:00:00Z", "pr-1", "client-x"), appt("x2", "completed", "2026-08-11T15:00:00Z", "pr-1", "client-x"), // gap 10, last 111 days ago: beyond
@@ -412,7 +395,6 @@ describe("beyond their usual visit interval", () => {
     expect(must(buildOverview(input({ followThrough: { ok: true, value: { past: [], future: [] } } })).beyondUsual)).toEqual({ count: 0, notEnoughHistory: 0 });
   });
 });
-
 describe("the collected difference, visit frequency buckets and one bucket unit for both series", () => {
   const empty = { cardRows: [], settlementRows: [], legacyFeeRows: [] };
   it("the model says which way collected moved and by how much, so the screen subtracts nothing", () => {
@@ -458,7 +440,6 @@ describe("the collected difference, visit frequency buckets and one bucket unit 
     expect(readFileSync("lib/business-analytics/overview-model.ts", "utf8")).toContain("has EVER seen, not only those seen in the period");
   });
 });
-
 describe("retained spend subtracts succeeded split refunds", () => {
   const refund = (appointmentId: string, cents: number) => ({ appointmentId, method: "partial_refund", amountCents: cents, currency: "cad", quotedAmountCents: null });
   const day = (id: string, client: string, d: string) => appt(id, "completed", `2026-11-${d}T15:00:00Z`, "pr-1", client);

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
-
 describe("isNativeMachineBlock", () => {
   it("is false with no machine, and for the existing xCell workflow", () => {
     expect(isNativeMachineBlock(null)).toBe(false);

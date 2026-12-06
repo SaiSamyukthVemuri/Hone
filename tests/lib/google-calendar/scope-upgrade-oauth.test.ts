@@ -5,9 +5,7 @@ import {
   CALENDAR_EVENTS_OWNED_SCOPE,
 } from "@/lib/google-calendar/destination-scopes";
 import { buildAuthorizationUrl, fetchTokenInfoScopes } from "@/lib/google-calendar/oauth";
-
 const EVENTS_BROAD = "https://www.googleapis.com/auth/calendar.events";
-
 const saved = {
   cid: process.env.GOOGLE_OAUTH_CLIENT_ID,
   csec: process.env.GOOGLE_OAUTH_CLIENT_SECRET,
@@ -24,7 +22,6 @@ afterEach(() => {
   process.env.NEXT_PUBLIC_APP_ORIGIN = saved.origin;
   vi.restoreAllMocks();
 });
-
 function upgradeUrl(scope: string): URL {
   const raw = buildAuthorizationUrl({
     state: "st",
@@ -35,7 +32,6 @@ function upgradeUrl(scope: string): URL {
   expect(raw).not.toBeNull();
   return new URL(raw as string);
 }
-
 describe("destination scope-upgrade authorization URL", () => {
   it("dedicated: requests ONLY calendar.app.created (no broad calendar / events / readonly)", () => {
     const scope = upgradeUrl(CALENDAR_APP_CREATED_SCOPE).searchParams.get("scope");
@@ -69,7 +65,6 @@ describe("destination scope-upgrade authorization URL", () => {
     expect(scope).not.toContain(CALENDAR_EVENTS_OWNED_SCOPE);
   });
 });
-
 describe("fetchTokenInfoScopes (fallback only)", () => {
   it("parses the scope field from tokeninfo", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(

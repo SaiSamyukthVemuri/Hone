@@ -1,22 +1,17 @@
 import { expect } from "vitest";
 import { adminQuery } from "./harness";
 import type { EventRow } from "./event-order";
-
 export type ObservedEvent = EventRow & { id: string };
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 export async function waitUntilBlocked(pid: number, timeoutMs = 12000): Promise<string | null> {
   return (await observeUntilBlocked(pid, timeoutMs)).lockWait;
 }
-
 type BlockObservation = {
   lockWait: string | null;
   lastSeen: string;
   polls: number;
   elapsedMs: number;
 };
-
 async function observeUntilBlocked(pid: number, timeoutMs: number): Promise<BlockObservation> {
   const startedAt = Date.now();
   const deadline = startedAt + timeoutMs;
@@ -47,7 +42,6 @@ async function observeUntilBlocked(pid: number, timeoutMs: number): Promise<Bloc
   }
   return { lockWait: null, lastSeen, polls, elapsedMs: Date.now() - startedAt };
 }
-
 export async function expectBlockedOn(pid: number, why: string): Promise<string> {
   const seen = await observeUntilBlocked(pid, 12000);
   expect(
@@ -57,7 +51,6 @@ export async function expectBlockedOn(pid: number, why: string): Promise<string>
   ).not.toBeNull();
   return seen.lockWait as string;
 }
-
 export async function expectInvisibleWhileUncommitted(entryId: string, why: string): Promise<void> {
   const r = await adminQuery(
     `select count(*)::int as c from public.new_client_waitlist_entries where id = $1`,
@@ -65,7 +58,6 @@ export async function expectInvisibleWhileUncommitted(entryId: string, why: stri
   );
   expect(r.rows[0].c as number, `${why} — the uncommitted row was visible`).toBe(0);
 }
-
 export async function expectStillSees(
   entryId: string,
   status: string,
@@ -79,9 +71,7 @@ export async function expectStillSees(
     status,
   );
 }
-
 export type PostgresTemporalRelation = "eq" | "lt" | "lte" | "gt" | "gte";
-
 const RELATION_SQL: Record<PostgresTemporalRelation, string> = {
   eq: "=",
   lt: "<",
@@ -89,7 +79,6 @@ const RELATION_SQL: Record<PostgresTemporalRelation, string> = {
   gt: ">",
   gte: ">=",
 };
-
 export async function expectPostgresTemporalRelation(
   source: {
     sql: string;
@@ -121,21 +110,18 @@ export async function expectPostgresTemporalRelation(
       `${row.delta_us}us from right ${row.right_ts}`,
   ).toBe(true);
 }
-
 export async function expectPostgresOrdered(
   source: { sql: string; params?: readonly unknown[] },
   why: string,
 ): Promise<void> {
   await expectPostgresTemporalRelation({ ...source, relation: "gte" }, why);
 }
-
 export async function expectPostgresSameInstant(
   source: { sql: string; params?: readonly unknown[] },
   why: string,
 ): Promise<void> {
   await expectPostgresTemporalRelation({ ...source, relation: "eq" }, why);
 }
-
 export async function expectChainChronological(
   eventIdsInOrder: readonly string[],
   why: string,
@@ -177,7 +163,6 @@ export async function expectChainChronological(
     `${why} — the log runs backwards at ${row.first_bad} (${row.worst_delta_us}us)`,
   ).toBe(0);
 }
-
 export async function readStoredInstant(
   sql: string,
   params: readonly unknown[] = [],
@@ -189,7 +174,6 @@ export async function readStoredInstant(
   expect(r.rows, "the instant query matched no row").toHaveLength(1);
   return (r.rows[0] as { ts: string | null }).ts;
 }
-
 export async function eventIdSet(entryId: string): Promise<Set<string>> {
   const r = await adminQuery(
     `select id from public.new_client_waitlist_entry_events where entry_id = $1`,
@@ -197,7 +181,6 @@ export async function eventIdSet(entryId: string): Promise<Set<string>> {
   );
   return new Set(r.rows.map((x: Record<string, unknown>) => x.id as string));
 }
-
 export async function newEventsSince(
   entryId: string,
   before: Set<string>,
@@ -211,13 +194,11 @@ export async function newEventsSince(
   ).rows as ObservedEvent[];
   return rows.filter((r) => !before.has(r.id));
 }
-
 export function pickEvent(events: ObservedEvent[], from: string, to: string): ObservedEvent {
   const hits = events.filter((e) => e.from_status === from && e.to_status === to);
   expect(hits, `expected exactly one new ${from}->${to} event`).toHaveLength(1);
   return hits[0];
 }
-
 export async function expectExactlyOneNewEvent(
   entryId: string,
   before: Set<string>,

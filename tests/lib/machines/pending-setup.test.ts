@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import {
   IDENTITY_CHANGED,
   WRONG_BLOCK,
@@ -13,14 +12,12 @@ import {
 import { UNKNOWN_NOTE } from "@/lib/machines/save-attempt";
 import type { GroupSubmission } from "@/lib/machines/setting-groups";
 import type { recordSetupSubmissionAction } from "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions";
-
 const IDENTITY: PendingSetupIdentity = {
   deviceId: "dev-1",
   profileId: "fixture:panel",
   profileVersion: 2,
   modeKey: "galvanic",
 };
-
 const groups = (...keys: string[]): GroupSubmission[] =>
   keys.map((k, i) => ({
     groupKey: k,
@@ -35,9 +32,7 @@ const groups = (...keys: string[]): GroupSubmission[] =>
       },
     ],
   }));
-
 const mint = (name: string) => () => name;
-
 describe("preparing a handoff", () => {
   it("mints the retry key ONCE, at handoff", () => {
     const pending = prepareHandoff(IDENTITY, groups("g1", "g2"), mint("k1"));
@@ -45,13 +40,11 @@ describe("preparing a handoff", () => {
     expect(pending?.groups).toHaveLength(2);
     expect(pending?.appliedToBlockId).toBeNull();
   });
-
   it("declines a draft with NOTHING in it", () => {
     expect(prepareHandoff(IDENTITY, [], mint("k1"))).toBeNull();
     const empty: GroupSubmission[] = [{ groupKey: "g1", newGroupRef: null, channels: [1], readings: [] }];
     expect(prepareHandoff(IDENTITY, empty, mint("k1"))).toBeNull();
   });
-
   it("drops the groups that have nothing, and keeps the ones that do", () => {
     const mixed: GroupSubmission[] = [
       { groupKey: "g1", newGroupRef: null, channels: [1], readings: [] },
@@ -60,7 +53,6 @@ describe("preparing a handoff", () => {
     const pending = prepareHandoff(IDENTITY, mixed, mint("k1"));
     expect(pending?.groups.map((g) => g.groupKey)).toEqual(["g2"]);
   });
-
   it("COPIES the groups, so a later edit of the draft cannot change them", () => {
     const live = groups("g1");
     const pending = prepareHandoff(IDENTITY, live, mint("k1"))!;
@@ -68,13 +60,11 @@ describe("preparing a handoff", () => {
     expect(pending.groups[0]!.groupKey).toBe("g1");
   });
 });
-
 describe("the identity the readings were typed under", () => {
   it("matches itself", () => {
     const pending = prepareHandoff(IDENTITY, groups("g1"), mint("k1"))!;
     expect(identityMatches(pending, { ...IDENTITY })).toBe(true);
   });
-
   for (const [field, value] of [
     ["deviceId", "dev-2"],
     ["profileId", "fixture:other"],
@@ -87,7 +77,6 @@ describe("the identity the readings were typed under", () => {
     });
   }
 });
-
 describe("deciding what to do once the block exists", () => {
   it("records the draft against the new block", () => {
     const pending = prepareHandoff(IDENTITY, groups("g1", "g2"), mint("k1"))!;
@@ -100,11 +89,9 @@ describe("deciding what to do once the block exists", () => {
     expect(out.idempotencyKey).toBe("k1");
     expect(out.groups).toHaveLength(2);
   });
-
   it("does nothing at all when nothing was entered", () => {
     expect(decideHandoff(null, "block-1", IDENTITY)).toEqual({ kind: "nothing" });
   });
-
   it("DISCARDS a draft whose machine changed after it was typed", () => {
     const pending = prepareHandoff(IDENTITY, groups("g1"), mint("k1"))!;
     const out = decideHandoff(pending, "block-1", {
@@ -114,14 +101,12 @@ describe("deciding what to do once the block exists", () => {
     expect(out).toEqual({ kind: "discard", reason: IDENTITY_CHANGED });
     expect(IDENTITY_CHANGED).toMatch(/again/i);
   });
-
   it("DISCARDS a draft whose mode changed after it was typed", () => {
     const pending = prepareHandoff(IDENTITY, groups("g1"), mint("k1"))!;
     expect(
       decideHandoff(pending, "block-1", { ...IDENTITY, modeKey: "blend" }),
     ).toEqual({ kind: "discard", reason: IDENTITY_CHANGED });
   });
-
   it("allows a RETRY against the same block, with the same key", () => {
     const pending = pinToBlock(
       prepareHandoff(IDENTITY, groups("g1"), mint("k1"))!,
@@ -132,7 +117,6 @@ describe("deciding what to do once the block exists", () => {
     if (out.kind !== "record") return;
     expect(out.idempotencyKey).toBe("k1");
   });
-
   it("DISCARDS it against a DIFFERENT block", () => {
     const pending = pinToBlock(
       prepareHandoff(IDENTITY, groups("g1"), mint("k1"))!,
@@ -143,12 +127,10 @@ describe("deciding what to do once the block exists", () => {
       reason: WRONG_BLOCK,
     });
   });
-
   it("CONTROL: an UNPINNED draft is recordable against any block", () => {
     const pending = prepareHandoff(IDENTITY, groups("g1"), mint("k1"))!;
     expect(decideHandoff(pending, "block-2", IDENTITY).kind).toBe("record");
   });
-
   it("checks the identity BEFORE the block, so the clearer sentence wins", () => {
     const pending = pinToBlock(
       prepareHandoff(IDENTITY, groups("g1"), mint("k1"))!,
@@ -159,20 +141,17 @@ describe("deciding what to do once the block exists", () => {
     ).toEqual({ kind: "discard", reason: IDENTITY_CHANGED });
   });
 });
-
 describe("pinning the draft to its block", () => {
   it("records which block it was handed to", () => {
     const pending = prepareHandoff(IDENTITY, groups("g1"), mint("k1"))!;
     expect(pinToBlock(pending, "block-1").appliedToBlockId).toBe("block-1");
   });
-
   it("keeps the key and the groups unchanged", () => {
     const pending = prepareHandoff(IDENTITY, groups("g1", "g2"), mint("k1"))!;
     const pinned = pinToBlock(pending, "block-1");
     expect(pinned.idempotencyKey).toBe("k1");
     expect(pinned.groups).toEqual(pending.groups);
   });
-
   it("returns the SAME object when it is already pinned there", () => {
     const pinned = pinToBlock(
       prepareHandoff(IDENTITY, groups("g1"), mint("k1"))!,
@@ -180,7 +159,6 @@ describe("pinning the draft to its block", () => {
     );
     expect(pinToBlock(pinned, "block-1")).toBe(pinned);
   });
-
   it("does NOT re-pin to a different block", () => {
     const pinned = pinToBlock(
       prepareHandoff(IDENTITY, groups("g1"), mint("k1"))!,
@@ -193,10 +171,8 @@ describe("pinning the draft to its block", () => {
     // ("DISCARDS it against a DIFFERENT block") is what holds it.
   });
 });
-
 describe("the handoff feeds the EXISTING action with no new server code", () => {
   type ActionInput = Parameters<typeof recordSetupSubmissionAction>[0];
-
   it("produces exactly the action's input shape", () => {
     const pending = prepareHandoff(IDENTITY, groups("g1", "g2"), mint("k1"))!;
     const out = decideHandoff(pending, "block-1", IDENTITY);
@@ -217,7 +193,6 @@ describe("the handoff feeds the EXISTING action with no new server code", () => 
     expect(input.idempotencyKey).toBe("k1");
   });
 });
-
 describe("the wording for a lost initial save", () => {
   it("tells her to RETRY, which is the instruction that inverted", () => {
     expect(INITIAL_SAVE_UNRESOLVED).toMatch(/press save again/i);
@@ -226,22 +201,18 @@ describe("the wording for a lost initial save", () => {
     );
     expect(INITIAL_SAVE_UNRESOLVED).not.toMatch(/reload this chart/i);
   });
-
   it("says WHY the retry is safe, in terms of what she will get back", () => {
     expect(INITIAL_SAVE_UNRESOLVED).toMatch(/retry key/i);
     expect(INITIAL_SAVE_UNRESOLVED).toMatch(/same area/i);
     expect(INITIAL_SAVE_UNRESOLVED).toMatch(/second copy/i);
   });
-
   it("warns against EDITING before the retry, the part that did not change", () => {
     expect(INITIAL_SAVE_UNRESOLVED).toMatch(/without changing anything/i);
   });
-
   it("does not claim the save failed", () => {
     expect(INITIAL_SAVE_UNRESOLVED).toMatch(/not known/i);
     expect(INITIAL_SAVE_UNRESOLVED).toMatch(/may have been/i);
   });
-
   it("now AGREES with the edit path on the advice, and differs on the noun", () => {
     expect(INITIAL_SAVE_UNRESOLVED).not.toBe(UNKNOWN_NOTE);
     expect(UNKNOWN_NOTE, "the edit path offers the retry").toMatch(

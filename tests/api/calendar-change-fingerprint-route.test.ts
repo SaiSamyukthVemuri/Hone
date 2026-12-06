@@ -1,13 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-
 const state = vi.hoisted(() => ({
   user: { id: "u" } as { id: string } | null,
   studio: { id: "s-1", timezone: "America/Toronto" } as { id: string; timezone: string } | null,
   identityThrows: null as unknown,
   read: vi.fn(async (..._a: unknown[]) => "0123456789abcdef0123456789abcdef"),
 }));
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: state.user } }) } }),
 }));
@@ -19,19 +17,15 @@ vi.mock("@/lib/supabase/queries", () => ({
   },
 }));
 vi.mock("@/lib/calendar/change-probe-read", () => ({ readCalendarFingerprint: (...a: unknown[]) => state.read(...a) }));
-
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { GET } from "@/app/api/calendar/change-fingerprint/route";
-
 const get = (qs: string) => GET(new NextRequest(`http://localhost/api/calendar/change-fingerprint?${qs}`));
-
 beforeEach(() => {
   state.user = { id: "u" };
   state.studio = { id: "s-1", timezone: "America/Toronto" };
   state.identityThrows = null;
   state.read.mockClear();
 });
-
 describe("GET /api/calendar/change-fingerprint", () => {
   it("returns only the fingerprint, never cached", async () => {
     const res = await get("view=week&anchor=2026-11-15");
@@ -85,7 +79,6 @@ describe("GET /api/calendar/change-fingerprint", () => {
     expect(JSON.stringify(await res.json())).not.toMatch(/secret_table/);
   });
 });
-
 describe("what the route file must not do", () => {
   it("uses the caller's session client, never the admin client, and adds no middleware exemption", async () => {
     const { readFileSync } = await import("node:fs");

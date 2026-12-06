@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({ rpc: vi.fn(), block: { probe_key: null, probe_inventory_item_id: null, probe_lot_number: null, mode: null } as Record<string, unknown> }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
@@ -25,7 +24,6 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 const B = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions");
 const A = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/actions");
-
 type Mode = "none" | "thermo" | "galv" | "blend";
 const MODES: Mode[] = ["none", "thermo", "galv", "blend"];
 const MODALITIES: Array<string | null> = [null, "Picoblend", "Omniblend", "NotAModality"];
@@ -37,7 +35,6 @@ const sent = () => {
   const a = h.rpc.mock.calls.at(-1)![1] as Record<string, unknown>;
   return Object.fromEntries(READING_KEYS.map((k) => [k, a[`p_${k}`]]));
 };
-
 const SHARED = { pulse_count: 7, pulse_delay_seconds: 0.9, hairs_treated: 12 };
 const NOTHING = { thermolysis_intensity_percent: null, thermolysis_duration_seconds: null, galvanic_ma: null, galvanic_duration_seconds: null, units_of_lye: null };
 const THERMO = { thermolysis_intensity_percent: 55, thermolysis_duration_seconds: 1.5 };
@@ -51,9 +48,7 @@ const expectedCreateEdit = (m: Mode, modality: string | null) => ({
   blend: { mode: "blend", apilus_modality: modality, energy_level: 9, ...THERMO, ...GALV, ...SHARED },
 })[m];
 const expectedAddPass = (m: Mode, modality: string | null) => expectedCreateEdit(m, modality === "NotAModality" ? null : modality);
-
 beforeEach(() => h.rpc.mockReset());
-
 describe("CREATE (createTreatmentAreaWithEntryAction) sends exactly this today", () => {
   for (const m of MODES) for (const mod of MODALITIES) {
     it(`mode ${m}, modality ${mod ?? "none"}`, async () => {
@@ -64,7 +59,6 @@ describe("CREATE (createTreatmentAreaWithEntryAction) sends exactly this today",
     });
   }
 });
-
 describe("EDIT (updateTreatmentAreaWithEntryAction) sends exactly what create sends", () => {
   for (const m of MODES) for (const mod of MODALITIES) {
     it(`mode ${m}, modality ${mod ?? "none"}`, async () => {
@@ -75,7 +69,6 @@ describe("EDIT (updateTreatmentAreaWithEntryAction) sends exactly what create se
     });
   }
 });
-
 describe("ADD-PASS (addElectrolysisEntryAction) sends exactly this today", () => {
   const form = (m: Mode, mod: string | null) => {
     const f = new FormData();
@@ -95,7 +88,6 @@ describe("ADD-PASS (addElectrolysisEntryAction) sends exactly this today", () =>
     });
   }
 });
-
 describe("the tables are not vacuous", () => {
   it("every mode row differs from the others, and the writers were really called", () => {
     const rows = MODES.map((m) => JSON.stringify(expectedCreateEdit(m, "Picoblend")));

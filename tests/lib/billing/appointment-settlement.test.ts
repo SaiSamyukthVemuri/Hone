@@ -16,10 +16,8 @@ import {
   SETTLEMENT_STATE_BY_METHOD,
   deriveAppointmentPaymentState,
 } from "@/lib/billing/appointment-payment-state";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
-
 const CELL = read("components/appointment-checkout-cell.tsx");
 const CONTROLS = read("components/appointment-settlement-controls.tsx");
 const ACTIONS = read("app/(app)/appointment-settlement-actions.ts");
@@ -27,7 +25,6 @@ const MIGRATION = read("supabase/migrations/0187_appointment_settlement.sql");
 const MODAL = read("components/quick-checkout-modal.tsx");
 const CARD = read("components/session-payment-prepare-card.tsx");
 const QUICK = read("lib/billing/quick-checkout.ts");
-
 describe("the settlement vocabulary", () => {
   it("is the five agreed values and nothing else", () => {
     expect([...SETTLEMENT_METHODS].sort()).toEqual([
@@ -38,7 +35,6 @@ describe("the settlement vocabulary", () => {
       "waived",
     ]);
   });
-
   it("MATCHES the database CHECK exactly, so the two cannot drift", () => {
     const check = MIGRATION.match(
       /add constraint appointment_settlements_method_check\s+check \(method in \(([^)]*)\)\)/,
@@ -46,13 +42,11 @@ describe("the settlement vocabulary", () => {
     const inSql = [...check.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
     expect(inSql).toEqual([...SETTLEMENT_METHODS].sort());
   });
-
   it("contains no card / hone member, which is the whole point", () => {
     for (const forbidden of ["card", "hone", "stripe", "paid_card"]) {
       expect(SETTLEMENT_METHODS as readonly string[]).not.toContain(forbidden);
     }
   });
-
   it("withholds waived from the practitioner list", () => {
     expect([...PRACTITIONER_METHODS].sort()).toEqual([
       "paid_cash",
@@ -63,7 +57,6 @@ describe("the settlement vocabulary", () => {
     expect(isPractitionerMethod("waived")).toBe(false);
     expect(isSettlementMethod("waived")).toBe(true);
   });
-
   it("counts exactly three methods as externally COLLECTED", () => {
     expect([...EXTERNALLY_COLLECTED_METHODS].sort()).toEqual([
       "paid_cash",
@@ -73,19 +66,16 @@ describe("the settlement vocabulary", () => {
     expect(isExternallyCollected("waived")).toBe(false);
     expect(isExternallyCollected("still_owes")).toBe(false);
   });
-
   it("rejects unknown values rather than coercing them", () => {
     for (const junk of ["", "PAID_CASH", "unknown", "cash", null, 7, {}]) {
       expect(isSettlementMethod(junk)).toBe(false);
     }
   });
-
   it("maps every method to a distinct display state", () => {
     const states = SETTLEMENT_METHODS.map((m) => SETTLEMENT_STATE_BY_METHOD[m]);
     expect(new Set(states).size).toBe(SETTLEMENT_METHODS.length);
   });
 });
-
 describe("no attested outcome may present itself as verified money", () => {
   it("never labels an attestation with a bare 'Paid'", () => {
     for (const m of SETTLEMENT_METHODS) {
@@ -95,27 +85,23 @@ describe("no attested outcome may present itself as verified money", () => {
       }
     }
   });
-
   it("every method has practitioner-facing copy for both the action and the badge", () => {
     for (const m of SETTLEMENT_METHODS) {
       expect(SETTLEMENT_ACTION_LABEL[m].length).toBeGreaterThan(3);
       expect(SETTLEMENT_BADGE_LABEL[m].length).toBeGreaterThan(3);
     }
   });
-
   it("the controls say out loud that Hone did not verify this", () => {
     expect(CONTROLS).toContain("Hone does not collect or verify them.");
     expect(CONTROLS).toMatch(/not verified by Hone/);
   });
 });
-
 describe("the write path touches no Stripe surface", () => {
   it("the actions module issues no Stripe call and reads no Stripe object", () => {
     expect(ACTIONS).not.toMatch(/stripe\.(paymentIntents|charges|refunds|customers)/);
     expect(ACTIONS).not.toMatch(/getStripe|stripeClient|api\.stripe\.com/);
     expect(ACTIONS).not.toMatch(/payment_charge_attempts/);
   });
-
   it("the actions module never writes the settlement table directly", () => {
     expect(ACTIONS).not.toMatch(/from\("appointment_settlements"\)\s*\.\s*(insert|update|delete)/);
     for (const rpc of [
@@ -126,24 +112,20 @@ describe("the write path touches no Stripe surface", () => {
       expect(ACTIONS).toContain(`rpc("${rpc}"`);
     }
   });
-
   it("livemode comes from the deployment, never from the form", () => {
     expect(ACTIONS).toMatch(/p_livemode: inferStripeLivemode\(\)/);
     expect(ACTIONS).not.toMatch(/formData\.get\("(livemode|p_livemode|is_owner)"\)/);
   });
-
   it("the owner fact is derived from the authenticated practitioner alone", () => {
     expect(ACTIONS).toMatch(/practitioner\.role === "owner"/);
     expect(ACTIONS).not.toMatch(/formData\.get\("owner/);
   });
-
   it("the write path does NOT decide the service value at all", () => {
     expect(ACTIONS).not.toMatch(/p_quoted_amount_cents/);
     expect(ACTIONS.match(/resolveAppointmentQuotedAmountCents/g)).toHaveLength(2);
     expect(ACTIONS).toMatch(/\(await resolveAppointmentQuotedAmountCents\(studioId, appointmentId, timezone, isOwner\)\) !== seen/);
     expect(ACTIONS).not.toMatch(/resolveAuthoritativeSessionPaymentAmount/);
   });
-
   it("the UI may still SUGGEST an amount, which is display and not authority", () => {
     const reader = read("lib/billing/appointment-settlement.ts");
     expect(reader).toMatch(/export async function resolveAppointmentQuotedAmountCents/);
@@ -151,21 +133,18 @@ describe("the write path touches no Stripe surface", () => {
     expect(reader).toMatch(/if \(result\.kind === "free"\) return 0;/);
   });
 });
-
 describe("Hone-verified money outranks attestation", () => {
   it("only still_owes is outranked by a later verified charge", () => {
     for (const m of SETTLEMENT_METHODS) {
       expect(settlementIsOutranked(m, true)).toBe(m === "still_owes");
     }
   });
-
   it("nothing is outranked when Hone holds no money", () => {
     for (const m of SETTLEMENT_METHODS) {
       expect(settlementIsOutranked(m, false)).toBe(false);
     }
   });
 });
-
 describe("a missing treatment session blocks CARD charging, never settlement", () => {
   it("the quick-checkout context resolves settlement BEFORE the session gate", () => {
     const settlementAt = QUICK.indexOf("const settlement: AppointmentSettlementContext");
@@ -173,7 +152,6 @@ describe("a missing treatment session blocks CARD charging, never settlement", (
     expect(settlementAt).toBeGreaterThan(0);
     expect(sessionGate).toBeGreaterThan(settlementAt);
   });
-
   it("the no-session refusal CARRIES the settlement context", () => {
     const branch = QUICK.slice(
       QUICK.indexOf("if (!sessionRow)"),
@@ -182,7 +160,6 @@ describe("a missing treatment session blocks CARD charging, never settlement", (
     expect(branch).toMatch(/settlement,/);
     expect(branch).toMatch(/card charge is not available/i);
   });
-
   it("the modal renders the controls on the INELIGIBLE branch too", () => {
     const ineligible = MODAL.slice(
       MODAL.indexOf("ctx.ok === false"),
@@ -191,7 +168,6 @@ describe("a missing treatment session blocks CARD charging, never settlement", (
     expect(ineligible).toMatch(/<AppointmentSettlementControls/);
     expect(ineligible).toMatch(/ctx\.settlement\?\.canRecord/);
   });
-
   it("there is exactly ONE settlement control implementation", () => {
     const files = [MODAL, CARD];
     for (const f of files) {
@@ -199,18 +175,15 @@ describe("a missing treatment session blocks CARD charging, never settlement", (
     }
     expect(CONTROLS).toMatch(/export function AppointmentSettlementControls/);
   });
-
   it("no fake session is manufactured to make settlement work", () => {
     expect(ACTIONS).not.toMatch(/from\("sessions"\)/);
     expect(MIGRATION).not.toMatch(/insert\s+into\s+public\.sessions/i);
   });
-
   it("only a COMPLETED appointment may carry a disposition, in UI and in SQL", () => {
     expect(QUICK).toMatch(/canRecord: apptStatus === "completed"/);
     expect(MIGRATION).toMatch(/v_status is distinct from 'completed'/);
   });
 });
-
 describe("retained card money is measured in cents, not inferred from a status", () => {
   it("the card gates on FULL refund, not on the presence of an attempt", () => {
     expect(CARD).toMatch(/const fullyRefunded =/);
@@ -219,7 +192,6 @@ describe("retained card money is measured in cents, not inferred from a status",
     expect(CARD).toMatch(/const cardMoneyHeld = activeAttempt !== null && !fullyRefunded/);
     expect(CARD).toMatch(/canRecordSettlement && !cardMoneyHeld/);
   });
-
   it("ONLY a proven full refund keeps a route to record the replacement payment", () => {
     const branch = CELL.slice(CELL.indexOf('paymentState === "paid" ||'));
     expect(branch).toMatch(/Record outcome/);
@@ -227,12 +199,10 @@ describe("retained card money is measured in cents, not inferred from a status",
     expect(branch).toMatch(/\{badge\}/);
     expect(branch).toMatch(/if \(paymentState !== "refunded_full"\) return badge;/);
   });
-
   it("the cell makes NO eligibility guess of its own — the row state carries it", () => {
     const branch = CELL.slice(CELL.indexOf('paymentState === "paid" ||'));
     expect(branch).not.toMatch(/refund_amount_cents|refundAmountCents|amount_cents/);
   });
-
   it("full and partial refunds are DERIVED apart before the row renders", () => {
     const state = read("lib/billing/appointment-payment-state.ts");
     expect(state).toMatch(/function isFullyRefunded/);
@@ -244,11 +214,9 @@ describe("retained card money is measured in cents, not inferred from a status",
     expect(state).toMatch(/isFullyRefunded\(a\) \? "refunded_full" : "refunded"/);
   });
 });
-
 describe("recording a settlement advances the quick-checkout modal in place", () => {
   const MODAL_SRC = read("components/quick-checkout-modal.tsx");
   const CARD_SRC = read("components/session-payment-prepare-card.tsx");
-
   it("the controls expose a success hook and AWAIT it while still pending", () => {
     expect(CONTROLS).toMatch(/onRecorded\?: \(\) => void \| Promise<void>/);
     expect(CONTROLS).toMatch(/await onRecorded\(\)/);
@@ -257,11 +225,9 @@ describe("recording a settlement advances the quick-checkout modal in place", ()
       submit.indexOf("router.refresh()"),
     );
   });
-
   it("a failed refresh is not reported as a failed RECORD", () => {
     expect(CONTROLS).toMatch(/try \{\s*await onRecorded\(\);\s*\} catch/);
   });
-
   it("BOTH modal render paths supply the silent refetch", () => {
     expect(MODAL_SRC).toMatch(
       /const refetchAfterSettlement = useCallback\(\s*\(\) => fetchContext\(\{ silent: true \}\)/,
@@ -274,12 +240,10 @@ describe("recording a settlement advances the quick-checkout modal in place", ()
     const eligible = MODAL_SRC.slice(MODAL_SRC.indexOf("ctx.ok === true"));
     expect(eligible).toMatch(/onSettlementRecorded=\{refetchAfterSettlement\}/);
   });
-
   it("the card forwards the hook rather than implementing its own refresh", () => {
     expect(CARD_SRC).toMatch(/onRecorded=\{onSettlementRecorded\}/);
     expect(CARD_SRC).not.toMatch(/getQuickCheckoutContextAction|fetchContext/);
   });
-
   it("once settled, the controls render the outcome and NO action buttons", () => {
     const settledBranch = CONTROLS.slice(
       CONTROLS.indexOf("if (settledMethod) {"),
@@ -291,7 +255,6 @@ describe("recording a settlement advances the quick-checkout modal in place", ()
     expect(settledBranch).toMatch(/return \(/);
   });
 });
-
 describe("full and partial refunds are different row states", () => {
   const attempt = (over: Record<string, unknown> = {}) => ({
     status: "succeeded",
@@ -300,11 +263,9 @@ describe("full and partial refunds are different row states", () => {
     refund_amount_cents: null as number | null,
     ...over,
   });
-
   it("A · succeeded, no refund -> paid", () => {
     expect(deriveAppointmentPaymentState(true, [attempt()])).toBe("paid");
   });
-
   it("B · succeeded + PARTIAL refund -> refunded (no replacement route)", () => {
     expect(
       deriveAppointmentPaymentState(true, [
@@ -312,7 +273,6 @@ describe("full and partial refunds are different row states", () => {
       ]),
     ).toBe("refunded");
   });
-
   it("C · succeeded + refund with NULL amount -> refunded, failing closed", () => {
     expect(
       deriveAppointmentPaymentState(true, [
@@ -320,7 +280,6 @@ describe("full and partial refunds are different row states", () => {
       ]),
     ).toBe("refunded");
   });
-
   it("D · succeeded + FULL refund -> refunded_full (replacement route)", () => {
     expect(
       deriveAppointmentPaymentState(true, [
@@ -328,7 +287,6 @@ describe("full and partial refunds are different row states", () => {
       ]),
     ).toBe("refunded_full");
   });
-
   it("an over-refund still counts as full", () => {
     expect(
       deriveAppointmentPaymentState(true, [
@@ -336,7 +294,6 @@ describe("full and partial refunds are different row states", () => {
       ]),
     ).toBe("refunded_full");
   });
-
   it("a caller that omits the cents gets the closed answer, never the open one", () => {
     expect(
       deriveAppointmentPaymentState(true, [
@@ -344,7 +301,6 @@ describe("full and partial refunds are different row states", () => {
       ]),
     ).toBe("refunded");
   });
-
   it("both refund states still rank above pricing, so neither becomes 'free'", () => {
     for (const refundAmount of [6000, 12000]) {
       const state = deriveAppointmentPaymentState(

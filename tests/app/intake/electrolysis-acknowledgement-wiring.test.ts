@@ -4,14 +4,11 @@ import path from "node:path";
 import { ELECTROLYSIS_ACKNOWLEDGEMENT } from "@/lib/intake/acknowledgements";
 import { INTAKE_CONSENT_RESPONSES } from "@/lib/intake/consent-forms";
 import { INTAKE_STEPS } from "@/lib/intake/questions";
-
 const CANON = ELECTROLYSIS_ACKNOWLEDGEMENT;
 const INTAKE_ID = "11111111-1111-4111-8111-111111111111";
 const CLIENT_ID = "22222222-2222-4222-8222-222222222222";
 const STUDIO_ID = "33333333-3333-4333-8333-333333333333";
-
 type Row = Record<string, unknown>;
-
 const db: {
   client_intake_forms: Row[];
   clients: Row[];
@@ -24,12 +21,10 @@ const db: {
 const failNextUpdateWith: { value: { code: string; message: string } | null } = {
   value: null,
 };
-
 function makeBuilder(table: keyof typeof db) {
   const filters: Array<(r: Row) => boolean> = [];
   let op: "select" | "update" = "select";
   let patch: Row | null = null;
-
   function run() {
     const rows = db[table].filter((r) => filters.every((f) => f(r)));
     if (op === "update") {
@@ -43,7 +38,6 @@ function makeBuilder(table: keyof typeof db) {
     }
     return { data: rows, error: null };
   }
-
   const builder: Record<string, unknown> = {
     select: () => builder,
     update: (p: Row) => {
@@ -74,7 +68,6 @@ function makeBuilder(table: keyof typeof db) {
   };
   return builder;
 }
-
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
@@ -103,11 +96,9 @@ vi.mock("@/lib/rate-limit/public", () => ({
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: () => {},
 }));
-
 const { saveIntakeStepAction, submitIntakeAction } = await import(
   "@/app/intake/[token]/actions"
 );
-
 function completeAnswers(): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const step of INTAKE_STEPS) {
@@ -123,7 +114,6 @@ function completeAnswers(): Record<string, unknown> {
   }
   return out;
 }
-
 function seed(overrides: Row = {}) {
   db.client_intake_forms = [
     {
@@ -154,16 +144,13 @@ function seed(overrides: Row = {}) {
     },
   ];
 }
-
 const row = () => db.client_intake_forms[0];
 const storedResponses = () => row().responses as Record<string, unknown>;
 const storedAck = () => storedResponses()[CANON.id] as Record<string, unknown>;
-
 beforeEach(() => {
   failNextUpdateWith.value = null;
   seed();
 });
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const codeOnly = (src: string) =>
@@ -172,17 +159,14 @@ const codeOnly = (src: string) =>
     .filter((l) => !/^\s*\/\//.test(l))
     .join("\n")
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
-
 const MODULE = "lib/intake/acknowledgements.ts";
 const ACTIONS = "app/intake/[token]/actions.ts";
 const WIZARD = "app/intake/[token]/IntakeWizard.tsx";
 const REVIEW = "app/(app)/clients/[id]/intake/page.tsx";
 const QUESTIONS = "lib/intake/questions.ts";
 const FIELD = "components/intake/intake-question-field.tsx";
-
 describe("16. the wording lives in exactly one source", () => {
   const FRAGMENT = "permanent results build over a series of sessions";
-
   function walk(dir: string, out: string[] = []): string[] {
     for (const e of readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
       if (e.name === "node_modules" || e.name === ".next" || e.name === ".git") continue;
@@ -192,7 +176,6 @@ describe("16. the wording lives in exactly one source", () => {
     }
     return out;
   }
-
   it("the wording string appears in one shipped file only", () => {
     const files = [
       ...walk("app"),
@@ -203,14 +186,12 @@ describe("16. the wording lives in exactly one source", () => {
     const hits = files.filter((f) => read(f).includes(FRAGMENT));
     expect(hits).toEqual([MODULE]);
   });
-
   it("the question label and the review card both READ the shared constant", () => {
     expect(read(QUESTIONS)).not.toMatch(/label: ELECTROLYSIS_ACKNOWLEDGEMENT\.wording/);
     expect(read(REVIEW)).toMatch(/readElectrolysisAcknowledgement/);
     expect(codeOnly(read(REVIEW))).toMatch(/\{view\.wording\}/);
   });
 });
-
 describe("13. no typed signature anywhere in this feature", () => {
   for (const rel of [MODULE, ACTIONS, WIZARD, REVIEW, FIELD]) {
     it(`${rel} collects no signature`, () => {
@@ -219,12 +200,10 @@ describe("13. no typed signature anywhere in this feature", () => {
       expect(code).not.toMatch(/createConsentSignatureAction|client_consent_signatures/);
     });
   }
-
   it("the acknowledgement never touches the consent-signature system", () => {
     expect(codeOnly(read(MODULE))).not.toMatch(/consent_form_templates|template_hash/);
   });
 });
-
 describe("18. no migration, and no schema change", () => {
   it("no migration file mentions the acknowledgement", () => {
     const dir = "supabase/migrations";
@@ -233,14 +212,12 @@ describe("18. no migration, and no schema change", () => {
       .filter((f) => read(`${dir}/${f}`).includes(CANON.id));
     expect(offenders).toEqual([]);
   });
-
   it("retirement writes nothing, and still adds no column or table", () => {
     const src = read(ACTIONS);
     expect(src).not.toMatch(/merged\[ELECTROLYSIS_ACKNOWLEDGEMENT\.id\]/);
     expect(src).not.toMatch(/acknowledgement_version|acknowledged_at:/);
   });
 });
-
 describe("17. Session 1D surfaces are not involved", () => {
   const OWNED_BY_1D = [
     "app/(app)/calendar/[id]/page.tsx",
@@ -248,14 +225,12 @@ describe("17. Session 1D surfaces are not involved", () => {
     "tests/ci/browser-selection.test.ts",
     "e2e/helpers/seed.ts",
   ];
-
   for (const rel of OWNED_BY_1D) {
     it(`${rel} does not reference the acknowledgement`, () => {
       const src = read(rel);
       expect(src).not.toMatch(/ELECTROLYSIS_ACKNOWLEDGEMENT|electrolysis_acknowledgement|ack_electrolysis_nature/);
     });
   }
-
   it("the acknowledgement is confined to the intake surface", () => {
     const importers = [MODULE, QUESTIONS, ACTIONS, WIZARD, REVIEW];
     for (const rel of importers) {
@@ -263,7 +238,6 @@ describe("17. Session 1D surfaces are not involved", () => {
     }
   });
 });
-
 describe("retirement — a new intake collects no acknowledgement", () => {
   it("submits with NO acknowledgement, and creates neither legacy key", async () => {
     const res = await submitIntakeAction({
@@ -275,7 +249,6 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     expect(storedResponses()).not.toHaveProperty(CANON.id);
     expect(storedResponses()).not.toHaveProperty(CANON.questionKey);
   });
-
   it("a forged acknowledgement RECORD is not persisted", async () => {
     await submitIntakeAction({
       token: "good", expectedRevision: String(row().revision),
@@ -293,7 +266,6 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     expect(storedResponses()).not.toHaveProperty(CANON.id);
     expect(JSON.stringify(storedResponses())).not.toContain("FORGED");
   });
-
   it("a forged checkbox answer cannot re-enable legacy collection", async () => {
     await submitIntakeAction({
       token: "good", expectedRevision: String(row().revision),
@@ -301,7 +273,6 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     });
     expect(storedResponses()).not.toHaveProperty(CANON.questionKey);
   });
-
   it("a DRAFT save also refuses to author either key", async () => {
     await saveIntakeStepAction({
       token: "good", expectedRevision: String(row().revision),
@@ -316,7 +287,6 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     expect(storedResponses()).not.toHaveProperty(CANON.id);
     expect(storedResponses()).not.toHaveProperty(CANON.questionKey);
   });
-
   it("a HISTORICAL acknowledgement survives a later save untouched", async () => {
     const historical = {
       id: CANON.id,
@@ -327,7 +297,6 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     };
     storedResponses()[CANON.id] = historical;
     storedResponses()[CANON.questionKey] = true;
-
     await saveIntakeStepAction({
       token: "good", expectedRevision: String(row().revision),
       step: 2,
@@ -341,7 +310,6 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     expect(storedResponses()[CANON.questionKey]).toBe(true);
     expect(JSON.stringify(storedResponses())).not.toContain("OVERWRITTEN");
   });
-
   it("a pre-retirement draft left UNTICKED can now submit, unticked record intact", async () => {
     const unticked = {
       id: CANON.id,
@@ -350,7 +318,6 @@ describe("retirement — a new intake collects no acknowledgement", () => {
       accepted: false,
     };
     seed({ responses: { [CANON.id]: unticked, [CANON.questionKey]: false } });
-
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(row().revision),
       responses: completeAnswers(),
@@ -360,7 +327,6 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     expect(storedAck()).toEqual(unticked);
     expect(storedResponses()[CANON.questionKey]).toBe(false);
   });
-
   it("the public sanitizer no longer names the retired key at all", () => {
     const src = read("app/intake/[token]/actions.ts");
     const fn = src.slice(
@@ -374,7 +340,6 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     expect(code).not.toContain("ELECTROLYSIS_ACKNOWLEDGEMENT");
     expect(code).toContain("INTAKE_CONSENT_RESPONSES.id");
   });
-
   it("#529's consent response is what a new intake records instead", async () => {
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(row().revision),

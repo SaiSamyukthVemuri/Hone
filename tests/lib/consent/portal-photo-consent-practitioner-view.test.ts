@@ -1,15 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 type Row = Record<string, unknown>;
-
 const state: { templates: Row[]; signatures: Row[] } = {
   templates: [],
   signatures: [],
 };
-
 const { createAdminClient } = vi.hoisted(() => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient }));
-
 function makeFakeAdmin() {
   return {
     from(table: string) {
@@ -70,10 +66,8 @@ function makeFakeAdmin() {
     },
   };
 }
-
 const STUDIO = "studio-1";
 const CLIENT = "client-1";
-
 function photoTemplate(over: Partial<Row> = {}): Row {
   return {
     id: "photo-a",
@@ -87,7 +81,6 @@ function photoTemplate(over: Partial<Row> = {}): Row {
     ...over,
   };
 }
-
 function signature(over: Partial<Row> = {}): Row {
   return {
     id: `sig-${String(over.template_id ?? "photo-a")}-${String(over.signed_at ?? "x")}`,
@@ -106,21 +99,18 @@ function signature(over: Partial<Row> = {}): Row {
     ...over,
   };
 }
-
 async function view() {
   const { getPortalPhotoConsentsForPractitionerView } = await import(
     "@/lib/consent/queries"
   );
   return getPortalPhotoConsentsForPractitionerView(STUDIO, CLIENT);
 }
-
 beforeEach(() => {
   state.templates = [];
   state.signatures = [];
   createAdminClient.mockReset();
   createAdminClient.mockImplementation(() => makeFakeAdmin());
 });
-
 describe("only forms the client can actually reach are reported", () => {
   it("a live + active form is reported", async () => {
     state.templates = [photoTemplate()];
@@ -128,29 +118,24 @@ describe("only forms the client can actually reach are reported", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].state).toBe("not_answered");
   });
-
   it("an ACTIVE but NOT LIVE form is reported as nothing at all", async () => {
     state.templates = [photoTemplate({ is_live: false })];
     expect(await view()).toEqual([]);
   });
-
   it("a live but non-active form is not reported either", async () => {
     state.templates = [photoTemplate({ status: "draft" })];
     expect(await view()).toEqual([]);
   });
-
   it("another studio's live form is never reported", async () => {
     state.templates = [photoTemplate({ studio_id: "other-studio" })];
     expect(await view()).toEqual([]);
   });
-
   it("a hidden form is excluded even when a signature for it exists", async () => {
     state.templates = [photoTemplate({ is_live: false })];
     state.signatures = [signature({ response: "denied" })];
     expect(await view()).toEqual([]);
   });
 });
-
 describe("every live photo form survives independently", () => {
   const A = photoTemplate({ id: "photo-a", title: "Photo use consent" });
   const B = photoTemplate({
@@ -159,7 +144,6 @@ describe("every live photo form survives independently", () => {
     version: 3,
     created_at: "2026-02-01T00:00:00.000Z",
   });
-
   it("TWO live forms produce TWO rows, neither dropped", async () => {
     state.templates = [A, B];
     const rows = await view();
@@ -170,7 +154,6 @@ describe("every live photo form survives independently", () => {
       "Treatment photography authorization",
     ]);
   });
-
   it("a higher VERSION on one template does not outrank the other", async () => {
     state.templates = [A, B];
     expect((await view()).map((r) => r.templateId).sort()).toEqual([
@@ -178,7 +161,6 @@ describe("every live photo form survives independently", () => {
       "photo-b",
     ]);
   });
-
   it("each form resolves its OWN response — denied and granted side by side", async () => {
     state.templates = [A, B];
     state.signatures = [
@@ -189,7 +171,6 @@ describe("every live photo form survives independently", () => {
     expect(rows.find((r) => r.templateId === "photo-a")!.state).toBe("denied");
     expect(rows.find((r) => r.templateId === "photo-b")!.state).toBe("granted");
   });
-
   it("one template's signature NEVER satisfies another template", async () => {
     state.templates = [A, B];
     state.signatures = [signature({ template_id: "photo-a", response: "accepted" })];
@@ -200,7 +181,6 @@ describe("every live photo form survives independently", () => {
     );
     expect(rows.find((r) => r.templateId === "photo-b")!.record).toBeNull();
   });
-
   it("outdated is computed PER TEMPLATE against that template's version", async () => {
     state.templates = [A, B];
     state.signatures = [
@@ -211,7 +191,6 @@ describe("every live photo form survives independently", () => {
     expect(rows.find((r) => r.templateId === "photo-a")!.state).toBe("granted");
     expect(rows.find((r) => r.templateId === "photo-b")!.state).toBe("outdated");
   });
-
   it("the LATEST signature per template wins, and only for that template", async () => {
     state.templates = [A, B];
     state.signatures = [
@@ -238,7 +217,6 @@ describe("every live photo form survives independently", () => {
     expect(a.record!.signed_at).toBe("2026-07-09T09:00:00.000Z");
     expect(rows.find((r) => r.templateId === "photo-b")!.state).toBe("granted");
   });
-
   it("carries the full signed record so the existing viewer can open it", async () => {
     state.templates = [A];
     state.signatures = [signature({ response: "denied" })];
@@ -251,7 +229,6 @@ describe("every live photo form survives independently", () => {
     expect(row.currentVersion).toBe(1);
   });
 });
-
 describe("Treatment Images photo status uses the same boundary", () => {
   async function imagesState() {
     const { getPhotoConsentStateForClient } = await import(
@@ -259,18 +236,15 @@ describe("Treatment Images photo status uses the same boundary", () => {
     );
     return getPhotoConsentStateForClient(STUDIO, CLIENT);
   }
-
   it("a live form yields a real state", async () => {
     state.templates = [photoTemplate()];
     state.signatures = [signature({ response: "denied" })];
     expect(await imagesState()).toBe("denied");
   });
-
   it("an ACTIVE but NOT LIVE form yields null — no banner, no false chase", async () => {
     state.templates = [photoTemplate({ is_live: false })];
     expect(await imagesState()).toBeNull();
   });
-
   it("null still means 'photo consent is not in use here'", async () => {
     state.templates = [];
     expect(await imagesState()).toBeNull();

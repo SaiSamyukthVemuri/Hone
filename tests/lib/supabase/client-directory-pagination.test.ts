@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 type Row = { id: string; name: string; studio_id: string; archived_at: string | null };
 const state = vi.hoisted(() => ({
   rows: [] as Row[], cap: 1000, failAfter: Infinity,
@@ -7,7 +6,6 @@ const state = vi.hoisted(() => ({
   ignoreCursor: false,
   requests: [] as Array<{ from: number; studio: unknown; archived: boolean; orders: string[]; cursor: string | null }>,
 }));
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: () => {
@@ -47,9 +45,7 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 import { getArchivedClientsForStudio, getClientsForStudio } from "@/lib/supabase/queries";
-
 function seed(count: number, archived = false) {
   state.rows = Array.from({ length: count }, (_, i) => ({
     id: String(i).padStart(5, "0"), name: "Same name", studio_id: "A",
@@ -58,9 +54,7 @@ function seed(count: number, archived = false) {
   state.rows.push({ id: "foreign", name: "Other", studio_id: "B", archived_at: archived ? "2026-10-20T10:00:00Z" : null });
   state.rows.push({ id: "opposite", name: "Other", studio_id: "A", archived_at: archived ? null : "2026-10-20T10:00:00Z" });
 }
-
 beforeEach(() => { state.rows = []; state.requests = []; state.cap = 1000; state.failAfter = Infinity; state.onRead = null; state.ignoreCursor = false; });
-
 describe("DAT-001 complete studio-scoped client directories", () => {
   it.each([false, true])("loads beyond the API ceiling with deterministic ties (archived=%s)", async (archived) => {
     seed(1305, archived);
@@ -69,24 +63,20 @@ describe("DAT-001 complete studio-scoped client directories", () => {
     expect(rows.map((r) => r.id)).toEqual(Array.from({ length: 1305 }, (_, i) => String(i).padStart(5, "0")));
     expect(state.requests.every((r) => r.studio === "A" && r.archived === archived && r.orders.includes("id"))).toBe(true);
   });
-
   it("does not mistake a smaller server cap for the end of the directory", async () => {
     seed(23); state.cap = 7;
     expect(await getClientsForStudio("A")).toHaveLength(23);
   });
-
   it("refuses a partial directory if a later page fails, without exposing row diagnostics", async () => {
     seed(1305); state.failAfter = 1;
     await expect(getClientsForStudio("A")).rejects.toThrow("Failed to load clients");
     await expect(getClientsForStudio("A")).rejects.not.toThrow("synthetic private diagnostic");
   });
-
   it("returns an actual empty directory without querying another studio", async () => {
     expect(await getClientsForStudio("A")).toEqual([]);
     expect(state.requests).toHaveLength(1);
   });
 });
-
 describe("#9814332907456 mutable directory membership and display order", () => {
   it.each(["archive", "delete", "rename"])("does not skip unread active clients when a prior-page client changes (%s)", async (change) => {
     seed(9); state.cap = 3;
@@ -102,7 +92,6 @@ describe("#9814332907456 mutable directory membership and display order", () => 
     expect(rows.map((row) => row.id).sort()).toEqual(Array.from({ length: 9 }, (_, i) => String(i).padStart(5, "0")));
     expect(state.requests.every((q) => q.studio === "A" && !q.archived)).toBe(true);
   });
-
   it.each(["unarchive", "delete", "retime"])("does not skip unread archived clients when a prior-page client changes (%s)", async (change) => {
     seed(9, true); state.cap = 3;
     state.onRead = (page) => {
@@ -116,7 +105,6 @@ describe("#9814332907456 mutable directory membership and display order", () => 
     expect(rows.map((row) => row.id).sort()).toEqual(Array.from({ length: 9 }, (_, i) => String(i).padStart(5, "0")));
     expect(state.requests.every((q) => q.studio === "A" && q.archived)).toBe(true);
   });
-
   it("finds an unread client renamed before the old name-page position, then sorts names for display", async () => {
     seed(9); state.cap = 3;
     state.rows.filter((row) => row.studio_id === "A" && row.archived_at === null).forEach((row) => { row.name = `Name ${row.id}`; });
@@ -125,7 +113,6 @@ describe("#9814332907456 mutable directory membership and display order", () => 
     expect(rows[0]).toMatchObject({ id: "00007", name: "Ada renamed" });
     expect(rows.map((row) => row.id)).toEqual(["00007", "00000", "00001", "00002", "00003", "00004", "00005", "00006", "00008"]);
   });
-
   it("keeps archive recency display order separate from immutable traversal order", async () => {
     seed(3, true); state.cap = 1;
     state.rows.find((row) => row.id === "00000")!.archived_at = "2025-01-01T00:00:00Z";
@@ -133,7 +120,6 @@ describe("#9814332907456 mutable directory membership and display order", () => 
     state.rows.find((row) => row.id === "00002")!.archived_at = "2026-01-01T00:00:00Z";
     expect((await getArchivedClientsForStudio("A")).map((row) => row.id)).toEqual(["00001", "00002", "00000"]);
   });
-
   it("refuses repeated pages rather than returning a partial directory when the server ignores progression", async () => {
     seed(9); state.cap = 3; state.ignoreCursor = true;
     await expect(getClientsForStudio("A")).rejects.toThrow("Failed to load clients");

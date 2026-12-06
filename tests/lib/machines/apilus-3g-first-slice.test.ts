@@ -7,11 +7,9 @@ import { validateReading } from "../../../lib/machines/validate-reading";
 import { listableProfiles } from "../../../lib/machines/listable-profiles";
 import { activeProfiles } from "../../../lib/machines/profile-contract";
 import { sliceViolations } from "../../../lib/machines/slice-gate";
-
 describe("HON-8 first-slice activation candidate (software profile only)", () => {
   const junior = APILUS_3G_TEXT_PROFILES.find((p) => p.profileId === "dectro-apilus:junior-3g")!;
   const senior = APILUS_3G_TEXT_PROFILES.find((p) => p.profileId === "dectro-apilus:senior-3g")!;
-
   it("offers exactly the named modes and nothing else", () => {
     for (const p of [junior, senior]) {
       const active = p.modes.filter((m) => m.availability === "active").map((m) => m.key);
@@ -43,7 +41,6 @@ describe("HON-8 first-slice activation candidate (software profile only)", () =>
     }
     expect([...new Set(sliceViolations(junior).map((v) => v.modeKey))].sort()).toEqual(["omniblend", "thermolysis"]);
   });
-
   describe("the allowlist can never override a hold (intersected with the slice gate)", () => {
     const fresh = () => structuredClone(APILUS_3G_PROFILES.find((p) => p.profileId === "dectro-apilus:senior-3g")!);
     const allKeys = ["flash", "microflash", "multiplex", "electrolysis"];
@@ -71,7 +68,6 @@ describe("HON-8 first-slice activation candidate (software profile only)", () =>
       expect(activeOf(p)).not.toContain("multiplex");
     });
   });
-
   describe("the real reversal: a catalogue release that blocks the modes (published rows are immutable and stay)", () => {
     const reading = (p: { profileId: string; version: number }, modeKey: string) => ({
       profileId: p.profileId, version: p.version, modeKey, fieldKey: "program_identifier",

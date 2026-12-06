@@ -9,14 +9,12 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let s: SeededStudio;
 let member: { userId: string; practitionerId: string };
 let foreign: SeededStudio;
 let aSession: { sessionId: string; blockId: string };
 let bSession: { sessionId: string; blockId: string };
 let baseId: string;
-
 function insertAsOwner(overrides: Record<string, unknown> = {}) {
   const id = (overrides.id as string) ?? randomUUID();
   const row = {
@@ -50,7 +48,6 @@ function insertAsOwner(overrides: Record<string, unknown> = {}) {
     ],
   );
 }
-
 beforeAll(async () => {
   s = await seedStudio("harden");
   member = await seedMember(s, "harden-member");
@@ -60,11 +57,9 @@ beforeAll(async () => {
   baseId = randomUUID();
   await insertAsOwner({ id: baseId });
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("bucket privacy + no direct object access", () => {
   it("treatment-images bucket is private", async () => {
     const r = await adminQuery(
@@ -72,7 +67,6 @@ describe("bucket privacy + no direct object access", () => {
     );
     expect(r.rows[0]?.public).toBe(false);
   });
-
   it("no authenticated treatment-images storage.objects policy remains", async () => {
     const r = await adminQuery(
       `select policyname from pg_policies
@@ -81,7 +75,6 @@ describe("bucket privacy + no direct object access", () => {
     );
     expect(r.rowCount).toBe(0);
   });
-
   it("an authenticated member cannot directly insert a treatment-images object", async () => {
     await expect(
       userQuery(
@@ -91,7 +84,6 @@ describe("bucket privacy + no direct object access", () => {
       ),
     ).rejects.toThrow();
   });
-
   it("an authenticated member cannot directly select/list treatment-images objects", async () => {
     await adminQuery(
       "insert into storage.objects (bucket_id, name) values ('treatment-images', $1) on conflict do nothing",
@@ -104,7 +96,6 @@ describe("bucket privacy + no direct object access", () => {
     expect(r.rowCount).toBe(0);
   });
 });
-
 describe("metadata bucket/path CHECK constraints", () => {
   it("rejects a wrong bucket", async () => {
     await expect(insertAsOwner({ storage_bucket: "public-bucket" })).rejects.toThrow();
@@ -132,7 +123,6 @@ describe("metadata bucket/path CHECK constraints", () => {
     ).rejects.toThrow();
   });
 });
-
 describe("parent consistency (trigger)", () => {
   it("rejects a cross-studio client", async () => {
     await expect(
@@ -166,7 +156,6 @@ describe("parent consistency (trigger)", () => {
     expect(r.rowCount).toBe(1);
   });
 });
-
 describe("identity immutability (trigger) + soft archive", () => {
   it("cannot update storage_path", async () => {
     await expect(
@@ -197,7 +186,6 @@ describe("identity immutability (trigger) + soft archive", () => {
     expect(r.rows[0].archive_treatment_image).toBe(baseId);
   });
 });
-
 describe("FK detach (ON DELETE SET NULL) is allowed; re-point is blocked", () => {
   it("clearing session/block to NULL via parent delete passes; re-pointing is blocked", async () => {
     const sess = await seedSession(s);
@@ -223,7 +211,6 @@ describe("FK detach (ON DELETE SET NULL) is allowed; re-point is blocked", () =>
     expect(r.rows[0]?.session_block_id).toBeNull();
   });
 });
-
 describe("service-mediated path still works", () => {
   it("service-role can create a valid metadata row", async () => {
     const id = randomUUID();

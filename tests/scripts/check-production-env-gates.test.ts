@@ -6,14 +6,12 @@ import {
   isNewClientWaitlistDurableEnabled,
   NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV,
 } from "@/lib/booking/new-client-waitlist";
-
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const SCRIPT_PATH = path.resolve(
   REPO_ROOT,
   "scripts/check-production-env-gates.mjs",
 );
 const SCRIPT_SOURCE = readFileSync(SCRIPT_PATH, "utf8");
-
 const URL_SENTINEL = "URLVAL_must_never_be_printed";
 const TOKEN_SENTINEL = "TOKVAL_must_never_be_printed";
 const OPS_EMAIL_SENTINEL = "ops-alerts+secret@example.invalid";
@@ -25,7 +23,6 @@ const PRODUCTION_BASELINE = {
   UPSTASH_REDIS_REST_TOKEN: TOKEN_SENTINEL,
   OPS_ALERT_EMAILS: OPS_EMAIL_SENTINEL,
 };
-
 function run(env: Record<string, string>) {
   return spawnSync("node", [SCRIPT_PATH], {
     cwd: REPO_ROOT,
@@ -33,7 +30,6 @@ function run(env: Record<string, string>) {
     env: { PATH: process.env.PATH ?? "", ...env } as unknown as NodeJS.ProcessEnv,
   });
 }
-
 describe("check-production-env-gates script (PR #262)", () => {
   it("FAILS a production build when UPSTASH_REDIS_REST_URL is missing", () => {
     const r = run({
@@ -45,7 +41,6 @@ describe("check-production-env-gates script (PR #262)", () => {
     expect(r.stdout + r.stderr).toMatch(/FAIL public-rate-limit-env/);
     expect(r.stdout + r.stderr).not.toContain(TOKEN_SENTINEL);
   });
-
   it("FAILS a production build when UPSTASH_REDIS_REST_TOKEN is missing", () => {
     const r = run({
       VERCEL_ENV: "production",
@@ -55,7 +50,6 @@ describe("check-production-env-gates script (PR #262)", () => {
     expect(r.stdout + r.stderr).toMatch(/UPSTASH_REDIS_REST_TOKEN/);
     expect(r.stdout + r.stderr).not.toContain(URL_SENTINEL);
   });
-
   it("FAILS when a required var is present but empty", () => {
     const r = run({
       VERCEL_ENV: "production",
@@ -65,7 +59,6 @@ describe("check-production-env-gates script (PR #262)", () => {
     expect(r.status, r.stdout + r.stderr).toBe(1);
     expect(r.stdout + r.stderr).toMatch(/UPSTASH_REDIS_REST_URL/);
   });
-
   it("PASSES a production build when Upstash vars AND OPS_ALERT_EMAILS are present", () => {
     const r = run({
       VERCEL_ENV: "production",
@@ -77,7 +70,6 @@ describe("check-production-env-gates script (PR #262)", () => {
     expect(r.stdout).toMatch(/^PASS public-rate-limit-env/m);
     expect(r.stdout).toMatch(/^PASS ops-alert-delivery-env/m);
   });
-
   it("never prints env VALUES — only variable NAMES (all-present case)", () => {
     const r = run({
       VERCEL_ENV: "production",
@@ -92,7 +84,6 @@ describe("check-production-env-gates script (PR #262)", () => {
     expect(out).toMatch(/UPSTASH_REDIS_REST_URL/);
     expect(out).toMatch(/OPS_ALERT_EMAILS/);
   });
-
   it("FAILS a production build when OPS_ALERT_EMAILS is missing (Upstash present)", () => {
     const r = run({
       VERCEL_ENV: "production",
@@ -104,7 +95,6 @@ describe("check-production-env-gates script (PR #262)", () => {
     expect(r.stdout + r.stderr).toMatch(/OPS_ALERT_EMAILS/);
     expect(r.stdout).toMatch(/^PASS public-rate-limit-env/m);
   });
-
   it("FAILS a production build when OPS_ALERT_EMAILS is empty", () => {
     const r = run({
       VERCEL_ENV: "production",
@@ -115,7 +105,6 @@ describe("check-production-env-gates script (PR #262)", () => {
     expect(r.status, r.stdout + r.stderr).toBe(1);
     expect(r.stdout + r.stderr).toMatch(/FAIL ops-alert-delivery-env/);
   });
-
   it("FAILS a production build when OPS_ALERT_EMAILS is whitespace/comma-only (zero recipients)", () => {
     const r = run({
       VERCEL_ENV: "production",
@@ -126,7 +115,6 @@ describe("check-production-env-gates script (PR #262)", () => {
     expect(r.status, r.stdout + r.stderr).toBe(1);
     expect(r.stdout + r.stderr).toMatch(/FAIL ops-alert-delivery-env/);
   });
-
   it("PASSES with a multi-recipient OPS_ALERT_EMAILS and never prints the addresses", () => {
     const r = run({
       VERCEL_ENV: "production",
@@ -140,14 +128,12 @@ describe("check-production-env-gates script (PR #262)", () => {
     expect(out).not.toContain(OPS_EMAIL_SENTINEL);
     expect(out).not.toContain("second-secret@example.invalid");
   });
-
   it("does NOT require OPS_ALERT_EMAILS off-production (preview, missing)", () => {
     const r = run({ VERCEL_ENV: "preview" });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^SKIP public-rate-limit-env/m);
     expect(r.stdout + r.stderr).not.toMatch(/FAIL ops-alert-delivery-env/);
   });
-
   it("still requires Upstash even when OPS_ALERT_EMAILS is set (gates are independent)", () => {
     const r = run({
       VERCEL_ENV: "production",
@@ -158,18 +144,15 @@ describe("check-production-env-gates script (PR #262)", () => {
     expect(r.stdout).toMatch(/^PASS ops-alert-delivery-env/m);
     expect(r.stdout + r.stderr).not.toContain(OPS_EMAIL_SENTINEL);
   });
-
   it("is a NO-OP when VERCEL_ENV is unset (local / CI build)", () => {
     const r = run({ NODE_ENV: "production" });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^SKIP public-rate-limit-env/m);
   });
 });
-
 const VALID_SLUG_SENTINEL = "willowlike-studio-must-never-be-printed";
 const PADDED_MIXED_CASE_SENTINEL = "  Willowlike-Studio-UPPER  ";
 const UNCONVENTIONAL_SENTINEL = "*";
-
 const BANNED_GATE_CLAIMS = [
   /\benables \d+ studio/i,
   /\bexplicitly enables\b/i,
@@ -180,7 +163,6 @@ const BANNED_GATE_CLAIMS = [
   /\bmatches no studio\b/i,
   /\bidentifies no studio\b/i,
 ];
-
 describe("Stage-B durable waitlist activation guard", () => {
   it("PASSES and stays DARK when the allowlist is UNSET in production", () => {
     const r = run(PRODUCTION_BASELINE);
@@ -189,7 +171,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(r.stdout).toMatch(/names no studio/);
     expect(r.stdout).toMatch(/stays dark/);
   });
-
   it.each([
     ["empty string", ""],
     ["whitespace only", "   "],
@@ -204,7 +185,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(r.stdout).toMatch(/^PASS stage-b-durable-waitlist-env/m);
     expect(r.stdout).toMatch(/names no studio/);
   });
-
   it("PERMITS activation: one explicitly named studio PASSES a production build", () => {
     const r = run({
       ...PRODUCTION_BASELINE,
@@ -216,7 +196,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(out).toMatch(/carries 1 distinct normalised configuration entry\b/);
     expect(out).not.toContain(VALID_SLUG_SENTINEL);
   });
-
   it("permits several explicitly named studios, reporting only the count", () => {
     const r = run({
       ...PRODUCTION_BASELINE,
@@ -228,7 +207,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(out).not.toContain(VALID_SLUG_SENTINEL);
     expect(out).not.toContain(DURABLE_SLUG_SENTINEL_2);
   });
-
   it("reports CONFIGURED ENTRIES and states plainly that it proves no activation", () => {
     const r = run({
       ...PRODUCTION_BASELINE,
@@ -244,7 +222,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(out).toMatch(/the MOST studios this value could activate/);
     expect(out).toMatch(/not as a\s+count of studios activated/);
   });
-
   it("NEGATIVE CONTROL: the PASS line may never claim studios are enabled", () => {
     for (const value of [
       VALID_SLUG_SENTINEL,
@@ -262,7 +239,6 @@ describe("Stage-B durable waitlist activation guard", () => {
       }
     }
   });
-
   it("NEGATIVE CONTROL: no path asserts existence in either direction", () => {
     const long = "a".repeat(65);
     for (const value of [
@@ -285,7 +261,6 @@ describe("Stage-B durable waitlist activation guard", () => {
       }
     }
   });
-
   it("still makes the PROVEN studio-level claim on the dark path", () => {
     const r = run(PRODUCTION_BASELINE);
     expect(r.status, r.stdout + r.stderr).toBe(0);
@@ -294,7 +269,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(r.stdout).toMatch(/every studio\s+remains on the WAIT-01 commit point/);
     expect(r.stdout).not.toMatch(/CONFIG SHAPE ONLY/);
   });
-
   it("normalises case and padding exactly as the runtime does, and still passes", () => {
     const r = run({
       ...PRODUCTION_BASELINE,
@@ -303,7 +277,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout + r.stderr).toMatch(/carries 1 distinct normalised configuration entry\b/);
   });
-
   it.each([
     ["a bare wildcard", "*"],
     ["a SQL-style wildcard", "%"],
@@ -328,7 +301,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(out).not.toContain(value);
     expect(out).not.toMatch(/matches no studio|cannot be a studio slug|identifies no studio/i);
   });
-
   it("a 65-character lowercase slug does NOT fail the build", () => {
     const long = "a".repeat(65);
     const r = run({
@@ -342,7 +314,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(out).toMatch(/no shape or length check/);
     expect(out).not.toContain(long);
   });
-
   it("WARNS on a partly-unconventional list without failing, counting over supplied", () => {
     const r = run({
       ...PRODUCTION_BASELINE,
@@ -354,7 +325,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(out).not.toContain(VALID_SLUG_SENTINEL);
     expect(out).not.toContain("not a slug");
   });
-
   it("never prints a slug on ANY path — pass, warn, or dark", () => {
     for (const value of [undefined, VALID_SLUG_SENTINEL, "*", `${VALID_SLUG_SENTINEL},*`]) {
       const env: Record<string, string> = { ...PRODUCTION_BASELINE };
@@ -365,11 +335,9 @@ describe("Stage-B durable waitlist activation guard", () => {
       expect(out).toContain("NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS");
     }
   });
-
   const DUP_A = "studio-alpha-must-never-be-printed";
   const DUP_A_MIXED_CASE = "Studio-Alpha-Must-Never-Be-Printed";
   const DUP_B = "studio-beta-must-never-be-printed";
-
   it("counts UNIQUE normalised slugs: the same slug in two cases is ONE studio", () => {
     const r = run({
       ...PRODUCTION_BASELINE,
@@ -382,7 +350,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(out).not.toContain(DUP_A);
     expect(out).not.toContain(DUP_A_MIXED_CASE);
   });
-
   it("collapses a longer duplicate run to one studio", () => {
     const r = run({
       ...PRODUCTION_BASELINE,
@@ -392,7 +359,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(r.stdout).toMatch(/carries 1 distinct normalised configuration entry\b/);
     expect(r.stdout).toMatch(/3 entries supplied; 2 duplicate normalised away/);
   });
-
   it("says nothing about duplicates when there are none", () => {
     const r = run({
       ...PRODUCTION_BASELINE,
@@ -402,7 +368,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(r.stdout).toMatch(/carries 2 distinct normalised configuration entries/);
     expect(r.stdout).not.toMatch(/duplicate/);
   });
-
   it("a duplicate CANNOT hide an unconventional entry between its copies", () => {
     const r = run({
       ...PRODUCTION_BASELINE,
@@ -414,7 +379,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(out).not.toContain(DUP_A);
     expect(out).not.toContain("bad slug");
   });
-
   it("does NOT fail a PREVIEW deploy, even with an unconventional allowlist", () => {
     const r = run({
       VERCEL_ENV: "preview",
@@ -423,7 +387,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout + r.stderr).not.toMatch(/FAIL stage-b-durable-waitlist-env/);
   });
-
   it("does NOT fail a LOCAL/CI build with the allowlist populated", () => {
     const r = run({
       NODE_ENV: "production",
@@ -432,7 +395,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout + r.stderr).not.toMatch(/FAIL stage-b-durable-waitlist-env/);
   });
-
   it("is INDEPENDENT of the other gates in both directions", () => {
     const onlyWaitlist = run({
       ...PRODUCTION_BASELINE,
@@ -442,7 +404,6 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(onlyWaitlist.stdout).toMatch(/^WARN stage-b-durable-waitlist-env/m);
     expect(onlyWaitlist.stdout).toMatch(/^PASS public-rate-limit-env/m);
     expect(onlyWaitlist.stdout).toMatch(/^PASS ops-alert-delivery-env/m);
-
     const onlyUpstash = run({
       VERCEL_ENV: "production",
       OPS_ALERT_EMAILS: OPS_EMAIL_SENTINEL,
@@ -454,11 +415,9 @@ describe("Stage-B durable waitlist activation guard", () => {
     expect(onlyUpstash.stdout + onlyUpstash.stderr).not.toContain(VALID_SLUG_SENTINEL);
   });
 });
-
 describe("gate and runtime normalise the allowlist identically", () => {
   const A = "studio-alpha-parity";
   const B = "studio-beta-parity";
-
   function gateConfiguredCount(value: string): number {
     const r = run({
       ...PRODUCTION_BASELINE,
@@ -470,7 +429,6 @@ describe("gate and runtime normalise the allowlist identically", () => {
     expect(m, r.stdout).toBeTruthy();
     return Number((m as RegExpMatchArray)[1]);
   }
-
   function runtimeEnabledCount(value: string, candidates: string[]): number {
     const original = process.env[NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV];
     process.env[NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV] = value;
@@ -482,7 +440,6 @@ describe("gate and runtime normalise the allowlist identically", () => {
       else process.env[NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV] = original;
     }
   }
-
   it.each([
     ["the P2 case: same slug, two cases", `${A}, ${A.toUpperCase()}`, [A, B], 1],
     ["a longer duplicate run", `${A}, ${A}, ${A.toUpperCase()}`, [A, B], 1],
@@ -498,11 +455,9 @@ describe("gate and runtime normalise the allowlist identically", () => {
     expect(runtime, `runtime count for ${JSON.stringify(value)}`).toBe(expected);
     expect(gate).toBe(runtime);
   });
-
   it("agrees that no unlisted studio is enabled (no global enable crept in)", () => {
     expect(runtimeEnabledCount(`${A}, ${A.toUpperCase()}`, ["some-other-studio"])).toBe(0);
   });
-
   it.each([
     ["a wildcard-looking literal", "*", ["*", A], 1],
     ["a 65-character slug", "a".repeat(65), ["a".repeat(65), A], 1],
@@ -514,7 +469,6 @@ describe("gate and runtime normalise the allowlist identically", () => {
     expect(runtime, `runtime count for ${JSON.stringify(value)}`).toBe(expected);
     expect(gate).toBe(runtime);
   });
-
   it("a wildcard-looking value enables only a studio literally named that", () => {
     expect(runtimeEnabledCount("*", ["*"])).toBe(1);
     expect(runtimeEnabledCount("*", [A, B, "willow-electrolysis"])).toBe(0);
@@ -525,7 +479,6 @@ describe("gate and runtime normalise the allowlist identically", () => {
     }
   });
 });
-
 describe("GATE 4 CONTRACT is stated verbatim in the script", () => {
   const CONTRACT: Record<string, string> = {
     "1 role": "Gate 4 is report-only.",
@@ -544,14 +497,12 @@ describe("GATE 4 CONTRACT is stated verbatim in the script", () => {
     "9 admission prerequisite":
       "Naming a studio in NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS activates\n *      nothing unless that studio is also named in\n *      NEW_CLIENT_WAITLIST_STUDIO_SLUGS.",
   };
-
   it("carries all eight sentences, verbatim, in one authored block", () => {
     expect(SCRIPT_SOURCE).toContain("GATE 4 CONTRACT");
     for (const [name, sentence] of Object.entries(CONTRACT)) {
       expect(SCRIPT_SOURCE, `contract sentence missing: ${name}`).toContain(sentence);
     }
   });
-
   it("each pinned sentence has an executable proof, and the proofs hold", () => {
     for (const value of ["", " , , ", VALID_SLUG_SENTINEL, "*", "a".repeat(65)]) {
       const r = run({
@@ -575,7 +526,6 @@ describe("GATE 4 CONTRACT is stated verbatim in the script", () => {
     expect(skipped.stdout).toContain("Runtime exact-membership");
     expect(skipped.stdout).not.toContain("no check here or anywhere");
   });
-
   it("the admission prerequisite is real: submit refuses before it reads the durable list", () => {
     const action = readFileSync(
       path.resolve(REPO_ROOT, "app/book/[slug]/waitlist-actions.ts"),
@@ -597,51 +547,42 @@ describe("GATE 4 CONTRACT is stated verbatim in the script", () => {
     expect(lib).toContain('NEW_CLIENT_WAITLIST_SLUGS_ENV = "NEW_CLIENT_WAITLIST_STUDIO_SLUGS"');
     expect(lib).toContain('"NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS"');
   });
-
   // 5, 6 are runtime properties and are proved in
   // tests/lib/booking/new-client-waitlist-flag.test.ts and in the parity block
   // above; pinned here only as the operator-facing words.
 });
-
 describe("check-production-env-gates contract is pinned in source", () => {
   it("keys production on VERCEL_ENV, NOT NODE_ENV", () => {
     expect(SCRIPT_SOURCE).toMatch(/VERCEL_ENV\s*===\s*"production"/);
     expect(SCRIPT_SOURCE).not.toMatch(/NODE_ENV\s*===\s*["']production["']/);
   });
-
   it("requires both Upstash vars by name", () => {
     expect(SCRIPT_SOURCE).toContain("UPSTASH_REDIS_REST_URL");
     expect(SCRIPT_SOURCE).toContain("UPSTASH_REDIS_REST_TOKEN");
   });
-
   it("has NO fail-open bypass env (a bypass would re-enable the silent prod fail-open)", () => {
     expect(SCRIPT_SOURCE).not.toMatch(/process\.env\.\w*(BYPASS|ALLOW)\w*/i);
   });
-
   it("requires OPS_ALERT_EMAILS by name with its own gate label (PR #291)", () => {
     expect(SCRIPT_SOURCE).toContain("OPS_ALERT_EMAILS");
     expect(SCRIPT_SOURCE).toMatch(/ops-alert-delivery-env/);
     expect(SCRIPT_SOURCE).toMatch(/opsAlertRecipientCount/);
   });
-
   it("does NOT send email or add an external alert provider (env-presence gate only)", () => {
     expect(SCRIPT_SOURCE).not.toMatch(/resend|nodemailer|sendEmail|fetch\(|import\s+/i);
     expect(SCRIPT_SOURCE).not.toMatch(/SLACK|PAGERDUTY|OPSGENIE|WEBHOOK_URL|DISCORD/i);
   });
-
   it("names the durable waitlist var and gives it its own gate label", () => {
     expect(SCRIPT_SOURCE).toContain("NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS");
     expect(SCRIPT_SOURCE).toMatch(/stage-b-durable-waitlist-env/);
     expect(SCRIPT_SOURCE).toMatch(/durableWaitlistActivation/);
     expect(SCRIPT_SOURCE).not.toMatch(/stage-a-durable-waitlist-env/);
   });
-
   it("the activation guard is PRODUCTION-ONLY and has NO per-studio exception", () => {
     const afterGuard = SCRIPT_SOURCE.slice(SCRIPT_SOURCE.indexOf("function main()"));
     expect(afterGuard).toContain("stage-b-durable-waitlist-env");
     expect(SCRIPT_SOURCE.toLowerCase()).not.toContain("willow");
   });
-
   it("mirrors the ONE studio-slug shape the application enforces on write", () => {
     const slugRe = (src: string) =>
       src.match(/\/\^\[a-z0-9\]\(\?:\[a-z0-9-\]\{0,62\}\[a-z0-9\]\)\?\$\//)?.[0];
@@ -655,7 +596,6 @@ describe("check-production-env-gates contract is pinned in source", () => {
       expect(slugRe(src), `${rel} must define the same SLUG_RE`).toBe(gate);
     }
   });
-
   it("counts UNIQUE slugs the way the runtime does — a Set, not an array length", () => {
     expect(SCRIPT_SOURCE).toMatch(/const configured = new Set\(\)/);
     expect(SCRIPT_SOURCE).toMatch(/configured: configured\.size/);
@@ -664,14 +604,12 @@ describe("check-production-env-gates contract is pinned in source", () => {
     expect(SCRIPT_SOURCE).toMatch(/supplied: supplied\.length/);
     expect(SCRIPT_SOURCE).toMatch(/configured\.add\(entry\);\s*\n\s*if \(!MODERN_WRITER_SLUG_RE/);
   });
-
   it("has NO escape hatch for the activation guard specifically", () => {
     expect(SCRIPT_SOURCE).not.toMatch(/SKIP_WAITLIST|WAITLIST_BYPASS|ALLOW_DURABLE|FORCE_DURABLE/i);
     expect(
       [...SCRIPT_SOURCE.matchAll(/durableWaitlistActivation\(\)/g)],
     ).toHaveLength(2);
   });
-
   it("does NOT touch Stripe / live-payment gates", () => {
     expect(SCRIPT_SOURCE).not.toMatch(/STRIPE|paymentIntents|charges\.|refunds\.|checkout\.sessions|LIVE_MODE/i);
   });

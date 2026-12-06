@@ -6,10 +6,8 @@ import {
   scopeLabel,
   type ScopeLoad,
 } from "@/lib/booking/scoped-unavailability";
-
 type Res = { data: unknown; error: { code: string } | null };
 const P1 = "11111111-1111-4111-8111-111111111111";
-
 function mockQueue(results: Res[]) {
   let i = 0;
   const filters: Array<{ m: string; args: unknown[] }> = [];
@@ -36,9 +34,7 @@ function mockQueue(results: Res[]) {
     orArg: () => filters.find((f) => f.m === "or")?.args[0],
   };
 }
-
 const NOW = "2031-01-01T00:00:00Z";
-
 describe("getScopedUpcomingTimedBlocksSafe — scope construction", () => {
   it("legacy: filters practitioner_id IS NULL (studio-wide only)", async () => {
     const q = mockQueue([{ data: [{ id: "b1" }], error: null }]);
@@ -50,7 +46,6 @@ describe("getScopedUpcomingTimedBlocksSafe — scope construction", () => {
     expect(q.used("or")).toBe(false);
     expect(q.calls()).toBe(1);
   });
-
   it("studio-default: NO practitioner filter (all studio-wide + all scoped)", async () => {
     const q = mockQueue([{ data: [{ id: "b1" }, { id: "b2" }], error: null }]);
     await getScopedUpcomingTimedBlocksSafe(q.mock, "s1", NOW, {
@@ -59,7 +54,6 @@ describe("getScopedUpcomingTimedBlocksSafe — scope construction", () => {
     expect(q.used("is")).toBe(false);
     expect(q.used("or")).toBe(false);
   });
-
   it("practitioner: filters studio-wide OR that practitioner only", async () => {
     const q = mockQueue([{ data: [], error: null }]);
     await getScopedUpcomingTimedBlocksSafe(q.mock, "s1", NOW, {
@@ -68,7 +62,6 @@ describe("getScopedUpcomingTimedBlocksSafe — scope construction", () => {
     });
     expect(q.orArg()).toBe(`practitioner_id.is.null,practitioner_id.eq.${P1}`);
   });
-
   it("rejects a non-UUID practitioner id before building a filter (injection guard)", async () => {
     const q = mockQueue([{ data: [], error: null }]);
     await expect(
@@ -78,7 +71,6 @@ describe("getScopedUpcomingTimedBlocksSafe — scope construction", () => {
       } as ScopeLoad),
     ).rejects.toThrow(/scoped_unavailability_read_failed:scope_filter/);
   });
-
   it("falls back to the legacy unscoped query ONLY on undefined-column", async () => {
     const q = mockQueue([
       { data: null, error: { code: "42703" } }, // column absent (pre-0137)
@@ -90,7 +82,6 @@ describe("getScopedUpcomingTimedBlocksSafe — scope construction", () => {
     expect(rows).toEqual([{ id: "legacy" }]);
     expect(q.calls()).toBe(2);
   });
-
   it("FAILS CLOSED on any other error — no fallback, no data leak", async () => {
     const q = mockQueue([{ data: null, error: { code: "42501" } }]);
     await expect(
@@ -99,26 +90,22 @@ describe("getScopedUpcomingTimedBlocksSafe — scope construction", () => {
     expect(q.calls()).toBe(1);
   });
 });
-
 describe("getScopedRecurringBreakRulesSafe — scope construction", () => {
   it("legacy filters NULL; practitioner uses the OR filter; studio-default neither", async () => {
     const legacy = mockQueue([{ data: [], error: null }]);
     await getScopedRecurringBreakRulesSafe(legacy.mock, "s1", { mode: "legacy" });
     expect(legacy.used("is")).toBe(true);
-
     const scoped = mockQueue([{ data: [], error: null }]);
     await getScopedRecurringBreakRulesSafe(scoped.mock, "s1", {
       mode: "practitioner",
       practitionerId: P1,
     });
     expect(scoped.orArg()).toBe(`practitioner_id.is.null,practitioner_id.eq.${P1}`);
-
     const all = mockQueue([{ data: [], error: null }]);
     await getScopedRecurringBreakRulesSafe(all.mock, "s1", { mode: "studio-default" });
     expect(all.used("is")).toBe(false);
     expect(all.used("or")).toBe(false);
   });
-
   it("fails over on PGRST204, fails closed on a connection error", async () => {
     const ok = mockQueue([
       { data: null, error: { code: "PGRST204" } },
@@ -133,7 +120,6 @@ describe("getScopedRecurringBreakRulesSafe — scope construction", () => {
     ).rejects.toThrow(/scoped_unavailability_read_failed:recurring_rules/);
   });
 });
-
 describe("getPractitionerDirectory + scopeLabel", () => {
   function dirMock(rows: unknown) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -144,7 +130,6 @@ describe("getPractitionerDirectory + scopeLabel", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return { from: () => b } as any;
   }
-
   it("splits selectable (active) from the full directory (active + inactive)", async () => {
     const dir = await getPractitionerDirectory(
       dirMock([
@@ -157,7 +142,6 @@ describe("getPractitionerDirectory + scopeLabel", () => {
     expect(dir.selectablePractitioners.map((p) => p.id)).toEqual([P1]);
     expect(dir.byId.get("p2")?.active).toBe(false);
   });
-
   it("scopeLabel: studio-wide, active, inactive, and deleted practitioner", async () => {
     const dir = await getPractitionerDirectory(
       dirMock([

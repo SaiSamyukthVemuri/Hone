@@ -8,9 +8,7 @@ import {
   INTAKE_IGNORE_LINE,
   INTAKE_SECTION_COPY,
 } from "@/lib/email/templates/intake-reminder";
-
 const INTAKE_URL = "https://hone.care/intake/eyJhbGciOi.sig";
-
 const htmlEscape = (s: string) =>
   s
     .replace(/&/g, "&amp;")
@@ -18,7 +16,6 @@ const htmlEscape = (s: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-
 const base = {
   clientName: "Sam",
   studioName: "Willow",
@@ -35,15 +32,12 @@ const base = {
   treatmentTimeLine: null,
   bookingReference: "K3M9QX",
 };
-
 const BUILDERS = [
   { kind: "24h" as const, build: build24hReminderEmail },
   { kind: "2h" as const, build: build2hReminderEmail },
 ];
-
 describe.each(BUILDERS)("$kind reminder without an intake link", ({ build }) => {
   const email = build({ ...base });
-
   it("renders NO intake section at all", () => {
     const all = `${email.subject}\n${email.html}\n${email.text}`;
     expect(all).not.toContain(INTAKE_CTA_LABEL);
@@ -51,25 +45,21 @@ describe.each(BUILDERS)("$kind reminder without an intake link", ({ build }) => 
     expect(all).not.toContain(INTAKE_SECTION_COPY["2h"].heading);
     expect(all).not.toContain("/intake/");
   });
-
   it("is unchanged when intakeUrl is explicitly null", () => {
     const withNull = build({ ...base, intakeUrl: null });
     expect(withNull.html).toBe(email.html);
     expect(withNull.text).toBe(email.text);
     expect(withNull.subject).toBe(email.subject);
   });
-
   it("does not render the caveat either - it belongs to the intake section", () => {
     expect(email.text).not.toContain(INTAKE_IGNORE_LINE);
     expect(email.html).not.toContain(htmlEscape(INTAKE_IGNORE_LINE));
   });
 });
-
 describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) => {
   const plain = build({ ...base });
   const email = build({ ...base, intakeUrl: INTAKE_URL });
   const { heading, body } = INTAKE_SECTION_COPY[kind];
-
   it("carries this window's ruled heading, body and CTA in html AND text", () => {
     expect(email.text).toContain(heading);
     expect(email.text).toContain(body);
@@ -80,7 +70,6 @@ describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) 
       expect(rendered).toContain(INTAKE_URL);
     }
   });
-
   it("uses the OTHER window's copy nowhere", () => {
     const other = kind === "24h" ? "2h" : "24h";
     const all = `${email.html}\n${email.text}`;
@@ -88,7 +77,6 @@ describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) 
     expect(all).not.toContain(INTAKE_SECTION_COPY[other].body);
     expect(all).not.toContain(htmlEscape(INTAKE_SECTION_COPY[other].body));
   });
-
   it("ADDS to the appointment reminder rather than replacing it", () => {
     for (const fragment of [
       base.serviceName,
@@ -102,25 +90,21 @@ describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) 
     }
     expect(email.text.length).toBeGreaterThan(plain.text.length);
   });
-
   it("carries the completed-form caveat, so it stays true if the client submits before delivery", () => {
     expect(email.text).toContain(INTAKE_IGNORE_LINE);
     expect(email.html).toContain(htmlEscape(INTAKE_IGNORE_LINE));
   });
-
   it("places the caveat after the CTA, as the closing line of the section", () => {
     const ctaAt = email.text.indexOf(INTAKE_CTA_LABEL);
     const caveatAt = email.text.indexOf(INTAKE_IGNORE_LINE);
     expect(ctaAt).toBeGreaterThan(-1);
     expect(caveatAt).toBeGreaterThan(ctaAt);
   });
-
   it("keeps the appointment-reminder subject, with no intake wording", () => {
     expect(email.subject).toBe(plain.subject);
     expect(email.subject).toMatch(/^Appointment reminder from /);
     expect(email.subject).not.toMatch(/intake|incomplete|form/i);
   });
-
   it("renders the intake section AFTER the appointment details, in html and text", () => {
     for (const rendered of [email.html, email.text]) {
       const detailsAt = rendered.indexOf(base.serviceName);
@@ -129,12 +113,10 @@ describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) 
       expect(headingAt).toBeGreaterThan(detailsAt);
     }
   });
-
   it("puts nothing about intake in the first 120 characters of the text body", () => {
     const preview = email.text.slice(0, 120);
     expect(preview).not.toMatch(/intake/i);
   });
-
   it("escapes the link in the copy-paste fallback and makes no overclaim", () => {
     expect(email.html).toContain("copy and paste this link");
     const all = `${email.subject}\n${email.text}\n${email.html}`;
@@ -142,7 +124,6 @@ describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) 
     expect(all).not.toMatch(/still incomplete/i);
   });
 });
-
 describe("every composed branch that carries the intake CTA carries the caveat", () => {
   it("holds for both windows, both renderings, with and without a link", () => {
     const checked: string[] = [];

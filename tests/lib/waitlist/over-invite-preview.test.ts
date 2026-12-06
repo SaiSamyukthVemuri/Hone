@@ -8,13 +8,11 @@ import {
   countUpcomingExpirations,
   isMaterialChange,
 } from "@/lib/waitlist/over-invite-preview";
-
 const at = (h: number, m = 0) => `2026-12-01T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00Z`;
 const slot = (h: number, m: number, minutes: number) => {
   const start = at(h, m);
   return { start, end: new Date(Date.parse(start) + minutes * 60_000).toISOString() };
 };
-
 describe("the fit that feeds the preview: durations and overlap", () => {
   const starts: Array<[number, number]> = [[9, 0], [9, 30], [10, 0], [10, 30], [11, 0], [11, 30]];
   it("a shorter consultation fits more of the same window than a longer one", () => {
@@ -37,7 +35,6 @@ describe("the fit that feeds the preview: durations and overlap", () => {
     expect(consultationsThatFit(slots, 15)).toBe(2);
   });
 });
-
 describe("upcoming expirations", () => {
   const now = new Date("2026-12-01T12:00:00Z");
   const inv = (iso: string) => ({ expiresAt: iso });
@@ -51,7 +48,6 @@ describe("upcoming expirations", () => {
     expect(countUpcomingExpirations([inv("not a date")], now, 24)).toBe(0);
   });
 });
-
 describe("the preview", () => {
   it("is the agreed example line exactly", () => {
     const p = buildOverInvitePreview({ fit: 5, active: 8, expiringSoon: 2, extra: 10 });
@@ -84,7 +80,6 @@ describe("the preview", () => {
     );
   });
 });
-
 describe("a material change between the preview and the send", () => {
   const shown = { fit: 5, active: 8, extra: 10 };
   it("is none when the three numbers are unchanged", () => {

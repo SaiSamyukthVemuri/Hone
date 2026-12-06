@@ -1,10 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
-
 const codeOnly = (s: string) =>
   s
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
@@ -12,13 +10,10 @@ const codeOnly = (s: string) =>
     .filter((l) => !/^\s*\/\//.test(l))
     .join("\n")
     .replace(/\/\*[\s\S]*?\*\//g, "");
-
 const LEAF = "app/(app)/SignOutMenuItem.tsx";
 const ACCOUNT = "app/(app)/AccountMenu.tsx";
 const MENU = "app/(app)/MobileMenu.tsx";
-
 const leaf = codeOnly(read(LEAF));
-
 describe("SIGNOUT-02 · the stripper is honest", () => {
   it("keeps code and drops prose", () => {
     expect(leaf, "real code survives").toContain("useFormStatus");
@@ -27,7 +22,6 @@ describe("SIGNOUT-02 · the stripper is honest", () => {
     expect(leaf, "comment prose is gone").not.toContain("PendingButton");
   });
 });
-
 describe("SIGNOUT-02 · the mechanism is the shipped one", () => {
   it("uses useFormStatus, the contract-2b hook, and no second architecture", () => {
     expect(leaf).toContain("useFormStatus");
@@ -37,12 +31,10 @@ describe("SIGNOUT-02 · the mechanism is the shipped one", () => {
     expect(leaf).not.toContain("useRouter");
     expect(leaf).not.toContain("NProgress");
   });
-
   it("is a client leaf, and does not weaken the server-safe primitive boundary", () => {
     expect(read(LEAF)).toContain('"use client"');
     expect(() => read("components/ui/SignOutMenuItem.tsx")).toThrow();
   });
-
   it("both shells delegate to the SAME leaf", () => {
     for (const f of [ACCOUNT, MENU]) {
       expect(codeOnly(read(f)), f).toContain("<SignOutMenuItem");
@@ -50,13 +42,11 @@ describe("SIGNOUT-02 · the mechanism is the shipped one", () => {
     }
   });
 });
-
 describe("SIGNOUT-02 · SIGNOUT-01 is not weakened", () => {
   it("the leaf is a real submit control with no handler of its own", () => {
     expect(leaf).toContain('type="submit"');
     expect(leaf).not.toMatch(/onClick/);
   });
-
   it("the form is hoisted out of the panel, and keeps the server action", () => {
     for (const f of [ACCOUNT, MENU]) {
       const code = codeOnly(read(f));
@@ -66,12 +56,10 @@ describe("SIGNOUT-02 · SIGNOUT-01 is not weakened", () => {
       expect(code, f).toMatch(/formId="signout-/);
     }
   });
-
   it("logout authority stays server-side and unchanged", () => {
     const actions = read("app/(app)/dashboard/actions.ts");
     expect(actions).toMatch(/await supabase\.auth\.signOut\(\)/);
     expect(actions).toMatch(/redirect\("\/login"\)/);
-
     expect(
       actions,
       "the /login redirect is nested — a duplicate logout can now fail instead of landing on /login",
@@ -82,27 +70,22 @@ describe("SIGNOUT-02 · SIGNOUT-01 is not weakened", () => {
     ).not.toMatch(/\bif\s*\(/);
   });
 });
-
 describe("SIGNOUT-02 · the state is truthful", () => {
   it("has no timer and no fake progress", () => {
     expect(leaf).not.toMatch(/setTimeout|setInterval|requestAnimationFrame/);
     expect(leaf).not.toMatch(/progress|percent|\bstep\b/i);
   });
-
   it("never claims success", () => {
     expect(leaf).toContain('"Signing out…"');
     expect(leaf).not.toMatch(/Signed out|Goodbye|See you|Success/i);
   });
-
   it("disables while in flight, which IS the duplicate-activation guard", () => {
     expect(leaf).toContain("disabled={inFlight}");
     expect(leaf).toContain("aria-busy");
   });
 });
-
 describe("SIGNOUT-02b · the pending state outlives the panel", () => {
   const shells = [ACCOUNT, MENU];
-
   it("the leaf reports NOTHING upward — it only renders", () => {
     expect(leaf).toContain("const inFlight = pending || busy;");
     expect(leaf).not.toContain("onPendingChange");
@@ -110,7 +93,6 @@ describe("SIGNOUT-02b · the pending state outlives the panel", () => {
     expect(leaf).not.toContain("orphanSignOut");
     expect(leaf).not.toContain("adoptSignOut");
   });
-
   it("both shells read ONE authority, and neither owns a private copy", () => {
     for (const f of shells) {
       const code = codeOnly(read(f));
@@ -119,7 +101,6 @@ describe("SIGNOUT-02b · the pending state outlives the panel", () => {
       expect(code, f).not.toContain("[signingOut, setSigningOut]");
     }
   });
-
   it("the observer cannot be unmounted by a dismissal, and never writes on unmount", () => {
     const reporter = codeOnly(read("app/(app)/SignOutFlightReporter.tsx"));
     expect(reporter).toContain("useFormStatus");
@@ -138,7 +119,6 @@ describe("SIGNOUT-02b · the pending state outlives the panel", () => {
     expect(reporter).toContain("return null;");
     expect(reporter).not.toMatch(/<form[\s>]/);
     expect(reporter).not.toMatch(/return \(\) =>/);
-
     const store = codeOnly(read("app/(app)/signout-flight.tsx"));
     expect(store).toContain("useSyncExternalStore");
     expect(store).toContain("function getServerSnapshot(): boolean {");
@@ -147,14 +127,12 @@ describe("SIGNOUT-02b · the pending state outlives the panel", () => {
     expect(store).not.toContain("adopt");
     expect(store).not.toContain("setTimeout");
     expect(store).not.toContain("trackSignOut");
-
     expect(store).toContain("export function createSignOutFlight()");
     expect(store).toContain("const store = useRef<SignOutFlight | null>(null);");
     expect(
       store,
       "the hold is module state again, so it can outlive the only observer that could release it",
     ).not.toMatch(/^let /m);
-
     const layout = codeOnly(read("app/(app)/layout.tsx"));
     const opened = layout.indexOf("<SignOutFlightProvider>");
     const closed = layout.indexOf("</SignOutFlightProvider>");
@@ -173,7 +151,6 @@ describe("SIGNOUT-02b · the pending state outlives the panel", () => {
     }
     expect(read("app/(app)/layout.tsx")).not.toContain('"use client"');
   });
-
   it("NO destination stays navigable while a logout is in flight", () => {
     for (const f of shells) {
       const code = codeOnly(read(f));
@@ -183,7 +160,6 @@ describe("SIGNOUT-02b · the pending state outlives the panel", () => {
       expect(code, f).not.toContain("leavesShell");
     }
   });
-
   it("the dismissal is deferred and replayed, never dropped", () => {
     for (const f of shells) {
       const code = codeOnly(read(f));
@@ -194,7 +170,6 @@ describe("SIGNOUT-02b · the pending state outlives the panel", () => {
       expect(code, f).toContain("close();");
     }
   });
-
   it("no click handler crept onto the submit path", () => {
     expect(leaf).not.toMatch(/onClick/);
     for (const f of shells) {
@@ -205,17 +180,14 @@ describe("SIGNOUT-02b · the pending state outlives the panel", () => {
     }
   });
 });
-
 describe("SIGNOUT-02 · the press survives reduced motion", () => {
   it("the press is a colour step, not only a transform", () => {
     expect(leaf).toMatch(/active:bg-/);
     expect(leaf).toContain("hone-transition-press");
   });
-
   it("carries the pointer cursor iOS Safari needs to apply :active", () => {
     expect(leaf).toContain("cursor-pointer");
   });
-
   it("the press differs from the hover fill at source", () => {
     const hover = leaf.match(/hover:bg-(\S+?)[\s"]/)?.[1];
     const active = leaf.match(/active:bg-(\S+?)[\s"]/)?.[1];

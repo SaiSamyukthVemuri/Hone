@@ -1,26 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 import { pendingResources } from "@/lib/export/resource-registry";
-
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
-
 function copyOnly(src: string): string {
   return src
     .split("\n")
     .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
     .join("\n");
 }
-
 const EXPORT_COPY_SURFACES = [
   "app/page.tsx",
   "app/pricing/page.tsx",
   "app/features/charting-records/page.tsx",
   "app/(app)/settings/data/page.tsx",
 ];
-
 const ABSOLUTE_CLAIMS = [
   /full\s+(?:data\s+)?export/i,
   /full\s+studio\s+(?:history|data|records?)/i,
@@ -29,12 +24,10 @@ const ABSOLUTE_CLAIMS = [
   /\ball\s+(?:your\s+)?records?\b[^.]{0,60}export/i,
   /export[^.]{0,40}\beverything\b/i,
 ];
-
 describe("no surface claims a complete export while resources are pending", () => {
   it("something IS still pending, so this guard is live rather than vacuous", () => {
     expect(pendingResources().length).toBeGreaterThan(0);
   });
-
   for (const surface of EXPORT_COPY_SURFACES) {
     it(`${surface} makes no unqualified completeness claim`, () => {
       const copy = copyOnly(read(surface));
@@ -43,7 +36,6 @@ describe("no surface claims a complete export while resources are pending", () =
       }
     });
   }
-
   it("the exporter's own README makes none either", () => {
     const copy = copyOnly(read("app/(app)/settings/data/actions.ts"));
     expect(copy).not.toMatch(/your records leave with you/i);
@@ -52,52 +44,42 @@ describe("no surface claims a complete export while resources are pending", () =
     }
   });
 });
-
 describe("the settings page states the scope instead of implying it", () => {
   const page = read("app/(app)/settings/data/page.tsx");
-
   it("renders the included, pending and withheld lists FROM the registry", () => {
     expect(page).toMatch(/from "@\/lib\/export\/resource-registry"/);
     expect(page).toMatch(/exportedResources\(\)/);
     expect(page).toMatch(/pendingResources\(\)/);
     expect(page).toMatch(/excludedResources\(\)/);
   });
-
   it("keeps no hand-written file list that could drift from the registry", () => {
     const jsx = page.slice(page.indexOf("export default async function"));
     expect(jsx).not.toMatch(/"[a-z_]+\.csv"/);
   });
-
   it("says in words that the export is a subset, not the whole studio", () => {
     expect(page).toMatch(/NAMED SUBSET, not everything Hone holds/);
     expect(page).toMatch(/Not included yet/);
   });
-
   it("names the biggest omissions on the surface, not only behind a disclosure", () => {
     const summary = page.slice(0, page.indexOf("See all {pending.length}"));
     for (const phrase of ["treatment photos", "intake forms", "signed consents", "service\n                menu", "payment records"]) {
       expect(summary, `${phrase} should be named without expanding a details element`).toContain(phrase);
     }
   });
-
   it("no longer offers the export as a substitute for a backup", () => {
     expect(page).not.toMatch(/keep\s+your own copy of it somewhere safe/i);
     expect(page).toMatch(/It is not a full\s*\n?\s*backup of your studio/);
     expect(page).toMatch(/does not include sessions you have deleted/);
   });
 });
-
 describe("terms section 16 is an open legal-policy decision, not a copy fix", () => {
   const terms = read("app/terms/page.tsx");
-
   it("still defines Your Data to include photos", () => {
     expect(terms).toMatch(/treatment notes, and photos/);
   });
-
   it("still points a departing studio at the self-serve export", () => {
     expect(terms).toMatch(/Export Your Data\s*\n?\s*before you terminate/);
   });
-
   it("the effective date is unchanged by TRUTH-01A (last updated moved deliberately for the appointment text section)", () => {
     expect(terms).toMatch(/effectiveDate="May 22, 2026"/);
     expect(terms).toMatch(/lastUpdated="November 22, 2026"/);

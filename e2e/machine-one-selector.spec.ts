@@ -1,12 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-
 import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
-
 const T = 20_000;
-
 async function noOverflow(page: Page) {
   const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   expect(sw, `no horizontal overflow (scrollWidth ${sw} vs clientWidth ${cw})`).toBeLessThanOrEqual(cw);
@@ -19,7 +16,6 @@ const blocksOf = (sessionId: string) =>
   );
 const readingCount = async (blockId: string) =>
   (await sql<{ n: number }>(`select count(*)::int as n from public.treatment_setup_readings where session_block_id=$1`, [blockId]))[0]!.n;
-
 async function startSession(page: Page, clientId: string): Promise<string> {
   await page.goto(`/clients/${clientId}/sessions/new`);
   await page.locator('[data-modality="electrolysis"]').click({ timeout: T });
@@ -31,7 +27,6 @@ async function openPanel(page: Page) {
   await page.getByTestId("machine-first-open").click();
   await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
 }
-
 async function seedStudio() {
   const seed = await seedE2eStudio();
   const member = await seedE2eMember(seed);
@@ -52,18 +47,15 @@ async function seedStudio() {
   await sql(`insert into public.session_blocks (id, studio_id, session_id, sort_order, mode, energy_level, primary_area) values ($1,$2,$3,1,'thermo',7,'Upper lip')`, [randomUUID(), seed.studioId, oldSession]);
   return { seed, member, clientId, senior, junior };
 }
-
 async function traverse(page: Page, dir: "back" | "forward") {
   await (dir === "back" ? page.goBack({ timeout: 3000 }) : page.goForward({ timeout: 3000 })).catch(() => undefined);
 }
-
 for (const device of [
   { name: "desktop 1280", viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false },
   { name: "mobile 390", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
 ]) {
   test.describe(`one machine selector, ${device.name}`, () => {
     test.use({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
-
     for (const which of ["senior", "junior"] as const) {
       const profile = which === "senior" ? "dectro-apilus:senior-3g" : "dectro-apilus:junior-3g";
       test(`${which} 3G: only its settings, a choice with NO value survives refresh, then values, then next session`, async ({ page }) => {
@@ -72,7 +64,6 @@ for (const device of [
         await loginByMagicLink(page, s.member.email);
         const sessionId = await startSession(page, s.clientId);
         await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-
         await expect(page.getByText("Machine frequency")).toBeVisible({ timeout: T });
         await openPanel(page);
         const select = page.getByTestId("machine-select");
@@ -80,7 +71,6 @@ for (const device of [
         const options = await select.locator("option").evaluateAll((els) => els.map((e) => (e as HTMLOptionElement).value));
         expect(options).toContain(unitId);
         expect(options).toContain("legacy:xcell");
-
         await select.selectOption(unitId);
         await expect(page.getByTestId("machine-chosen")).toBeVisible({ timeout: T });
         await expect(page.getByText("Machine frequency")).toHaveCount(0);
@@ -90,7 +80,6 @@ for (const device of [
         await expect(page.getByText("Hairs treated")).toHaveCount(1);
         await expect(page.getByTestId("save-status")).toHaveAttribute("data-state", "unsaved");
         await noOverflow(page);
-
         await page.getByTestId("save-treatment-area").click({ timeout: T });
         let blocks: Awaited<ReturnType<typeof blocksOf>> = [];
         await expect.poll(async () => (blocks = await blocksOf(sessionId)).length, { timeout: T }).toBe(1);
@@ -98,7 +87,6 @@ for (const device of [
         expect(blocks[0]).toMatchObject({ machine_profile_id: profile, studio_machine_id: unitId, mode: null, energy_level: null });
         expect(blocks[0]!.machine_mode_key, "a mode is saved with the machine").toBeTruthy();
         expect(await readingCount(blockId), "nothing was entered, so no reading exists").toBe(0);
-
         await page.reload();
         await page.getByTestId(`edit-area-${blockId}`).click({ timeout: T });
         await expect(page.getByTestId("machine-select")).toHaveValue(unitId, { timeout: T });
@@ -106,13 +94,11 @@ for (const device of [
         await expect(page.getByText("Machine frequency")).toHaveCount(0);
         await expect(page.getByTestId("save-status")).toHaveAttribute("data-state", "saved");
         await noOverflow(page);
-
         await page.getByTestId("machine-select").selectOption("legacy:xcell");
         await expect(page.getByText("Machine frequency")).toBeVisible({ timeout: T });
         await expect.poll(async () => (await blocksOf(sessionId))[0]!.machine_profile_id, { timeout: T }).toBe("dectro-apilus:xcell");
         await page.getByTestId("machine-select").selectOption(unitId);
         await expect.poll(async () => (await blocksOf(sessionId))[0]!.studio_machine_id, { timeout: T }).toBe(unitId);
-
         await sql("update public.sessions set started_at=now()-interval '2 hours' where id=$1", [sessionId]);
         const next = await startSession(page, s.clientId);
         await page.getByTestId("add-settings-block-cta").click({ timeout: T });
@@ -128,7 +114,6 @@ for (const device of [
         await noOverflow(page);
       });
     }
-
     test("the existing workflow: chosen in the same selector, its own fields, saved, restored, and old records read back unchanged", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
@@ -144,7 +129,6 @@ for (const device of [
       await expect.poll(async () => (blocks = await blocksOf(sessionId)).length, { timeout: T }).toBe(1);
       expect(blocks[0]).toMatchObject({ mode: "thermo", energy_level: "5", machine_profile_id: "dectro-apilus:xcell", studio_machine_id: null, machine_mode_key: null });
       expect(await readingCount(blocks[0]!.id)).toBe(0);
-
       await page.reload();
       await page.getByTestId(`edit-area-${blocks[0]!.id}`).click({ timeout: T });
       await expect(page.getByTestId("machine-select")).toHaveValue("legacy:xcell", { timeout: T });
@@ -153,7 +137,6 @@ for (const device of [
       await expect(page.getByText("Machine frequency")).toBeVisible();
       await expect(page.getByLabel("Energy level (EL)")).toHaveValue("5");
       expect((await blocksOf(sessionId))[0]).toMatchObject({ studio_machine_id: null, mode: "thermo", energy_level: "5" });
-
       const old = await sql<{ id: string; session_id: string }>(`select id, session_id from public.session_blocks where studio_id=$1 and machine_profile_id is null limit 1`, [s.seed.studioId]);
       await page.goto(`/clients/${s.clientId}/sessions/${old[0]!.session_id}`);
       await page.getByTestId(`edit-area-${old[0]!.id}`).click({ timeout: T });
@@ -161,7 +144,6 @@ for (const device of [
       await expect(page.getByText("Machine frequency")).toBeVisible();
       await noOverflow(page);
     });
-
     test("leaving with unsaved work asks first, in the app's own dialog", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
@@ -181,7 +163,6 @@ for (const device of [
       await page.getByRole("button", { name: "Stay" }).click();
       await expect(page.getByText("Leave without saving?")).toHaveCount(0);
     });
-
     test("Back and Forward with unsaved work: the prompt appears, Stay keeps the page, URL and typed data, and Leave arrives", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
@@ -231,7 +212,6 @@ for (const device of [
       await expect(page.getByText("Leave without saving?")).toHaveCount(0);
       await at("/dashboard");
     });
-
     test("legacy values typed before opening the panel survive an auto-resolved native machine", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
@@ -249,7 +229,6 @@ for (const device of [
       await expect(page.getByLabel("Energy level (EL)")).toHaveValue("4");
       await expect(page.getByTestId("machine-select")).toHaveValue("");
     });
-
     test("clearing a saved native area's machine is refused and the panel stays on it", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
@@ -268,7 +247,6 @@ for (const device of [
       await expect(page.getByText("Machine frequency")).toHaveCount(0);
       expect((await blocksOf(sessionId))[0]).toMatchObject({ studio_machine_id: s.senior });
     });
-
     test("a refused native pick on a saved area keeps the typed legacy values", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
@@ -289,7 +267,6 @@ for (const device of [
       await expect(page.getByLabel("Energy level (EL)")).toHaveValue("4");
       expect((await blocksOf(sessionId))[0]).toMatchObject({ studio_machine_id: null });
     });
-
     test("native pick succeeds, a clear is refused, the area is saved, a stale second pick is refused: nothing legacy is submitted or stored", async ({ page }) => {
       const MARK = "9.87";
       const posts: string[] = [];
@@ -340,7 +317,6 @@ for (const device of [
       expect(await row()).toMatchObject({ unit: s.senior, minutes: "12", energy: null, mode: null });
       for (const body of posts) expect(body).not.toContain(MARK);
     });
-
     test("an automatically resolved machine clears the prefilled default frequency without calling the untouched form Unsaved", async ({ page }) => {
       const s = await seedStudio();
       await sql("update public.practitioners set default_machine_frequency='13.56 MHz' where studio_id=(select studio_id from public.clients where id=$1)", [s.clientId]);
@@ -362,7 +338,6 @@ for (const device of [
       await expect(page.getByTestId("save-status"), "an untouched form has nothing to lose").toHaveCount(0);
       expect((await blocksOf(next)).length).toBe(0);
     });
-
     for (const variant of ["bare (nothing chosen)", "xCell Pur chosen, no values"] as const) {
       test(`${variant}: the answer to the area save is lost, Save again gives exactly ONE area`, async ({ page }) => {
         const s = await seedStudio();
@@ -397,7 +372,6 @@ for (const device of [
         expect((await blocksOf(sessionId)).length).toBe(1);
       });
     }
-
     test("a client last charted on xCell Pur starts the next session on xCell Pur (saved identity, and the older no-identity record)", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
@@ -420,7 +394,6 @@ for (const device of [
       await expect(page.getByLabel("Energy level (EL)")).toHaveValue("");
       expect((await blocksOf(next)).length).toBe(0);
     });
-
     test("a SAVED xCell area with readings takes no native machine: the unit cannot be chosen, a forced pick writes nothing, the record is untouched", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
@@ -439,7 +412,6 @@ for (const device of [
       expect(await optionDisabled("legacy:xcell"), "xCell Pur can").toBe(false);
       await expect(page.getByTestId("machine-native-locked")).toBeVisible();
       await noOverflow(page);
-
       await page.evaluate((id) => {
         const el = document.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(el, id);
@@ -453,12 +425,10 @@ for (const device of [
       await expect(select).not.toHaveValue(s.senior);
       await expect(page.getByLabel("Energy level (EL)")).toHaveValue("7");
       await expect(page.getByText("Machine frequency")).toBeVisible();
-
       await select.selectOption("legacy:xcell");
       await expect.poll(async () => (await blocksOf(old[0]!.session_id))[0]!.machine_profile_id, { timeout: T }).toBe("dectro-apilus:xcell");
       expect((await blocksOf(old[0]!.session_id))[0]).toMatchObject({ mode: "thermo", energy_level: "7", studio_machine_id: null });
     });
-
     test("a studio with xCell history and no registered native unit can choose and save xCell Pur", async ({ page }) => {
       const s = await seedStudio();
       await sql(`delete from public.studio_machines where studio_id=$1`, [s.seed.studioId]);
@@ -481,7 +451,6 @@ for (const device of [
       expect((await blocksOf(sessionId))[0]).toMatchObject({ machine_profile_id: "dectro-apilus:xcell", studio_machine_id: null, mode: "thermo", energy_level: "5" });
       await noOverflow(page);
     });
-
     test("a saved native area whose unit was later retired keeps the legacy fields hidden and takes no legacy value on Save", async ({ page }) => {
       const s = await seedStudio();
       const mode = (await sql<{ mode_key: string }>(`select mode_key from public.machine_profile_mode_contract where machine_profile_id='dectro-apilus:senior-3g' order by mode_key limit 1`))[0]!.mode_key;

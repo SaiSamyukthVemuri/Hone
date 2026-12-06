@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail } from "./practitioner-name-leak-helpers";
-
 const sent = vi.hoisted(() => [] as Array<{ subject: string; html: string; text: string }>);
 const practitioner = vi.hoisted(() => ({ display_name: "Synthetic Practitioner" as string | null }));
-
 vi.mock("@/lib/email/send-appointment", () => ({
   sendEmailSafely: async (opts: { subject: string; html: string; text: string }) => {
     sent.push({ subject: opts.subject, html: opts.html, text: opts.text });
@@ -12,9 +10,7 @@ vi.mock("@/lib/email/send-appointment", () => ({
 }));
 vi.mock("@/lib/booking/tokens", () => ({ generateCancellationToken: () => "tok_SYNTH" }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => {} }));
-
 import { notifyAppointmentMoved, type MoveNotificationKind } from "@/lib/email/notify-appointment-moved";
-
 function admin() {
   const row = {
     id: "appt",
@@ -27,15 +23,12 @@ function admin() {
   const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: row, error: null }) };
   return { from: () => chain } as never;
 }
-
 const KINDS: MoveNotificationKind[] = ["reassigned", "moved_and_reassigned"];
-
 describe("HON-48 appointment updated email: the practitioner is never named by email", () => {
   beforeEach(() => {
     sent.length = 0;
     practitioner.display_name = "Synthetic Practitioner";
   });
-
   for (const kind of KINDS) {
     it.each(LEAKY_PRACTITIONERS)(`${kind}: display name %s`, async (_label, displayName) => {
       practitioner.display_name = displayName;
@@ -45,7 +38,6 @@ describe("HON-48 appointment updated email: the practitioner is never named by e
       expect(sent[0].html).toContain(CLIENT_FALLBACK);
     });
   }
-
   it("a set display name is still used", async () => {
     await notifyAppointmentMoved(admin(), { appointmentId: "appt", studioId: "studio", appOrigin: "https://hone.care", resultKind: "reassigned" });
     expect(sent[0].text).toContain("Synthetic Practitioner");

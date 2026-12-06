@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildPaymentReceiptEmail } from "@/lib/email/templates/payment-receipt";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const FIXTURE = {
   studioName: "Willow Electrolysis",
   studioContactEmail: "studio@example.com",
@@ -18,7 +16,6 @@ const FIXTURE = {
   stripePaymentIntentId: "pi_test_123",
   stripeChargeId: "ch_test_123",
 };
-
 const RISKY_LIVE_PHRASES = [
   /tax receipt/i,
   /official invoice/i,
@@ -26,7 +23,6 @@ const RISKY_LIVE_PHRASES = [
   /pay now/i,
   /send invoice/i,
 ];
-
 describe("receipt template: test-mode branch unchanged", () => {
   it("default (no livemode) renders the exact pre-#201 test-mode receipt", () => {
     const out = buildPaymentReceiptEmail(FIXTURE);
@@ -43,7 +39,6 @@ describe("receipt template: test-mode branch unchanged", () => {
       "If this test payment needs to be refunded, the practitioner can issue a test-mode refund in Hone.",
     );
   });
-
   it("livemode: false is byte-identical to the default", () => {
     const a = buildPaymentReceiptEmail(FIXTURE);
     const b = buildPaymentReceiptEmail({ ...FIXTURE, livemode: false });
@@ -52,10 +47,8 @@ describe("receipt template: test-mode branch unchanged", () => {
     expect(b.html).toBe(a.html);
   });
 });
-
 describe("receipt template: live branch (copy readiness only; unreachable at runtime)", () => {
   const live = buildPaymentReceiptEmail({ ...FIXTURE, livemode: true });
-
   it("contains no TEST MODE language anywhere", () => {
     for (const part of [live.subject, live.text, live.html]) {
       expect(part).not.toMatch(/test.mode/i);
@@ -63,7 +56,6 @@ describe("receipt template: live branch (copy readiness only; unreachable at run
       expect(part).not.toMatch(/no live card was charged/i);
     }
   });
-
   it("uses the LAWYER-APPROVED live wording (2026-07-04), sign-off complete", () => {
     expect(live.subject).toBe(
       "Receipt from Willow Electrolysis: Session payment $120.00 CAD",
@@ -84,7 +76,6 @@ describe("receipt template: live branch (copy readiness only; unreachable at run
     const TEMPLATE = read("lib/email/templates/payment-receipt.ts");
     expect(TEMPLATE).not.toMatch(/PENDING legal\/accounting review/);
   });
-
   it("never claims tax receipt / official invoice / charitable receipt / pay now / send invoice", () => {
     for (const part of [live.subject, live.text, live.html]) {
       for (const phrase of RISKY_LIVE_PHRASES) {
@@ -92,7 +83,6 @@ describe("receipt template: live branch (copy readiness only; unreachable at run
       }
     }
   });
-
   it("carries the factual details but NOT the Stripe PI/Charge ids (live)", () => {
     expect(live.text).toContain("Studio: Willow Electrolysis");
     expect(live.text).toContain("Amount: $120.00 CAD");
@@ -101,7 +91,6 @@ describe("receipt template: live branch (copy readiness only; unreachable at run
     expect(live.text).not.toContain("PaymentIntent: pi_test_123");
     expect(live.text).not.toContain("Charge: ch_test_123");
   });
-
   it("renders the card last-4 payment method, with a neutral fallback", () => {
     const withLast4 = buildPaymentReceiptEmail({
       ...FIXTURE,
@@ -114,27 +103,22 @@ describe("receipt template: live branch (copy readiness only; unreachable at run
     expect(live.text).toContain("Payment method: Card on file");
   });
 });
-
 describe("receipt sender: env-gated + live-capable (PR #323; legal-copy gate pending #324)", () => {
   const SENDER = read("lib/billing/payment-receipt.ts");
-
   it("refuses only rows whose mode does not match the deployment mode", () => {
     expect(SENDER).toMatch(/attempt\.stripe_livemode !== inferStripeLivemode\(\)/);
     expect(SENDER).not.toMatch(/attempt\.stripe_livemode !== false/);
   });
-
   it("passes the row's actual mode to the template (not hardcoded false)", () => {
     expect(SENDER).toMatch(/livemode: attempt\.stripe_livemode/);
     expect(SENDER).not.toMatch(/livemode: false,/);
   });
 });
-
 describe("payment UI copy map: neutral, mode-safe strings (copy fast-follow)", () => {
   const stripComments = (s: string) =>
     s.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
   const CARD = stripComments(read("components/session-payment-prepare-card.tsx"));
   const FEE_CARD = stripComments(read("app/(app)/calendar/[id]/ManualFeeChargeCard.tsx"));
-
   it("session payment card uses neutral labels + NO misleading live-mode copy", () => {
     expect(CARD).toMatch(/Run charge/);
     expect(CARD).toMatch(/derivePaymentSummary/);
@@ -143,7 +127,6 @@ describe("payment UI copy map: neutral, mode-safe strings (copy fast-follow)", (
     expect(CARD).not.toMatch(/test-mode payment record/);
     expect(CARD).not.toMatch(/Stripe test-mode charge/);
   });
-
   it("fee card uses neutral labels + NO misleading live-mode copy", () => {
     expect(FEE_CARD).toMatch(/`Charge \$\{chargeTypeLabel\(attempt\.charge_type\)\.toLowerCase\(\)\} \(\$\{formatCents\(attempt\.amount_cents, attempt\.currency\)\}\)`/);
     expect(FEE_CARD).toMatch(/Send receipt/);
@@ -152,20 +135,17 @@ describe("payment UI copy map: neutral, mode-safe strings (copy fast-follow)", (
     expect(FEE_CARD).not.toMatch(/Run test charge/);
     expect(FEE_CARD).not.toMatch(/Send test receipt/);
   });
-
   it("the copy map is documented in docs/18 §16", () => {
     const DOCS = read("docs/18_LIVE_PAYMENTS_AUDIT.md");
     expect(DOCS).toMatch(/Payment UI copy map/);
     expect(DOCS).toMatch(/PR #201 gate preparation/);
   });
 });
-
 describe("refund permission: owner-only across all charge reasons", () => {
   const SESSION_ACTIONS = read(
     "app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts",
   );
   const FEE_ACTIONS = read("app/(app)/calendar/[id]/manual-fee-actions.ts");
-
   it("session payment refund re-checks owner role server-side", () => {
     const fn = SESSION_ACTIONS.slice(
       SESSION_ACTIONS.indexOf("export async function refundPaymentChargeAttemptAction"),
@@ -176,7 +156,6 @@ describe("refund permission: owner-only across all charge reasons", () => {
       /Only the studio owner can issue a refund\./,
     );
   });
-
   it("fee refund re-checks owner role server-side (same rule, same copy)", () => {
     const fn = FEE_ACTIONS.slice(
       FEE_ACTIONS.indexOf("export async function refundFeeAttemptAction"),
@@ -185,7 +164,6 @@ describe("refund permission: owner-only across all charge reasons", () => {
     expect(fn).toMatch(/OWNER_ONLY_REFUND_ERROR/);
     expect(FEE_ACTIONS).toMatch(/Only the studio owner can issue a refund\./);
   });
-
   it("charging and receipts ARE owner-gated, in every session and fee action (HON-44, Sam decision 12)", () => {
     for (const [source, fns] of [
       [SESSION_ACTIONS, ["prepareSessionPaymentChargeAction", "executeSessionPaymentChargeAction", "sendPaymentChargeReceiptAction"]],
@@ -201,7 +179,6 @@ describe("refund permission: owner-only across all charge reasons", () => {
     }
   });
 });
-
 describe("stale pending_stripe recovery (already shipped; pinned)", () => {
   it("the unified executor reconciles pending rows from the stored PaymentIntent", () => {
     const SESSION = read("lib/billing/session-payment-charge.ts");
@@ -213,7 +190,6 @@ describe("stale pending_stripe recovery (already shipped; pinned)", () => {
     expect(() => read("lib/billing/manual-fee-charge.ts")).toThrow();
   });
 });
-
 describe("live mode stays blocked", () => {
   it("STRIPE_ALLOW_LIVE_MODE appears in lib/stripe/server.ts only as the error string", () => {
     const STRIPE_SERVER = read("lib/stripe/server.ts");
@@ -234,7 +210,6 @@ describe("live mode stays blocked", () => {
       );
     }
   });
-
   it("the livemode_false DB CHECK migrations are untouched", () => {
     const M73 = read("supabase/migrations/0073_payment_charge_attempts.sql");
     expect(M73).toMatch(/stripe_livemode boolean not null default false/);

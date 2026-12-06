@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { adminQuery } from "./harness";
-
 export const proposalSql = readFileSync(new URL("../../../docs/proposals/studio-managed-appointments/UP.sql", import.meta.url), "utf8");
 export const patchedNames = [
   "create_public_appointment", "create_public_appointment_v2", "create_public_appointment_for_new_client",
@@ -9,20 +8,17 @@ export const patchedNames = [
 ];
 export const patchedWhere = `n.nspname='public' and p.proname=any($1) and (p.proname<>'public_cancel_appointment_with_token' or p.pronargs=7)`;
 const columnSql = `select 1 from information_schema.columns where table_schema='public' and table_name='studios' and column_name='studio_managed_appointments'`;
-
 export async function catalogSnapshot() {
   return (await adminQuery(
     `select p.oid, p.proowner, p.proconfig, p.proacl::text, pg_get_functiondef(p.oid) as definition
        from pg_proc p join pg_namespace n on n.oid=p.pronamespace where ${patchedWhere} order by p.oid`, [patchedNames])).rows;
 }
 export const proposalPresent = async () => (await adminQuery(columnSql)).rows.length > 0;
-
 export type ProposalHandle = {
   readonly applied: boolean;
   apply(): Promise<void>;
   teardown(): Promise<void>;
 };
-
 export function proposalHandle(): ProposalHandle {
   let applied = false;
   let before: { oid: number; definition: string }[] = [];

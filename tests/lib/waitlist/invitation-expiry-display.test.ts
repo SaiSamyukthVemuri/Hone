@@ -6,12 +6,10 @@ import {
   summaryText,
   timeRemainingLabel,
 } from "@/lib/waitlist/invitation-expiry-display";
-
 const NOW = new Date("2026-11-21T12:00:00Z").getTime();
 const min = 60_000;
 const hour = 60 * min;
 const day = 24 * hour;
-
 describe("timeRemainingLabel", () => {
   it.each([
     [30_000, "under 1 min"],
@@ -32,7 +30,6 @@ describe("timeRemainingLabel", () => {
     expect(timeRemainingLabel(NOW - 1, NOW)).toBeNull();
   });
 });
-
 describe("parseExpiry", () => {
   it.each([null, undefined, 5, "", "nope", {}])("%s is unreadable, never now", (v) => {
     expect(parseExpiry(v)).toBeNull();
@@ -41,7 +38,6 @@ describe("parseExpiry", () => {
     expect(parseExpiry("2026-11-21T12:00:00Z")).toBe(NOW);
   });
 });
-
 describe("rowExpiry", () => {
   it("states the exact deadline in the studio zone with the time left", () => {
     const r = rowExpiry("2026-11-21T18:30:00Z", "America/Toronto", NOW);
@@ -67,7 +63,6 @@ describe("rowExpiry", () => {
     expect(rowExpiry("garbage", "UTC", NOW)).toBeNull();
   });
 });
-
 describe("expirySummary", () => {
   it("counts within 24 h inclusive of exactly 24 h, excludes beyond and passed", () => {
     const s = expirySummary(

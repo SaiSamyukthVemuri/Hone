@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { refundDisplayState, type RefundDisplayInput } from "@/lib/billing/refund-display-state";
-
 const base: RefundDisplayInput = {
   chargeStatus: "succeeded",
   amountCents: 5000,
@@ -11,7 +10,6 @@ const base: RefundDisplayInput = {
   cumulativeFullRefundVerified: false,
 };
 const s = (o: Partial<RefundDisplayInput>) => refundDisplayState({ ...base, ...o });
-
 describe("refundDisplayState (R1)", () => {
   it("no refund: may start, full amount remains", () => {
     expect(s({})).toEqual({ kind: "not_refunded", remainingRefundableCents: 5000, mayStartRefund: true });
@@ -158,7 +156,6 @@ describe("refundDisplayState (R1)", () => {
     }
   });
 });
-
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 describe("refund status wiring (R1)", () => {

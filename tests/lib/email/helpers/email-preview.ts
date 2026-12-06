@@ -1,5 +1,4 @@
 export const PREVIEW_CHARS = 140;
-
 export const FORBIDDEN: RegExp[] = [
   /Zephyrine/,
   /Electrolysis|Upper Lip/i,
@@ -10,7 +9,6 @@ export const FORBIDDEN: RegExp[] = [
   /\b(today|tomorrow|tonight|missed|aftercare|treatment|cancel)/i,
   /\b2031\b/,
 ];
-
 const decode = (s: string) =>
   s
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
@@ -22,13 +20,11 @@ const decode = (s: string) =>
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'");
-
 function wholeWordWindow(text: string): string {
   let end = Math.min(PREVIEW_CHARS, text.length);
   while (end < text.length && !/\s/.test(text[end])) end += 1;
   return text.slice(0, end);
 }
-
 export function simulatedPreview(html: string): string {
   const body = html.slice(html.search(/<body\b[^>]*>/i));
   const text = decode(
@@ -43,16 +39,13 @@ export function simulatedPreview(html: string): string {
       .trim(),
   );
 }
-
 export function plainTextPreview(text: string): string {
   return wholeWordWindow(text.replace(/\s+/g, " ").trim());
 }
-
 export function previewWindow(html: string): string {
   const body = html.slice(html.search(/<body\b[^>]*>/i));
   return decode(body.replace(/<[^>]+>/g, "")).slice(0, PREVIEW_CHARS);
 }
-
 export function previewLeaks(subject: string, preview: string): string[] {
   return FORBIDDEN.filter((re) => re.test(preview) && !re.test(subject)).map(String).sort();
 }

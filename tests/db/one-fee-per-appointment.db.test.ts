@@ -1,19 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, closePool, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
-
 const INDEX = "payment_charge_attempts_one_fee_per_appointment_uniq";
 type Reason = "no_show_fee" | "late_cancellation_fee";
 let s: SeededStudio;
 let slot = 0;
-
 beforeAll(async () => {
   s = await seedStudio("one-fee");
 });
 afterAll(async () => {
   await closePool();
 });
-
 async function seedAppointment(): Promise<string> {
   const id = randomUUID();
   const day = new Date(Date.UTC(2031, 0, 1 + slot++)).toISOString().slice(0, 10);
@@ -25,7 +22,6 @@ async function seedAppointment(): Promise<string> {
   );
   return id;
 }
-
 const INSERT = `insert into public.payment_charge_attempts
   (id, studio_id, client_id, appointment_id, charge_reason, created_by_practitioner_id, amount_cents, status, stripe_livemode, stripe_account_id)
   values ($1, $2, $3, $4, $5, $6, 3000, $7, $8, $9)`;
@@ -34,7 +30,6 @@ const args = (id: string, appt: string, reason: Reason, status: string, live: bo
 ];
 const insert = (appt: string, reason: Reason, status = "ready", live = false, id = randomUUID()) =>
   adminQuery(INSERT, args(id, appt, reason, status, live));
-
 async function expectDuplicate(p: Promise<unknown>) {
   await expect(p).rejects.toMatchObject({ code: "23505" });
 }
@@ -47,7 +42,6 @@ async function holders(appt: string, live = false): Promise<number> {
   );
   return r.rows[0].n as number;
 }
-
 describe("the index exists with the exact predicate", () => {
   it("is unique, over (appointment_id, stripe_livemode), and the status set is ready / pending_stripe / succeeded", async () => {
     const r = await adminQuery(`select indexdef from pg_indexes where schemaname = 'public' and indexname = $1`, [INDEX]);
@@ -61,7 +55,6 @@ describe("the index exists with the exact predicate", () => {
     for (const st of ["failed", "cancelled", "blocked"]) expect(def).not.toContain(`'${st}'`);
   });
 });
-
 describe("the second fee of the OTHER type fails at insert with 23505 (and names the index)", () => {
   for (const status of ["ready", "pending_stripe", "succeeded"]) {
     it(`a ${status} late-cancel blocks a no-show prepare, and the reverse`, async () => {
@@ -88,7 +81,6 @@ describe("the second fee of the OTHER type fails at insert with 23505 (and names
     await expectDuplicate(insert(a, "late_cancellation_fee"));
   });
 });
-
 describe("only a failed or cancelled attempt frees the appointment", () => {
   for (const freed of ["failed", "cancelled"]) {
     it(`after a ${freed} attempt the other type (and the same type) can be prepared`, async () => {
@@ -122,7 +114,6 @@ describe("only a failed or cancelled attempt frees the appointment", () => {
     await expectDuplicate(adminQuery(`update public.payment_charge_attempts set status = 'ready' where id = $1`, [dead]));
   });
 });
-
 describe("concurrency: two prepares of DIFFERENT types, real parallel connections, both orders", () => {
   async function race(first: Reason, second: Reason, live = false) {
     const a = await seedAppointment();
@@ -188,7 +179,6 @@ describe("concurrency: two prepares of DIFFERENT types, real parallel connection
     expect(results.filter((x) => x === "claimed")).toHaveLength(1);
   });
 });
-
 describe("what the index must NOT touch", () => {
   it("session_payment is unaffected: a session payment and a fee on the same client coexist; two sessions' payments are independent", async () => {
     const a = await seedAppointment();

@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const FORMS = read("app/(app)/records/record-forms.tsx");
 const ACTIONS = read("app/(app)/records/actions.ts");
 const PAGE = read("app/(app)/records/page.tsx");
-
 describe("disinfectant discard/replace-by date + read-time alert", () => {
   it("forms have a distinct discard/replace-by field separate from prepared + actual discarded", () => {
     expect(FORMS).toMatch(/name="discard_due_date"/);
@@ -28,7 +25,6 @@ describe("disinfectant discard/replace-by date + read-time alert", () => {
     expect(PAGE).not.toMatch(/practitioner_notifications|recordPractitionerNotification|api\/cron/);
   });
 });
-
 describe("operator dropdown from same-studio staff (free-text fallback)", () => {
   it("renders an OperatorPicker fed by a same-studio staff list", () => {
     expect(FORMS).toMatch(/function OperatorPicker/);
@@ -49,7 +45,6 @@ describe("operator dropdown from same-studio staff (free-text fallback)", () => 
     expect(updateBody).toMatch(/operator_name: operator\.operator_name/);
   });
 });
-
 describe("exposure incident person selector + same-studio autofill", () => {
   it("renders a Client/Staff/Other selector that autofills the free-text fields", () => {
     expect(FORMS).toMatch(/function ExposedPersonPicker/);
@@ -68,7 +63,6 @@ describe("exposure incident person selector + same-studio autofill", () => {
     expect(ACTIONS).toMatch(/exposure incident history is owner-only/i);
   });
 });
-
 describe("scope: no cron/email/SMS/notification added in this PR", () => {
   it("no new cron route or notification writes in record-keeping", () => {
     expect(FORMS).not.toMatch(/api\/cron|recordPractitionerNotification|sendEmail|sendSms/i);

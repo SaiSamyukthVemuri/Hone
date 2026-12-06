@@ -2,7 +2,6 @@ import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedE2eStudio, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.describe("imported memory in Before Today", () => {
   test("imported history appears in Before Today, labelled not-charted-live", async ({
     page,
@@ -10,7 +9,6 @@ test.describe("imported memory in Before Today", () => {
     const seed = await seedE2eStudio();
     const runId = randomUUID().slice(0, 8);
     const clientName = `Maya BT ${runId}`;
-
     const batchId = randomUUID();
     const clientId = randomUUID();
     await sql(
@@ -33,15 +31,12 @@ test.describe("imported memory in Before Today", () => {
                '4/5', 'Mild redness', 'Lower energy next time', 1)`,
       [seed.studioId, clientId, batchId],
     );
-
     await loginAsOwner(page, seed);
-
     await page.goto("/clients");
     await expect(page.getByText(clientName).first()).toBeVisible({
       timeout: 20_000,
     });
     await page.goto(`/clients/${clientId}`);
-
     await expect(page.getByText("Imported treatment memory")).toBeVisible({
       timeout: 20_000,
     });
@@ -49,7 +44,6 @@ test.describe("imported memory in Before Today", () => {
     await expect(page.getByText("Imported from paper card")).toBeVisible();
     await expect(page.getByText("Upper lip").first()).toBeVisible();
     await expect(page.getByText("Lot L-204")).toBeVisible();
-
     const overflow = await page.evaluate(
       () =>
         document.documentElement.scrollWidth -

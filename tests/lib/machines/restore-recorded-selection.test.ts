@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
-
 import { restoreSelectionFromRecordedSetup } from "@/lib/machines/restore-recorded-selection";
 import { restoredSelection } from "@/lib/machines/selection-state";
 import { SYNTHETIC_DEMO_PROFILE } from "@/lib/machines/synthetic-profile";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import type { StudioDevice } from "@/lib/machines/selection";
-
 const scope = { studioId: "studio-1", practitionerId: "pract-1" };
 const profile = SYNTHETIC_DEMO_PROFILE;
 const catalogue = [profile];
 const mode = profile.modes.find((m) => m.availability === "active")!;
-
 function device(over: Partial<StudioDevice> = {}): StudioDevice {
   return {
     deviceId: "dev-a",
@@ -23,7 +20,6 @@ function device(over: Partial<StudioDevice> = {}): StudioDevice {
     ...over,
   };
 }
-
 function reading(over: Partial<RecordedReading> = {}): RecordedReading {
   return {
     blockId: "block-1",
@@ -45,15 +41,12 @@ function reading(over: Partial<RecordedReading> = {}): RecordedReading {
     ...over,
   } as RecordedReading;
 }
-
 const run = (rows: RecordedReading[], devices = [device()]) =>
   restoreSelectionFromRecordedSetup({ scope, recordedSetup: rows, devices, catalogue });
-
 describe("restoreSelectionFromRecordedSetup", () => {
   it("restores the unit and mode of the last saved capture", () => {
     expect(run([reading()])).toEqual({ deviceId: "dev-a", modeKey: mode.key });
   });
-
   it("uses the LATEST capture when a block was saved more than once", () => {
     const rows = [
       reading({ captureId: "cap-1", revision: 1, deviceId: "dev-a", recordedAt: "2026-10-29T10:00:00Z" }),
@@ -62,23 +55,19 @@ describe("restoreSelectionFromRecordedSetup", () => {
     const devices = [device(), device({ deviceId: "dev-b", displayName: "Room 2 unit" })];
     expect(run(rows, devices)?.deviceId).toBe("dev-b");
   });
-
   it("restores nothing when the last capture spans units or modes (no guessing)", () => {
     expect(run([reading(), reading({ deviceId: "dev-b" })], [device(), device({ deviceId: "dev-b" })])).toBeNull();
     expect(run([reading(), reading({ modeKey: "other-mode" })])).toBeNull();
   });
-
   it("restores nothing for a retired unit, another studio's unit, or an inactive mode", () => {
     expect(run([reading()], [device({ retiredAt: "2026-10-01T00:00:00Z" })])).toBeNull();
     expect(run([reading()], [device({ studioId: "studio-2" })])).toBeNull();
     expect(run([reading({ modeKey: "no-such-mode" })])).toBeNull();
   });
-
   it("restores nothing without recorded rows", () => {
     expect(run([])).toBeNull();
   });
 });
-
 describe("restoredSelection state", () => {
   it("selects the restored unit but leaves the STORED fact as the practitioner's own", () => {
     expect(restoredSelection("dev-a", "dev-z")).toEqual({

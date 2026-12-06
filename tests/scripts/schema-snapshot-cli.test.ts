@@ -3,13 +3,11 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
 const scratch: string[] = [];
 afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-
 function copyRoot(): string {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "hone-schema-cli-")));
   scratch.push(dir);
@@ -19,25 +17,20 @@ function copyRoot(): string {
   cpSync(path.join(ROOT, "supabase/schema-snapshot.json"), path.join(dir, "supabase/schema-snapshot.json"));
   return dir;
 }
-
 const cli = (dir: string, ...args: string[]) =>
   spawnSync(process.execPath, [path.join(dir, "scripts/schema-snapshot.mjs"), ...args], { encoding: "utf8", timeout: 30_000 });
-
 describe("schema snapshot: the command every migration PR runs", () => {
   it("check mode passes on the committed snapshot, fails actionably on a new migration, and --write repairs it", () => {
     const dir = copyRoot();
     expect(cli(dir).status).toBe(0);
-
     writeFileSync(path.join(dir, "supabase/migrations/9999_zz_new.sql"), "begin;\ncreate table public.zz_new (id uuid);\ncommit;\n");
     const stale = cli(dir);
     expect(stale.status).toBe(1);
     expect(stale.stderr).toContain("supabase/schema-snapshot.json is stale against supabase/migrations: run npm run schema:snapshot -- --write");
-
     expect(cli(dir, "--write").status).toBe(0);
     expect(cli(dir).status).toBe(0);
     expect(JSON.parse(readFileSync(path.join(dir, "supabase/schema-snapshot.json"), "utf8")).public.tables).toContain("zz_new");
   });
-
   it("is wired: the npm script exists and verify:prepush runs the check", () => {
     const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> };
     expect(pkg.scripts["schema:snapshot"]).toBe("node scripts/schema-snapshot.mjs");

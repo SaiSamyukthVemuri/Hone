@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-
 const add = vi.hoisted(() => ({ fn: vi.fn(), load: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({ loadMachineSetupContext: add.load }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ addElectrolysisEntryAction: add.fn }));
-
 import { createElement, act, useRef, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { ChartingVisitSaveProvider, VisitSaveControl, useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
@@ -13,11 +11,9 @@ import { ChartingVisitDraftProvider } from "@/components/charting-visit-draft";
 import { SimplifiedEntryForm } from "@/app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form";
 import { NextVisitNoteForm } from "@/app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; vi.clearAllMocks(); });
-
 function Section({ id, label, saver }: { id: string; label: string; saver: () => Promise<SaveOutcome> }) {
   const ref = useRef<HTMLDivElement>(null);
   useRegisterVisitSaver(id, label, ref, saver);
@@ -32,7 +28,6 @@ const btn = () => host!.querySelector<HTMLButtonElement>('[data-testid="visit-sa
 const click = () => act(async () => void btn().click());
 const res = (id: string) => host!.querySelector(`[data-testid="visit-save-result-${id}"]`);
 const deferred = () => { let r!: (o: SaveOutcome) => void; const p = new Promise<SaveOutcome>((x) => (r = x)); return { p, r }; };
-
 describe("Save visit runs each section's own save, in order, never forcing anything", () => {
   it("the second section is not called until the first has resolved", async () => {
     const d = deferred();
@@ -115,7 +110,6 @@ describe("Save visit runs each section's own save, in order, never forcing anyth
     expect(host!.innerHTML).not.toContain("PRIVATE");
   });
 });
-
 describe("with the REAL forms", () => {
   const BLOCK = { id: "b1", mode: null, apilus_modality: null, energy_level: null, minutes_performed: null, probe_type: null, probe_size: null, machine_frequency: null };
   const note = vi.fn(async () => ({ ok: true, cleared: false }));
@@ -258,7 +252,6 @@ describe("with the REAL forms", () => {
     expect(res("pass:b1")!.getAttribute("data-status")).toBe("held");
   });
 });
-
 describe("source: Save visit is an orchestrator, not a second save path", () => {
   const read = (p: string) => readFileSync(p, "utf8");
   it("the orchestrator imports no server action and calls no finish, postcare or payment code", () => {

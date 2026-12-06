@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const ROUTE = readFileSync(
   join(process.cwd(), "app/api/stripe/webhook/route.ts"),
   "utf8",
 );
-
 const HANDLER_START = ROUTE.indexOf("async function handleSetupIntentSucceeded");
 const HANDLER = ROUTE.slice(HANDLER_START);
 const FIRST_NOTIFY = HANDLER.indexOf("ensureCardChangeNotification(admin,");
@@ -14,7 +12,6 @@ const LAST_NOTIFY = HANDLER.lastIndexOf("ensureCardChangeNotification(admin,");
 const BEFORE_FIRST_NOTIFY = HANDLER.slice(0, FIRST_NOTIFY);
 const BEFORE_LAST_NOTIFY = HANDLER.slice(0, LAST_NOTIFY);
 const AFTER_LAST_NOTIFY = HANDLER.slice(LAST_NOTIFY);
-
 describe("card-change notification webhook wiring", () => {
   it("imports the durable orchestration (not the fire-and-forget recorder)", () => {
     expect(ROUTE).toMatch(
@@ -22,12 +19,10 @@ describe("card-change notification webhook wiring", () => {
     );
     expect(ROUTE).not.toMatch(/recordPractitionerNotification/);
   });
-
   it("is called (awaited) in the single ordered-admission branch", () => {
     const calls = HANDLER.match(/await ensureCardChangeNotification\(admin,/g) ?? [];
     expect(calls.length).toBe(1);
   });
-
   it("the live-mode dormancy guard + cross-studio/forged rejections return BEFORE ANY notification (Tests 6 & 7)", () => {
     for (const guard of [
       "shouldIgnoreLiveModeEvent",
@@ -42,7 +37,6 @@ describe("card-change notification webhook wiring", () => {
       expect(BEFORE_FIRST_NOTIFY).toContain(guard);
     }
   });
-
   it("the payment-method quality rejections return before the FRESH-insert notify", () => {
     for (const rejection of [
       'terminalCardRejection(event, ctx, si, "missing_payment_method")',
@@ -52,7 +46,6 @@ describe("card-change notification webhook wiring", () => {
     }
     expect(AFTER_LAST_NOTIFY).not.toContain("terminalCardRejection(");
   });
-
   it("persists the card atomically and keeps the analytics ordering", () => {
     expect(HANDLER).not.toMatch(/\.update\(\{ status: "removed"/);
     expect(HANDLER).not.toMatch(/\.from\("client_payment_methods"\)\s*\n\s*\.insert\(\{/);
@@ -62,7 +55,6 @@ describe("card-change notification webhook wiring", () => {
     const freshNotifyIdx = HANDLER.lastIndexOf("await ensureCardChangeNotification(admin,");
     expect(analyticsIdx).toBeLessThan(freshNotifyIdx);
   });
-
   it("notification content is read only from the still-active saved card", () => {
     const helper = readFileSync(join(process.cwd(), "lib/billing/card-change-notification.ts"), "utf8");
     expect(helper).toContain('.eq("status", "active")');

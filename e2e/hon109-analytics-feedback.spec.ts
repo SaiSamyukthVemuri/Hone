@@ -1,11 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
-
 import { seedE2eStudio } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 const BUDGET_MS = 100;
 const HOLD_MS = 1500;
-
 async function armProbe(page: Page, signal: string) {
   await page.evaluate((sel) => {
     const w = window as unknown as { __ack: number | null };
@@ -22,7 +19,6 @@ async function armProbe(page: Page, signal: string) {
     mo.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   }, signal);
 }
-
 async function holdDestination(page: Page) {
   await page.route(/\/financials\/analytics(\/|\?|$)/, async (route) => {
     const req = route.request();
@@ -31,7 +27,6 @@ async function holdDestination(page: Page) {
     return route.continue();
   });
 }
-
 test.describe("HON-109 Analytics controls acknowledge a press", () => {
   test("the section tab and the period Show button are acknowledged within the budget on a warm run", async ({ page }) => {
     const seed = await seedE2eStudio();
@@ -39,7 +34,6 @@ test.describe("HON-109 Analytics controls acknowledge a press", () => {
     await page.goto("/financials/analytics");
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
     await holdDestination(page);
-
     const TAB = 'main a[href*="/financials/analytics/clients"]';
     await armProbe(page, `${TAB} [role="status"]:not(:empty)`);
     await page.locator(TAB).first().click();
@@ -48,7 +42,6 @@ test.describe("HON-109 Analytics controls acknowledge a press", () => {
     expect(tab, "tab acknowledgement (ms)").toBeLessThan(BUDGET_MS);
     await expect(page.locator(`${TAB} [data-link-pending="true"]`).first()).toBeVisible();
     await expect(page).toHaveURL(/\/financials\/analytics\/clients/, { timeout: 15_000 });
-
     await page.goto("/financials/analytics");
     await armProbe(page, 'button[type="submit"][aria-busy="true"]');
     await page.locator('select[name="period"]').selectOption("previous_month");

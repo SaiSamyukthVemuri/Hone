@@ -14,13 +14,10 @@ import {
   ELECTROLYSIS_ACKNOWLEDGEMENT as CANON,
 } from "@/lib/intake/acknowledgements";
 import { INTAKE_STEPS } from "@/lib/intake/questions";
-
 const MOBILE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
-
 const ACK_STEP = 5;
 const REQUIRED_ERROR = "Please confirm to continue.";
-
 function answeredExceptAcknowledgement(): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const step of INTAKE_STEPS) {
@@ -38,7 +35,6 @@ function answeredExceptAcknowledgement(): Record<string, unknown> {
   }
   return out;
 }
-
 async function seedDraftOnAckStep(
   seed: E2eSeed,
   responses: Record<string, unknown> = {},
@@ -51,17 +47,14 @@ async function seedDraftOnAckStep(
   await setIntakeCurrentStep(intakeId, ACK_STEP);
   return { clientId, intakeId, token: mintIntakeToken(intakeId) };
 }
-
 function ackCheckbox(page: Page): Locator {
   return page.getByRole("checkbox", { name: CANON.wording });
 }
-
 function reviewSection(page: Page): Locator {
   return page
     .getByRole("heading", { name: ACKNOWLEDGEMENT_REVIEW_COPY.heading })
     .locator("xpath=ancestor::section[1]");
 }
-
 async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   const o = await page.evaluate(() => ({
     scroll: document.documentElement.scrollWidth,
@@ -69,7 +62,6 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   }));
   expect(o.scroll).toBeLessThanOrEqual(o.client + 1);
 }
-
 async function assertWithinViewport(
   locator: Locator,
   viewportWidth: number,
@@ -84,13 +76,10 @@ async function assertWithinViewport(
   ).toBeLessThanOrEqual(viewportWidth + 1);
   expect(box!.height, `${label} must have height`).toBeGreaterThan(0);
 }
-
 let seed: E2eSeed;
-
 test.beforeAll(async () => {
   seed = await seedE2eStudio();
 });
-
 test.describe("D. practitioner review", () => {
   test("D1. renders the STORED wording and version, never today's constant", async ({
     page,
@@ -99,7 +88,6 @@ test.describe("D. practitioner review", () => {
       "Superseded v0 wording: I understand electrolysis takes multiple sessions.";
     const OLD_VERSION = "v0";
     const ACCEPTED_AT = "2026-03-04T15:20:00.000Z";
-
     const { clientId } = await seedE2eClient(seed);
     await seedE2eIntake(seed.studioId, clientId, "submitted", {
       ...answeredExceptAcknowledgement(),
@@ -112,13 +100,10 @@ test.describe("D. practitioner review", () => {
         accepted_at: ACCEPTED_AT,
       },
     });
-
     await loginAsOwner(page, seed);
-
     for (const viewport of [DESKTOP, MOBILE]) {
       await page.setViewportSize(viewport);
       await page.goto(`/clients/${clientId}/intake`);
-
       const section = reviewSection(page);
       await expect(section).toContainText(
         ACKNOWLEDGEMENT_REVIEW_COPY.acknowledged,
@@ -127,14 +112,11 @@ test.describe("D. practitioner review", () => {
       await expect(section).toContainText(`Version ${OLD_VERSION}`);
       await expect(section).not.toContainText(CANON.wording);
       await expect(section).not.toContainText(`Version ${CANON.version}`);
-
       await assertNoHorizontalOverflow(page);
     }
-
     await expect(reviewSection(page)).toContainText("2026");
     await expect(reviewSection(page)).toContainText(/Mar(ch)?/);
   });
-
   test("D2. a current-version acceptance renders its date", async ({ page }) => {
     const ACCEPTED_AT = "2026-07-15T12:00:00.000Z";
     const { clientId } = await seedE2eClient(seed);
@@ -149,11 +131,9 @@ test.describe("D. practitioner review", () => {
         accepted_at: ACCEPTED_AT,
       },
     });
-
     await loginAsOwner(page, seed);
     await page.setViewportSize(DESKTOP);
     await page.goto(`/clients/${clientId}/intake`);
-
     const section = reviewSection(page);
     await expect(section).toContainText(ACKNOWLEDGEMENT_REVIEW_COPY.acknowledged);
     await expect(section).toContainText(CANON.wording);
@@ -161,7 +141,6 @@ test.describe("D. practitioner review", () => {
     await expect(section).toContainText("2026");
     await expect(section).toContainText(/Jul(y)?/);
   });
-
   test("D3. a submitted intake with no record says so NEUTRALLY, never 'predates'", async ({
     page,
   }) => {
@@ -169,11 +148,9 @@ test.describe("D. practitioner review", () => {
     await seedE2eIntake(seed.studioId, clientId, "submitted", {
       ...answeredExceptAcknowledgement(),
     });
-
     await loginAsOwner(page, seed);
     await page.setViewportSize(DESKTOP);
     await page.goto(`/clients/${clientId}/intake`);
-
     const section = reviewSection(page);
     await expect(section).toContainText(ACKNOWLEDGEMENT_REVIEW_COPY.notRecorded);
     await expect(section).not.toContainText(
@@ -181,7 +158,6 @@ test.describe("D. practitioner review", () => {
     );
     await expect(section).not.toContainText(ACKNOWLEDGEMENT_REVIEW_COPY.noRecord);
   });
-
   test("D4. an in-progress intake with no record says NO RECORD", async ({
     page,
   }) => {
@@ -189,11 +165,9 @@ test.describe("D. practitioner review", () => {
     await seedE2eIntake(seed.studioId, clientId, "in_progress", {
       ...answeredExceptAcknowledgement(),
     });
-
     await loginAsOwner(page, seed);
     await page.setViewportSize(DESKTOP);
     await page.goto(`/clients/${clientId}/intake`);
-
     const section = reviewSection(page);
     await expect(section).toContainText(ACKNOWLEDGEMENT_REVIEW_COPY.noRecord);
     await expect(section).not.toContainText(ACKNOWLEDGEMENT_REVIEW_COPY.notRecorded);
@@ -201,7 +175,6 @@ test.describe("D. practitioner review", () => {
       ACKNOWLEDGEMENT_REVIEW_COPY.acknowledged,
     );
   });
-
   test("D5. malformed stored data fails truthfully rather than reading as accepted", async ({
     page,
   }) => {
@@ -211,18 +184,15 @@ test.describe("D. practitioner review", () => {
       [CANON.questionKey]: true,
       [CANON.id]: { id: "something_else", accepted: true },
     });
-
     await loginAsOwner(page, seed);
     await page.setViewportSize(DESKTOP);
     await page.goto(`/clients/${clientId}/intake`);
-
     const section = reviewSection(page);
     await expect(section).toContainText(ACKNOWLEDGEMENT_REVIEW_COPY.unreadable);
     await expect(section).not.toContainText(
       ACKNOWLEDGEMENT_REVIEW_COPY.acknowledged,
     );
   });
-
   test("D6. the section carries the not-consent caveat and offers no way to change the answer", async ({
     page,
   }) => {
@@ -238,14 +208,11 @@ test.describe("D. practitioner review", () => {
         accepted_at: "2026-07-15T12:00:00.000Z",
       },
     });
-
     await loginAsOwner(page, seed);
     await page.setViewportSize(DESKTOP);
     await page.goto(`/clients/${clientId}/intake`);
-
     const section = reviewSection(page);
     await expect(section).toContainText(ACKNOWLEDGEMENT_REVIEW_COPY.caveat);
-
     const text = (await section.innerText()).toLowerCase();
     for (const forbidden of [
       "signature on file",
@@ -261,7 +228,6 @@ test.describe("D. practitioner review", () => {
         forbidden,
       );
     }
-
     await expect(section.locator("input, textarea, select, button")).toHaveCount(
       0,
     );

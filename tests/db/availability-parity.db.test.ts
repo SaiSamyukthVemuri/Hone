@@ -2,7 +2,6 @@ import { afterAll, beforeEach, afterEach, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
@@ -11,7 +10,6 @@ const DATE = "2031-09-15";
 const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay();
 const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -38,7 +36,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const book = (start: string, target = P(1)) =>
   adminQuery(
     `select * from public.create_internal_appointment_v2($1,$2,$3,$4,$5,$6::timestamptz,$7,null,null,false)`,
@@ -51,30 +48,25 @@ const overrideRow = (target: string | null, date: string, open: string | null, c
      values (gen_random_uuid(),$1,$2,$3,$4,$5,$6)`,
     [B.studioId, target, date, isOpen, open, close],
   );
-
 describe("Item 5 — availability parity (writer accepts offered, rejects hidden)", () => {
   it("studio weekly fallback: in-window offered → created; out-of-window hidden → outside_availability", async () => {
     expect((await book(T("10:00"))).result).toBe("created");
     expect((await book(T("08:00"))).result).toBe("outside_availability");
   });
-
   it("practitioner-specific override wins over studio-wide", async () => {
     await overrideRow(P(1), DATE, "10:00", "12:00", true);
     expect((await book(T("10:30"))).result).toBe("created");
     expect((await book(T("09:30"))).result).toBe("outside_availability");
   });
-
   it("studio-wide date override wins over the weekly default", async () => {
     await overrideRow(null, DATE, "13:00", "15:00", true);
     expect((await book(T("14:00"))).result).toBe("created");
     expect((await book(T("10:00"))).result).toBe("outside_availability");
   });
-
   it("closed day (override is_open=false) → practitioner_closed", async () => {
     await overrideRow(null, DATE, null, null, false);
     expect((await book(T("10:00"))).result).toBe("practitioner_closed");
   });
-
   it("full-day blockout → practitioner_closed", async () => {
     await adminQuery(
       `insert into public.studio_blockouts (id, studio_id, starts_on, ends_on) values (gen_random_uuid(),$1,$2,$2)`,
@@ -82,7 +74,6 @@ describe("Item 5 — availability parity (writer accepts offered, rejects hidden
     );
     expect((await book(T("10:00"))).result).toBe("practitioner_closed");
   });
-
   it("timed block reserves the interval → overlap rejected (23P01), adjacent allowed", async () => {
     await adminQuery(
       `insert into public.studio_timed_blocks (id, studio_id, starts_at, ends_at, category, practitioner_id)
@@ -94,7 +85,6 @@ describe("Item 5 — availability parity (writer accepts offered, rejects hidden
     // Recurring breaks fan out to the SAME shadow reservation table by resource_key,
     // so their overlap rejection is identical to this timed-block case.
   });
-
   it("existing appointment + buffer reserves the protected interval", async () => {
     await adminQuery(`update public.studios set buffer_minutes = 15 where id=$1`, [B.studioId]);
     const end = new Date(new Date(T("10:00")).getTime() + 30 * 60_000).toISOString();
@@ -107,7 +97,6 @@ describe("Item 5 — availability parity (writer accepts offered, rejects hidden
     expect((await book(T("10:40"))).result).toBe("buffer_conflict");
     expect((await book(T("10:45"))).result).toBe("created");
   });
-
   it("DST spring-forward + fall-back: local-window math is timezone-correct", async () => {
     await adminQuery(`update public.studios set timezone = 'America/Toronto' where id=$1`, [B.studioId]);
     for (const day of ["2031-03-09" , "2031-11-02" ]) {

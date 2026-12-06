@@ -2,12 +2,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ConfirmActionForm } = await import("@/components/confirm-action-form");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const mounts: HTMLElement[] = [];
 function render(el: ReturnType<typeof createElement>) {
   const host = document.createElement("div");
@@ -24,7 +22,6 @@ const props = (action: (fd: FormData) => Promise<void | import("@/lib/actions/ac
 });
 const dialog = () => document.querySelector('[data-testid="confirm-dialog"]');
 const tick = async () => { await act(async () => { await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); }); };
-
 describe("ConfirmActionForm", () => {
   it("pressing the trigger runs nothing: it opens an alertdialog that names the action and its consequence", async () => {
     const action = vi.fn().mockResolvedValue(undefined);
@@ -39,7 +36,6 @@ describe("ConfirmActionForm", () => {
     expect(d.textContent).toContain("lose access to this studio");
     expect(d.textContent).toContain("appointments and records are kept");
   });
-
   it("Cancel and Escape close it without running the action, and focus goes back to the trigger", async () => {
     const action = vi.fn().mockResolvedValue(undefined);
     const h = render(createElement(ConfirmActionForm, props(action)));
@@ -55,7 +51,6 @@ describe("ConfirmActionForm", () => {
     expect(document.activeElement).toBe(trigger);
     expect(action).not.toHaveBeenCalled();
   });
-
   it("Confirm runs the action exactly once with the hidden fields, then closes", async () => {
     let seen: Record<string, string> = {};
     const action = vi.fn(async (fd: FormData) => { seen = Object.fromEntries([...fd.entries()] as [string, string][]); });
@@ -68,7 +63,6 @@ describe("ConfirmActionForm", () => {
     expect(seen).toEqual({ id: "row-1" });
     expect(dialog()).toBeNull();
   });
-
   it("a failure keeps the dialog open with a FIXED sentence, never the action's own error text", async () => {
     const action = vi.fn().mockRejectedValue(new Error("duplicate key value violates unique constraint secret_table_pkey"));
     const h = render(createElement(ConfirmActionForm, props(action)));
@@ -80,7 +74,6 @@ describe("ConfirmActionForm", () => {
     expect(d.textContent).toContain("That did not go through.");
     expect(d.textContent).not.toMatch(/duplicate key|secret_table/);
   });
-
   it("an action that RETURNS a refusal does not read as success: the dialog stays open and shows that sentence", async () => {
     const action = vi.fn().mockResolvedValue({ ok: false, error: "Only the studio owner can manage the team." });
     const h = render(createElement(ConfirmActionForm, props(action)));
@@ -91,7 +84,6 @@ describe("ConfirmActionForm", () => {
     expect(d, "the dialog is still open").not.toBeNull();
     expect(d.textContent).toContain("Only the studio owner can manage the team.");
   });
-
   it("a returned { ok: true } closes the dialog", async () => {
     const action = vi.fn().mockResolvedValue({ ok: true });
     const h = render(createElement(ConfirmActionForm, props(action)));
@@ -101,7 +93,6 @@ describe("ConfirmActionForm", () => {
     expect(dialog()).toBeNull();
   });
 });
-
 describe("after a success the row unmounts: focus moves to a stable target and the result is announced", () => {
   it("document.activeElement is the list heading, not body, and the live region says what happened", async () => {
     const { useState } = await import("react");
@@ -128,7 +119,6 @@ describe("after a success the row unmounts: focus moves to a stable target and t
     expect(document.activeElement?.id).toBe("pending-invitations");
     expect(h.querySelector("#team-live")!.textContent).toBe("Ada was removed from the team.");
   });
-
   it("a failure keeps focus where it was (inside the open dialog) and announces nothing", async () => {
     const action = vi.fn().mockRejectedValue(new Error("x"));
     const h = render(createElement("div", null,
@@ -142,7 +132,6 @@ describe("after a success the row unmounts: focus moves to a stable target and t
     expect(document.activeElement?.id).not.toBe("hd");
   });
 });
-
 describe("source pins: every destructive control in scope asks first", () => {
   const ROOT = path.resolve(__dirname, "../..");
   const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");

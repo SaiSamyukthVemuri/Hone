@@ -8,9 +8,7 @@ import {
   validateWaitlistSmsAnswer,
 } from "@/lib/booking/new-client-waitlist";
 import { normalizePhoneForSms } from "@/lib/sms/twilio";
-
 const digits = (phone: string) => phone.replace(/\D/g, "");
-
 describe("validateWaitlistSmsAnswer", () => {
   it("not answered is refused, with or without a number", () => {
     for (const phone of [null, "", "+1 416 555 0100"]) {
@@ -20,7 +18,6 @@ describe("validateWaitlistSmsAnswer", () => {
       });
     }
   });
-
   it("No is accepted with any number, or none: declining costs nothing else", () => {
     for (const phone of [null, "", "+1 416 555 0100", "555 0142", "phone"]) {
       expect(validateWaitlistSmsAnswer({ answer: false, phone }), String(phone)).toEqual({
@@ -29,7 +26,6 @@ describe("validateWaitlistSmsAnswer", () => {
       });
     }
   });
-
   it("Yes is refused for a number the sender would refuse", () => {
     for (const phone of [
       null,
@@ -50,7 +46,6 @@ describe("validateWaitlistSmsAnswer", () => {
       });
     }
   });
-
   it("Yes is accepted for a number the sender can text", () => {
     for (const phone of ["+1 (416) 555-0100", "4165550100", "1 604 555 0199", "604-555-0199", "+44 7700 900123"]) {
       expect(normalizePhoneForSms(phone), `precondition: the sender accepts ${phone}`).not.toBeNull();
@@ -60,7 +55,6 @@ describe("validateWaitlistSmsAnswer", () => {
       });
     }
   });
-
   it("the database's floor stays a backstop that every accepted Yes clears", () => {
     const sql = readFileSync(
       path.resolve(
@@ -82,7 +76,6 @@ describe("validateWaitlistSmsAnswer", () => {
       }
     }
   });
-
   it("the refusals speak about the form, never about the studio or the queue", () => {
     for (const copy of [NEW_CLIENT_WAITLIST_SMS_ANSWER_REQUIRED, NEW_CLIENT_WAITLIST_SMS_NEEDS_PHONE]) {
       expect(copy).not.toMatch(/full|capacity|queue|position|already|studio/i);

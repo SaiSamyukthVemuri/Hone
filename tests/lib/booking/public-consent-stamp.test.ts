@@ -2,9 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
-
 type Row = { id: string; sms_consent_at: string | null; sms_consent_source: string | null; sms_opted_out_at: string | null };
-
 function fakeAdmin(row: Row, opts: { updateError?: boolean; readError?: boolean; throws?: boolean } = {}) {
   const calls: Array<{ op: string; filters: Array<[string, string, unknown]> }> = [];
   const admin = {
@@ -54,11 +52,9 @@ function fakeAdmin(row: Row, opts: { updateError?: boolean; readError?: boolean;
   } as unknown as SupabaseClient;
   return { admin, calls };
 }
-
 const fresh = (): Row => ({ id: "c1", sms_consent_at: null, sms_consent_source: null, sms_opted_out_at: null });
 const T1 = "2026-10-12T10:00:00.000Z";
 const T2 = "2026-10-12T10:00:00.400Z";
-
 describe("stampPublicBookingConsent", () => {
   it("an unconsented client: stamped, as public_booking", async () => {
     const row = fresh();
@@ -71,7 +67,6 @@ describe("stampPublicBookingConsent", () => {
       ["is", "sms_opted_out_at", null],
     ]);
   });
-
   it("THE RACE: two overlapping bookings: one stamps, the other adopts the winner's consent; nothing is re-timed", async () => {
     const row = fresh();
     const { admin } = fakeAdmin(row);
@@ -83,7 +78,6 @@ describe("stampPublicBookingConsent", () => {
     expect(b).toEqual({ result: "already_recorded", smsConsentAt: T1, smsOptedOutAt: null });
     expect(row.sms_consent_at).toBe(T1);
   });
-
   it("a STOP that landed meanwhile: no consent written, and the opt-out is adopted", async () => {
     const row = { ...fresh(), sms_opted_out_at: T1 };
     const { admin } = fakeAdmin(row);
@@ -94,7 +88,6 @@ describe("stampPublicBookingConsent", () => {
     });
     expect(row.sms_consent_at).toBeNull();
   });
-
   it("a database error, on the write or the re-read, is reported, never thrown", async () => {
     expect(await stampPublicBookingConsent(fakeAdmin(fresh(), { updateError: true }).admin, "c1", T1)).toEqual({
       result: "error",
@@ -111,7 +104,6 @@ describe("stampPublicBookingConsent", () => {
     });
   });
 });
-
 describe("the public booking action uses it", () => {
   const src = readFileSync("app/book/[slug]/actions.ts", "utf8");
   it("stamps an existing client's consent only through stampPublicBookingConsent", () => {

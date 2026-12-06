@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-
 import { adminQuery, closePool } from "./helpers/harness";
-
 const ROOT = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const UP_0374 = read("supabase/migrations/0374_receptionist_name_rule.sql");
@@ -12,20 +10,16 @@ const UP_0380 = read("supabase/migrations/0380_receptionist_name_rule.sql");
 const DOWN_0380 = read("supabase/rollbacks/0380_receptionist_name_rule.down.sql");
 const UP_0382 = read("supabase/migrations/0382_receptionist_close_older_contact_commands.sql");
 const DOWN_0382 = read("supabase/rollbacks/0382_receptionist_close_older_contact_commands.down.sql");
-
 const FUNCTIONS = ["receptionist_client_directory", "receptionist_calendar_v2", "receptionist_client_contacts_v2"] as const;
 const PRE_0374_MD5: Record<string, string> = {
   receptionist_client_directory: "d2cb9ea68f5696213cc8bf98b4cd58a4",
   receptionist_calendar_v2: "e826a57397d3609874b6687cf659fc0d",
   receptionist_client_contacts_v2: "116bad9455089d32ec7ee14310ed5a7b",
 };
-
 afterAll(async () => {
   await closePool();
 });
-
 type Snap = { name: string; md5: string; definer: boolean; vol: string; owner: string; config: string; acl: string }[];
-
 async function snapshot(): Promise<Snap> {
   const { rows } = await adminQuery(
     `select p.proname::text as name, pg_catalog.md5(p.prosrc) as md5, p.prosecdef as definer, p.provolatile::text as vol,
@@ -37,19 +31,15 @@ async function snapshot(): Promise<Snap> {
   );
   return rows as Snap;
 }
-
 const bodiesOf = (s: Snap) => Object.fromEntries(s.map((r) => [r.name, r.md5]));
-
 describe("the 0374 down file is guarded against a later body", () => {
   it("refuses at the head (0380 applied), changes nothing, then runs when only 0374 is applied, and the head state is restored", async () => {
     const head = await snapshot();
     expect(head.map((r) => r.name)).toEqual([...FUNCTIONS].sort());
     for (const r of head) expect(r.md5, `${r.name} head body is not the pre-0374 body`).not.toBe(PRE_0374_MD5[r.name]);
-
     try {
       await expect(adminQuery(DOWN_0374)).rejects.toMatchObject({ code: "55000", message: expect.stringMatching(/0374 down refuses to run/) });
       expect(await snapshot()).toEqual(head);
-
       await adminQuery(DOWN_0382);
       await adminQuery(DOWN_0380);
       const at0374 = await snapshot();

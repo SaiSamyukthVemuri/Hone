@@ -4,7 +4,6 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { FITZ_QUESTION_KEYS, computeFitzpatrickEstimate } from "@/lib/intake/fitzpatrick";
 import { ISSUED_QUESTIONNAIRE, questionnaireForRow } from "@/lib/intake/questionnaire";
-
 const PAGE = path.resolve(__dirname, "../../../app/(app)/clients/[id]/page.tsx");
 const SOURCE = readFileSync(PAGE, "utf8");
 const SF = ts.createSourceFile(
@@ -14,7 +13,6 @@ const SF = ts.createSourceFile(
    true,
   ts.ScriptKind.TSX,
 );
-
 function pageComponent(): ts.FunctionDeclaration {
   let found: ts.FunctionDeclaration | undefined;
   SF.forEachChild((n) => {
@@ -25,7 +23,6 @@ function pageComponent(): ts.FunctionDeclaration {
   if (!found) throw new Error("ClientCheatSheetPage not found");
   return found;
 }
-
 function containsAwait(node: ts.Node): boolean {
   let has = false;
   const visit = (n: ts.Node) => {
@@ -35,17 +32,14 @@ function containsAwait(node: ts.Node): boolean {
   visit(node);
   return has;
 }
-
 function serialWaves(): ts.Statement[] {
   return pageComponent().body!.statements.filter(containsAwait);
 }
-
 describe("independent reads run in one parallel wave", () => {
   it("collapses the page to a small number of serial waves", () => {
     const waves = serialWaves();
     expect(waves.length).toBeLessThanOrEqual(9);
   });
-
   it("attaches structured areas exactly once", () => {
     const calls = SOURCE.match(/attachStructuredAreas\(/g) ?? [];
     expect(
@@ -53,11 +47,9 @@ describe("independent reads run in one parallel wave", () => {
       "a second attachStructuredAreas call re-reads session_block_areas rows the first already fetched",
     ).toBe(1);
   });
-
   it("still passes the studio id to the areas read (cross-studio defence in depth)", () => {
     expect(SOURCE).toMatch(/attachStructuredAreas\([\s\S]{0,200}?studio\.id/);
   });
-
   it("keeps getClientById ahead of the wave, because it gates notFound()", () => {
     const waves = serialWaves();
     const texts = waves.map((w) => w.getText(SF));
@@ -66,12 +58,10 @@ describe("independent reads run in one parallel wave", () => {
     expect(clientIdx).toBeGreaterThanOrEqual(0);
     expect(waveIdx).toBeGreaterThan(clientIdx);
   });
-
   it("puts the mutually-independent reads in a single Promise.all", () => {
     const waves = serialWaves();
     const wave = waves.find((w) => w.getText(SF).includes("Promise.all"));
     expect(wave, "no Promise.all wave found").toBeTruthy();
-
     const called = new Set<string>();
     const visit = (n: ts.Node) => {
       if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
@@ -80,7 +70,6 @@ describe("independent reads run in one parallel wave", () => {
       ts.forEachChild(n, visit);
     };
     visit(wave as ts.Statement);
-
     for (const helper of [
       "getAppointmentsForClientProfile",
       "getActiveServices",
@@ -98,7 +87,6 @@ describe("independent reads run in one parallel wave", () => {
       expect(called, `${helper} is not CALLED in the parallel wave`).toContain(helper);
     }
   });
-
   it("leaves no single-read await stranded outside the wave", () => {
     const allowed = [
       "params",
@@ -119,7 +107,6 @@ describe("independent reads run in one parallel wave", () => {
     }
   });
 });
-
 describe("nothing widened", () => {
   it("preserves the #610 measurement span so results stay comparable", () => {
     expect(SOURCE).toContain('startPerfSpan("client-profile.domain")');
@@ -130,9 +117,7 @@ describe("nothing widened", () => {
     expect(spanIdx).toBeLessThan(waveIdx);
     expect(waveIdx).toBeLessThan(endIdx);
   });
-
 });
-
 describe("profile Fitzpatrick questionnaire provenance", () => {
   function summaryFor(intake: Record<string, unknown> | null) {
     let initializer: ts.Expression | undefined;
@@ -156,7 +141,6 @@ describe("profile Fitzpatrick questionnaire provenance", () => {
   }
   const responses = Object.fromEntries(FITZ_QUESTION_KEYS.map(key => [key, "2"]));
   const expected = { score: 20, type: "III" };
-
   it("retains the pre-0246 absent-field legacy summary", () => {
     expect(summaryFor({ responses })).toEqual(expected);
   });

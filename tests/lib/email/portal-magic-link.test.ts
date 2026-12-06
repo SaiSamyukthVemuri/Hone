@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { buildPortalMagicLinkEmail } from "@/lib/email/templates/portal-magic-link";
-
 describe("buildPortalMagicLinkEmail", () => {
   it("the subject names the studio and signals freshness", () => {
     const out = buildPortalMagicLinkEmail({
@@ -9,7 +8,6 @@ describe("buildPortalMagicLinkEmail", () => {
     });
     expect(out.subject).toBe("Your new secure Willow sign-in link");
   });
-
   it("the text body advertises a 1-hour expiry, not 30 minutes", () => {
     const out = buildPortalMagicLinkEmail({
       studioName: "Willow",
@@ -19,7 +17,6 @@ describe("buildPortalMagicLinkEmail", () => {
     expect(out.text).not.toMatch(/30 minutes/);
     expect(out.text).not.toMatch(/30 mins?/i);
   });
-
   it("the HTML body advertises a 1-hour expiry, not 30 minutes", () => {
     const out = buildPortalMagicLinkEmail({
       studioName: "Willow",
@@ -29,7 +26,6 @@ describe("buildPortalMagicLinkEmail", () => {
     expect(out.html).not.toMatch(/30 minutes/);
     expect(out.html).not.toMatch(/30 mins?/i);
   });
-
   it("the body never names the client (no enumeration leak)", () => {
     const out = buildPortalMagicLinkEmail({
       studioName: "Willow",
@@ -39,7 +35,6 @@ describe("buildPortalMagicLinkEmail", () => {
     expect(out.text).not.toMatch(/^Hi [A-Z]/m);
     expect(out.html).not.toMatch(/>Hi [A-Z]/);
   });
-
   it("the magic link URL appears verbatim in both bodies", () => {
     const link = "https://example.test/portal/verify/XYZ-token-789";
     const out = buildPortalMagicLinkEmail({
@@ -49,7 +44,6 @@ describe("buildPortalMagicLinkEmail", () => {
     expect(out.text).toContain(link);
     expect(out.html).toContain(link);
   });
-
   it("a studio name with HTML-significant characters is escaped in HTML only", () => {
     const out = buildPortalMagicLinkEmail({
       studioName: "Willow & Co <Pilot>",
@@ -59,7 +53,6 @@ describe("buildPortalMagicLinkEmail", () => {
     expect(out.html).toContain("&lt;Pilot&gt;");
     expect(out.text).toContain("Willow & Co <Pilot>");
   });
-
   it("blank studio name falls back to 'your studio'", () => {
     const out = buildPortalMagicLinkEmail({
       studioName: "   ",

@@ -2,9 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getAvailableSlots, filterFutureSlots, type ReservationExclusion } from "@/lib/booking/slots";
 import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
 import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
-
 type Row = Record<string, unknown>;
-
 function fakeAdmin(tables: Record<string, Row[]>) {
   return {
     from(table: string) {
@@ -46,12 +44,10 @@ function fakeAdmin(tables: Record<string, Row[]>) {
     },
   };
 }
-
 const STUDIO = "studio-1";
 const P = "prac-P";
 const Q = "prac-Q";
 const OWN: ReservationExclusion = { sourceKind: "appointment", sourceId: "appt-own" };
-
 function weekly(dow: number, open: string | null, close: string | null, practitioner_id: string | null) {
   return { id: `d${dow}-${practitioner_id}`, studio_id: STUDIO, day_of_week: dow, is_open: open !== null, open_time: open, close_time: close, practitioner_id };
 }
@@ -65,11 +61,9 @@ function reservation(id: string, tz: string, date: string, start: string, minute
     starts_at: s.toISOString(), ends_at: new Date(s.getTime() + minutes * 60_000).toISOString(),
   };
 }
-
 function datesFrom(first: string, count: number): string[] {
   return Array.from({ length: count }, (_, i) => addDays(first, i));
 }
-
 const CASES = [
   { tz: "America/Toronto", now: "2026-10-28T13:00:00Z", first: "2026-10-28" },
   { tz: "America/Toronto", now: "2027-03-10T13:00:00Z", first: "2027-03-10" },
@@ -77,7 +71,6 @@ const CASES = [
   { tz: "Pacific/Kiritimati", now: "2026-07-01T00:00:00Z", first: "2026-07-01" },
   { tz: "Australia/Lord_Howe", now: "2026-09-30T00:00:00Z", first: "2026-09-30" },
 ] as const;
-
 function world(tz: string, first: string) {
   const d = (n: number) => addDays(first, n);
   return {
@@ -102,9 +95,7 @@ function world(tz: string, first: string) {
     ],
   };
 }
-
 afterEach(() => vi.useRealTimers());
-
 describe("SCH-003 reschedule Next available matches the date page's slots", () => {
   for (const c of CASES) {
     it(`${c.tz} from ${c.first}: every date agrees, and the first match is the per-day first non-empty date`, async () => {
@@ -121,22 +112,18 @@ describe("SCH-003 reschedule Next available matches the date page's slots", () =
         studioId: STUDIO, timezone: c.tz, publicBookingHorizonMonths: 6, bufferMinutes: 15,
         serviceDurationMinutes: 90, practitionerCapacityEnabled: true, practitionerId: P, excludeReservation: OWN,
       };
-
       const range = await loadPublicSlotsByDate(admin, ctx, dates, now);
       expect(range.ok).toBe(true);
       if (!range.ok) return;
       const rangeByDate = new Map(range.byDate.map((g) => [g.date, g.slots]));
-
       const perDay = new Map<string, unknown[]>();
       for (const date of dates) {
         const slots = filterFutureSlots(await getAvailableSlots(admin, studio, date, 90, OWN, P), now);
         perDay.set(date, slots);
         expect(rangeByDate.get(date) ?? [], `${c.tz} ${date}`).toEqual(slots);
       }
-
       expect([...perDay.values()].some((s) => s.length === 0)).toBe(true);
       expect([...perDay.values()].some((s) => s.length > 0)).toBe(true);
-
       const next = await loadPublicSlotsByDate(admin, ctx, dates, now, { stopAfterFirstMatch: true });
       expect(next.ok).toBe(true);
       if (!next.ok) return;
@@ -144,7 +131,6 @@ describe("SCH-003 reschedule Next available matches the date page's slots", () =
       expect(next.byDate[0]?.date ?? null).toBe(firstPerDay);
     });
   }
-
   it("does not let the own appointment hide the original day, and does not use Q's bookings", async () => {
     const c = CASES[0];
     vi.useFakeTimers({ toFake: ["Date"] });

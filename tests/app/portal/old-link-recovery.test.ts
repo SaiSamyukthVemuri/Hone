@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "@/lib/portal/tokens";
-
 const TOKEN = "a".repeat(43);
 const ADDRESS = "registered@example.test";
 const PREVIOUS_ADDRESS = "previous@example.test";
@@ -23,7 +22,6 @@ const t = vi.hoisted(() => ({
   reads: [] as string[],
   writes: [] as { table: string; row: Row }[],
 }));
-
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error("redirect " + url); } }));
 vi.mock("@/app/_components/MarketingFooter", () => ({ MarketingFooter: () => null }));
@@ -70,7 +68,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 }));
 import VerifyPage, { metadata } from "@/app/portal/verify/[token]/page";
 import { requestReplacementPortalLink, verifyPortalMagicLinkAction } from "@/app/portal/verify/[token]/actions";
-
 function form(token = TOKEN) {
   const data = new FormData();
   data.set("token", token);
@@ -105,7 +102,6 @@ beforeEach(() => {
   t.policy.mockResolvedValue({ ok: true, policy: { portal: true }, studioName: "Synthetic Studio" });
   t.send.mockResolvedValue({ ok: true });
 });
-
 describe("the original emailed link", () => {
   it.each(["expired", "consumed", "fresh"])("enters with the same active session and %s link, without consuming or emailing", async (kind) => {
     if (kind !== "expired") link().expires_at = FUTURE;
@@ -208,7 +204,6 @@ describe("the original emailed link", () => {
     expect(t.createSession).not.toHaveBeenCalled();
   });
 });
-
 describe("one-button recovery", () => {
   it("mails a fresh one-time link to the current registered mailbox and creates no session", async () => {
     link().consumed_at = PAST;

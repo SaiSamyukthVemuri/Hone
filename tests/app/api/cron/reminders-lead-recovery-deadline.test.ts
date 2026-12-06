@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeLeadAlertDb, fakeResendFetch } from "../../../lib/platform-leads/helpers/fake-transports";
-
 const h = vi.hoisted(() => ({
   alerts: [] as Array<{ event: string; signal: AbortSignal | null }>,
   adminCalls: 0,
   db: null as null | { client: unknown },
   transport: null as unknown,
 }));
-
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
@@ -37,14 +35,12 @@ vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   after: () => undefined,
 }));
-
 import { Resend } from "resend";
 import { GET } from "@/app/api/cron/appointment-reminders/route";
 import {
   REMINDER_TRIGGER_LEAD_ALERT_BUDGET_MS as BUDGET,
   REMINDER_TRIGGER_LEAD_ALERT_REPORT_MS as REPORT,
 } from "@/lib/platform-leads/alert-delivery";
-
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse("2026-10-13T12:00:00Z") });
   h.alerts.length = 0;
@@ -59,7 +55,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-
 describe("reminders fail; the recovery's database stalls", () => {
   for (const fn of ["expire_platform_lead_alerts", "claim_platform_lead_alert"]) {
     it(`${fn} never answers: still 500 / cron_route_failed, and done within BUDGET + REPORT`, async () => {
@@ -67,14 +62,12 @@ describe("reminders fail; the recovery's database stalls", () => {
       db.add("a1");
       db.stalls[fn] = "before";
       h.db = db;
-
       const started = Date.now();
       let res: Response | undefined;
       const pending = GET(new Request("https://hone.example/api/cron/appointment-reminders")).then((r) => { res = r; });
       for (let t = 0; t < BUDGET + REPORT && res === undefined; t += 50) await vi.advanceTimersByTimeAsync(50);
       await vi.advanceTimersByTimeAsync(0);
       await pending;
-
       expect(res, "answered within BUDGET + REPORT").toBeDefined();
       expect(Date.now() - started).toBeLessThanOrEqual(BUDGET + REPORT);
       expect(res!.status).toBe(500);

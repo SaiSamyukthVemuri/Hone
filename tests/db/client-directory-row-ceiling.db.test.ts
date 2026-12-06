@@ -2,20 +2,16 @@ import { randomUUID } from "node:crypto";
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createSupabaseClient, type Session } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL, E2E_WEB_SERVER_ENV } from "@/e2e/helpers/local-env";
 import { matchesClientSearch } from "@/lib/clients/name-search";
 import { adminQuery, seedStudio } from "@/tests/db/helpers/harness";
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const ACTIVE_EXTRA = 1100;
 const ARCHIVED = 1050;
 const BEYOND_NAME = "Zulu Beyond-Ceiling";
-
 const jar = vi.hoisted(() => new Map<string, string>());
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -25,7 +21,6 @@ vi.mock("next/headers", () => ({
   }),
   headers: async () => new Headers(),
 }));
-
 async function signIn(practitionerId: string, label: string): Promise<Session> {
   const email = `${label}-${randomUUID().slice(0, 8)}@harness.local`;
   const password = `Pw-${randomUUID()}`;
@@ -53,7 +48,6 @@ async function signIn(practitionerId: string, label: string): Promise<Session> {
   if (!token.ok) throw new Error(`local sign-in failed: ${token.status}`);
   return (await token.json()) as Session;
 }
-
 async function cookiesFor(session: Session): Promise<Map<string, string>> {
   const local = new Map<string, string>();
   const writer = createServerClient(E2E_SUPABASE_URL, ANON, {
@@ -67,7 +61,6 @@ async function cookiesFor(session: Session): Promise<Map<string, string>> {
   if (local.size === 0) throw new Error("no auth cookie was written");
   return local;
 }
-
 async function waitForToken(accessToken: string): Promise<void> {
   const client = createSupabaseClient(E2E_SUPABASE_URL, ANON, {
     global: { headers: { Authorization: `Bearer ${accessToken}` } },
@@ -80,13 +73,11 @@ async function waitForToken(accessToken: string): Promise<void> {
   }
   throw new Error("token never became valid: PostgREST kept reporting PGRST303");
 }
-
 let studioId = "";
 let activeIds = new Set<string>();
 let archivedIds = new Set<string>();
 let neighbourIds = new Set<string>();
 let accessToken = "";
-
 beforeAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
@@ -110,20 +101,17 @@ beforeAll(async () => {
      select $1, 'Ceiling neighbour ' || g from generate_series(1, 5) g`,
     [neighbour.studioId],
   );
-
   const ids = async (sql: string, params: unknown[]) =>
     new Set((await adminQuery(sql, params)).rows.map((r) => r.id as string));
   activeIds = await ids("select id from public.clients where studio_id = $1 and archived_at is null", [studioId]);
   archivedIds = await ids("select id from public.clients where studio_id = $1 and archived_at is not null", [studioId]);
   neighbourIds = await ids("select id from public.clients where studio_id = $1", [neighbour.studioId]);
-
   const session = await signIn(seeded.practitionerId, "dat001");
   accessToken = session.access_token;
   await waitForToken(accessToken);
   jar.clear();
   for (const [k, v] of await cookiesFor(session)) jar.set(k, v);
 }, 180_000);
-
 describe("DAT-001: the client directory past the real row ceiling", () => {
   it("the ceiling is real on this stack: one unranged response stops at 1000", async () => {
     const client = createSupabaseClient(E2E_SUPABASE_URL, ANON, {
@@ -135,7 +123,6 @@ describe("DAT-001: the client directory past the real row ceiling", () => {
     expect(activeIds.size).toBeGreaterThan(1000);
     expect(data).toHaveLength(1000);
   });
-
   it("the full active list is complete: every active client exactly once, no archived, no other studio", async () => {
     const { getClientsForStudio } = await import("@/lib/supabase/queries");
     const rows = await getClientsForStudio(studioId);
@@ -147,7 +134,6 @@ describe("DAT-001: the client directory past the real row ceiling", () => {
     expect(got.some((id) => neighbourIds.has(id))).toBe(false);
     expect(rows.at(-1)?.name).toBe(BEYOND_NAME);
   }, 60_000);
-
   it("the archived split is complete and disjoint from the active list", async () => {
     const { getArchivedClientsForStudio } = await import("@/lib/supabase/queries");
     const rows = await getArchivedClientsForStudio(studioId);
@@ -159,7 +145,6 @@ describe("DAT-001: the client directory past the real row ceiling", () => {
     expect(rows[0]?.name).toBe("Archived 0001");
     expect(rows.at(-1)?.name).toBe(`Archived ${String(ARCHIVED).padStart(4, "0")}`);
   }, 60_000);
-
   it("the /clients typeahead searches the complete list: a client past row 1000 is found", async () => {
     const { getClientsForStudio } = await import("@/lib/supabase/queries");
     const rows = await getClientsForStudio(studioId);
@@ -169,7 +154,6 @@ describe("DAT-001: the client directory past the real row ceiling", () => {
     expect(hits.map((r) => r.name)).toEqual([BEYOND_NAME]);
     expect(rows.filter((r) => matchesClientSearch(r, "ceiling")).length).toBe(ACTIVE_EXTRA + 1);
   }, 60_000);
-
   it("global search finds the client past row 1000, and never an archived or neighbouring one", async () => {
     const { globalSearchAction } = await import("@/app/(app)/global-search-actions");
     const res = await globalSearchAction("Zulu Beyond");

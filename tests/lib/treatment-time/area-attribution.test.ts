@@ -7,7 +7,6 @@ import {
   type AreaBucketBlock,
   type MinutesBucketBlock,
 } from "@/lib/treatment-time/area-bucket";
-
 function bucketMinutes(blocks: ReadonlyArray<MinutesBucketBlock>): {
   byArea: Map<string, number>;
   total: number;
@@ -21,13 +20,11 @@ function bucketMinutes(blocks: ReadonlyArray<MinutesBucketBlock>): {
   }
   return { byArea, total };
 }
-
 function sum(map: ReadonlyMap<string, number>): number {
   let n = 0;
   for (const v of map.values()) n += v;
   return n;
 }
-
 describe("multi-area blocks: the duration lands in ONE combined bucket", () => {
   const multiArea: AreaBucketBlock & { minutes_performed: number } = {
     block_name: "Main",
@@ -38,22 +35,18 @@ describe("multi-area blocks: the duration lands in ONE combined bucket", () => {
       { area: "Sideburn", laterality: "right", display_order: 1, created_at: "2026-01-01T10:00:01Z", id: "a2" },
     ] as never,
   };
-
   it("names EVERY treated area, not just the first", () => {
     expect(resolveAreaBucketLabel(multiArea)).toBe("Cheek · Sideburn");
   });
-
   it("does not silently drop the secondary area (the defect)", () => {
     expect(resolveAreaBucketLabel(multiArea)).not.toBe("Cheek");
   });
-
   it("credits the duration EXACTLY ONCE — one bucket, one entry", () => {
     const { byArea, total } = bucketMinutes([multiArea]);
     expect(byArea.size).toBe(1);
     expect(byArea.get("Cheek · Sideburn")).toBe(30);
     expect(total).toBe(30);
   });
-
   it("does NOT credit the full duration to every area (that would double-count)", () => {
     const { byArea, total } = bucketMinutes([multiArea]);
     expect(byArea.get("Cheek")).toBeUndefined();
@@ -62,13 +55,11 @@ describe("multi-area blocks: the duration lands in ONE combined bucket", () => {
     expect(sum(byArea)).not.toBe(60);
     expect(total).toBe(30);
   });
-
   it("does NOT fabricate an even split — the database stores no allocation", () => {
     const { byArea } = bucketMinutes([multiArea]);
     expect([...byArea.values()]).toEqual([30]);
     expect([...byArea.values()]).not.toEqual([15, 15]);
   });
-
   it("orders the combined label by (display_order, created_at, id), not by insertion", () => {
     const scrambled: AreaBucketBlock = {
       structured_areas: [
@@ -78,12 +69,10 @@ describe("multi-area blocks: the duration lands in ONE combined bucket", () => {
     };
     expect(resolveAreaBucketLabel(scrambled)).toBe("Cheek · Sideburn");
   });
-
   it("uses the shared area separator, not a second display vocabulary", () => {
     expect(AREA_BUCKET_SEPARATOR).toBe(" · ");
     expect(resolveAreaBucketLabel(multiArea)).toContain(AREA_BUCKET_SEPARATOR);
   });
-
   it("collapses a block that treated the SAME area on both sides into one area", () => {
     const bothSides: AreaBucketBlock = {
       primary_area: "Underarms",
@@ -94,7 +83,6 @@ describe("multi-area blocks: the duration lands in ONE combined bucket", () => {
     };
     expect(resolveAreaBucketLabel(bothSides)).toBe("Underarms");
   });
-
   it("the bucket key depends on the SET of areas, not the tap order (found by adversarial review)", () => {
     const visit1: MinutesBucketBlock = {
       minutes_performed: 30,
@@ -110,20 +98,16 @@ describe("multi-area blocks: the duration lands in ONE combined bucket", () => {
         { area: "Cheek", laterality: "left", display_order: 1, created_at: "t2", id: "b2" },
       ] as never,
     };
-
     expect(resolveAreaBucketLabel(visit1)).toBe(resolveAreaBucketLabel(visit2));
-
     const { byArea, total } = bucketMinutes([visit1, visit2]);
     expect(byArea.size).toBe(1);
     expect(byArea.get("Cheek · Sideburn")).toBe(50);
     expect(byArea.get("Sideburn · Cheek")).toBeUndefined();
     expect(total).toBe(50);
-
     const rows = buildAreaMinutesBreakdown([visit1, visit2]);
     expect(rows).toHaveLength(1);
     expect(rows[0].percentage).toBe(100);
   });
-
   it("three areas charted in any order collapse to ONE bucket", () => {
     const mk = (order: string[], minutes: number): MinutesBucketBlock => ({
       minutes_performed: minutes,
@@ -144,7 +128,6 @@ describe("multi-area blocks: the duration lands in ONE combined bucket", () => {
     expect(rows[0].area).toBe("Chin · Jawline · Neck");
     expect(rows[0].minutes).toBe(30);
   });
-
   it("dedupes case-insensitively, keeping the first spelling", () => {
     const mixed: AreaBucketBlock = {
       structured_areas: [
@@ -155,7 +138,6 @@ describe("multi-area blocks: the duration lands in ONE combined bucket", () => {
     expect(resolveAreaBucketLabel(mixed)).toBe("Chin");
   });
 });
-
 describe("single structured area: behaviour is unchanged", () => {
   it("buckets under the bare area, exactly as before", () => {
     expect(
@@ -167,7 +149,6 @@ describe("single structured area: behaviour is unchanged", () => {
       }),
     ).toBe("Chin");
   });
-
   it("does NOT fragment by side — a left and a right block share one bucket", () => {
     const left: AreaBucketBlock & { minutes_performed: number } = {
       minutes_performed: 20,
@@ -187,38 +168,32 @@ describe("single structured area: behaviour is unchanged", () => {
     expect(byArea.get("Left Underarms")).toBeUndefined();
   });
 });
-
 describe("legacy fallback: unchanged", () => {
   it("uses primary_area when there are no structured rows", () => {
     expect(
       resolveAreaBucketLabel({ primary_area: "Upper lip", block_name: "Main" }),
     ).toBe("Upper lip");
   });
-
   it("falls back to a meaningful block name", () => {
     expect(resolveAreaBucketLabel({ block_name: "Neckline" })).toBe("Neckline");
   });
-
   it("buckets generic block names as Other", () => {
     expect(resolveAreaBucketLabel({ block_name: "Main" })).toBe("Other");
     expect(resolveAreaBucketLabel({ block_name: "Treatment 1" })).toBe("Other");
     expect(resolveAreaBucketLabel({ block_name: "  " })).toBe("Other");
     expect(resolveAreaBucketLabel({})).toBe("Other");
   });
-
   it("bucketize keeps its original contract", () => {
     expect(bucketize(null)).toBe("Other");
     expect(bucketize("main")).toBe("Other");
     expect(bucketize("Treatment 12")).toBe("Other");
     expect(bucketize(" Chin ")).toBe("Chin");
   });
-
   it("an empty structured_areas array falls through to legacy", () => {
     expect(
       resolveAreaBucketLabel({ primary_area: "Chin", structured_areas: [] }),
     ).toBe("Chin");
   });
-
   it("structured rows whose names are all blank fall through to legacy", () => {
     expect(
       resolveAreaBucketLabel({
@@ -230,7 +205,6 @@ describe("legacy fallback: unchanged", () => {
     ).toBe("Chin");
   });
 });
-
 describe("TOTAL INVARIANCE — the attribution label moves, the total never does", () => {
   const history: Array<AreaBucketBlock & { minutes_performed: number | null }> = [
     { block_name: "Main", primary_area: "Chin", minutes_performed: 20 },
@@ -262,21 +236,17 @@ describe("TOTAL INVARIANCE — the attribution label moves, the total never does
     { primary_area: "Chin", minutes_performed: null },
     { primary_area: "Chin", minutes_performed: 0 },
   ];
-
   function legacyBucket(b: AreaBucketBlock): string {
     const structured = b.primary_area?.trim();
     if (structured && structured.length > 0) return structured;
     return bucketize(b.block_name ?? null);
   }
-
   const EXPECTED_TOTAL = 20 + 30 + 12 + 18 + 5;
-
   it("the sum of the breakdown equals the global total", () => {
     const { byArea, total } = bucketMinutes(history);
     expect(total).toBe(EXPECTED_TOTAL);
     expect(sum(byArea)).toBe(EXPECTED_TOTAL);
   });
-
   it("the total is IDENTICAL to the pre-refactor total, minute for minute", () => {
     let legacyTotal = 0;
     const legacyByArea = new Map<string, number>();
@@ -288,11 +258,9 @@ describe("TOTAL INVARIANCE — the attribution label moves, the total never does
       legacyTotal += minutes;
     }
     const { byArea, total } = bucketMinutes(history);
-
     expect(total).toBe(legacyTotal);
     expect(sum(byArea)).toBe(sum(legacyByArea));
   });
-
   it("the reported percentages can never exceed 100 (a per-area credit would break this)", () => {
     const rows = buildAreaMinutesBreakdown(history);
     const pct = rows.reduce((n, r) => n + r.percentage, 0);
@@ -300,20 +268,17 @@ describe("TOTAL INVARIANCE — the attribution label moves, the total never does
     expect(pct).toBeLessThanOrEqual(103);
     for (const r of rows) expect(r.percentage).toBeLessThanOrEqual(100);
   });
-
   it("the breakdown is sorted by minutes, descending", () => {
     const rows = buildAreaMinutesBreakdown(history);
     const minutes = rows.map((r) => r.minutes);
     expect(minutes).toEqual([...minutes].sort((a, b) => b - a));
   });
-
   it("an all-empty history returns an empty breakdown, not a zero row", () => {
     expect(buildAreaMinutesBreakdown([])).toEqual([]);
     expect(
       buildAreaMinutesBreakdown([{ primary_area: "Chin", minutes_performed: 0 }]),
     ).toEqual([]);
   });
-
   it("no block contributes to more than one bucket", () => {
     for (const b of history) {
       const minutes = b.minutes_performed ?? 0;
@@ -323,7 +288,6 @@ describe("TOTAL INVARIANCE — the attribution label moves, the total never does
       expect(total).toBe(minutes);
     }
   });
-
   it("every structured area that was treated appears SOMEWHERE in the breakdown", () => {
     const { byArea } = bucketMinutes(history);
     const labels = [...byArea.keys()].join(" | ");
@@ -333,7 +297,6 @@ describe("TOTAL INVARIANCE — the attribution label moves, the total never does
     expect(labels).toContain("Sideburn");
     expect(labels).toContain("Jawline");
   });
-
   it("zero-minute and null-minute blocks are skipped, not bucketed as 0", () => {
     const { byArea } = bucketMinutes([
       { primary_area: "Ghost", minutes_performed: null },

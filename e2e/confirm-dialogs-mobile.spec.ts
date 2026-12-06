@@ -2,14 +2,11 @@ import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eMember, seedConfirmedAppointment, getOwnerPractitionerId, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const T = 20_000;
-
 const dialog = (page: Page) => page.getByRole("alertdialog");
 const confirm = (page: Page) => page.getByTestId("confirm-dialog-confirm");
 const cancel = (page: Page) => page.getByTestId("confirm-dialog-cancel");
-
 async function expectUsableDialog(page: Page) {
   await expect(dialog(page)).toBeVisible({ timeout: T });
   for (const b of [confirm(page), cancel(page)]) {
@@ -20,7 +17,6 @@ async function expectUsableDialog(page: Page) {
   }
   await expect(confirm(page)).toBeFocused();
 }
-
 test.describe("destructive actions ask first", () => {
   test("revoke an invitation: names it, Cancel and Escape change nothing and return focus, Confirm revokes once", async ({ page }) => {
     const seed = await seedE2eStudio();
@@ -32,7 +28,6 @@ test.describe("destructive actions ask first", () => {
     const trigger = row.getByRole("button", { name: `Revoke the invitation for ${invitee}` });
     await expect(trigger).toBeVisible({ timeout: T });
     const status = async () => (await sql<{ status: string }>(`select status from public.pending_invitations where studio_id=$1 and lower(email)=$2`, [seed.studioId, invitee]))[0]!.status;
-
     await trigger.click();
     await expectUsableDialog(page);
     await expect(dialog(page)).toContainText("Revoke this invitation?");
@@ -42,7 +37,6 @@ test.describe("destructive actions ask first", () => {
     await expect(dialog(page)).toHaveCount(0);
     await expect(trigger).toBeFocused();
     expect(await status()).toBe("pending");
-
     await trigger.focus();
     await page.keyboard.press("Enter");
     await expect(dialog(page)).toBeVisible({ timeout: T });
@@ -61,7 +55,6 @@ test.describe("destructive actions ask first", () => {
     await expect(page.locator("#pending-invitations")).toBeFocused({ timeout: T });
     await expect(page.locator("#team-live")).toHaveText(`The invitation for ${invitee} was revoked.`);
   });
-
   test("remove a team member: names them and what is kept, Cancel keeps them active, Confirm deactivates", async ({ page }) => {
     const seed = await seedE2eStudio();
     const member = await seedE2eMember(seed);
@@ -70,7 +63,6 @@ test.describe("destructive actions ask first", () => {
     const trigger = page.getByRole("button", { name: `Remove ${member.displayName}` });
     await expect(trigger).toBeVisible({ timeout: T });
     const active = async () => (await sql<{ active: boolean }>(`select active from public.practitioners where id=$1`, [member.practitionerId]))[0]!.active;
-
     await trigger.click();
     await expectUsableDialog(page);
     await expect(dialog(page)).toContainText(`Remove ${member.displayName} from the team?`);
@@ -82,7 +74,6 @@ test.describe("destructive actions ask first", () => {
     await confirm(page).click();
     await expect.poll(active, { timeout: T }).toBe(false);
   });
-
   test("keyboard only: Tab to Remove, Enter opens the dialog with focus inside, Escape closes it and focus returns to the trigger", async ({ page }) => {
     const seed = await seedE2eStudio();
     const member = await seedE2eMember(seed);
@@ -106,7 +97,6 @@ test.describe("destructive actions ask first", () => {
     const active = (await sql<{ active: boolean }>(`select active from public.practitioners where id=$1`, [member.practitionerId]))[0]!.active;
     expect(active).toBe(true);
   });
-
   test("cancel an appointment: Keep appointment changes nothing, Confirm cancels it", async ({ page }) => {
     const seed = await seedE2eStudio();
     const clientId = randomUUID();
@@ -119,7 +109,6 @@ test.describe("destructive actions ask first", () => {
     const trigger = page.getByRole("button", { name: "Cancel appointment", exact: true });
     await expect(trigger).toBeVisible({ timeout: T });
     const status = async () => (await sql<{ status: string }>(`select status from public.appointments where id=$1`, [apptId]))[0]!.status;
-
     await trigger.click();
     await expectUsableDialog(page);
     await expect(dialog(page)).toContainText("Cancel this appointment?");

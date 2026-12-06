@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PortalMessagesCard } from "@/components/portal-messages-card";
 import { PORTAL_MESSAGES_OFF_NOTE } from "@/lib/booking/client-self-service-policy";
-
 const base = {
   clientId: "c1",
   clientName: "Client One",
@@ -18,7 +17,6 @@ const base = {
 };
 const html = (extra: Record<string, unknown> = {}) =>
   renderToStaticMarkup(createElement(PortalMessagesCard, { ...base, ...extra } as never));
-
 describe("PortalMessagesCard when the client portal is off", () => {
   it("DEFAULT (prop absent): the composer button is offered and there is no off note", () => {
     const out = html();

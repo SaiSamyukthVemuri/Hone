@@ -2,11 +2,9 @@ import { COMPOSED_DASHBOARD } from "./dashboard/helpers/composed-dashboard";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const SEARCH = read("app/(app)/GlobalSearch.tsx");
 const TABBAR = read("components/profile-tab-bar.tsx");
 const TABSET = read("lib/clients/profile-tabs.ts");
@@ -15,7 +13,6 @@ const SESSION_PAGE = read(
 );
 const RECORDS = read("app/(app)/records/page.tsx");
 const DASH = COMPOSED_DASHBOARD;
-
 describe("1. mobile search input does not trigger iOS zoom", () => {
   it("the mobile sheet input is 16px (text-base), not text-sm", () => {
     const className = SEARCH.match(
@@ -25,20 +22,17 @@ describe("1. mobile search input does not trigger iOS zoom", () => {
     expect(className).toMatch(/text-base/);
     expect(className).not.toMatch(/text-sm/);
   });
-
   it("no viewport zoom-disabling hacks anywhere", () => {
     for (const rel of ["app/layout.tsx", "app/(app)/GlobalSearch.tsx"]) {
       const src = read(rel);
       expect(src).not.toMatch(/user-scalable|maximum-scale/i);
     }
   });
-
   it("desktop input unchanged (it never renders on phones)", () => {
     const desktop = SEARCH.slice(SEARCH.indexOf('variant === "desktop"'));
     expect(desktop).toMatch(/min-h-\[40px\] w-full rounded-md[^"]*text-sm/);
   });
 });
-
 describe("2. client sections: stable select on phones", () => {
   it("the select carries every section the viewer may open and reflects the active one", () => {
     expect(TABBAR).toMatch(/value=\{active\}/);
@@ -57,7 +51,6 @@ describe("2. client sections: stable select on phones", () => {
       expect(TABSET).toMatch(new RegExp(`label: "${label}"`));
     }
   });
-
   it("select is 16px-safe and touch sized; tab row hidden on phones", () => {
     const select = TABBAR.slice(
       TABBAR.indexOf("<select"),
@@ -68,13 +61,11 @@ describe("2. client sections: stable select on phones", () => {
     expect(TABBAR).toMatch(/md:hidden/);
     expect(TABBAR).toMatch(/hidden gap-x-5[^"]*md:flex/);
   });
-
   it("same pick() navigation for both controls; no business logic", () => {
     expect(TABBAR.match(/function pick\(/g)?.length).toBe(1);
     expect(TABBAR).not.toMatch(/supabase|createClient|fetch\(/);
   });
 });
-
 describe("3. charting: obvious finish, no new write path", () => {
   it("the Finish appointment section closes the charting page", () => {
     expect(SESSION_PAGE).toMatch(/Finish appointment/);
@@ -91,7 +82,6 @@ describe("3. charting: obvious finish, no new write path", () => {
     }
     expect(SESSION_PAGE).toMatch(/Done, back to client/);
   });
-
   it("finish actions navigate to existing routes; no new session write/submit path", () => {
     const finish = SESSION_PAGE.slice(
       SESSION_PAGE.indexOf('data-testid="finish-appointment"'),
@@ -103,7 +93,6 @@ describe("3. charting: obvious finish, no new write path", () => {
     expect(finish).not.toMatch(/Review appointment/);
     expect(finish).not.toMatch(/<form|type="submit"|createSession|updateSession|addElectrolysis/);
   });
-
   it("finish links are touch sized and render above Delete", () => {
     const finish = SESSION_PAGE.indexOf('data-testid="finish-appointment"');
     const del = SESSION_PAGE.indexOf("<DeleteSessionForm");
@@ -112,7 +101,6 @@ describe("3. charting: obvious finish, no new write path", () => {
     expect(SESSION_PAGE).toMatch(/min-h-\[44px\] items-center justify-center/);
   });
 });
-
 describe("4. procedure records filter copy", () => {
   it("friendlier labels and helper", () => {
     expect(RECORDS).toMatch(/label: "Procedure records"/);
@@ -120,7 +108,6 @@ describe("4. procedure records filter copy", () => {
     expect(RECORDS).toMatch(/Choose a client/);
     expect(RECORDS).toMatch(/Choose a client and dates to print a filtered procedure record/);
   });
-
   it("filter and print behavior untouched", () => {
     expect(RECORDS).toMatch(/normalizeProcedureRecordFilter/);
     expect(RECORDS).toMatch(/name="clientId"/);
@@ -135,7 +122,6 @@ describe("4. procedure records filter copy", () => {
     );
   });
 });
-
 describe("5. dashboard: worklist first", () => {
   it("Today renders before the snapshot and every secondary card", () => {
     const today = DASH.indexOf("{dayHeading(selectedDayLocal, todayLocal)}");
@@ -148,7 +134,6 @@ describe("5. dashboard: worklist first", () => {
       expect(later).toBeGreaterThan(today);
     }
   });
-
   it("completed setup renders NOTHING; incomplete keeps the card", () => {
     expect(DASH).toMatch(
       /const setupComplete =\s*\n?\s*gettingStarted\.autoTotal > 0 &&\s*\n?\s*gettingStarted\.autoDone === gettingStarted\.autoTotal/,
@@ -163,7 +148,6 @@ describe("5. dashboard: worklist first", () => {
     expect(code.match(/href="\/getting-started"/g)?.length).toBe(1);
     expect(DASH).not.toMatch(/gettingStarted\.sections/);
   });
-
   it("the legacy incomplete card sits below Today; the onboarding-v2 surface sits above it", () => {
     const today = DASH.indexOf("{dayHeading(selectedDayLocal, todayLocal)}");
     const card = DASH.indexOf("{isOwner && !onboardingV2On && !setupComplete && (");
@@ -172,7 +156,6 @@ describe("5. dashboard: worklist first", () => {
     expect(v2).toBeGreaterThan(-1);
     expect(v2).toBeLessThan(today);
   });
-
   it("PR #236 Today actions are untouched, and the snapshot still renders the same metrics", () => {
     expect(DASH).toMatch(/resolveDayNextAction\(\{/);
     expect(DASH).toMatch(/nextAction=\{nextAction\.href !== chartHref/);
@@ -186,7 +169,6 @@ describe("5. dashboard: worklist first", () => {
     expect(DASH).not.toContain("getClientsNeedingAttention(");
   });
 });
-
 describe("safety", () => {
   it("no payment, schema, or business-rule surface was touched", () => {
     for (const src of [SEARCH, TABBAR, RECORDS]) {
@@ -195,7 +177,6 @@ describe("safety", () => {
     expect(SESSION_PAGE).toMatch(/markAftercareExplainedAction/);
     expect(SESSION_PAGE).toMatch(/updateNextSessionNoteAction/);
   });
-
   it("e2e coverage exists for the fixes", () => {
     const spec = read("e2e/mobile-ux.spec.ts");
     expect(spec).toMatch(/fontSize/);

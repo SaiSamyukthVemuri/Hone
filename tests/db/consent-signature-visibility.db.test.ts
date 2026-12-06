@@ -7,11 +7,9 @@ import {
   userQuery,
   type SeededStudio,
 } from "./helpers/harness";
-
 afterAll(async () => {
   await closePool();
 });
-
 async function seedSignature(
   studio: SeededStudio,
   formType: string,
@@ -44,12 +42,10 @@ async function seedSignature(
   );
   return { templateId, signatureId };
 }
-
 describe("consent signature visibility (RLS)", () => {
   it("a same-studio member reads the full signed record incl. the photo response + body", async () => {
     const a = await seedStudio("consentA");
     const { signatureId } = await seedSignature(a, "photo_consent", "denied");
-
     const rows = await userQuery(
       a.userId,
       "select template_body_snapshot, response, response_label_snapshot from public.client_consent_signatures where id = $1",
@@ -60,7 +56,6 @@ describe("consent signature visibility (RLS)", () => {
     expect(rows.rows[0].response_label_snapshot).toMatch(/do not consent/i);
     expect(rows.rows[0].template_body_snapshot).toMatch(/photo terms/i);
   });
-
   it("an accepted photo response reads back correctly", async () => {
     const a = await seedStudio("consentAcc");
     const { signatureId } = await seedSignature(a, "photo_consent", "accepted");
@@ -71,12 +66,10 @@ describe("consent signature visibility (RLS)", () => {
     );
     expect(rows.rows[0].response).toBe("accepted");
   });
-
   it("another studio's member CANNOT read the signed consent record", async () => {
     const a = await seedStudio("consentIsoA");
     const b = await seedStudio("consentIsoB");
     const { signatureId } = await seedSignature(a, "photo_consent", "denied");
-
     const foreign = await userQuery(
       b.userId,
       "select id from public.client_consent_signatures where id = $1",
@@ -84,7 +77,6 @@ describe("consent signature visibility (RLS)", () => {
     );
     expect(foreign.rowCount).toBe(0);
   });
-
   it("no browser role may INSERT/UPDATE/DELETE a signature (append-only, immutable)", async () => {
     const a = await seedStudio("consentImm");
     const { signatureId } = await seedSignature(a, "treatment_consent", "accepted");

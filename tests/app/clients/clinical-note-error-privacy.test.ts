@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const ROOT = join(__dirname, "..", "..", "..");
 const ACTIONS = readFileSync(
   join(ROOT, "app", "(app)", "clients", "[id]", "clinical-notes-actions.ts"),
@@ -11,7 +10,6 @@ const SECTION = readFileSync(
   join(ROOT, "components", "clinical-notes-section.tsx"),
   "utf8",
 );
-
 function code(src: string): string {
   return src
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -19,16 +17,13 @@ function code(src: string): string {
     .filter((l) => !l.trim().startsWith("//") && !l.trim().startsWith("*"))
     .join("\n");
 }
-
 const CODE = code(ACTIONS);
-
 describe("clinical-note actions return fixed, practitioner-safe copy", () => {
   it("no raw database message is ever returned", () => {
     expect(CODE).not.toMatch(/error\.message/);
     expect(CODE).not.toMatch(/Err\.message/);
     expect(CODE).not.toMatch(/\$\{[^}]*\.message\}/);
   });
-
   it("every failure path returns one of the reviewed fixed strings", () => {
     for (const copy of [
       "We couldn't save this clinical note. Please try again.",
@@ -38,18 +33,15 @@ describe("clinical-note actions return fixed, practitioner-safe copy", () => {
       expect(ACTIONS, `missing fixed copy: ${copy}`).toContain(copy);
     }
   });
-
   it("the distinct stale-revision message is RETAINED", () => {
     expect(ACTIONS).toContain("stale_revision");
     expect(ACTIONS).toMatch(/already revised elsewhere/i);
   });
-
   it("validation and not-found copy is retained (it discloses nothing internal)", () => {
     expect(ACTIONS).toContain("Note text is required.");
     expect(ACTIONS).toContain("Client not found.");
     expect(ACTIONS).toContain("Unknown note type.");
   });
-
   it("no SQL/schema vocabulary can reach the returned copy", () => {
     const returned = [...CODE.matchAll(/error:\s*("(?:[^"\\]|\\.)*")/g)].map(
       (m) => m[1],
@@ -75,7 +67,6 @@ describe("clinical-note actions return fixed, practitioner-safe copy", () => {
     }
   });
 });
-
 describe("operator logging is a safe classification, never PHI", () => {
   it("logs the event, a safe code, the note kind and the owning ids", () => {
     expect(CODE).toContain("logNoteFailure");
@@ -90,7 +81,6 @@ describe("operator logging is a safe classification, never PHI", () => {
       expect(CODE, `logger should carry ${field}`).toContain(field);
     }
   });
-
   it("covers all three previously-leaking paths", () => {
     for (const event of [
       "clinical_note_client_lookup_failed",
@@ -100,7 +90,6 @@ describe("operator logging is a safe classification, never PHI", () => {
       expect(CODE, `missing log event ${event}`).toContain(event);
     }
   });
-
   it("never logs the note body, the areas, or the raw database message", () => {
     const start = CODE.indexOf("function logNoteFailure");
     expect(start).toBeGreaterThan(-1);
@@ -115,7 +104,6 @@ describe("operator logging is a safe classification, never PHI", () => {
       ).toBe(false);
     }
   });
-
   it("the call sites pass no note content either", () => {
     const calls = [...CODE.matchAll(/logNoteFailure\(\s*"[a-z_]+",[\s\S]*?\}\);/g)];
     expect(calls.length).toBe(4);
@@ -126,7 +114,6 @@ describe("operator logging is a safe classification, never PHI", () => {
     }
   });
 });
-
 describe("the renderer is the reason this matters", () => {
   it("ClinicalNotesSection still renders the message verbatim", () => {
     expect(SECTION).toMatch(/\{state\.message\}/);

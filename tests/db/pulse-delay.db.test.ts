@@ -7,22 +7,18 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let studio: SeededStudio;
 let sessionId: string;
 let blockId: string;
-
 beforeAll(async () => {
   studio = await seedStudio("pulse-delay");
   const s = await seedSession(studio);
   sessionId = s.sessionId;
   blockId = s.blockId;
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 async function insertEntry(pulseDelay: number | null): Promise<void> {
   await adminQuery(
     `insert into public.electrolysis_entries
@@ -31,7 +27,6 @@ async function insertEntry(pulseDelay: number | null): Promise<void> {
     [randomUUID(), sessionId, blockId, pulseDelay],
   );
 }
-
 describe("electrolysis_entries.pulse_delay_seconds range CHECK", () => {
   it("accepts valid values including both boundaries and NULL", async () => {
     for (const v of [0.5, 0.03, 1.9, 1.25]) {
@@ -39,7 +34,6 @@ describe("electrolysis_entries.pulse_delay_seconds range CHECK", () => {
     }
     await expect(insertEntry(null)).resolves.not.toThrow();
   });
-
   it("rejects values below 0.03", async () => {
     await expect(insertEntry(0.02)).rejects.toThrow(
       /pulse_delay_seconds_range_check/,
@@ -48,7 +42,6 @@ describe("electrolysis_entries.pulse_delay_seconds range CHECK", () => {
       /pulse_delay_seconds_range_check/,
     );
   });
-
   it("rejects values above 1.90", async () => {
     await expect(insertEntry(1.91)).rejects.toThrow(
       /pulse_delay_seconds_range_check/,
@@ -57,7 +50,6 @@ describe("electrolysis_entries.pulse_delay_seconds range CHECK", () => {
       /pulse_delay_seconds_range_check/,
     );
   });
-
   it("stores the value at two-decimal resolution", async () => {
     const id = randomUUID();
     await adminQuery(

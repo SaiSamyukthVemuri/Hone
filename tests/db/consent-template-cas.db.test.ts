@@ -1,11 +1,9 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedStudio } from "./helpers/harness";
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("consent template edit: compare-and-swap on version", () => {
   it("of two concurrent saves that read the same version, only one lands", async () => {
     const studio = await seedStudio("hon75-tpl");

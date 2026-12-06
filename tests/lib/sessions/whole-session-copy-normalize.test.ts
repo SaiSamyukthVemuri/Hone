@@ -3,9 +3,7 @@ import {
   normalizeWholeSessionCopy,
   type WholeSessionCopyDraftInput,
 } from "@/lib/sessions/whole-session-copy-normalize";
-
 const VALID_PROBE_KEY = "sterex-gold-two-piece-f3-short";
-
 function draft(over: Partial<WholeSessionCopyDraftInput> = {}): WholeSessionCopyDraftInput {
   return {
     areas: [
@@ -30,14 +28,12 @@ function draft(over: Partial<WholeSessionCopyDraftInput> = {}): WholeSessionCopy
     ...over,
   };
 }
-
 const OUTCOME_KEYS = [
   "comments", "observation_chips", "hairs_treated", "tolerance_rating",
   "reaction_type", "reaction_notes", "caution_for_next_session", "caution_note",
   "numbing_status", "numbing_notes", "probe_lot_number", "probe_lot_confirmed",
   "probe_inventory_item_id", "probe_lot_id",
 ];
-
 describe("normalizeWholeSessionCopy — happy path", () => {
   it("derives probe decomposition + primary_area/side server-side; never copies minutes or outcomes", () => {
     const r = normalizeWholeSessionCopy([draft()]);
@@ -74,7 +70,6 @@ describe("normalizeWholeSessionCopy — happy path", () => {
       pulse_delay_seconds: 0.5,
     });
   });
-
   it("galvanic mode clears apilus modality + energy + thermolysis readings", () => {
     const r = normalizeWholeSessionCopy([
       draft({ setup: { ...draft().setup, mode: "galv", apilusModality: "", energyLevel: "12" } }),
@@ -86,7 +81,6 @@ describe("normalizeWholeSessionCopy — happy path", () => {
     expect(r.specs[0].entry?.thermolysis_intensity_percent).toBeNull();
     expect(r.specs[0].entry?.galvanic_ma).toBe(0.1);
   });
-
   it("thermo mode clears galvanic readings", () => {
     const r = normalizeWholeSessionCopy([
       draft({ setup: { ...draft().setup, mode: "thermo", apilusModality: "Picoflash" } }),
@@ -97,14 +91,12 @@ describe("normalizeWholeSessionCopy — happy path", () => {
     expect(r.specs[0].entry?.units_of_lye).toBeNull();
     expect(r.specs[0].entry?.thermolysis_intensity_percent).toBe(40);
   });
-
   it("single pulse clears the pulse delay", () => {
     const r = normalizeWholeSessionCopy([draft({ setup: { ...draft().setup, pulseCount: "1", pulseDelay: "0.5" } })]);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.specs[0].entry?.pulse_delay_seconds).toBeNull();
   });
-
   it("a blank probe key clears all probe columns", () => {
     const r = normalizeWholeSessionCopy([draft({ setup: { ...draft().setup, probeKey: "" } })]);
     expect(r.ok).toBe(true);
@@ -114,7 +106,6 @@ describe("normalizeWholeSessionCopy — happy path", () => {
     expect(r.specs[0].block.probe_label).toBeNull();
   });
 });
-
 describe("normalizeWholeSessionCopy — forgery / invalid values are REJECTED (not NULL-coerced)", () => {
   it("rejects an unknown probe key", () => {
     const r = normalizeWholeSessionCopy([draft({ setup: { ...draft().setup, probeKey: "totally-made-up-key" } })]);
@@ -187,7 +178,6 @@ describe("normalizeWholeSessionCopy — forgery / invalid values are REJECTED (n
       expect(normalizeWholeSessionCopy([draft({ setup: { ...draft().setup, machineFrequency: bad } })]).ok).toBe(false);
     }
   });
-
   it("never leaks raw internals in the error message", () => {
     const r = normalizeWholeSessionCopy([draft({ setup: { ...draft().setup, mode: "laser" } })]);
     expect(r.ok).toBe(false);
@@ -195,7 +185,6 @@ describe("normalizeWholeSessionCopy — forgery / invalid values are REJECTED (n
     expect(r.error).not.toMatch(/undefined|null|SQLSTATE|throw|Error:/);
   });
 });
-
 describe("normalizeWholeSessionCopy — galvanic intensity retired + PicoBlend precision", () => {
   it("(2/3) emits valid galvanic mA/duration/units but NO galvanic_intensity_percent", () => {
     const r = normalizeWholeSessionCopy([draft()]);
@@ -207,7 +196,6 @@ describe("normalizeWholeSessionCopy — galvanic intensity retired + PicoBlend p
     expect(entry.units_of_lye).toBe(30);
     expect(Object.keys(entry)).not.toContain("galvanic_intensity_percent");
   });
-
   it("(7) a FORGED draft carrying galvanicIntensityPercent is ignored — never reaches the spec", () => {
     const forged = draft();
     (forged.setup as Record<string, unknown>).galvanicIntensityPercent = "42";
@@ -218,7 +206,6 @@ describe("normalizeWholeSessionCopy — galvanic intensity retired + PicoBlend p
     expect(Object.keys(entry)).not.toContain("galvanic_intensity_percent");
     expect(JSON.stringify(r.specs)).not.toContain("42");
   });
-
   it("(10) preserves Chloe's EXACT PicoBlend decimals through normalization (0.74 mA, 0.733 s)", () => {
     const r = normalizeWholeSessionCopy([
       draft({

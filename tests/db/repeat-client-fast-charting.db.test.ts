@@ -15,10 +15,8 @@ import {
 } from "@/lib/sessions/whole-session-copy";
 import { normalizeWholeSessionCopy } from "@/lib/sessions/whole-session-copy-normalize";
 import { landingBlockId } from "@/lib/sessions/fast-chart-start";
-
 let a: SeededStudio;
 let other: SeededStudio;
-
 beforeAll(async () => {
   a = await seedStudio("fastchart");
   other = await seedStudio("fastchart-other");
@@ -26,7 +24,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 async function freshClient(studio: SeededStudio): Promise<string> {
   const id = randomUUID();
   await adminQuery("insert into public.clients (id, studio_id, name) values ($1,$2,$3)", [
@@ -36,7 +33,6 @@ async function freshClient(studio: SeededStudio): Promise<string> {
   ]);
   return id;
 }
-
 async function seedSession(
   studio: SeededStudio,
   clientId: string,
@@ -50,7 +46,6 @@ async function seedSession(
   );
   return id;
 }
-
 type SeedArea = {
   area: string;
   laterality: string;
@@ -59,7 +54,6 @@ type SeedArea = {
   frequency: string;
   probeKey: string | null;
 };
-
 async function seedPreviousVisit(
   studio: SeededStudio,
   sessionId: string,
@@ -113,7 +107,6 @@ async function seedPreviousVisit(
   }
   return blockIds;
 }
-
 async function buildSourceProjection(sourceSessionId: string): Promise<CopySourceBlock[]> {
   const blocks = await adminQuery(
     `select id, sort_order, mode, apilus_modality, energy_level, machine_frequency,
@@ -185,21 +178,18 @@ async function buildSourceProjection(sourceSessionId: string): Promise<CopySourc
   }
   return out;
 }
-
 async function fastPathSpecs(sourceSessionId: string): Promise<unknown[]> {
   const drafts = buildCopyDrafts(await buildSourceProjection(sourceSessionId));
   const normalized = normalizeWholeSessionCopy(drafts.map(draftToCopyInput));
   if (!normalized.ok) throw new Error(`fast-path payload rejected: ${normalized.error}`);
   return normalized.specs;
 }
-
 async function fingerprintOf(sessionId: string): Promise<string> {
   const r = await adminQuery("select public._whole_session_copy_fingerprint($1) as fp", [
     sessionId,
   ]);
   return r.rows[0].fp as string;
 }
-
 async function callCopy(opts: {
   studio?: SeededStudio;
   target: string;
@@ -227,7 +217,6 @@ async function callCopy(opts: {
     idempotent_replay: boolean;
   };
 }
-
 const AREA_CHIN: SeedArea = {
   area: "Chin",
   laterality: "left",
@@ -244,7 +233,6 @@ const AREA_LIP: SeedArea = {
   frequency: "27.12 MHz",
   probeKey: null,
 };
-
 async function seedRepeatClient(areas: readonly SeedArea[], studio: SeededStudio = a) {
   const clientId = await freshClient(studio);
   const previous = await seedSession(studio, clientId, "2026-01-01T10:00:00Z");
@@ -252,7 +240,6 @@ async function seedRepeatClient(areas: readonly SeedArea[], studio: SeededStudio
   const today = await seedSession(studio, clientId, "2026-06-01T10:00:00Z");
   return { clientId, previous, today, sourceBlockIds, fp: await fingerprintOf(previous) };
 }
-
 async function todaysBlocks(sessionId: string) {
   const r = await adminQuery(
     `select id, sort_order, primary_area, side, mode, energy_level, machine_frequency,
@@ -265,7 +252,6 @@ async function todaysBlocks(sessionId: string) {
   );
   return r.rows;
 }
-
 async function todaysEntries(sessionId: string) {
   const r = await adminQuery(
     `select block_id, area, areas, mode, energy_level, machine_frequency,
@@ -277,7 +263,6 @@ async function todaysEntries(sessionId: string) {
   );
   return r.rows;
 }
-
 describe("(3) the fast path's REAL payload copies the reusable setup", () => {
   it("reproduces area, laterality, mode, energy, machine frequency and probe", async () => {
     const s = await seedRepeatClient([AREA_CHIN]);
@@ -288,7 +273,6 @@ describe("(3) the fast path's REAL payload copies the reusable setup", () => {
       fp: s.fp,
       sourceId: s.previous,
     });
-
     const [block] = await todaysBlocks(s.today);
     expect(block.primary_area).toBe("Chin");
     expect(block.side).toBe("left");
@@ -297,20 +281,17 @@ describe("(3) the fast path's REAL payload copies the reusable setup", () => {
     expect(block.machine_frequency).toBe("13.56 MHz");
     expect(block.probe_key).toBe("sterex-gold-two-piece-f3-short");
     expect(block.probe_label).toBe("Sterex · Gold · Two-piece · F3 Short");
-
     const areas = await adminQuery(
       `select area, laterality from public.session_block_areas where session_block_id = $1`,
       [block.id],
     );
     expect(areas.rows).toEqual([{ area: "Chin", laterality: "left" }]);
-
     const [entry] = await todaysEntries(s.today);
     expect(entry.mode).toBe("blend");
     expect(entry.thermolysis_intensity_percent).toBe(42);
     expect(Number(entry.thermolysis_duration_seconds)).toBe(3);
   });
 });
-
 describe("(4-9) TODAY'S FACTS are never manufactured from the previous visit", () => {
   it("every outcome column starts blank on the copied block and entry", async () => {
     const s = await seedRepeatClient([AREA_CHIN]);
@@ -321,7 +302,6 @@ describe("(4-9) TODAY'S FACTS are never manufactured from the previous visit", (
       fp: s.fp,
       sourceId: s.previous,
     });
-
     const [block] = await todaysBlocks(s.today);
     expect(block.minutes_performed).toBeNull();
     expect(block.tolerance_rating).toBeNull();
@@ -333,13 +313,11 @@ describe("(4-9) TODAY'S FACTS are never manufactured from the previous visit", (
     expect(block.numbing_notes).toBeNull();
     expect(block.block_name).toBeNull();
     expect(block.block_notes).toBeNull();
-
     const [entry] = await todaysEntries(s.today);
     expect(entry.minutes_performed).toBeNull();
     expect(entry.hairs_treated).toBeNull();
     expect(entry.comments).toBeNull();
     expect(entry.observation_chips ?? []).toEqual([]);
-
     const prevBlock = await adminQuery(
       `select minutes_performed, tolerance_rating, reaction_type from public.session_blocks where session_id = $1`,
       [s.previous],
@@ -355,7 +333,6 @@ describe("(4-9) TODAY'S FACTS are never manufactured from the previous visit", (
     expect(prevEntry.rows[0].comments).toBe("she tolerated it well today");
     expect(prevEntry.rows[0].observation_chips).toEqual(["Coarse hair", "Mild redness"]);
   });
-
   it("the probe LOT is not carried forward, and is never marked confirmed", async () => {
     const s = await seedRepeatClient([AREA_CHIN]);
     await callCopy({
@@ -370,7 +347,6 @@ describe("(4-9) TODAY'S FACTS are never manufactured from the previous visit", (
     expect(block.probe_lot_confirmed).toBe(false);
   });
 });
-
 describe("(12) several prior areas are all brought forward, in order", () => {
   it("copies every area with its own distinct settings, preserving source order", async () => {
     const s = await seedRepeatClient([AREA_CHIN, AREA_LIP]);
@@ -382,11 +358,9 @@ describe("(12) several prior areas are all brought forward, in order", () => {
       sourceId: s.previous,
     });
     expect(res.copied_block_count).toBe(2);
-
     const blocks = await todaysBlocks(s.today);
     expect(blocks.map((b) => b.primary_area)).toEqual(["Chin", "Upper lip"]);
     expect(blocks.map((b) => b.sort_order)).toEqual([1, 2]);
-
     expect(blocks[0].mode).toBe("blend");
     expect(Number(blocks[0].energy_level)).toBe(10);
     expect(blocks[0].machine_frequency).toBe("13.56 MHz");
@@ -395,7 +369,6 @@ describe("(12) several prior areas are all brought forward, in order", () => {
     expect(Number(blocks[1].energy_level)).toBe(22);
     expect(blocks[1].machine_frequency).toBe("27.12 MHz");
     expect(blocks[1].probe_key).toBeNull();
-
     for (const b of blocks) expect(b.minutes_performed).toBeNull();
     const entries = await todaysEntries(s.today);
     expect(entries).toHaveLength(2);
@@ -404,7 +377,6 @@ describe("(12) several prior areas are all brought forward, in order", () => {
       expect(e.comments).toBeNull();
     }
   });
-
   it("SAME settings across several areas copy independently (no dedup, no collapse)", async () => {
     const twin: SeedArea = { ...AREA_CHIN, area: "Right cheek", laterality: "right" };
     const s = await seedRepeatClient([AREA_CHIN, twin]);
@@ -423,7 +395,6 @@ describe("(12) several prior areas are all brought forward, in order", () => {
     ]);
     expect(blocks[0].id).not.toBe(blocks[1].id);
   });
-
   it("(19) the landing area is created_block_ids[0] — the FIRST area, sort_order 1", async () => {
     const s = await seedRepeatClient([AREA_CHIN, AREA_LIP]);
     const res = await callCopy({
@@ -440,13 +411,11 @@ describe("(12) several prior areas are all brought forward, in order", () => {
     expect(blocks[0].primary_area).toBe("Chin");
   });
 });
-
 describe("(11) a double submit cannot duplicate the copied setup", () => {
   it("the SAME source-derived key replays: identical ids, no new rows, one ledger row", async () => {
     const s = await seedRepeatClient([AREA_CHIN, AREA_LIP]);
     const key = randomUUID();
     const specs = await fastPathSpecs(s.previous);
-
     const first = await callCopy({
       target: s.today,
       specs,
@@ -463,7 +432,6 @@ describe("(11) a double submit cannot duplicate the copied setup", () => {
       fp: s.fp,
       sourceId: s.previous,
     });
-
     expect(second.idempotent_replay).toBe(true);
     expect(second.created_block_ids).toEqual(first.created_block_ids);
     expect(landingBlockId(second.created_block_ids)).toBe(
@@ -471,14 +439,12 @@ describe("(11) a double submit cannot duplicate the copied setup", () => {
     );
     expect((await todaysBlocks(s.today))).toHaveLength(2);
     expect((await todaysEntries(s.today))).toHaveLength(2);
-
     const ledger = await adminQuery(
       `select count(*)::int as n from public.session_copy_operations where target_session_id = $1`,
       [s.today],
     );
     expect(ledger.rows[0].n).toBe(1);
   });
-
   it("a DIFFERENT key after a successful copy is refused (HN003) and creates nothing", async () => {
     const s = await seedRepeatClient([AREA_CHIN]);
     const specs = await fastPathSpecs(s.previous);
@@ -489,12 +455,10 @@ describe("(11) a double submit cannot duplicate the copied setup", () => {
     expect(await todaysBlocks(s.today)).toHaveLength(1);
   });
 });
-
 describe("(10) a stale source fails closed", () => {
   it("a fingerprint from BEFORE a source edit is rejected (HN005), creating nothing", async () => {
     const s = await seedRepeatClient([AREA_CHIN]);
     const specs = await fastPathSpecs(s.previous);
-
     await adminTx(async q => {
       await q("select set_config('request.jwt.claims', $1, true)", [
         JSON.stringify({ sub: a.userId, role: "authenticated" }),
@@ -505,14 +469,12 @@ describe("(10) a stale source fails closed", () => {
       );
     });
     expect(await fingerprintOf(s.previous)).not.toBe(s.fp);
-
     await expect(
       callCopy({ target: s.today, specs, key: randomUUID(), fp: s.fp, sourceId: s.previous }),
     ).rejects.toMatchObject({ code: "HN005" });
     expect(await todaysBlocks(s.today)).toHaveLength(0);
     expect(await todaysEntries(s.today)).toHaveLength(0);
   });
-
   it("recovery is a fresh read: the NEW fingerprint commits the NEW setup", async () => {
     const s = await seedRepeatClient([AREA_CHIN]);
     await adminTx(async q => {
@@ -536,19 +498,16 @@ describe("(10) a stale source fails closed", () => {
     expect(Number(block.energy_level)).toBe(33);
   });
 });
-
 describe("(14) a cross-studio session can never become the copy source", () => {
   it("the resolver refuses another studio's session even when it is named explicitly", async () => {
     const mine = await seedRepeatClient([AREA_CHIN]);
     const theirs = await seedRepeatClient([AREA_LIP], other);
-
     const resolved = await adminQuery(
       "select public._whole_session_copy_source_id($1,$2) as id",
       [a.studioId, mine.today],
     );
     expect(resolved.rows[0].id).toBe(mine.previous);
     expect(resolved.rows[0].id).not.toBe(theirs.previous);
-
     await expect(
       callCopy({
         target: mine.today,
@@ -560,7 +519,6 @@ describe("(14) a cross-studio session can never become the copy source", () => {
     ).rejects.toMatchObject({ code: "HN005" });
     expect(await todaysBlocks(mine.today)).toHaveLength(0);
   });
-
   it("a target in another studio is not found for my studio id (HN002)", async () => {
     const theirs = await seedRepeatClient([AREA_LIP], other);
     await expect(
@@ -575,11 +533,9 @@ describe("(14) a cross-studio session can never become the copy source", () => {
     expect(await todaysBlocks(theirs.today)).toHaveLength(0);
   });
 });
-
 describe("(15) the prior session is never mutated — Treatment Memory stays historical truth", () => {
   it("a successful copy leaves the source's fingerprint, rows and outcomes byte-identical", async () => {
     const s = await seedRepeatClient([AREA_CHIN, AREA_LIP]);
-
     const before = await adminQuery(
       `select id, sort_order, primary_area, side, mode, energy_level, machine_frequency,
               probe_key, minutes_performed, tolerance_rating, reaction_type, reaction_notes,
@@ -594,7 +550,6 @@ describe("(15) the prior session is never mutated — Treatment Memory stays his
          from public.electrolysis_entries where session_id = $1 order by created_at`,
       [s.previous],
     );
-
     await callCopy({
       target: s.today,
       specs: await fastPathSpecs(s.previous),
@@ -602,7 +557,6 @@ describe("(15) the prior session is never mutated — Treatment Memory stays his
       fp: s.fp,
       sourceId: s.previous,
     });
-
     const after = await adminQuery(
       `select id, sort_order, primary_area, side, mode, energy_level, machine_frequency,
               probe_key, minutes_performed, tolerance_rating, reaction_type, reaction_notes,
@@ -617,15 +571,12 @@ describe("(15) the prior session is never mutated — Treatment Memory stays his
          from public.electrolysis_entries where session_id = $1 order by created_at`,
       [s.previous],
     );
-
     expect(after.rows).toEqual(before.rows);
     expect(afterEntries.rows).toEqual(beforeEntries.rows);
     expect(await fingerprintOf(s.previous)).toBe(s.fp);
-
     const copiedIds = (await todaysBlocks(s.today)).map((b) => b.id);
     for (const id of copiedIds) expect(s.sourceBlockIds).not.toContain(id);
   });
-
   it("a REJECTED copy also leaves the source untouched", async () => {
     const s = await seedRepeatClient([AREA_CHIN]);
     const specs = await fastPathSpecs(s.previous);
@@ -646,7 +597,6 @@ describe("(15) the prior session is never mutated — Treatment Memory stays his
     expect(prev.rows[0].n).toBe(1);
   });
 });
-
 describe("(13) an already-charted session is never destructively replaced", () => {
   it("a target that already has an area refuses the copy (HN003) and keeps its own rows", async () => {
     const s = await seedRepeatClient([AREA_CHIN]);
@@ -656,7 +606,6 @@ describe("(13) an already-charted session is never destructively replaced", () =
        values ($1,$2,$3,1,'Neck','right','thermo',9)`,
       [existing, a.studioId, s.today],
     );
-
     await expect(
       callCopy({
         target: s.today,
@@ -666,14 +615,12 @@ describe("(13) an already-charted session is never destructively replaced", () =
         sourceId: s.previous,
       }),
     ).rejects.toMatchObject({ code: "HN003" });
-
     const blocks = await todaysBlocks(s.today);
     expect(blocks).toHaveLength(1);
     expect(blocks[0].id).toBe(existing);
     expect(blocks[0].primary_area).toBe("Neck");
     expect(blocks[0].minutes_performed).toBe(9);
   });
-
   it("the descriptor reports the chart ineligible, so the panel is not offered at all", async () => {
     const s = await seedRepeatClient([AREA_CHIN]);
     await adminQuery(

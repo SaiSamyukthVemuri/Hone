@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const read = (p: string) => readFileSync(p, "utf8");
-
 describe("invited_book refusal is tied to honest copy", () => {
   it("the database matrix: 0204 refuses closed for invited_book; 0323 allows it and ships the marker with it (the premise)", () => {
     const cell = (sql: string) => {
@@ -15,21 +13,18 @@ describe("invited_book refusal is tied to honest copy", () => {
     expect(cell(m0323)).toBe("'open','waitlist','closed'");
     expect(m0323).toContain("create or replace function public.waitlist_closed_invited_booking_enabled()");
   });
-
   it("the shared predicate mirrors that rule and has one definition", () => {
     const src = read("lib/booking/new-client-admission.ts");
     expect(src).toMatch(
       /export function newClientAdmissionRefusesInvitedBooking\([\s\S]*?\{\s*if \(!a\.ok\) return true;\s*return a\.mode === "closed" && rule !== "applied";/,
     );
   });
-
   it("the invitation funnel asks it and answers with admission_closed, before any booking", () => {
     const src = read("app/invitation/[token]/actions.ts");
     expect(src).toContain("invitedBookingRefusalKind(admission)");
     expect(src).toMatch(/"admission_closed" : "admission_unreadable"/);
     expect(src).toMatch(/booked\.code === NEW_CLIENT_ADMISSION_REFUSAL_CODE[\s\S]{0,800}admission_closed/);
   });
-
   it("the screen has accurate copy for it and never tells the recipient to try again", () => {
     const src = read("app/features/waitlist-invitation/InvitationScreen.tsx");
     const block = src.match(/admission_closed: \{[\s\S]*?\n  \},/);
@@ -37,7 +32,6 @@ describe("invited_book refusal is tied to honest copy", () => {
     expect(block![0]).toContain("isn’t taking new-client bookings right now");
     expect(block![0].toLowerCase()).not.toContain("try again");
   });
-
   it("closed and unreadable have SEPARATE copy; the unreadable copy never claims closed (Privacy C1)", () => {
     const screen = read("app/features/waitlist-invitation/InvitationScreen.tsx");
     const un = screen.match(/admission_unreadable: \{[\s\S]*?\n  \},/);
@@ -63,7 +57,6 @@ describe("invited_book refusal is tied to honest copy", () => {
     const adm = read("lib/booking/new-client-admission.ts");
     expect(adm).toMatch(/if \(!a\.ok\) return "unreadable";\s*return rule === "absent" \? "closed" : "unreadable";/);
   });
-
   it("the owner's send is refused server-side and withheld in the composer, with the settings path named", () => {
     const act = read("app/(app)/settings/waitlist/invite-actions.ts");
     expect(act).toMatch(/invitedBookingRefusalKind\(admission\)[\s\S]{0,800}admission_closed/);

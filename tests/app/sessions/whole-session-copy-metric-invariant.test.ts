@@ -4,7 +4,6 @@ import {
   type IntelligenceSessionInput,
   type IntelligenceBlockInput,
 } from "@/lib/sessions/treatment-intelligence";
-
 function session(id: string, over: Partial<IntelligenceSessionInput> = {}): IntelligenceSessionInput {
   return {
     id,
@@ -35,7 +34,6 @@ function block(sessionId: string, over: Partial<IntelligenceBlockInput> = {}): I
     ...over,
   };
 }
-
 describe("the empty destination the contained copy leaves does not read as performed", () => {
   it("an empty session (no blocks, no entries) is NOT charted and has 0 minutes", () => {
     const out = buildTreatmentIntelligence({
@@ -46,7 +44,6 @@ describe("the empty destination the contained copy leaves does not read as perfo
     expect(out.overall.chartedSessions).toBe(0);
     expect(out.overall.minutes).toBeNull();
   });
-
   it("a session WITH a real saved block is charted and adds ONLY that block's minutes", () => {
     const out = buildTreatmentIntelligence({
       sessionsNewestFirst: [session("dest")],
@@ -56,7 +53,6 @@ describe("the empty destination the contained copy leaves does not read as perfo
     expect(out.overall.chartedSessions).toBe(1);
     expect(out.overall.minutes).toBe(15);
   });
-
   it("an empty destination alongside a real prior session adds nothing to the totals", () => {
     const out = buildTreatmentIntelligence({
       sessionsNewestFirst: [

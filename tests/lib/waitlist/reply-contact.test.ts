@@ -2,13 +2,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { contactsFromRows, mailtoHref, telHref } from "@/lib/waitlist/reply-contact-pure";
-
 const ROOT = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
 const C = "00000000-0000-4000-8000-00000000000c";
-
 describe("contactsFromRows: joined by ENTRY ID", () => {
   it("email and phone both present", () => {
     const m = contactsFromRows([A], [{ id: A, email: "a@example.test", phone: "+1 555 0100" }]);
@@ -38,7 +36,6 @@ describe("contactsFromRows: joined by ENTRY ID", () => {
     expect(m.byEntry.get(C)).toEqual({ kind: "gone" });
   });
 });
-
 describe("link builders", () => {
   it("mailto carries only the address", () => {
     expect(mailtoHref("a@example.test")).toBe("mailto:a@example.test");
@@ -50,7 +47,6 @@ describe("link builders", () => {
     expect(telHref("1+2")).toBe("tel:12");
   });
 });
-
 describe("source guards", () => {
   const LIB = read("lib/waitlist/reply-contact.ts")
     .split("\n")
@@ -76,7 +72,6 @@ describe("source guards", () => {
     expect(C).not.toMatch(/<form|action=|"use server"|fetch\(|acknowledge/);
   });
 });
-
 describe("client/server split (the build broke when a client component reached next/headers)", () => {
   const { readdirSync, statSync } = require("node:fs") as typeof import("node:fs");
   const files: string[] = [];

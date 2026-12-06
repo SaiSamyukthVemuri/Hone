@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
   const state = {
@@ -34,7 +33,6 @@ const h = vi.hoisted(() => {
     client: { name: "Client", email: "client@example.test", phone: null, sms_consent_at: null, sms_opted_out_at: null },
     practitioner: null,
   };
-
   type Filter = [op: string, column: string, value: unknown];
   function query(table: string) {
     const filters: Filter[] = [];
@@ -65,7 +63,6 @@ const h = vi.hoisted(() => {
   const admin = { from: (table: string) => query(table), rpc: () => Promise.resolve({ data: null, error: null }) };
   return { state, admin };
 });
-
 vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>();
   return { ...actual, createUpstashReminderScanCoordinator: () => ({
@@ -102,9 +99,7 @@ vi.mock("@/lib/email/send-appointment", () => ({
     return { ok: true };
   },
 }));
-
 import { GET } from "@/app/api/cron/appointment-reminders/route";
-
 beforeEach(() => {
   vi.stubEnv("INTAKE_SIGNING_SECRET", "synthetic-intake-secret-for-tests-only-0123456789");
   vi.stubEnv("APPOINTMENT_SIGNING_SECRET", "synthetic-signing-secret-for-tests-only-0123456789");
@@ -125,32 +120,27 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
-
 async function run() {
   const res = await GET(new Request("https://hone.care/api/cron/appointment-reminders"));
   expect(res.status).toBe(200);
   return (await res.json()) as Record<string, Record<string, number>>;
 }
-
 describe("HON-13: the 24h reminder email honours the switch as it is when the row is sent", () => {
   it("control: switch on at scan and at send, the reminder goes out", async () => {
     await run();
     expect(h.state.sent24).toBe(1);
   });
-
   it("switch turned OFF after the scan but before the send: no reminder email is sent", async () => {
     h.state.live.send_24h_reminders = false;
     await run();
     expect(h.state.sent24).toBe(0);
     expect(h.state.intakeOnly).toBe(0);
   });
-
   it("the refused row clears its claim without recording a send", async () => {
     h.state.live.send_24h_reminders = false;
     await run();
     expect(h.state.results).not.toContain(true);
   });
-
   it("reminder OFF after the scan, intake reminders ON and incomplete: the standalone intake reminder goes out", async () => {
     h.state.live = { send_24h_reminders: false, send_2h_reminders: true, send_intake_reminders: true };
     h.state.intake = { id: "intake-1", status: "in_progress" };
@@ -159,7 +149,6 @@ describe("HON-13: the 24h reminder email honours the switch as it is when the ro
     expect(h.state.intakeOnly).toBe(1);
     expect(h.state.results).toContain(true);
   });
-
   it("reminder OFF after the scan, intake ON but complete: nothing is sent and the claim is cleared", async () => {
     h.state.live = { send_24h_reminders: false, send_2h_reminders: true, send_intake_reminders: true };
     h.state.intake = { id: "intake-1", status: "submitted" };
@@ -167,7 +156,6 @@ describe("HON-13: the 24h reminder email honours the switch as it is when the ro
     expect(h.state.sent24 + h.state.intakeOnly).toBe(0);
     expect(h.state.results).not.toContain(true);
   });
-
   it("both OFF after the scan: nothing is sent", async () => {
     h.state.live = { send_24h_reminders: false, send_2h_reminders: true, send_intake_reminders: false };
     h.state.intake = { id: "intake-1", status: "in_progress" };

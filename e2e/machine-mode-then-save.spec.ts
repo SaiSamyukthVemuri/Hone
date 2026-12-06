@@ -1,12 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-
 import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
-
 const T = 20_000;
-
 async function noOverflow(page: Page) {
   const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   expect(sw, `no horizontal overflow (scrollWidth ${sw} vs clientWidth ${cw})`).toBeLessThanOrEqual(cw);
@@ -19,7 +16,6 @@ const blocksOf = (sessionId: string) =>
   );
 const readingCount = async (blockId: string) =>
   (await sql<{ n: number }>(`select count(*)::int as n from public.treatment_setup_readings where session_block_id=$1`, [blockId]))[0]!.n;
-
 async function startSession(page: Page, clientId: string): Promise<string> {
   await page.goto(`/clients/${clientId}/sessions/new`);
   await page.locator('[data-modality="electrolysis"]').click({ timeout: T });
@@ -31,7 +27,6 @@ async function openPanel(page: Page) {
   await page.getByTestId("machine-first-open").click();
   await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
 }
-
 async function seedStudio() {
   const seed = await seedE2eStudio();
   const member = await seedE2eMember(seed);
@@ -52,13 +47,11 @@ async function seedStudio() {
   await sql(`insert into public.session_blocks (id, studio_id, session_id, sort_order, mode, energy_level, primary_area) values ($1,$2,$3,1,'thermo',7,'Upper lip')`, [randomUUID(), seed.studioId, oldSession]);
   return { seed, member, clientId, senior, junior };
 }
-
 const entryHairs = async (blockId: string) =>
   (await sql<{ hairs_treated: number | null }>(`select hairs_treated from public.electrolysis_entries where block_id=$1 order by created_at limit 1`, [blockId]))[0]?.hairs_treated ?? null;
 const keyOf = async (blockId: string) =>
   (await sql<{ k: string | null }>(`select machine_mode_key as k from public.session_blocks where id=$1`, [blockId]))[0]!.k;
 const CONFLICT = /changed elsewhere/i;
-
 async function settleServerActions(page: import("@playwright/test").Page, action: () => Promise<unknown>): Promise<number> {
   let seen = 0;
   let inflight = 0;
@@ -83,12 +76,10 @@ async function settleServerActions(page: import("@playwright/test").Page, action
     page.off("requestfailed", onDone);
   }
 }
-
 for (const which of ["senior", "junior"] as const) {
   const [first, second] = which === "senior" ? ["flash", "microflash"] : ["flash", "blend"];
   test.describe(`mode change then block save, ${which} 3G, 1280`, () => {
     test.use({ viewport: { width: 1280, height: 800 } });
-
     async function savedArea(page: Page, s: Awaited<ReturnType<typeof seedStudio>>) {
       const unitId = which === "senior" ? s.senior : s.junior;
       await loginByMagicLink(page, s.member.email);
@@ -108,7 +99,6 @@ for (const which of ["senior", "junior"] as const) {
       await expect(page.getByTestId("machine-select")).toHaveValue(unitId, { timeout: T });
       return { blockId, sessionId };
     }
-
     test("a mode click, then a shared-field edit and Save, saves the value and shows no conflict", async ({ page }) => {
       const s = await seedStudio();
       const { blockId } = await savedArea(page, s);
@@ -126,7 +116,6 @@ for (const which of ["senior", "junior"] as const) {
       await expect(page.getByText(CONFLICT)).toHaveCount(0);
       expect(await entryHairs(blockId)).toBe(321);
     });
-
     test("F-1: recording a setting value on the saved area, then Save settings block, shows no conflict and keeps the typed value", async ({ page }) => {
       const s = await seedStudio();
       const { blockId } = await savedArea(page, s);
@@ -146,7 +135,6 @@ for (const which of ["senior", "junior"] as const) {
       await expect.poll(() => entryHairs(blockId), { timeout: T }).toBe(321);
       await expect(page.getByText(CONFLICT)).toHaveCount(0);
     });
-
     async function pickThenRecordReading(page: Page, blockId: string) {
       await page.getByTestId(`machine-mode-${second}`).click({ timeout: T });
       await expect.poll(() => keyOf(blockId), { timeout: T }).toBe(second);
@@ -163,7 +151,6 @@ for (const which of ["senior", "junior"] as const) {
       await page.getByTestId("machine-reading-save").click({ timeout: T });
       await expect(page.getByTestId("machine-reading-saved")).toBeVisible({ timeout: T });
     }
-
     test("P-1: a pick, then a reading submission, then the block Save, in the SAME open editor, is accepted with no conflict", async ({ page }) => {
       const s = await seedStudio();
       const { blockId } = await savedArea(page, s);
@@ -174,7 +161,6 @@ for (const which of ["senior", "junior"] as const) {
       await expect(page.getByText(CONFLICT)).toHaveCount(0);
       expect(await keyOf(blockId)).toBe(second);
     });
-
     test("a settings submission, then Cancel and reopen, then the block Save, shows no conflict", async ({ page }) => {
       const s = await seedStudio();
       const { blockId } = await savedArea(page, s);
@@ -197,7 +183,6 @@ for (const which of ["senior", "junior"] as const) {
       await expect.poll(() => entryHairs(blockId), { timeout: T }).toBe(321);
       await expect(page.getByText(CONFLICT)).toHaveCount(0);
     });
-
     test("P-1 NEGATIVE CONTROL: a genuine edit from a second tab BETWEEN the reading and the block Save is still refused", async ({ page, context }) => {
       const s = await seedStudio();
       const { blockId, sessionId } = await savedArea(page, s);
@@ -213,7 +198,6 @@ for (const which of ["senior", "junior"] as const) {
       await expect(page.getByText(CONFLICT).first()).toBeVisible({ timeout: T });
       expect(await entryHairs(blockId), "the other tab's value stands").toBe(111);
     });
-
     test("NEGATIVE CONTROL: a genuine edit from a second tab still conflicts, with or without a mode click in between", async ({ page, context }) => {
       const s = await seedStudio();
       const { blockId, sessionId } = await savedArea(page, s);
@@ -238,7 +222,6 @@ for (const which of ["senior", "junior"] as const) {
     });
   });
 }
-
 test.describe("a new session starts on the client's own last machine, 1280", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
   test("client B on Junior, client X on xCell: X's next session is xCell, B's is Junior", async ({ page }) => {

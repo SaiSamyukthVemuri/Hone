@@ -28,7 +28,6 @@ import {
 } from "@/lib/email/templates/new-client-waitlist";
 import { buildAppointmentMovedEmail } from "@/lib/email/notify-appointment-moved";
 import { FORBIDDEN, plainTextPreview, previewLeaks, simulatedPreview } from "./helpers/email-preview";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const SHORTEST = "Q";
 const LONG = "Synthetic Studio of the Northern Riverside Wellness Collective";
@@ -37,7 +36,6 @@ const SERVICE = "Synthetic Upper Lip Electrolysis";
 const TZ = "America/Toronto";
 const START = new Date("2031-03-04T20:45:00Z");
 const END = new Date("2031-03-04T21:30:00Z");
-
 const SUBJECT_FORBIDDEN: RegExp[] = [
   /Zephyrine/,
   /Electrolysis|Upper Lip/i,
@@ -48,16 +46,12 @@ const SUBJECT_FORBIDDEN: RegExp[] = [
   /\b(today|tomorrow|tonight)\b/i,
   /\b2031\b/,
 ];
-
 type Email = { subject: string; html: string; text: string };
-
 type Decision =
   | { kind: "PER_EVENT"; build: (studio: string, ref: string) => Email; event: string }
   | { kind: "SUPERSEDES"; build: (studio: string) => Email; why: string }
   | { kind: "HELD"; why: string; owner: string };
-
 const ENFORCED_ON_1051 = new Set<string>([]);
-
 const reminderProps = (studio: string, ref: string) => ({
   clientName: CLIENT,
   studioName: studio,
@@ -74,7 +68,6 @@ const reminderProps = (studio: string, ref: string) => ({
   treatmentTimeLine: null,
   bookingReference: ref,
 });
-
 const cancellation = (isClient: boolean) => (studio: string, ref: string) =>
   buildCancellationEmail({
     recipientName: isClient ? CLIENT : "Synthetic Practitioner",
@@ -90,7 +83,6 @@ const cancellation = (isClient: boolean) => (studio: string, ref: string) =>
     isClient,
     bookingReference: ref,
   });
-
 const moved = (kind: "moved" | "reassigned" | "moved_and_reassigned") => (studio: string, ref: string) =>
   buildAppointmentMovedEmail({
     kind,
@@ -103,7 +95,6 @@ const moved = (kind: "moved" | "reassigned" | "moved_and_reassigned") => (studio
     rescheduleUrl: "https://hone.care/reschedule/tok_SYNTH",
     bookingReference: ref,
   });
-
 const DECISIONS: Record<string, Decision[]> = {
   buildClientConfirmationEmail: [{
     kind: "PER_EVENT", event: "each booking",
@@ -191,7 +182,6 @@ const DECISIONS: Record<string, Decision[]> = {
   buildPaymentReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Lawyer-approved receipt strings (lib/billing/receipt-document.ts 'DO NOT PARAPHRASE'); proposal in privacy/PRIV-EMAIL-REST-END.json R1." }],
   renderReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Same document as buildPaymentReceiptEmail." }],
 };
-
 const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "lib/email/send-appointment.ts": [
     "buildClientConfirmationEmail", "buildPractitionerNotificationEmail", "buildCancellationEmail",
@@ -217,7 +207,6 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
     inline: "LEAD-ALERT-01 operator alert to Hone's own operator about a Hone sales lead (never a studio's client); subject is `New Hone <demo request|early-access signup> (<received time>)`, rendered by lib/platform-leads/alert-email.ts, and names no person",
   },
 };
-
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = path.join(dir, name);
@@ -228,7 +217,6 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 const rel = (p: string) => path.relative(ROOT, p).split(path.sep).join("/");
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
-
 function discoveredBuilders(): string[] {
   const files = [
     ...walk(path.join(ROOT, "lib/email/templates")),
@@ -238,7 +226,6 @@ function discoveredBuilders(): string[] {
     .flatMap((f) => [...strip(readFileSync(f, "utf8")).matchAll(/export\s+function\s+((?:build|render)\w*Email)\s*\(/g)].map((m) => m[1]))
     .sort();
 }
-
 function discoveredSendSites(): string[] {
   const files = [...walk(path.join(ROOT, "lib")), ...walk(path.join(ROOT, "app"))];
   return files
@@ -249,10 +236,8 @@ function discoveredSendSites(): string[] {
     .map(rel)
     .sort();
 }
-
 const normalized = (s: string) =>
   s.replace(/^\s*((re|fwd?|aw|sv)\s*:\s*)+/i, "").replace(/\s+/g, " ").trim().toLowerCase();
-
 const GENERIC_SERVICE = String(/Electrolysis|Upper Lip/i);
 function previewRest(html: string, text: string, subject: string): string[] {
   const leaks: string[] = [];
@@ -262,7 +247,6 @@ function previewRest(html: string, text: string, subject: string): string[] {
   }
   return [...new Set(leaks)].sort();
 }
-
 describe("the sweep covers every email (derived from the source)", () => {
   it("every exported builder has a decision, and every decision names a real builder", () => {
     expect(Object.keys(DECISIONS).sort()).toEqual(discoveredBuilders());
@@ -279,9 +263,7 @@ describe("the sweep covers every email (derived from the source)", () => {
     expect([...ENFORCED_ON_1051]).toEqual([]);
   });
 });
-
 const entries = Object.entries(DECISIONS).flatMap(([name, ds]) => ds.map((d, i) => ({ name, i, d })));
-
 describe("PER_EVENT: distinct events have distinct subjects; one event keeps one", () => {
   const perEvent = entries.filter((e) => e.d.kind === "PER_EVENT" && !ENFORCED_ON_1051.has(e.name));
   it.each(perEvent.map((e) => [`${e.name}#${e.i}`, e.d] as const))("%s", (_label, d) => {
@@ -294,7 +276,6 @@ describe("PER_EVENT: distinct events have distinct subjects; one event keeps one
     }
   });
 });
-
 describe("every built email: subject rule and preview at the shortest and a long studio name", () => {
   const buildable = entries.filter((e) => e.d.kind !== "HELD" && !ENFORCED_ON_1051.has(e.name));
   it.each(buildable.map((e) => [`${e.name}#${e.i}`, e.d] as const))("%s", (_label, d) => {
@@ -306,7 +287,6 @@ describe("every built email: subject rule and preview at the shortest and a long
     }
   });
 });
-
 describe("HELD and SUPERSEDES decisions are recorded with a reason", () => {
   it.each(entries.filter((e) => e.d.kind !== "PER_EVENT").map((e) => [`${e.name}#${e.i}`, e.d] as const))("%s", (_l, d) => {
     expect("why" in d && d.why.length > 20).toBe(true);

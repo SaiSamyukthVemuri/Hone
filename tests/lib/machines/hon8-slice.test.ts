@@ -3,7 +3,6 @@ import { APILUS_3G_PROFILES, APILUS_3G_TEXT_PROFILES } from "../../../lib/machin
 import { APILUS_3G_NATIVE_FIXTURES, APILUS_3G_TEXT_FIXTURES } from "../../../lib/machines/apilus-3g-fixtures";
 import { modeFields, type MachineField, type MachineMode } from "../../../lib/machines/profile-contract";
 import { ROUTINE_REQUIRED_INPUT_BUDGET, budgetViolations, routineRequiredInputs, sliceViolations } from "../../../lib/machines/slice-gate";
-
 const f = (key: string, optional = false): MachineField => ({
   key, nativeLabel: key, quantity: "count", unit: "count", decimals: 0, optional, expectedSource: "practitioner-entered", editable: true,
   verification: "manufacturer-documented", evidence: ["e"],
@@ -12,7 +11,6 @@ const mode = (fields: MachineField[], stages: MachineMode["stages"] = []): Machi
   key: "m", nativeLabel: "m", family: "thermolysis", fields, stages, availability: "active", verification: "manufacturer-documented", evidence: ["e"],
 });
 const slice = [...APILUS_3G_NATIVE_FIXTURES, ...APILUS_3G_TEXT_FIXTURES];
-
 describe("routine-capture budget: native fields only, at most 6 required inputs per group", () => {
   it("is 6", () => expect(ROUTINE_REQUIRED_INPUT_BUDGET).toBe(6));
   it("holds for every mode the slice offers (native v2 and text v3 Senior/Junior fixtures)", () => {
@@ -41,7 +39,6 @@ describe("routine-capture budget: native fields only, at most 6 required inputs 
     expect(budgetViolations([real]).length).toBeGreaterThan(0);
   });
 });
-
 describe("23 Nov slice: only manufacturer-agreed fields are offered; conflicting or firmware-dependent ones stay identity-only", () => {
   it("offers exactly the reviewed modes per model and version", () => {
     expect(APILUS_3G_NATIVE_FIXTURES.map((p) => p.modes.map((m) => m.key))).toEqual([["flash", "microflash", "multiplex", "electrolysis"], ["flash", "electrolysis"]]);

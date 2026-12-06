@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
-
 import { SYNTHETIC_DEMO_PROFILE } from "@/lib/machines/synthetic-profile";
 import { suggestMachineFromPriorSetup } from "@/lib/machines/prior-setup-suggestion";
 import type { StudioDevice } from "@/lib/machines/selection";
-
 const scope = { studioId: "studio-1", practitionerId: "pract-1" };
 const profile = SYNTHETIC_DEMO_PROFILE;
 const catalogue = [profile];
-
 function device(over: Partial<StudioDevice> = {}): StudioDevice {
   return {
     deviceId: "dev-a",
@@ -20,7 +17,6 @@ function device(over: Partial<StudioDevice> = {}): StudioDevice {
     ...over,
   };
 }
-
 describe("suggestMachineFromPriorSetup", () => {
   it("is a pure offer: the result names the unit and never selects it", () => {
     const out = suggestMachineFromPriorSetup({
@@ -32,7 +28,6 @@ describe("suggestMachineFromPriorSetup", () => {
     });
     expect(out).toEqual({ deviceId: "dev-a", displayName: "Room 1 unit" });
   });
-
   it("offers nothing when the practitioner already has a remembered machine", () => {
     for (const remembered of ["selected", "unavailable", "not-verified"] as const) {
       expect(
@@ -46,7 +41,6 @@ describe("suggestMachineFromPriorSetup", () => {
       ).toBeNull();
     }
   });
-
   it("offers nothing when the prior capture spans more than one unit (no guessing)", () => {
     expect(
       suggestMachineFromPriorSetup({
@@ -58,7 +52,6 @@ describe("suggestMachineFromPriorSetup", () => {
       }),
     ).toBeNull();
   });
-
   it("offers nothing for a retired unit, or one not in this studio", () => {
     expect(
       suggestMachineFromPriorSetup({
@@ -79,7 +72,6 @@ describe("suggestMachineFromPriorSetup", () => {
       }),
     ).toBeNull();
   });
-
   it("offers nothing when there is no prior setup or the unit is unknown", () => {
     expect(
       suggestMachineFromPriorSetup({ scope, remembered: "none", priorDeviceIds: [], devices: [device()], catalogue }),

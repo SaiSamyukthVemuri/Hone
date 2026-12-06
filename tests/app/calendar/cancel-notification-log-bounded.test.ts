@@ -1,14 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildCancellationEmail } from "@/lib/email/templates/appointment";
 import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail } from "../../lib/email/practitioner-name-leak-helpers";
-
 const { PHONE, EMAIL } = vi.hoisted(() => ({ PHONE: "+1 555 010 0199", EMAIL: "leak.probe@example.test" }));
-
 const state = vi.hoisted(() => ({
   sendCancellationEmail: vi.fn<(params: Record<string, unknown>) => Promise<unknown>>(),
   practitioner: { id: "p-1", display_name: "Synthetic Ana" as string | null, email: "ana@example.test", role: "owner" },
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -47,15 +44,12 @@ vi.mock("@/lib/email/send-appointment", () => ({
   sendCancellationEmail: state.sendCancellationEmail,
   sendPostcareToClient: vi.fn(),
 }));
-
 import { cancelAppointmentAction } from "@/app/(app)/calendar/actions";
-
 function form(): FormData {
   const fd = new FormData();
   fd.set("appointment_id", "a-1");
   return fd;
 }
-
 function logged(spy: { mock: { calls: unknown[][] } }): string {
   return spy.mock.calls
     .map((args: unknown[]) =>
@@ -67,7 +61,6 @@ function logged(spy: { mock: { calls: unknown[][] } }): string {
     )
     .join("\n");
 }
-
 let errorSpy: { mock: { calls: unknown[][] }; mockClear: () => void; mockRestore: () => void };
 beforeEach(() => {
   state.sendCancellationEmail.mockReset();
@@ -76,7 +69,6 @@ beforeEach(() => {
   errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => errorSpy.mockRestore());
-
 describe("client cancel notification failure log (MSG-LOG-RAW-ERROR)", () => {
   it("a thrown error quoting a phone and email never reaches the log; the cancel still succeeds", async () => {
     state.sendCancellationEmail.mockRejectedValue(new Error(`Invalid recipient: ${PHONE} / ${EMAIL}`));
@@ -92,12 +84,10 @@ describe("client cancel notification failure log (MSG-LOG-RAW-ERROR)", () => {
       for (const arg of call) expect(arg).not.toBeInstanceOf(Error);
     }
   });
-
   it("logs a closed error name, and folds an unknown name into 'other'", async () => {
     state.sendCancellationEmail.mockRejectedValueOnce(new TypeError(`fetch failed for ${EMAIL}`));
     await cancelAppointmentAction(form());
     expect(logged(errorSpy)).toMatch(/"error_name":"TypeError"/);
-
     errorSpy.mockClear();
     const custom = new Error("x");
     custom.name = `Leak ${EMAIL}`;
@@ -107,7 +97,6 @@ describe("client cancel notification failure log (MSG-LOG-RAW-ERROR)", () => {
     expect(out).toMatch(/"error_name":"other"/);
     expect(out).not.toContain(EMAIL);
   });
-
   it("a thrown non-Error (string or object) is logged as its kind only", async () => {
     state.sendCancellationEmail.mockRejectedValueOnce(`raw ${PHONE}`);
     await cancelAppointmentAction(form());
@@ -118,14 +107,12 @@ describe("client cancel notification failure log (MSG-LOG-RAW-ERROR)", () => {
     expect(out).not.toContain(PHONE);
     expect(out).not.toContain(EMAIL);
   });
-
   it("no log line when the send resolves", async () => {
     state.sendCancellationEmail.mockResolvedValue({ ok: true });
     await expect(cancelAppointmentAction(form())).resolves.toEqual({ ok: true });
     expect(logged(errorSpy)).not.toContain("client_cancel_notification_email_failed");
   });
 });
-
 describe("HON-48 cancellation: the client email never names the cancelling practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
     state.practitioner.display_name = displayName;
@@ -141,7 +128,6 @@ describe("HON-48 cancellation: the client email never names the cancelling pract
       actorName: params.actorName as string, actorRole: "owner", reason: null, isClient: true, bookingReference: "REF1",
     } as Parameters<typeof buildCancellationEmail>[0]));
   });
-
   it("a set display name is still used", async () => {
     state.sendCancellationEmail.mockResolvedValue({ ok: true });
     await cancelAppointmentAction(form());

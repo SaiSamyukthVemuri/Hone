@@ -3,17 +3,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { hashAppointmentToken } from "@/lib/booking/appointment-token";
 import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
-
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const APPT_ID = "66666666-6666-4666-8666-666666666666";
 const ORIGIN = "https://studio.example.test";
 const EMAIL = "booker@example.test";
-
 const START = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 const START_ISO = START.toISOString();
-
 const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 const consoleErrors: string[] = [];
 const analyticsEvents: unknown[] = [];
@@ -25,7 +22,6 @@ const smsCalls: unknown[] = [];
 const confirmationEmails: unknown[] = [];
 const practitionerEmails: unknown[] = [];
 const clientUpdates: unknown[] = [];
-
 const scenario = {
   practitionerDisplayName: "Pract" as string | null,
   practitionerEmail: "p@example.test",
@@ -49,10 +45,8 @@ const scenario = {
   serviceModality: "consultation" as string,
   clientOnFile: false,
 };
-
 const POISON = "POISONED-secret-token-A1b2C3d4E5f6G7h8I9j0K1l2/manage/LEAKED";
 const boom = (what: string) => new Error(`${what} exploded ${POISON}`);
-
 function makeChain(table: string) {
   const chain: Record<string, unknown> = {};
   const self = () => chain as never;
@@ -71,7 +65,6 @@ function makeChain(table: string) {
     }
     return { data: null, error: null, count: 0 };
   };
-
   Object.assign(chain, {
     select: self,
     eq: self,
@@ -134,7 +127,6 @@ function makeChain(table: string) {
   });
   return chain;
 }
-
 const admin = {
   from(table: string) {
     return makeChain(table);
@@ -165,7 +157,6 @@ const admin = {
     return { data: null, error: null };
   },
 };
-
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("next/cache", () => ({
   revalidatePath: () => {
@@ -275,7 +266,6 @@ vi.mock("@/lib/notifications/practitioner-notifications", () => ({
     if (scenario.practitionerNotificationThrows) throw boom("notification");
   },
 }));
-
 function form(overrides: Record<string, string> = {}): FormData {
   const fd = new FormData();
   fd.set("slug", "test-studio");
@@ -289,7 +279,6 @@ function form(overrides: Record<string, string> = {}): FormData {
   for (const [k, v] of Object.entries(overrides)) fd.set(k, v);
   return fd;
 }
-
 function allEmittedPayloads(): string {
   return JSON.stringify({
     rpcCalls,
@@ -302,9 +291,7 @@ function allEmittedPayloads(): string {
     clientUpdates,
   });
 }
-
 let errSpy: ReturnType<typeof vi.spyOn>;
-
 beforeEach(() => {
   rpcCalls.length = 0;
   consoleErrors.length = 0;
@@ -340,16 +327,13 @@ beforeEach(() => {
     consoleErrors.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
   });
 });
-
 afterEach(() => {
   errSpy.mockRestore();
 });
-
 async function book(overrides?: Record<string, string>) {
   const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
   return publicBookAppointmentAction(form(overrides));
 }
-
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   const actual = await orig<typeof import("@/lib/booking/new-client-admission")>();
   return {
@@ -363,10 +347,8 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
       }),
   };
 });
-
 const PORTAL_OFF = { client_portal_enabled: false };
 const NEUTRAL = "This booking can't be completed online. Please contact Test Studio directly to book.";
-
 describe("DEFAULT: no policy columns (today's rows) books a returning client exactly as before", () => {
   it("a plain new client books, and the card gets the management link", async () => {
     const r = await book();
@@ -374,7 +356,6 @@ describe("DEFAULT: no policy columns (today's rows) books a returning client exa
     if (r.ok) expect(String(r.manageUrl).startsWith(`${ORIGIN}/manage/`)).toBe(true);
     expect(rpcCalls.map((c) => c.fn)).toContain("create_public_appointment_for_new_client");
   });
-
   it("a booking whose email matches an active client is refused (SEC-004), whatever the portal flag, and writes nothing", async () => {
     scenario.clientOnFile = true;
     const on = await book({ client_type: "new" });
@@ -382,13 +363,11 @@ describe("DEFAULT: no policy columns (today's rows) books a returning client exa
     if (!on.ok) expect(on.error).not.toBe(NEUTRAL);
     expect(rpcCalls).toEqual([]);
     expect(clientUpdates).toEqual([]);
-
     scenario.flags = PORTAL_OFF;
     const off = await book({ client_type: "new" });
     expect(off).toEqual(on);
     expect(rpcCalls).toEqual([]);
   });
-
   it("cancel and reschedule off do not stop booking, and /manage is still offered (portal on)", async () => {
     scenario.flags = { client_cancellation_enabled: false, client_reschedule_enabled: false };
     const r = await book();
@@ -396,7 +375,6 @@ describe("DEFAULT: no policy columns (today's rows) books a returning client exa
     if (r.ok) expect(String(r.manageUrl).startsWith(`${ORIGIN}/manage/`)).toBe(true);
   });
 });
-
 describe("the booking result carries the studio's self-service flags", () => {
   it.each([
     [{}, { cancellation: true, reschedule: true }],
@@ -410,12 +388,10 @@ describe("the booking result carries the studio's self-service flags", () => {
     if (r.ok) expect(r.selfService).toEqual(expected);
   });
 });
-
 describe("client_portal_enabled = false", () => {
   beforeEach(() => {
     scenario.flags = PORTAL_OFF;
   });
-
   it("an 'existing client' booking refuses before ANY read or write", async () => {
     const r = await book({ client_type: "existing" });
     expect(r).toEqual({ ok: false, error: NEUTRAL });
@@ -423,12 +399,10 @@ describe("client_portal_enabled = false", () => {
     expect(clientUpdates).toEqual([]);
     expect(confirmationEmails).toEqual([]);
   });
-
   it("the refusal never says 'returning', 'existing' or 'on file'", () => {
     expect(NEUTRAL).not.toMatch(/returning|existing|on file/i);
   });
 });
-
 describe("source contract: the gate is NOT new-client admission", () => {
   const src = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
   it("reads the studio policy from the server-resolved studio row", () => {
@@ -450,7 +424,6 @@ describe("source contract: the gate is NOT new-client admission", () => {
     expect(src).toContain("manageUrl: clientManagePageAllowed(clientSelfService) ? manageUrl : null,");
   });
 });
-
 describe("studio-managed appointments",()=>{
   it.each(["new","existing"])("refuses %s booking before any command or side effect",async clientType=>{
     scenario.flags={studio_managed_appointments:true};
@@ -464,7 +437,6 @@ describe("studio-managed appointments",()=>{
     expect(rpcCalls.length).toBeGreaterThan(0);
   });
 });
-
 describe("studio-managed availability",()=>{
  it("does not scan slots from either public date action",async()=>{
    scenario.flags={studio_managed_appointments:true};
@@ -475,7 +447,6 @@ describe("studio-managed availability",()=>{
    expect(rpcCalls).toEqual([]);
  });
 });
-
 describe("HON-48 public booking: the client confirmation never names the practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
     scenario.practitionerDisplayName = displayName;
@@ -487,7 +458,6 @@ describe("HON-48 public booking: the client confirmation never names the practit
     expect(payload.practitionerDisplayName).toBe(CLIENT_FALLBACK);
     expectNoPractitionerEmail(renderClientConfirmation(payload.practitionerDisplayName));
   });
-
   it("a set display name is still used", async () => {
     await book();
     expect((confirmationEmails[0] as { practitionerDisplayName: string }).practitionerDisplayName).toBe("Pract");

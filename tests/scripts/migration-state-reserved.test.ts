@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs without types
 import { evaluateReserved } from "../../scripts/migration-state.mjs";
-
 const base = { numbers: [248, 252], hostedMaxNumber: 248, repoMaxNumber: 252 };
-
 describe("evaluateReserved", () => {
   it("absent declaration: nothing reserved, nothing invalid", () => {
     expect(evaluateReserved({ ...base, declared: undefined })).toEqual({ reserved: [], invalid: [] });

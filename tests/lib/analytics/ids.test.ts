@@ -4,9 +4,7 @@ import {
   resolveDistinctId,
   validateRole,
 } from "@/lib/analytics/ids";
-
 const VALID_UUID = "11111111-1111-4111-8111-111111111111";
-
 const REJECTED_IDS: Array<[string, string]> = [
   ["email", "jane.doe@example.com"],
   ["phone", "+1 415 555 2671"],
@@ -19,7 +17,6 @@ const REJECTED_IDS: Array<[string, string]> = [
   ["uuid with suffix", `${VALID_UUID}x`],
   ["empty", ""],
 ];
-
 describe("resolveDistinctId fails closed on non-UUID actors", () => {
   for (const [label, bad] of REJECTED_IDS) {
     it(`rejects ${label} (user) -> null, no throw`, () => {
@@ -30,7 +27,6 @@ describe("resolveDistinctId fails closed on non-UUID actors", () => {
       expect(resolveDistinctId({ kind: "studio", id: bad })).toBeNull();
     });
   }
-
   it("does not log the rejected value", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -46,7 +42,6 @@ describe("resolveDistinctId fails closed on non-UUID actors", () => {
     log.mockRestore();
   });
 });
-
 describe("resolveDistinctId accepts UUID actors", () => {
   it("returns the bare UUID for a user", () => {
     expect(resolveDistinctId({ kind: "user", id: VALID_UUID })).toBe(VALID_UUID);
@@ -60,7 +55,6 @@ describe("resolveDistinctId accepts UUID actors", () => {
     expect(resolveDistinctId({ kind: "user", id: VALID_UUID.toUpperCase() })).not.toBeNull();
   });
 });
-
 describe("isAnalyticsUuid", () => {
   it("is true only for UUIDs", () => {
     expect(isAnalyticsUuid(VALID_UUID)).toBe(true);
@@ -69,7 +63,6 @@ describe("isAnalyticsUuid", () => {
     expect(isAnalyticsUuid(null)).toBe(false);
   });
 });
-
 describe("validateRole", () => {
   it("accepts only the coarse role enum", () => {
     expect(validateRole("owner")).toBe("owner");

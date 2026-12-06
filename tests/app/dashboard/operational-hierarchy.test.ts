@@ -3,9 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dayHeading } from "@/lib/dashboard/day-navigation";
 import { join } from "node:path";
 import { COMPOSED_DASHBOARD } from "./helpers/composed-dashboard";
-
 const DASH = COMPOSED_DASHBOARD;
-
 function stripComments(src: string): string {
   return src
     .split("\n")
@@ -13,9 +11,7 @@ function stripComments(src: string): string {
     .join("\n")
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
 }
-
 const DASH_CODE = stripComments(DASH);
-
 function at(marker: string | RegExp): number {
   const src = DASH;
   if (typeof marker === "string") {
@@ -31,12 +27,10 @@ function at(marker: string | RegExp): number {
   expect(all, `marker not found: ${marker}`).toHaveLength(1);
   return all[0].index!;
 }
-
 const TODAY = "{dayHeading(selectedDayLocal, todayLocal)}";
 const TODO = 'id="needs-attention-heading"';
 const BIRTHDAYS = "<BirthdaysThisMonth";
 const SNAPSHOT = "<PracticeSnapshot";
-
 function pageHeadings(): string[] {
   return [...DASH.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => {
     const text = m[1].trim();
@@ -45,32 +39,26 @@ function pageHeadings(): string[] {
     return dayHeading(d, d);
   });
 }
-
 describe("dashboard hierarchy — Today, then To do, then Birthdays", () => {
   it("Today comes before To do", () => {
     expect(at(TODAY)).toBeLessThan(at(TODO));
   });
-
   it("To do comes before Birthdays", () => {
     expect(at(TODO)).toBeLessThan(at(BIRTHDAYS));
   });
-
   it("the full operational order holds end to end", () => {
     const order = [at(TODAY), at(TODO), at(BIRTHDAYS)];
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
-
   it("Today is the FIRST section heading on the page", () => {
     const h2s = pageHeadings();
     expect(h2s.length).toBeGreaterThanOrEqual(3);
     expect(h2s[0]).toBe("Today");
   });
-
   it("the page's own top-level headings are exactly Today, Needs attention, Birthdays this month", () => {
     const h2s = pageHeadings();
     expect(h2s).toEqual(["Today", "Needs attention", "Birthdays this month"]);
   });
-
   it("the demoted Practice Snapshot still has a heading of its OWN", () => {
     const snapshot = readFileSync(
       join(process.cwd(), "app/(app)/dashboard/practice-snapshot.tsx"),
@@ -80,25 +68,20 @@ describe("dashboard hierarchy — Today, then To do, then Birthdays", () => {
     expect(snapshot).toMatch(/export function PracticeSnapshot[\s\S]{0,1200}?<section/);
   });
 });
-
 describe("dashboard hierarchy — reporting and setup are DEMOTED, not deleted", () => {
   it("the Practice Snapshot sits below Birthdays", () => {
     expect(at(BIRTHDAYS)).toBeLessThan(at(SNAPSHOT));
   });
-
   it("the Getting started card sits below the operational sections", () => {
     expect(at(BIRTHDAYS)).toBeLessThan(at("{isOwner && !onboardingV2On && !setupComplete && ("));
   });
-
   it("the booking setup card sits below Birthdays", () => {
     expect(at(BIRTHDAYS)).toBeLessThan(at("<BookingSetupCard"));
   });
-
   it("the onboarding v2 surface still sits ABOVE Today", () => {
     expect(at("{onboarding && (")).toBeLessThan(at(TODAY));
   });
 });
-
 describe("dashboard cleanup — completed setup and pilot tooling do not render", () => {
   it("D2: the booking setup card is gated on readiness NOT being ready", () => {
     expect(DASH).toMatch(
@@ -115,7 +98,6 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
     expect(card).not.toMatch(/<BookingLinkCard/);
     expect(DASH_CODE).not.toMatch(/Booking page ready/);
   });
-
   it("D2: derived readiness stays the ONLY authority — no new completion flag", () => {
     expect(DASH).toMatch(/await bookingReadiness/);
     expect(DASH).not.toMatch(/computeBookingReadiness\(/);
@@ -126,7 +108,6 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
     expect(page).toMatch(/getNewClientReadiness\(studio\)/);
     expect(page).not.toMatch(/computeBookingReadiness\(/);
     expect(DASH).not.toMatch(/booking_setup_complete|bookingSetupComplete|booking_ready\b/);
-
     const legacy = readFileSync(join(process.cwd(), "lib/booking/readiness.ts"), "utf8");
     expect(legacy).toMatch(/const allRequiredOk = items\.every\(\(it\) => !it\.required \|\| it\.ok\);/);
     const canonical = readFileSync(
@@ -135,7 +116,6 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
     );
     expect(canonical).toMatch(/export async function getNewClientReadiness\(/);
   });
-
   it("D2: the incomplete state and the booking link's real homes all survive", () => {
     const card = readFileSync(
       join(process.cwd(), "app/(app)/dashboard/BookingSetupCard.tsx"),
@@ -160,14 +140,12 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
       );
     }
   });
-
   it("D3: a COMPLETED setup renders no Getting Started card or footer", () => {
     expect(DASH_CODE).not.toMatch(/\{!onboardingV2On && setupComplete && \(/);
     expect(DASH_CODE).not.toMatch(/Setup complete\./);
     expect(DASH_CODE).not.toMatch(/Getting started checklist/);
     expect(DASH_CODE.match(/href="\/getting-started"/g) ?? []).toHaveLength(1);
   });
-
   it("D3: incomplete onboarding STILL gets its assistance, both systems", () => {
     expect(DASH).toMatch(/\{isOwner && !onboardingV2On && !setupComplete && \(/);
     expect(DASH).toMatch(/const setupComplete =/);
@@ -182,7 +160,6 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
     expect(surface).toMatch(/if \(res\.ok\) setCompletedLocally\(true\)/);
     expect(surface).not.toMatch(/setCompletedLocally\(true\);?\s*\n?\s*\}?\s*startTransition/);
   });
-
   it("D3: the dedicated Getting Started route stays reachable and deliberate", () => {
     expect(existsSync(join(process.cwd(), "app/(app)/getting-started/page.tsx"))).toBe(
       true,
@@ -194,7 +171,6 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
       ).toMatch(/href: "\/getting-started"/);
     }
   });
-
   it("D4: Pilot Learning does not render on the Dashboard, in any form", () => {
     for (const marker of [
       "PilotLearningCard",
@@ -213,7 +189,6 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
       existsSync(join(process.cwd(), "app/(app)/dashboard/pilot-learning.tsx")),
     ).toBe(false);
   });
-
   it("D4: the SHARED feedback helper survives, but NO Dashboard footer does", () => {
     expect(existsSync(join(process.cwd(), "lib/pilot/feedback-mailto.ts"))).toBe(true);
     const page = COMPOSED_DASHBOARD
@@ -221,13 +196,11 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
       .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
     expect(page).not.toMatch(/<PilotFeedbackPrompt/);
   });
-
   it("no replacement card was introduced for anything removed", () => {
     const h2s = pageHeadings();
     expect(h2s).toEqual(["Today", "Needs attention", "Birthdays this month"]);
   });
 });
-
 describe("dashboard hierarchy — the To do section owns the actionable work", () => {
   function todoSection(): string {
     const h = at(TODO);
@@ -243,15 +216,12 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
     }
     throw new Error("unbalanced <section> around the To do heading");
   }
-
   it("the ONE To-do list is CONTAINED by the To do section element", () => {
     expect(todoSection()).toContain("<NeedsAttentionSection");
   });
-
   it("there is exactly ONE To-do list, rendered once", () => {
     expect(DASH.match(/<NeedsAttentionSection/g) ?? []).toHaveLength(1);
   });
-
   it("the four independent visible sub-sections are GONE", () => {
     for (const marker of [
       "<ActionNeeded",
@@ -270,14 +240,12 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
       );
     }
   });
-
   it("the To do section still stops before Birthdays", () => {
     const sec = todoSection();
     expect(sec.length).toBeGreaterThan(200);
     expect(sec).not.toContain("<BirthdaysThisMonth");
     expect(sec).not.toContain("<PracticeSnapshot");
   });
-
   it("the To do section is UNCONDITIONAL — no role or flag can empty it", () => {
     const sec = todoSection();
     const open = DASH.lastIndexOf("<section", at(TODO));
@@ -295,7 +263,6 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
       expect(line, `${marker} must not be gated`).not.toMatch(/&&/);
     }
   });
-
   it("To do owns the only heading in the group — the list adds NO sub-headings", () => {
     const list = readFileSync(
       join(process.cwd(), "app/(app)/dashboard/needs-attention-panel.tsx"),
@@ -306,7 +273,6 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
     expect(sec.match(/<h2/g) ?? []).toHaveLength(1);
     expect(sec).not.toMatch(/<h3/);
   });
-
   it("the duplicate attention surfaces are gone from the snapshot entirely", () => {
     const snapshot = readFileSync(
       join(process.cwd(), "app/(app)/dashboard/practice-snapshot.tsx"),
@@ -317,7 +283,6 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
     expect(snapshot).not.toMatch(/export function ActionNeeded/);
     expect(snapshot).not.toMatch(/ClientsNeedingAttention/);
   });
-
   it("every row grammar question is answered by the ONE model", () => {
     const model = readFileSync(
       join(process.cwd(), "lib/dashboard/todo-model.ts"),
@@ -342,7 +307,6 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
     }
   });
 });
-
 describe("dashboard hierarchy — no new data loading", () => {
   it.each([
     ["getPracticeDashboardMetrics", /getPracticeDashboardMetrics\(/g],
@@ -353,7 +317,6 @@ describe("dashboard hierarchy — no new data loading", () => {
   ])("%s is called exactly once", (_name, re) => {
     expect(DASH.match(re) ?? []).toHaveLength(1);
   });
-
   it("today's appointments are still fetched in ONE batched select", () => {
     expect(DASH).toMatch(/\.from\("appointments"\)/);
     expect(DASH.match(/\.from\("appointments"\)/g) ?? []).toHaveLength(1);
@@ -361,7 +324,6 @@ describe("dashboard hierarchy — no new data loading", () => {
       /client:clients\((?:[^)]|\$\{preferredNameColumn\(includePreferred\)\})*\), service:services\([^)]*\), practitioner:practitioners!appointments_practitioner_same_studio_fk\(/,
     );
   });
-
   it("no loader is invoked from inside a map over appointments", () => {
     const map = DASH.slice(
       DASH.indexOf("const todayWorkflowInputs"),
@@ -372,7 +334,6 @@ describe("dashboard hierarchy — no new data loading", () => {
     expect(map).not.toMatch(/supabase\./);
   });
 });
-
 describe("dashboard hierarchy — nothing operational was removed", () => {
   it.each([
     "<OnboardingSurface",
@@ -396,20 +357,17 @@ describe("dashboard hierarchy — nothing operational was removed", () => {
       ).toBe(true);
     }
   });
-
   it("Birthdays is rendered unconditionally — relationship context is not owner-gated", () => {
     const i = at("<BirthdaysThisMonth");
     const line = DASH.slice(DASH.lastIndexOf("\n", i), i);
     expect(line, "Birthdays must not be behind a && guard").not.toMatch(/&&/);
   });
-
   it("Today still renders appointments, intake actions and treatment memory", () => {
     expect(DASH).toMatch(/todayWorkflowByAppointment|todayWorkflow/);
     expect(DASH).toMatch(/resolveTodayIntakeAction/);
     expect(DASH).toMatch(/getBeforeTodayPreviews/);
     expect(DASH).toMatch(/getPinnedNotesByClient/);
   });
-
   it("the dashboard page never WRITES an appointment, by any route", () => {
     const chains = [...DASH.matchAll(/\.from\(\s*["']appointments["']\s*\)/g)];
     expect(chains.length, "one batched read, no more").toBe(1);
@@ -424,7 +382,6 @@ describe("dashboard hierarchy — nothing operational was removed", () => {
     expect(DASH).not.toMatch(/appointment-repair/);
     expect(DASH).not.toMatch(/\.rpc\(\s*["'][^"']*appointment/i);
   });
-
   it("no async work is introduced inside the appointment RENDER map", () => {
     const start = DASH.indexOf("{visibleAppointments.map((appt) => (");
     expect(start).toBeGreaterThan(-1);

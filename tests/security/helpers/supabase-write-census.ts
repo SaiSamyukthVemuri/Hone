@@ -1,9 +1,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
-
 const REPO_ROOT = join(__dirname, "..", "..", "..");
-
 const ROOTS = ["app", "lib", "components", "scripts"] as const;
 const ROOT_FILES = ["middleware.ts"] as const;
 const EXTENSIONS = [".ts", ".tsx", ".mjs"] as const;
@@ -15,7 +13,6 @@ const SKIP_DIRS = new Set([
   "coverage",
   "__generated__",
 ]);
-
 export function runtimeSourceFiles(): string[] {
   const out: string[] = [];
   const walk = (dir: string) => {
@@ -51,9 +48,7 @@ export function runtimeSourceFiles(): string[] {
   }
   return out;
 }
-
 export type WriteOp = "insert" | "update" | "upsert" | "delete";
-
 export type WriteSite = {
   file: string;
   fn: string;
@@ -64,9 +59,7 @@ export type WriteSite = {
   columns: string[];
   unresolved: string | null;
 };
-
 const DML = new Set<string>(["insert", "update", "upsert", "delete"]);
-
 function sourceFileFor(file: string): ts.SourceFile {
   return ts.createSourceFile(
     file,
@@ -76,7 +69,6 @@ function sourceFileFor(file: string): ts.SourceFile {
     file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
 }
-
 function enclosingName(node: ts.Node): string {
   let cur: ts.Node | undefined = node;
   while (cur) {
@@ -94,7 +86,6 @@ function enclosingName(node: ts.Node): string {
   }
   return "(top-level)";
 }
-
 function resolveBinding(
   sf: ts.SourceFile,
   name: string,
@@ -124,7 +115,6 @@ function resolveBinding(
   if (reassigned || hits.length !== 1) return undefined;
   return hits[0];
 }
-
 function resolveTable(
   sf: ts.SourceFile,
   arg: ts.Expression | undefined,
@@ -143,7 +133,6 @@ function resolveTable(
   }
   return { table: null, raw };
 }
-
 function resolvePayloadColumns(
   sf: ts.SourceFile,
   arg: ts.Expression | undefined,
@@ -151,20 +140,17 @@ function resolvePayloadColumns(
 ): { columns: string[]; resolved: boolean } {
   if (!arg) return { columns: [], resolved: true };
   if (depth > 6) return { columns: [], resolved: false };
-
   if (ts.isParenthesizedExpression(arg)) {
     return resolvePayloadColumns(sf, arg.expression, depth + 1);
   }
   if (ts.isAsExpression(arg) || ts.isSatisfiesExpression(arg)) {
     return resolvePayloadColumns(sf, arg.expression, depth + 1);
   }
-
   if (ts.isIdentifier(arg)) {
     const init = resolveBinding(sf, arg.text);
     if (!init) return { columns: [], resolved: false };
     return resolvePayloadColumns(sf, init, depth + 1);
   }
-
   if (
     ts.isCallExpression(arg) &&
     ts.isPropertyAccessExpression(arg.expression) &&
@@ -185,7 +171,6 @@ function resolvePayloadColumns(
     }
     return { columns: [], resolved: false };
   }
-
   if (ts.isConditionalExpression(arg)) {
     const a = resolvePayloadColumns(sf, arg.whenTrue, depth + 1);
     const b = resolvePayloadColumns(sf, arg.whenFalse, depth + 1);
@@ -194,7 +179,6 @@ function resolvePayloadColumns(
       resolved: a.resolved && b.resolved,
     };
   }
-
   if (ts.isCallExpression(arg) && ts.isIdentifier(arg.expression)) {
     const helper = resolveImportedFunctionReturn(sf, arg.expression.text);
     if (helper) return resolvePayloadColumns(helper.sf, helper.expr, depth + 1);
@@ -202,7 +186,6 @@ function resolvePayloadColumns(
     if (local) return resolvePayloadColumns(sf, local, depth + 1);
     return { columns: [], resolved: false };
   }
-
   if (ts.isArrayLiteralExpression(arg)) {
     const cols: string[] = [];
     let ok = true;
@@ -213,7 +196,6 @@ function resolvePayloadColumns(
     }
     return { columns: cols, resolved: ok };
   }
-
   if (ts.isObjectLiteralExpression(arg)) {
     const cols: string[] = [];
     let ok = true;
@@ -238,10 +220,8 @@ function resolvePayloadColumns(
     }
     return { columns: cols, resolved: ok };
   }
-
   return { columns: [], resolved: false };
 }
-
 function localFunctionReturn(
   sf: ts.SourceFile,
   name: string,
@@ -257,7 +237,6 @@ function localFunctionReturn(
   visit(sf);
   return found;
 }
-
 function resolveImportedFunctionReturn(
   sf: ts.SourceFile,
   name: string,
@@ -278,7 +257,6 @@ function resolveImportedFunctionReturn(
   };
   visit(sf);
   if (!spec || !spec.startsWith("@/")) return undefined;
-
   const base = join(REPO_ROOT, spec.slice(2));
   for (const ext of [".ts", ".tsx", "/index.ts"]) {
     const candidate = `${base}${ext}`;
@@ -294,14 +272,11 @@ function resolveImportedFunctionReturn(
   }
   return undefined;
 }
-
 export function supabaseWriteSites(): WriteSite[] {
   const sites: WriteSite[] = [];
-
   for (const file of runtimeSourceFiles()) {
     const sf = sourceFileFor(file);
     const rel = relative(REPO_ROOT, file).split("\\").join("/");
-
     const visit = (node: ts.Node) => {
       if (
         ts.isCallExpression(node) &&
@@ -309,7 +284,6 @@ export function supabaseWriteSites(): WriteSite[] {
         DML.has(node.expression.name.text)
       ) {
         const op = node.expression.name.text as WriteOp;
-
         let cur: ts.Node = node.expression.expression;
         let fromCall: ts.CallExpression | null = null;
         while (cur) {
@@ -331,7 +305,6 @@ export function supabaseWriteSites(): WriteSite[] {
           }
           break;
         }
-
         if (fromCall) {
           const { table, raw } = resolveTable(sf, fromCall.arguments[0]);
           const payload = resolvePayloadColumns(sf, node.arguments[0]);
@@ -360,33 +333,25 @@ export function supabaseWriteSites(): WriteSite[] {
     };
     visit(sf);
   }
-
   return sites;
 }
-
 export function writesToColumn(
   table: string,
   column: string,
 ): { definite: WriteSite[]; unresolved: WriteSite[] } {
   const all = supabaseWriteSites();
   const writes = all.filter((s) => s.op !== "delete");
-
   const mayTargetTable = (s: WriteSite) => !s.tableResolved || s.table === table;
-
   const definite = writes.filter(
     (s) => mayTargetTable(s) && s.columns.includes(column),
   );
-
   const payloadUnreadable = (s: WriteSite) =>
     s.unresolved !== null && /payload/.test(s.unresolved);
-
   const unresolved = writes.filter(
     (s) => mayTargetTable(s) && payloadUnreadable(s),
   );
-
   return { definite, unresolved };
 }
-
 export function describeSites(sites: WriteSite[]): string {
   return sites
     .map(
@@ -397,13 +362,11 @@ export function describeSites(sites: WriteSite[]): string {
     )
     .join("\n");
 }
-
 export type ClientFactoryProof = {
   localName: string | null;
   importedName: string | null;
   moduleSpecifier: string | null;
 };
-
 export function clientFactoryProof(relFile: string): ClientFactoryProof {
   const sf = sourceFileFor(join(REPO_ROOT, relFile));
   let proof: ClientFactoryProof = {
@@ -434,9 +397,7 @@ export function clientFactoryProof(relFile: string): ClientFactoryProof {
   visit(sf);
   return proof;
 }
-
 export type AdminImport = { kind: string; local: string; from: string };
-
 export function adminModuleImports(
   relFile: string,
   adminModules: readonly string[] = [
@@ -449,7 +410,6 @@ export function adminModuleImports(
   const hits: AdminImport[] = [];
   const isAdmin = (spec: string) =>
     adminModules.includes(spec) || /admin|service[-_]?role/i.test(spec);
-
   const visit = (n: ts.Node) => {
     if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier)) {
       const spec = n.moduleSpecifier.text;
@@ -492,21 +452,18 @@ export function adminModuleImports(
   visit(sf);
   return hits;
 }
-
 export type ReceiverProof = {
   receiver: string | null;
   initializerCallee: string | null;
   reassigned: boolean;
   distinctClientFactories: string[];
 };
-
 export function insertReceiverProof(
   relFile: string,
   table: string,
 ): ReceiverProof {
   const sf = sourceFileFor(join(REPO_ROOT, relFile));
   let receiver: string | null = null;
-
   const visit = (n: ts.Node) => {
     if (
       ts.isCallExpression(n) &&
@@ -537,11 +494,9 @@ export function insertReceiverProof(
     ts.forEachChild(n, visit);
   };
   visit(sf);
-
   let initializerCallee: string | null = null;
   let reassigned = false;
   const factories = new Set<string>();
-
   const visit2 = (n: ts.Node) => {
     if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) {
       let init: ts.Expression = n.initializer;
@@ -565,7 +520,6 @@ export function insertReceiverProof(
     ts.forEachChild(n, visit2);
   };
   visit2(sf);
-
   return {
     receiver,
     initializerCallee,

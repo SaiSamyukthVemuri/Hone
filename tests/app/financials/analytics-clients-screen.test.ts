@@ -1,13 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 import { buildOverview, type OverviewInput, type OverviewView } from "@/lib/business-analytics/overview-model";
 import type { OverviewParams } from "@/lib/business-analytics/overview-params";
 import { resolvePeriod } from "@/lib/business-analytics/period";
-
 const NOW = "2026-11-30T20:00:00Z";
 const appt = (id: string, status: string, startsAt: string, practitionerId: string | null, clientId = `client-${id}`) => ({ id, clientId, startsAt, status, practitionerId, serviceId: null, durationMinutes: 60 });
 const appointments = [
@@ -53,7 +50,6 @@ import { FIGURE_UNAVAILABLE_COPY } from "@/lib/business-analytics/figure";
 import { reconcileClientsMoney } from "@/lib/business-analytics/clients-table";
 import { clientsCsv } from "@/lib/business-analytics/clients-csv";
 import type { ClientChip, ClientSort } from "@/lib/business-analytics/clients-table";
-
 const NAMES: Record<string, string> = { "client-done-quoted": "Quinn Quoted", "client-done-over": "Olive Over", "client-done-noprice": "Nia Noprice", "client-noshow": "Nora Noshow" };
 const lookup = (names: Record<string, string> = NAMES) => ({ ok: true as const, names: new Map(Object.entries(names)) });
 const lifetime = (): OverviewInput["clients"] extends infer C ? C extends { lifetimeHistory: infer L } ? L : never : never => ({ ok: true, value: { appointments: [appt("old", "completed", "2026-10-01T15:00:00Z", "pr-1", "client-done-quoted")], money: { ok: true, value: { cardRows: [], settlementRows: [{ appointmentId: "old", method: "paid_cash", amountCents: 7000, currency: "cad", quotedAmountCents: 7000 }], legacyFeeRows: [] } as never } } });
@@ -63,7 +59,6 @@ const render = (v: OverviewView, clients = { sort: "spend" as ClientSort, chip: 
   renderToStaticMarkup(createElement(ClientsScreen, { view: v, params, clients, notices: [], practitionerOptions: [{ id: "pr-1", label: "Ada Example" }], format: fmt }));
 const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 const table = (v: OverviewView) => (v.clientsTable && v.clientsTable.available ? v.clientsTable.value : null);
-
 describe("the Clients tab: the table", () => {
   it("lists the clients seen in the period by display name, in spend order, with the population stated", () => {
     const html = render(view());
@@ -100,7 +95,6 @@ describe("the Clients tab: the table", () => {
     expect(table(b)?.paidAcrossSeenCents).toBe(table(a)?.paidAcrossSeenCents);
   });
 });
-
 describe("the Clients tab: a failed or over-cap history read", () => {
   it("never treats the period as the whole history: first visit, gap and beyond usual are Not available with the fixed sentence", () => {
     const failed = view({}, { history: { ok: false, reason: "too_many_appointments" } });
@@ -128,7 +122,6 @@ describe("the Clients tab: a failed or over-cap history read", () => {
     expect(table(view())?.rows.find((r) => r.name === "Quinn Quoted")?.firstVisitDate).toBe("2026-10-01");
   });
 });
-
 describe("the Clients tab: unreadable period money", () => {
   const noMoney = () => view({}, { current: { ok: true, value: { appointments, money: { ok: false, reason: "read_failed" } } } as never });
   it("says the paid figure is unavailable with the fixed sentence, never that every client has no confirmed payment", () => {
@@ -154,7 +147,6 @@ describe("the Clients tab: unreadable period money", () => {
     expect(line).not.toMatch(/,\d+,/);
   });
 });
-
 describe("the Clients tab: sort, chip and page", () => {
   it("sorts by name, visits and last visit with the documented tiebreaks", () => {
     expect(table(view({ sort: "name" }))?.rows.map((r) => r.name)).toEqual(["Nia Noprice", "Olive Over", "Quinn Quoted"]);
@@ -213,7 +205,6 @@ describe("the Clients tab: sort, chip and page", () => {
     expect(text(render(view()))).toContain("Showing 1 to 3 of 3 clients.");
   });
 });
-
 describe("the Clients tab: honest when something cannot be read", () => {
   it("a lifetime read that failed affects only the lifetime column", () => {
     const v = view({ lifetimeHistory: { ok: false, reason: "too_many_appointments" } });
@@ -246,7 +237,6 @@ describe("the Clients tab: honest when something cannot be read", () => {
     expect(render(some)).not.toMatch(/Unknown/);
   });
 });
-
 describe("the Clients tab: reconciliation", () => {
   it("shows the clients' money, the money with no client, the Overview figure and the difference", () => {
     const v = view();
@@ -259,7 +249,6 @@ describe("the Clients tab: reconciliation", () => {
     expect(html).toContain("Difference");
   });
 });
-
 describe("the Clients tab: nothing personal leaves it", () => {
   it("no client id, email or phone in the markup, no link on a row, and no search field", () => {
     const html = render(view());
@@ -299,7 +288,6 @@ describe("the Clients tab: nothing personal leaves it", () => {
     expect(csv).toContain("Paid in period across every client seen,305.00".replace("305.00", "215.00") + ",cad".toUpperCase().replace(",CAD", ",CAD"));
   });
 });
-
 describe("the Clients tab: money on a visit with no client recorded", () => {
   it("is shown on its own line, is not in any client's figure, and the difference stays zero", () => {
     const extra = [...appointments, appt("done-noclient", "completed", "2026-11-10T15:00:00Z", "pr-1", null as never)];
@@ -313,7 +301,6 @@ describe("the Clients tab: money on a visit with no client recorded", () => {
     expect(text(render(v))).toContain("Money on completed visits with no client recorded $40.00");
   });
 });
-
 describe("the Clients tab: a no-client visit whose payment is unverified", () => {
   it("adds nothing to the no-client money, even though part of a payment is on record", () => {
     const extra = [
@@ -334,7 +321,6 @@ describe("the Clients tab: a no-client visit whose payment is unverified", () =>
     expect(r && r.available && r.value.noClientPaidCents).toBe(4000);
   });
 });
-
 describe("the Clients tab: the sort indicator under a failed read", () => {
   const paidHeader = (html: string) => [...html.matchAll(/<th scope="col"([^>]*)>([\s\S]*?)<\/th>/g)].find((m) => m[2]!.includes("Paid in period"))?.[1] ?? "";
   it("the Paid column is not marked descending while the period money could not be read", () => {
@@ -346,7 +332,6 @@ describe("the Clients tab: the sort indicator under a failed read", () => {
     expect(paidHeader(render(view()))).toContain('aria-sort="descending"');
   });
 });
-
 describe("the Clients tab: the first-visit column", () => {
   it("is headed First visit, because it is the first completed visit recorded in Hone, not when the client record was made", () => {
     const html = render(view());
@@ -356,7 +341,6 @@ describe("the Clients tab: the first-visit column", () => {
     expect(text(html)).not.toMatch(/Client since/);
   });
 });
-
 describe("the Clients tab: a nonzero reconciliation difference is computed and shown", () => {
   it("completed-visit money above the clients' money plus the no-client money gives a positive difference", () => {
     const r = reconcileClientsMoney({ clientsPaidCents: 21_500, noClientPaidCents: 4_000, completedVisitsCents: 26_734 });
@@ -374,7 +358,6 @@ describe("the Clients tab: a nonzero reconciliation difference is computed and s
     expect(recon).not.toContain("Difference $0.00");
   });
 });
-
 describe("the Clients tab: a client whose every payment is unconfirmed has no lifetime figure, not $0", () => {
   it("the earlier and the current visit both have no payment on record: lifetime is null and the page says Not available", () => {
     const earlier = appt("earlier-unrecorded", "completed", "2026-10-02T15:00:00Z", "pr-1", "client-unconfirmed");
@@ -397,7 +380,6 @@ describe("the Clients tab: a client whose every payment is unconfirmed has no li
     expect(text(render(view()))).toContain("Visits awaiting payment confirmation add nothing, and a client with none confirmed shows as not available.");
   });
 });
-
 describe("the Clients spreadsheet: exact rows with nonzero values", () => {
   const extra = [...appointments, appt("done-unrecorded2", "completed", "2026-11-09T15:00:00Z", "pr-1", "client-unrecorded")];
   const nonzero = () => {

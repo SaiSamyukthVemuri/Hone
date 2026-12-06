@@ -4,7 +4,6 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { isUnknownReason } from "../../../../scripts/eng/v2/contract/reasons.mjs";
@@ -39,11 +38,9 @@ import { clone, noThrow } from "./support/deep";
 import { rng } from "./support/prng";
 import { FAILED_CONCLUSIONS, P0, PRODUCTION_REF, RUN_810, RUN_810_CREATED, ownRun, allGreenJobs, sha40 } from "./support/world";
 import { budgetGuard } from "./support/budgets";
-
 const ROOT = path.resolve(__dirname, "..", "..", "..", "..");
 const NOW = "2026-10-07T21:00:00Z";
 const LOCAL = () => historicalLocal(classify);
-
 interface Run {
   r: any;
   fake: ReturnType<typeof fakeTransport>;
@@ -67,7 +64,6 @@ const expectFailure = (r: any, reason: string | string[], stage: "collect" | "co
   for (const k of Object.keys(r)) expect(["ok", "reason", "detail", "stage", "diagnostics"], `${label}: failure carries ${k}`).toContain(k);
 };
 const twoPasses = (w: CWorld) => [...passKinds(w), ...passKinds(w)];
-
 describe("collector §5.3/§5.4: the golden collection", () => {
   it("collects #810 (golden) in two identical passes, in §5.3's fixed order, with every row bound", async () => {
     const w = goldenC();
@@ -90,14 +86,12 @@ describe("collector §5.3/§5.4: the golden collection", () => {
     expect(r.evidenceHash).toMatch(/^[0-9a-f]{64}$/);
     expect(r.diagnostics).toMatchObject({ observedAt: NOW, attempts: 1, confirmed: true });
   });
-
   it("a Date-returning clock is reported as an ISO-8601 time", async () => {
     const { r } = await run(goldenC(), {}, { now: () => new Date(NOW) });
     expect(r.ok).toBe(true);
     expect(Date.parse(r.evidence.observedAt)).toBe(Date.parse(NOW));
   });
 });
-
 describe("collector §5.3: a terminal key reads nothing but the key (PR-SNAPSHOT-01 §7)", () => {
   for (const [label, w] of [
     ["MERGED", terminalC("MERGED")],
@@ -113,7 +107,6 @@ describe("collector §5.3: a terminal key reads nothing but the key (PR-SNAPSHOT
     });
   }
 });
-
 describe("collector §5.3: key movement — one retry in the first collection, none in the confirming pass", () => {
   const moves: Array<[string, Partial<KeyVals>]> = [
     ["the draft flag", { isDraft: true }],
@@ -135,7 +128,6 @@ describe("collector §5.3: key movement — one retry in the first collection, n
       expect(r.diagnostics.attempts).toBe(2);
       for (const [k, v] of Object.entries(over)) expect(r.evidence.key[k === "headSha" ? "headSha" : k]).toBe(v);
     });
-
     it(`${what} moves inside BOTH collection passes: pr_key_moved at stage collect, no confirming pass`, async () => {
       const w = goldenC();
       const { r, fake } = await run(w, { keys: { 2: over, 4: over } });
@@ -143,13 +135,11 @@ describe("collector §5.3: key movement — one retry in the first collection, n
       expect(fake.violations).toEqual([]);
       expect(fake.kinds().filter((k) => k === "key").length).toBe(4);
     });
-
     it(`${what} differs between the coherent pass and the confirming pass: pr_key_moved at stage confirm`, async () => {
       const { r, fake } = await run(goldenC(), { keys: fromRead(3, over) });
       expectFailure(r, "pr_key_moved", "confirm", what);
       expect(fake.violations).toEqual([]);
     });
-
     it(`${what} moves inside the confirming pass (K1'): pr_key_moved at stage confirm, never a retry`, async () => {
       const w = goldenC();
       const { r, fake } = await run(w, { keys: { 4: over } });
@@ -158,7 +148,6 @@ describe("collector §5.3: key movement — one retry in the first collection, n
     });
   }
 });
-
 describe("collector §5.3: unstable evidence between the two passes is unstable_snapshot", () => {
   const changes: Array<[string, (w: CWorld) => void]> = [
     ["the compare (production advanced; behind 1)", (w) => ((w.base.compare.behindBy = 1), (w.base.compare.status = "diverged"))],
@@ -213,24 +202,20 @@ describe("collector §5.3: unstable evidence between the two passes is unstable_
       expect(r.ok, `shuffle ${k}: ${JSON.stringify(r).slice(0, 300)}`).toBe(true);
     }
   });
-
   it("the diagnostics depend on WHICH body field changed (§5.3 'name the body fields that changed')", () => {
     const vals = Object.values(diags);
     expect(vals.length).toBe(changes.length);
     expect(new Set(vals).size, JSON.stringify(diags, null, 1)).toBeGreaterThan(changes.length / 2);
   });
 });
-
 describe("collector §5.3: the first failure ends the pass with its reason — at EVERY request position of both passes", () => {
   const w0 = goldenC();
   const seq = twoPasses(w0);
   const firstPassLength = passKinds(w0).length;
-
   it("the golden sequence is 2 x 15 requests (13 reads, 1 job listing, 2 key reads per pass)", () => {
     expect(seq.length).toBe(30);
     expect(firstPassLength).toBe(15);
   });
-
   for (let p = 1; p <= seq.length; p++) {
     const stage = p <= firstPassLength ? "collect" : "confirm";
     it(`position ${p} (${seq[p - 1]}): an interruption is read_failed at ${stage}, and nothing is read after it`, async () => {
@@ -249,7 +234,6 @@ describe("collector §5.3: the first failure ends the pass with its reason — a
       expectFailure(r, "read_failed", stage, `p${p}`);
     });
   }
-
   for (const p of [1, 2, 9, 14, 16, 24, 30]) {
     it(`position ${p}: a transport that throws never makes collect throw, and fails closed`, async () => {
       const { r } = await run(goldenC(), { faults: { [p]: { kind: "throw" } } });
@@ -258,7 +242,6 @@ describe("collector §5.3: the first failure ends the pass with its reason — a
       expect(isUnknownReason(r.reason)).toBe(true);
     });
   }
-
   for (const [what, fault] of [
     ["a failure whose reason is outside the closed set", { kind: "fail", reason: "teapot", detail: "x" }],
     ["an answer that is undefined", { kind: "raw", value: undefined }],
@@ -274,7 +257,6 @@ describe("collector §5.3: the first failure ends the pass with its reason — a
       });
     }
   }
-
   it("R-AUTOBASE: an unknown base-change node in the PR context fails the collection as malformed at stage collect (read 3)", async () => {
     const w = goldenC();
     w.base.prContext.extraBaseEvents = ["HeadRefDeletedEvent"];
@@ -282,7 +264,6 @@ describe("collector §5.3: the first failure ends the pass with its reason — a
     expectFailure(r, "malformed", "collect", "unknown base-change node");
     expect(fake.log.length).toBe(3);
   });
-
   it("precedence is the fixed read order: with two failures, the earlier read's reason wins", async () => {
     const tooLarge = (b: any) => ({ ...b, total_count: 101 });
     const incomplete = (b: any) => ((b.data.repository.pullRequest.reviews.pageInfo.hasNextPage = true), b);
@@ -296,7 +277,6 @@ describe("collector §5.3: the first failure ends the pass with its reason — a
     expectFailure(r3, "read_failed", "collect", "2<11");
   });
 });
-
 describe("collector §5.1/§5.3: answers for another request are refused by the reader's echo check", () => {
   const wrong: Array<[string, number, (b: any) => any]> = [
     ["a compare for another base", 2, (b) => ((b.base_commit.sha = sha40(0xbad)), b)],
@@ -321,7 +301,6 @@ describe("collector §5.1/§5.3: answers for another request are refused by the 
     expect(fake.kinds().some((k) => String(k).startsWith("jobs:")), "no jobs read for runs that are not applicable").toBe(false);
   });
 });
-
 describe("collector §5.3: jobs are read for exactly the applicable, completed/success runs", () => {
   const mixed = () => {
     const w = goldenC();
@@ -337,7 +316,6 @@ describe("collector §5.3: jobs are read for exactly the applicable, completed/s
     w.base.jobs = { [RUN_810]: allGreenJobs(), 37_700_000_005: allGreenJobs() };
     return w;
   };
-
   it("two applicable green runs out of seven: exactly their two job listings, in both passes", async () => {
     const w = mixed();
     expect(jobRunIds(w)).toEqual([RUN_810, 37_700_000_005].sort((a, b) => a - b));
@@ -347,7 +325,6 @@ describe("collector §5.3: jobs are read for exactly the applicable, completed/s
     expect(r.ok).toBe(true);
     expect(r.evidence.rows.ci).toMatchObject({ ok: true, value: { outcome: "PENDING" } });
   });
-
   it("an applicable FAILED run gets no job listing; the CI row is FAILED", async () => {
     const w = goldenC();
     w.base.runs = [ownRun({ conclusion: "failure" })];
@@ -357,14 +334,12 @@ describe("collector §5.3: jobs are read for exactly the applicable, completed/s
     expect(fake.kinds().some((k) => String(k).startsWith("jobs:"))).toBe(false);
     expect(r.evidence.rows.ci).toMatchObject({ ok: true, value: { outcome: "FAILED" } });
   });
-
   it("a green run's job listing that cannot be complete fails the collection (first failure), not just the row", async () => {
     const w = goldenC();
     w.base.jobs[RUN_810] = { tooLarge: true };
     const { r } = await run(w);
     expectFailure(r, "ci_candidate_listing_too_large", "collect", "jobs too large");
   });
-
   it("every failed conclusion: no jobs read", async () => {
     for (const c of FAILED_CONCLUSIONS) {
       const w = goldenC();
@@ -375,7 +350,6 @@ describe("collector §5.3: jobs are read for exactly the applicable, completed/s
     }
   });
 });
-
 describe("collector §5.2: the CI definition the shepherd executes (ci_definition_mismatch is a CI row result)", () => {
   const cases: Array<[string, (w: CWorld) => void, (l: any) => any]> = [
     ["production's ci.yml blob at K0.baseSha differs from the local one", (w) => (w.prodBlobs[BLOB_CI] = sha40(0x1c1)), (l) => l],
@@ -395,7 +369,6 @@ describe("collector §5.2: the CI definition the shepherd executes (ci_definitio
     });
   }
 });
-
 describe("collector §5.3 step 4: a binder's closed failure is a row result, not a collection failure", () => {
   const cases: Array<[string, (w: CWorld) => void, string, string]> = [
     ["a non-production base", (w) => (w.base.pr.baseRef = "release/x"), "base", "base_ref"],
@@ -420,20 +393,17 @@ describe("collector §5.3 step 4: a binder's closed failure is a row result, not
     });
   }
 });
-
 describe("collector §5.4: evidenceHash", () => {
   const hashOf = async (w: CWorld, opts: FakeOptions = {}, now = NOW) => {
     const { r } = await run(w, opts, { now: () => now });
     expect(r.ok, JSON.stringify(r).slice(0, 200)).toBe(true);
     return r.evidenceHash as string;
   };
-
   it("is deterministic, and the observation time is reported, never hashed", async () => {
     const a = await hashOf(goldenC());
     expect(await hashOf(goldenC())).toBe(a);
     expect(await hashOf(goldenC(), {}, "2026-12-25T00:00:00Z")).toBe(a);
   });
-
   it("GitHub's listing order cannot change it: every list answer shuffled, in both passes", async () => {
     const a = await hashOf(goldenC());
     const r = rng(0x5a5);
@@ -453,7 +423,6 @@ describe("collector §5.4: evidenceHash", () => {
       expect(await hashOf(w, { passWorlds: { 1: w } }), `shuffle ${k}`).toBe(a);
     }
   });
-
   it("any material change in the evidence changes it", async () => {
     const a = await hashOf(goldenC());
     const edits: Array<[string, (w: CWorld) => void]> = [
@@ -474,7 +443,6 @@ describe("collector §5.4: evidenceHash", () => {
       seen.add(h);
     }
   });
-
   it("the local CI definition is in the hash: the pin flag and either local blob change it", async () => {
     const a = (await run(goldenC())).r;
     const unpinned = (await run(goldenC(), {}, { local: { ...LOCAL(), tablePinned: false } })).r;
@@ -487,7 +455,6 @@ describe("collector §5.4: evidenceHash", () => {
       expect(b.evidenceHash, p).not.toBe(a.evidenceHash);
     }
   });
-
   it("the clock is the one input outside the hash: an applicable run crossing the 360-day window binds a different row under an equal hash (as §5.4 states)", async () => {
     const w = goldenC();
     w.base.activity.branchCreation = [];
@@ -498,14 +465,12 @@ describe("collector §5.4: evidenceHash", () => {
     expect(b.evidence.rows.ci).toMatchObject({ ok: false, reason: "base_history_unverified" });
     expect(b.evidenceHash).toBe(a.evidenceHash);
   });
-
   it("away from the window, equal hashes bind equal rows (the clock changes nothing else)", async () => {
     const a = (await run(goldenC(), {}, { now: () => "2026-10-07T21:00:00Z" })).r;
     const b = (await run(goldenC(), {}, { now: () => "2026-10-09T03:00:00Z" })).r;
     expect(b.evidenceHash).toBe(a.evidenceHash);
     expect(JSON.stringify(b.evidence.rows)).toBe(JSON.stringify(a.evidence.rows));
   });
-
   it("a policy other than V1's never reaches binding, so it cannot bind other rows under the golden hash", async () => {
     const fake = fakeTransport(goldenC());
     const readers = createReaders({ request: fake.request, policy: POLICY });
@@ -513,7 +478,6 @@ describe("collector §5.4: evidenceHash", () => {
     expect(b).toMatchObject({ ok: false, reason: "malformed", stage: "collect" });
     expect(fake.log.length).toBe(0);
   });
-
   it("terminal: equal keys hash equal; a different draft flag hashes differently", async () => {
     const a = await hashOf(terminalC("MERGED"));
     expect(await hashOf(terminalC("MERGED"), {}, "2027-01-01T00:00:00Z")).toBe(a);
@@ -522,7 +486,6 @@ describe("collector §5.4: evidenceHash", () => {
     expect(await hashOf(w)).not.toBe(a);
   });
 });
-
 describe("collector §5.3 step 0: every option is checked before the first request", () => {
   const READER_NAMES = [
     "readPrKey",
@@ -551,7 +514,6 @@ describe("collector §5.3 step 0: every option is checked before the first reque
     for (const k of Object.keys(r)) expect(["ok", "reason", "detail", "stage", "diagnostics"], `${label}: carries ${k}`).toContain(k);
     expect(n, `${label}: requests made`).toBe(0);
   };
-
   const L = () => LOCAL();
   const blobs = () => L().blobs as Record<string, string>;
   const CASES: Array<[string, (o: any) => any]> = [
@@ -622,7 +584,6 @@ describe("collector §5.3 step 0: every option is checked before the first reque
       const { r, n } = await attempt(over);
       refused(r, n, label);
     });
-
   for (const [label, clock] of [
     ["milliseconds", () => Date.parse(NOW)],
     ["a valid Date", () => new Date(NOW)],
@@ -638,7 +599,6 @@ describe("collector §5.3 step 0: every option is checked before the first reque
       expect(Date.parse(r.evidence.observedAt)).toBe(Date.parse(NOW));
       expect(r.diagnostics.observedAt).toBe(r.evidence.observedAt);
     });
-
   for (const [label, over] of [
     ["omitted", (o: any) => {
       const x = { ...o };
@@ -653,26 +613,22 @@ describe("collector §5.3 step 0: every option is checked before the first reque
       expect(r.ok, JSON.stringify(r).slice(0, 200)).toBe(true);
       expect(n).toBe(30);
     });
-
   it("a pin flag that is false is a complete definition: the collection succeeds and the CI row is ci_definition_mismatch", async () => {
     const { r, n } = await attempt((o) => ({ ...o, local: { ...LOCAL(), tablePinned: false } }));
     expect(n).toBe(30);
     expect(r.evidence.rows.ci).toMatchObject({ ok: false, reason: "ci_definition_mismatch" });
   });
 });
-
 describe("collector: readers for another production ref cannot be built (§5.1, 14522609)", () => {
   const forcePushed = () => {
     const w = goldenC();
     w.base.activity.forcePush = [{ timestamp: "2026-09-01T00:00:00Z", before: sha40(0xf0), after: sha40(0xf1) }];
     return w;
   };
-
   it("control: production's force push in its recorded year makes V1's readers bind base_history_unverified", async () => {
     const { r } = await run(forcePushed());
     expect(r.evidence.rows.ci).toMatchObject({ ok: false, reason: "base_history_unverified" });
   });
-
   it("readers for production ref 'main' cannot be built, so that history can never be bound as production's", () => {
     const fake = fakeTransport(forcePushed());
     let readers: any = null;
@@ -682,7 +638,6 @@ describe("collector: readers for another production ref cannot be built (§5.1, 
     expect(fake.log.length).toBe(0);
   });
 });
-
 describe("localFrom hashes actual file bytes; historicalLocal is the recorded pair", () => {
   it("equals git's own blob id for this checkout's ci.yml and classifier", () => {
     const local = localFrom(ROOT, classify).blobs as Record<string, string>;
@@ -692,7 +647,6 @@ describe("localFrom hashes actual file bytes; historicalLocal is the recorded pa
       expect(local[p], p).toBe(git.stdout.trim());
     }
   });
-
   it("follows the bytes: known content gives the known blob id, and one changed byte changes it", () => {
     const root = mkdtempSync(path.join(tmpdir(), "eng-localfrom-"));
     for (const p of [BLOB_CI, BLOB_CLASSIFY]) {
@@ -706,15 +660,12 @@ describe("localFrom hashes actual file bytes; historicalLocal is the recorded pa
     expect(b[BLOB_CI]).not.toBe(a[BLOB_CI]);
     expect(b[BLOB_CLASSIFY]).toBe(a[BLOB_CLASSIFY]);
   });
-
   it("historicalLocal carries the independently recorded 6cdd830b production blobs, never this checkout", () => {
     expect(historicalLocal(classify).blobs).toEqual(PROD_BLOBS);
     expect(PROD_BLOBS[BLOB_CI]).toMatch(/^e69cefa9/);
   });
 });
-
 void keyOf;
 void RUN_810_CREATED;
 void BLOB_CLASSIFY;
-
 budgetGuard("collect-passes.verify.test.ts");

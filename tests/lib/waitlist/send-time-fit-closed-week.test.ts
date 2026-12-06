@@ -1,20 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({
   range: { ok: true, slots: [], scanned: [], skippedOutsideHorizon: [] } as Record<string, unknown>,
   studio: { data: { slug: "s", timezone: "UTC", buffer_minutes: 0 }, error: null } as { data: unknown; error: unknown },
 }));
 vi.mock("@/lib/booking/public-slot-range", () => ({ fetchPublicSlotsForDates: async () => h.range }));
-
 const { computeConsultationFit } = await import("@/lib/waitlist/send-time-fit");
 const admin = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => h.studio }) }) }) } as never;
 const input = { admin, studioId: "st", serviceId: "sv", windowDays: 14, allowedWeekdays: null };
-
 beforeEach(() => {
   h.range = { ok: true, slots: [], scanned: [], skippedOutsideHorizon: [] };
   h.studio = { data: { slug: "s", timezone: "UTC", buffer_minutes: 0 }, error: null };
 });
-
 describe("computeConsultationFit: no open days vs a failed lookup", () => {
   it("a studio with no open weekday is ok with a fit of zero", async () => {
     h.range = { ok: false, error: "This studio is not accepting bookings online.", reason: "no_open_days" };

@@ -3,14 +3,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MACHINE_CATALOGUE } from "../../lib/machines/catalogue";
 import { planContractPublication } from "../../lib/machines/contract-publication";
 import { adminQuery, adminTx, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
-
 const PUR = "dectro-apilus:xcell-pur";
 const LABEL = "Machine not specified";
 const GENERIC = /Machine not available\./;
 let a: SeededStudio;
 let b: SeededStudio;
 let published = false;
-
 async function publishReal(): Promise<void> {
   const plan = planContractPublication(MACHINE_CATALOGUE);
   const c = plan.publish.find((p) => p.p_machine_profile_id === PUR && p.p_mode_key === "multiplex");
@@ -18,15 +16,12 @@ async function publishReal(): Promise<void> {
   await adminQuery("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [c.p_machine_profile_id, c.p_machine_profile_version, c.p_mode_key, c.p_channels_max, c.p_requires_installed_option, JSON.stringify(c.p_fields)]);
   published = true;
 }
-
 const ensure = (userId: string, studioId: string) => asUser(userId, (q) => q(`select public.ensure_unspecified_machine($1) as id`, [studioId]));
 const rowsFor = (studioId: string) => adminQuery(`select * from public.studio_machines where studio_id=$1 and is_unspecified order by machine_profile_version`, [studioId]);
-
 beforeAll(async () => {
   a = await seedStudio("unspec-a");
   b = await seedStudio("unspec-b");
 });
-
 afterAll(async () => {
   await adminQuery(`delete from public.studio_machines where studio_id = any($1::uuid[])`, [[a.studioId, b.studioId]]).catch(() => undefined);
   if (published) {
@@ -35,23 +30,19 @@ afterAll(async () => {
   }
   await closePool();
 });
-
 describe("0385 before the contract is published", () => {
   it("is refused with the one generic refusal, and creates nothing", async () => {
     await expect(ensure(a.userId, a.studioId)).rejects.toThrow(GENERIC);
     expect((await rowsFor(a.studioId)).rows).toHaveLength(0);
   });
 });
-
 describe("0385 ensure_unspecified_machine (real published contract)", () => {
   beforeAll(publishReal);
-
   it("OPTION GATE: the real xCell Pur MultiPlex contract requires NO installed option, so the placeholder's empty options can record it", async () => {
     const r = await adminQuery(`select requires_installed_option from public.machine_profile_mode_contract where machine_profile_id=$1 and mode_key='multiplex'`, [PUR]);
     expect(r.rows).toHaveLength(1);
     expect(r.rows[0].requires_installed_option).toBeNull();
   });
-
   it("a practitioner of the studio gets the row; idempotent; the shape is the reserved one at the current published version", async () => {
     const first = (await ensure(a.userId, a.studioId)).rows[0].id as string;
     const again = (await ensure(a.userId, a.studioId)).rows[0].id as string;
@@ -60,13 +51,11 @@ describe("0385 ensure_unspecified_machine (real published contract)", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: first, machine_profile_id: PUR, machine_profile_version: 1, display_name: LABEL, installed_options: [], retired_at: null, is_unspecified: true });
   });
-
   it("returns only the id (a uuid), nothing else", async () => {
     const r = await ensure(a.userId, a.studioId);
     expect(Object.keys(r.rows[0])).toEqual(["id"]);
     expect(r.rows[0].id).toMatch(/^[0-9a-f-]{36}$/);
   });
-
   it("a non-member, a member of ANOTHER studio and a receptionist get the one generic refusal; no row is created for them", async () => {
     const stranger = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [stranger, `stranger-${stranger.slice(0, 8)}@harness.local`]);
@@ -79,14 +68,12 @@ describe("0385 ensure_unspecified_machine (real published contract)", () => {
     await expect(ensure(a.userId, randomUUID())).rejects.toThrow(GENERIC);
     expect((await rowsFor(b.studioId)).rows).toHaveLength(0);
   });
-
   it("two studios each hold their own row with the same name (the display-name index exempts the placeholder)", async () => {
     const ida = (await ensure(a.userId, a.studioId)).rows[0].id;
     const idb = (await ensure(b.userId, b.studioId)).rows[0].id;
     expect(ida).not.toBe(idb);
     expect((await rowsFor(b.studioId)).rows[0].display_name).toBe(LABEL);
   });
-
   it("RACE: two sessions at once create exactly one row and return the same id", async () => {
     const c = await seedStudio("unspec-race");
     try {
@@ -97,20 +84,17 @@ describe("0385 ensure_unspecified_machine (real published contract)", () => {
       await adminQuery(`delete from public.studio_machines where studio_id=$1`, [c.studioId]).catch(() => undefined);
     }
   });
-
   it("a practitioner who is not the owner may create it (a member action), and the owner is not required", async () => {
     const m = await seedMember(b, "unspec-pract");
     expect((await ensure(m.userId, b.studioId)).rows[0].id).toBe((await rowsFor(b.studioId)).rows[0].id);
   });
 });
-
 describe("0385 the placeholder is inert", () => {
   beforeAll(async () => {
     if (!published) await publishReal();
     await ensure(a.userId, a.studioId);
   });
   const placeholderId = async () => (await rowsFor(a.studioId)).rows[0].id as string;
-
   it("an owner cannot REGISTER the reserved name, in any case or spacing; a different name still registers", async () => {
     for (const name of ["Machine not specified", "  machine   NOT specified ", "MACHINE NOT SPECIFIED", "\tMachine not specified ", "\nMachine not specified\n", "\u00a0Machine not specified\u00a0", "Machine\u00a0not\u2003specified", "\u3000machine not specified\ufeff"]) {
       await expect(asUser(a.userId, (q) => q(`select public.register_studio_machine($1,$2,1,$3,'{}')`, [a.studioId, PUR, name]))).rejects.toThrow(/reserved/i);
@@ -119,18 +103,15 @@ describe("0385 the placeholder is inert", () => {
     expect(ok.rows[0].id).toBeTruthy();
     await expect(asUser(a.userId, (q) => q(`select public.register_studio_machine($1,$2,1,'Dectro xCell','{}')`, [a.studioId, PUR]))).rejects.toMatchObject({ code: "23505" });
   });
-
   it("retire refuses it (as 'Unknown machine') and leaves it in service", async () => {
     const id = await placeholderId();
     await expect(asUser(a.userId, (q) => q(`select public.retire_studio_machine($1)`, [id]))).rejects.toThrow(/Unknown machine/);
     expect((await rowsFor(a.studioId)).rows[0].retired_at).toBeNull();
   });
-
   it("set_own_default_machine refuses it", async () => {
     const id = await placeholderId();
     await expect(asUser(a.userId, (q) => q(`select public.set_own_default_machine($1,$2,'multiplex')`, [a.studioId, id]))).rejects.toThrow(/Unknown machine/);
   });
-
   it("the freeze trigger: it cannot be retired, renamed, re-optioned or unflagged, and a real unit cannot become one", async () => {
     const id = await placeholderId();
     for (const sql of [
@@ -142,13 +123,11 @@ describe("0385 the placeholder is inert", () => {
     const real = (await adminQuery(`select id from public.studio_machines where studio_id=$1 and not is_unspecified limit 1`, [a.studioId])).rows[0].id;
     await expect(adminQuery(`update public.studio_machines set is_unspecified = true where id = $1`, [real])).rejects.toThrow(/immutable/i);
   });
-
   it("the shape constraint: a hand-made placeholder with a retired date, options or another name is refused", async () => {
     await expect(adminQuery(`insert into public.studio_machines (studio_id, machine_profile_id, machine_profile_version, display_name, installed_options, is_unspecified) values ($1,$2,7,'Room 1','{}',true)`, [a.studioId, PUR])).rejects.toThrow();
     await expect(adminQuery(`insert into public.studio_machines (studio_id, machine_profile_id, machine_profile_version, display_name, installed_options, is_unspecified) values ($1,$2,7,'Machine not specified','{x}',true)`, [a.studioId, PUR])).rejects.toThrow();
   });
 });
-
 describe("0385 end to end as a practitioner: MultiPlex with ZERO registered machines", () => {
   beforeAll(async () => {
     if (!published) await publishReal();
@@ -164,7 +143,6 @@ describe("0385 end to end as a practitioner: MultiPlex with ZERO registered mach
       { stage_key: "snap", field_key: "snap_count", value: pulse, observation_source: "practitioner-entered" },
     ],
   }]);
-
   it("a studio with no machine records 3 pulses with exact decimals and optional blanks, and the block carries profile, mode and the placeholder", async () => {
     const s = await seedStudio("unspec-e2e");
     try {
@@ -190,7 +168,6 @@ describe("0385 end to end as a practitioner: MultiPlex with ZERO registered mach
       await adminQuery(`delete from public.studio_machines where studio_id=$1`, [s.studioId]).catch(() => undefined);
     }
   });
-
   it("a receptionist cannot chart through the command (no practitioner row), whatever unit id they are given", async () => {
     const s = await seedStudio("unspec-recep");
     const { sessionId, blockId } = await seedSession(s);
@@ -203,7 +180,6 @@ describe("0385 end to end as a practitioner: MultiPlex with ZERO registered mach
     await adminQuery(`delete from public.studio_machines where studio_id=$1`, [s.studioId]).catch(() => undefined);
   });
 });
-
 describe("0385 a version transition", () => {
   it("a new published version gets a NEW row for new areas; the old area keeps its own row and version; one row per version", async () => {
     if (!published) await publishReal();
@@ -225,7 +201,6 @@ describe("0385 a version transition", () => {
     }
   });
 });
-
 function groups1(pulse: string): string {
   return JSON.stringify([{
     new_group_ref: "g1", channels: [],
@@ -239,7 +214,6 @@ function groups1(pulse: string): string {
     ],
   }]);
 }
-
 describe("0385 command census: every function that takes a machine id is classified accept or refuse", () => {
   const ACCEPT = new Set([
     "apply_block_machine_identity", "assert_setup_scope", "create_block_with_initial_setup", "create_block_with_initial_setup_and_identity",
@@ -248,7 +222,6 @@ describe("0385 command census: every function that takes a machine id is classif
   ]);
   const REFUSE = new Set(["register_studio_machine", "retire_studio_machine", "set_own_default_machine"]);
   const OTHER = new Set(["ensure_unspecified_machine", "setup_readings_for_block", "latest_setup_for_client", "setup_capture_history_for_block", "refuse_unspecified_machine_change"]);
-
   it("reads pg_proc and fails on any public function that takes a machine / studio_machine id and is not classified", async () => {
     const r = await adminQuery(
       `select distinct p.proname
@@ -265,7 +238,6 @@ describe("0385 command census: every function that takes a machine id is classif
     for (const n of ["retire_studio_machine", "set_own_default_machine", "record_treatment_setup_group", "record_setup_submission_with_identity", "create_block_with_initial_setup_and_identity", "record_block_machine_identity"]) expect(names, n).toContain(n);
   });
 });
-
 describe("0385 the down refuses on every referencing table", () => {
   it("the guard names every table that references studio_machines (derived from the catalog, not a list)", async () => {
     const r = await adminQuery(
@@ -277,7 +249,6 @@ describe("0385 the down refuses on every referencing table", () => {
     for (const t of referencing) expect(down, `the down must check ${t}`).toContain(t.replace(/^public\./, ""));
   });
 });
-
 describe("0385 the down with data present", () => {
   const stripTx = (sql: string) => sql.split("\n").filter((l) => !/^\s*(begin|commit);\s*$/i.test(l)).join("\n");
   const runDown = async () => {
@@ -288,7 +259,6 @@ describe("0385 the down with data present", () => {
       throw new Error("ROLLED_BACK_ON_PURPOSE");
     });
   };
-
   it("refuses, and changes nothing, while any block or reading points at an unspecified row", async () => {
     if (!published) await publishReal();
     const s = await seedStudio("unspec-down");
@@ -300,7 +270,6 @@ describe("0385 the down with data present", () => {
     expect((await adminQuery(`select count(*)::int n from public.studio_machines where is_unspecified`)).rows[0].n).toBe(before);
     expect((await adminQuery(`select count(*)::int n from public.session_blocks where studio_machine_id=$1`, [id])).rows[0].n).toBe(1);
   });
-
   it("each referencing table alone is enough to refuse (readings, captures, submissions, receipts, block, default)", async () => {
     const fs = await import("node:fs");
     const down = fs.readFileSync("supabase/rollbacks/0385_unspecified_machine.down.sql", "utf8");

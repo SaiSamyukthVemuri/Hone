@@ -1,6 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const state = vi.hoisted(() => ({ consent: { status: "ok", templates: [] } as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/portal/presentation-server", () => ({ getPublishedPortalPresentation: async () => null }));
@@ -35,10 +34,8 @@ vi.mock("@/lib/consent/queries", () => ({
 vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient: async () => ({ id: "card" }) }));
 vi.mock("@/lib/stripe/studio-publishable-key", () => ({ resolveStudioPublishableKey: async () => ({ ok: false, reason: "missing" }) }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
-
 const PORTAL = "We couldn’t check for forms just now. Please reload this page to try again.";
 beforeEach(() => vi.resetModules());
-
 describe("portal home with nothing else pending", () => {
   it("a failed consent read shows the notice and NOT 'all caught up'", async () => {
     state.consent = { status: "unavailable" };

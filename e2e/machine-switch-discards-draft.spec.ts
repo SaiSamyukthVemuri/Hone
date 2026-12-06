@@ -1,12 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const T = 20_000;
-
 const MULTI = {
   profileId: "synthetic:demo-multineedle",
   version: 2,
@@ -24,7 +21,6 @@ const MULTI = {
     },
   ],
 } as const;
-
 const SINGLE = {
   profileId: "synthetic:demo-single-probe",
   version: 1,
@@ -46,7 +42,6 @@ const SINGLE = {
     ],
   },
 } as const;
-
 async function noOverflow(page: Page) {
   const [sw, cw] = await page.evaluate(() => [
     document.documentElement.scrollWidth,
@@ -57,7 +52,6 @@ async function noOverflow(page: Page) {
     `no horizontal overflow (scrollWidth ${sw} vs clientWidth ${cw})`,
   ).toBeLessThanOrEqual(cw);
 }
-
 async function registerUnit(
   studioId: string,
   displayName: string,
@@ -81,7 +75,6 @@ async function registerUnit(
   }
   return id;
 }
-
 async function capturesFor(blockId: string) {
   return sql<{
     group_key: string;
@@ -100,7 +93,6 @@ async function capturesFor(blockId: string) {
     [blockId],
   );
 }
-
 async function readingsFor(blockId: string) {
   return sql<{
     group_key: string;
@@ -119,7 +111,6 @@ async function readingsFor(blockId: string) {
     [blockId],
   );
 }
-
 async function readingsInStudio(studioId: string) {
   return sql<{ field_key: string; value_numeric: string | null }>(
     `select field_key, value_numeric::text as value_numeric
@@ -127,7 +118,6 @@ async function readingsInStudio(studioId: string) {
     [studioId],
   );
 }
-
 async function readingsOnUnit(machineId: string) {
   const rows = await sql<{ n: string }>(
     `select count(*)::text as n from public.treatment_setup_readings
@@ -136,7 +126,6 @@ async function readingsOnUnit(machineId: string) {
   );
   return Number(rows[0]!.n);
 }
-
 async function blockIdOf(sessionId: string) {
   const rows = await sql<{ id: string }>(
     `select id from public.session_blocks
@@ -146,7 +135,6 @@ async function blockIdOf(sessionId: string) {
   );
   return rows[0]?.id ?? "";
 }
-
 async function blockCountOf(sessionId: string) {
   const rows = await sql<{ n: string }>(
     `select count(*)::text as n from public.session_blocks
@@ -155,7 +143,6 @@ async function blockCountOf(sessionId: string) {
   );
   return Number(rows[0]!.n);
 }
-
 async function openCreateForm(page: Page, clientId: string, sessionId: string) {
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
@@ -163,7 +150,6 @@ async function openCreateForm(page: Page, clientId: string, sessionId: string) {
     timeout: T,
   });
 }
-
 async function openMachinePanel(page: Page): Promise<boolean> {
   await expect(page.getByTestId("machine-first-trigger")).toBeVisible({ timeout: T });
   await page.getByTestId("machine-first-open").click();
@@ -173,7 +159,6 @@ async function openMachinePanel(page: Page): Promise<boolean> {
   if ((await select.count()) === 0) return (await chosen.count()) > 0;
   return (await select.locator("option").count()) > 1 || (await chosen.count()) > 0;
 }
-
 test("a machine or mode switch discards the draft, and an out-of-service unit refuses the save @390px", async ({
   page,
 }) => {
@@ -196,15 +181,12 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
     SINGLE.modes,
   );
   await loginAsOwner(page, seed);
-
   let gateOpen = false;
-
   await test.step("1: the create form offers both units", async () => {
     await openCreateForm(page, clientId, sessionId);
     gateOpen = await openMachinePanel(page);
     await noOverflow(page);
   });
-
   if (!gateOpen) {
     await test.step("GATE CLOSED: no real model is offered, and nothing is recorded", async () => {
       await expect(
@@ -228,19 +210,15 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
     });
     return;
   }
-
   test.info().annotations.push({
     type: "gate-open",
     description: "The unit-switch, mode-switch and out-of-service cases executed.",
   });
-
   expect(
     await page.getByTestId("machine-select").locator("option").count(),
     "two units plus the empty option",
   ).toBe(3);
-
   let blockId = "";
-
   await test.step("2: unit A is chosen and its OWN contract is collected", async () => {
     await page.getByTestId("machine-select").selectOption(unitA);
     await expect(page.getByTestId("machine-chosen")).toContainText(
@@ -255,20 +233,17 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
       page.getByTestId("machine-mode-picker"),
       "a single-mode unit must not render a picker",
     ).toHaveCount(0, { timeout: T });
-
     await page.getByTestId("reading-current").fill("99");
     await page.getByTestId("reading-duration").fill("111.1");
     await page.getByTestId("reading-energy_shown").fill("9.99");
     await noOverflow(page);
   });
-
   await test.step("3: switching to unit B discards A's draft, unit and precision", async () => {
     await page.getByTestId("machine-select").selectOption(unitB);
     await expect(page.getByTestId("machine-chosen")).toContainText(
       "Room 2 single-probe",
       { timeout: T },
     );
-
     await expect(page.getByTestId("machine-mode-picker")).toBeVisible({ timeout: T });
     await expect(page.getByTestId("machine-mode-blend")).toBeVisible();
     await expect(page.getByTestId("machine-mode-thermolysis")).toBeVisible();
@@ -276,7 +251,6 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
       "aria-pressed",
       "true",
     );
-
     await expect(page.getByTestId("field-unit-current")).toHaveText("(mA)", {
       timeout: T,
     });
@@ -289,14 +263,12 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
       page.getByTestId("field-label-energy_shown"),
       "A's `energy_shown` must be gone",
     ).toHaveCount(0, { timeout: T });
-
     await expect(
       page.getByTestId("reading-current"),
       "a draft typed under another unit survived the switch",
     ).toHaveValue("");
     await noOverflow(page);
   });
-
   await test.step("4: saving right now records NOTHING - not A's values, not B's", async () => {
     await page.getByTestId("save-treatment-area").click({ timeout: T });
     await expect
@@ -308,7 +280,6 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
         { timeout: T, message: "the create form saved no treatment area" },
       )
       .not.toBe("");
-
     expect(await capturesFor(blockId), "a capture was allocated with nothing entered")
       .toHaveLength(0);
     expect(await readingsFor(blockId)).toHaveLength(0);
@@ -317,7 +288,6 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
       "a reading was recorded although nothing was re-entered after the switch",
     ).toHaveLength(0);
   });
-
   await test.step("5: a MODE switch discards the draft too, and writes nothing by itself", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
@@ -327,10 +297,8 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
       { timeout: T },
     );
     await expect(page.getByTestId("machine-reading-entry")).toBeVisible({ timeout: T });
-
     await page.getByTestId("reading-current").fill("1.25");
     await page.getByTestId("reading-pulse_width").fill("5");
-
     await page.getByTestId("machine-mode-thermolysis").click();
     await expect(page.getByTestId("machine-mode-thermolysis")).toHaveAttribute(
       "aria-pressed",
@@ -349,23 +317,19 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
       page.getByTestId("reading-current"),
       "a draft typed under another MODE survived the switch",
     ).toHaveValue("");
-
     expect(await capturesFor(blockId), "a mode change recorded a capture").toHaveLength(
       0,
     );
-
     await page.getByTestId("reading-current").fill("4.5");
     await page.getByTestId("reading-intensity").fill("70");
     await page.getByTestId("machine-reading-save").click();
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({ timeout: T });
-
     const caps = await capturesFor(blockId);
     expect(caps, "one save, one capture").toHaveLength(1);
     expect(caps[0]!.mode_key).toBe("thermolysis");
     expect(caps[0]!.studio_machine_id).toBe(unitB);
     expect(caps[0]!.machine_profile_id).toBe(SINGLE.profileId);
     expect(caps[0]!.setup_submission_id, "a capture must carry its save").not.toBeNull();
-
     const rows = await readingsFor(blockId);
     expect(rows).toHaveLength(2);
     const byField = new Map(rows.map((r) => [r.field_key, r]));
@@ -382,7 +346,6 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
       false,
     );
   });
-
   await test.step("6: the SAME area then records under unit A, each capture its own", async () => {
     await page.getByTestId("machine-select").selectOption(unitA);
     await expect(page.getByTestId("machine-chosen")).toContainText(
@@ -394,14 +357,12 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
     });
     await expect(page.getByTestId("field-label-energy_shown")).toBeVisible();
     await expect(page.getByTestId("reading-current")).toHaveValue("");
-
     await page.getByTestId("setting-group-g1-channel-1").click();
     await page.getByTestId("reading-current").fill("115");
     await page.getByTestId("reading-duration").fill("290.0");
     await page.getByTestId("reading-energy_shown").fill("1.10");
     await page.getByTestId("machine-reading-save").click();
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({ timeout: T });
-
     const caps = await capturesFor(blockId);
     expect(caps, "the thermolysis capture plus this one").toHaveLength(2);
     const byMachine = new Map(caps.map((c) => [c.studio_machine_id, c]));
@@ -414,7 +375,6 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
       new Set(caps.map((c) => c.studio_machine_id)).size,
       "the two captures must be on different units for this to mean anything",
     ).toBe(2);
-
     const rows = await readingsFor(blockId);
     expect(rows, "2 thermolysis + 3 galvanic").toHaveLength(5);
     const galv = rows.filter((r) => r.mode_key === MULTI.modeKey);
@@ -430,12 +390,10 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
       "an earlier capture changed when a second unit recorded",
     ).toEqual(["4.5", "70"]);
   });
-
   await test.step("6b: CLEARING the machine discards the draft too - the limb this file missed", async () => {
     const cleared = await seedE2eDraftElectrolysisSession(seed);
     await openCreateForm(page, cleared.clientId, cleared.sessionId);
     expect(await openMachinePanel(page)).toBe(true);
-
     await page.getByTestId("machine-select").selectOption(unitA);
     await expect(page.getByTestId("machine-chosen")).toContainText(
       "Room 1 multineedle",
@@ -444,13 +402,11 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
     await page.getByTestId("reading-current").fill("77");
     await page.getByTestId("reading-duration").fill("210.5");
     await page.getByTestId("reading-energy_shown").fill("3.33");
-
     await page.getByTestId("machine-select").selectOption("");
     await expect(page.getByTestId("machine-setting-draft")).toHaveCount(0, {
       timeout: T,
     });
     await expect(page.getByTestId("machine-chosen")).toHaveCount(0);
-
     await page.getByTestId("save-treatment-area").click({ timeout: T });
     await expect
       .poll(async () => await blockCountOf(cleared.sessionId), {
@@ -458,7 +414,6 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
         message: "the create form saved no treatment area",
       })
       .toBe(1);
-
     const clearedBlock = await blockIdOf(cleared.sessionId);
     expect(
       await capturesFor(clearedBlock),
@@ -472,7 +427,6 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
     );
     expect(Number(anywhere[0]!.n), "the cleared draft reached the record").toBe(0);
   });
-
   await test.step("7: a unit taken OUT OF SERVICE mid-draft refuses the save, and no area is created", async () => {
     const second = await seedE2eDraftElectrolysisSession(seed);
     await openCreateForm(page, second.clientId, second.sessionId);
@@ -485,24 +439,19 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
     await page.getByTestId("reading-current").fill("130");
     await page.getByTestId("reading-duration").fill("240.0");
     await page.getByTestId("reading-energy_shown").fill("2.00");
-
     await sql(`update public.studio_machines set retired_at = now() where id = $1`, [
       unitA,
     ]);
-
     expect(
       await blockCountOf(second.sessionId),
       "the new session starts with no area",
     ).toBe(0);
     const beforeOnUnitA = await readingsOnUnit(unitA);
     const beforeInStudio = (await readingsInStudio(seed.studioId)).length;
-
     await page.getByTestId("save-treatment-area").click({ timeout: T });
-
     await expect(
       page.getByRole("alert").filter({ hasText: /not registered to this studio/i }),
     ).toBeVisible({ timeout: T });
-
     expect(
       await blockCountOf(second.sessionId),
       "a refused save left a treatment area behind",

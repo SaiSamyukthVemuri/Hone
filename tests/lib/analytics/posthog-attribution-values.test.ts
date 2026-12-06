@@ -1,12 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-
 import { guardBrowserEvent } from "@/lib/analytics/client-boundary";
-
 const CLIENT = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
 const HOST = "https://hone.care";
 const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"] as const;
 const UUID_ANYWHERE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-
 function oracleDecode(text: string): string {
   let cur = text;
   for (let i = 0; i < 16; i += 1) {
@@ -16,11 +13,9 @@ function oracleDecode(text: string): string {
   }
   return cur;
 }
-
 function pageview(props: Record<string, unknown>) {
   return guardBrowserEvent({ event: "$pageview", properties: { $current_url: `${HOST}/pricing`, ...props } })!;
 }
-
 describe("utm_* values inside retained URLs", () => {
   it.each(UTM_KEYS)("%s=<uuid> in $current_url and $referrer: the id becomes [id], the param is kept", (key) => {
     const out = pageview({
@@ -32,14 +27,12 @@ describe("utm_* values inside retained URLs", () => {
     expect(new URL(p.$referrer).searchParams.get(key)).toBe("[id]");
     expect(UUID_ANYWHERE.test(oracleDecode(JSON.stringify(p)))).toBe(false);
   });
-
   it("non-id utm values are unchanged", () => {
     const url = `${HOST}/pricing?utm_source=newsletter&utm_campaign=spring%202026&utm_content=hero-cta`;
     const out = pageview({ $current_url: url });
     expect((out.properties as Record<string, string>).$current_url).toBe(url.replace("%20", "+"));
   });
 });
-
 describe("standalone campaign properties posthog-js copies into the event", () => {
   it.each(["/offer?variant=A", "https://example.com/offer?variant=A#hero", `/offer/${CLIENT}?variant=A`])(
     "keeps campaign value semantics consistently across URL and standalone copies: %s", (value) => {
@@ -70,12 +63,10 @@ describe("standalone campaign properties posthog-js copies into the event", () =
     "msclkid",
     "$initial_gclid",
   ];
-
   it.each(keys)("%s=<uuid>: the id becomes [id]", (key) => {
     const out = pageview({ [key]: `a ${CLIENT} b` });
     expect((out.properties as Record<string, string>)[key]).toBe("a [id] b");
   });
-
   it("the same keys in $set_once", () => {
     const out = guardBrowserEvent({
       event: "$pageview",
@@ -84,7 +75,6 @@ describe("standalone campaign properties posthog-js copies into the event", () =
     })!;
     expect(out.$set_once).toEqual({ $initial_utm_campaign: "[id]", $initial_gclid: "[id]" });
   });
-
   it("non-id campaign values are unchanged, and PostHog's own ids are kept", () => {
     const own = "01928f3a-7b2c-7d4e-8f00-123456789abc";
     const out = pageview({ utm_campaign: "spring 2026", gclid: "Cj0KCQjw-synthetic", $session_id: own, distinct_id: own });
@@ -94,21 +84,18 @@ describe("standalone campaign properties posthog-js copies into the event", () =
     expect(p.$session_id).toBe(own);
     expect(p.distinct_id).toBe(own);
   });
-
   it("an undecodable or over-encoded value fails closed to [token]", () => {
     const p = pageview({ utm_campaign: "%E0%A4%A", utm_term: "%2525252525252D" }).properties as Record<string, string>;
     expect(p.utm_campaign).toBe("[token]");
     expect(p.utm_term).toBe("[token]");
   });
 });
-
 describe("repeat calls stay correct (no global-regex lastIndex carry-over)", () => {
   it("redacts the same shape every time", async () => {
     const { redactIdsInValue } = await import("@/lib/analytics/path-ids");
     for (let i = 0; i < 5; i += 1) expect(redactIdsInValue(`x ${CLIENT}`)).toBe("x [id]");
   });
 });
-
 describe("sanitizeProps fails closed on every branch", () => {
   function nest(depth: number, leaf: Record<string, unknown>): Record<string, unknown> {
     let v: Record<string, unknown> = leaf;
@@ -116,18 +103,15 @@ describe("sanitizeProps fails closed on every branch", () => {
     return v;
   }
   const leakFree = (v: unknown) => expect(UUID_ANYWHERE.test(oracleDecode(JSON.stringify(v ?? null)))).toBe(false);
-
   it.each([9, 10, 15])("a URL key nested %i levels deep is never delivered raw", (depth) => {
     const out = pageview({ custom: nest(depth, { patient_url: `/clients/${CLIENT}` }) });
     leakFree(out.properties);
     expect(JSON.stringify(out.properties)).toContain("[depth-limited]");
   });
-
   it("an array of objects deep in the tree is depth-limited too", () => {
     const out = pageview({ list: nest(8, { items: [{ patient_url: `/clients/${CLIENT}` }] }) });
     leakFree(out.properties);
   });
-
   it("Date is serialized; URL and custom toJSON objects are withheld", () => {
     const out = pageview({
       when: new Date("2026-10-18T00:00:00.000Z"),
@@ -138,7 +122,6 @@ describe("sanitizeProps fails closed on every branch", () => {
     expect(p.when).toBe("2026-10-18T00:00:00.000Z");
     leakFree(p);
   });
-
   it("Map, Set and class instances become [unsupported]; bigint, symbol and functions are dropped", () => {
     class Box { constructor(public url = `/clients/${CLIENT}`) {} }
     const out = pageview({
@@ -158,7 +141,6 @@ describe("sanitizeProps fails closed on every branch", () => {
     expect(p.fn).toBeUndefined();
     leakFree({ ...p, big: undefined });
   });
-
   it("a path-like string under ANY key loses its id; bare PostHog ids are kept", () => {
     const own = "01928f3a-7b2c-7d4e-8f00-123456789abc";
     const out = pageview({ page: `/clients/${CLIENT}/sessions`, $device_id: own, $window_id: own });
@@ -167,7 +149,6 @@ describe("sanitizeProps fails closed on every branch", () => {
     expect(p.$device_id).toBe(own);
     expect(p.$window_id).toBe(own);
   });
-
   it("object KEYS lose record ids, collisions keep every value", () => {
     const out = pageview({ nested: { [`/clients/${CLIENT}`]: 1, [CLIENT]: 2, "[id]": 3 } });
     const nested = (out.properties as unknown as Record<string, Record<string, number>>).nested;
@@ -175,7 +156,6 @@ describe("sanitizeProps fails closed on every branch", () => {
     leakFree(Object.keys(nested));
   });
 });
-
 describe("no custom browser PostHog properties exist (the premise of keeping bare UUIDs)", () => {
   it("app/, lib/ and components/ make no posthog.capture / register / people / group / setPersonProperties call", async () => {
     const { execSync } = await import("node:child_process");
@@ -188,7 +168,6 @@ describe("no custom browser PostHog properties exist (the premise of keeping bar
     expect(hits).toEqual([]);
   });
 });
-
 describe("URL-shaped values and decode-first decisions", () => {
   it.each(UTM_KEYS)("withholds URL-object attribution under %s without exposing hidden PII", (key) => {
     const link = new URL(`${HOST}/pricing?${key}=patient%40example.com`);
@@ -203,7 +182,6 @@ describe("URL-shaped values and decode-first decisions", () => {
     expect(out.$set_once.link).toBe("[url]");
     expect(oracleDecode(JSON.stringify(out))).not.toContain("patient@example.com");
   });
-
   it("preserves legitimate freeform string campaign attribution", () => {
     const campaign = "spring sale /offer?variant=A#hero";
     const p = pageview({
@@ -213,7 +191,6 @@ describe("URL-shaped values and decode-first decisions", () => {
     expect(p.utm_campaign).toBe(campaign);
     expect(new URL(p.$current_url).searchParams.get("utm_campaign")).toBe(campaign);
   });
-
   it.each([CLIENT, CLIENT.toUpperCase(), `prefix${CLIENT}suffix`, CLIENT.replace(/-/g, "%2D"), `%36${CLIENT.slice(1)}`])(
     "withholds URL objects with a record id in the parsed hostname: %s", (host) => {
       const link = new URL(`https://${host}.example.com/pricing?utm_campaign=summer#hero`);
@@ -229,12 +206,10 @@ describe("URL-shaped values and decode-first decisions", () => {
       expect(UUID_ANYWHERE.test(oracleDecode(JSON.stringify(event)))).toBe(false);
     },
   );
-
   it("withholds even an id-free external URL object", () => {
     const p = pageview({ link: new URL(`https://docs.example.com:8443/clients/${CLIENT}?email=patient@example.com#notes`) }).properties as Record<string, unknown>;
     expect(p.link).toBe("[url]");
   });
-
   it.each(["patient@example.com", "patient%40example.com", "patient%2540example.com", "%252525252540"])(
     "fails closed on URL-object sensitive or uncertain paths: %s", (path) => {
       const out = pageview({ link: new URL(`${HOST}/${path}`), nested: [new URL(`${HOST}/${path}`)] });
@@ -244,14 +219,12 @@ describe("URL-shaped values and decode-first decisions", () => {
   );
   const ENC = `%36${CLIENT.slice(1)}`;
   const ENC_MID = CLIENT.replace("-4a5b-", "-%34a5b-");
-
   it("a URL INSTANCE under a non-URL key is withheld", () => {
     const out = pageview({ link: new URL(`${HOST}/clients/${CLIENT}?email=patient@example.com#notes`) });
     const link = (out.properties as Record<string, string>).link;
     expect(link).toBe("[url]");
     expect(link).not.toMatch(/[?#@]|email/);
   });
-
   it.each([
     ["an absolute URL string", `${HOST}/clients/${CLIENT}?email=patient@example.com#x`, `${HOST}/clients/[id]`],
     ["an app-relative path string", `/clients/${CLIENT}?email=patient@example.com`, "/clients/[id]"],
@@ -263,18 +236,15 @@ describe("URL-shaped values and decode-first decisions", () => {
     expect(v).toBe(expected);
     expect(v).not.toMatch(/[?#@]|email/);
   });
-
   it("a KEY with an encoded hex digit in its UUID loses the id", () => {
     const out = pageview({ nested: { [`/clients/${ENC_MID}`]: 1, [ENC_MID]: 2 } });
     const keys = Object.keys((out.properties as unknown as Record<string, Record<string, number>>).nested);
     expect(UUID_ANYWHERE.test(oracleDecode(JSON.stringify(keys)))).toBe(false);
   });
-
   it("a VALUE with a double-encoded slash or an encoded hex digit loses the id", () => {
     const out = pageview({ a: `x%252Fclients%252F${CLIENT}`, b: `ref ${ENC}`, c: `ref ${ENC_MID}` });
     expect(UUID_ANYWHERE.test(oracleDecode(JSON.stringify(out.properties)))).toBe(false);
   });
-
   it("bare unencoded PostHog ids are still kept", () => {
     const own = "01928f3a-7b2c-7d4e-8f00-123456789abc";
     const p = pageview({ $session_id: own, distinct_id: own }).properties as Record<string, string>;
@@ -282,7 +252,6 @@ describe("URL-shaped values and decode-first decisions", () => {
     expect(p.distinct_id).toBe(own);
   });
 });
-
 describe("non-http(s) URLs fail closed to [url]", () => {
   const schemes = [
     `ftp://files.example/clients/${CLIENT}?email=patient@example.com#x`,
@@ -297,30 +266,25 @@ describe("non-http(s) URLs fail closed to [url]", () => {
     expect(UUID_ANYWHERE.test(text)).toBe(false);
     expect(text).not.toMatch(/@|email|subject|alert/);
   };
-
   it.each(schemes)("URL instance %s → [url] (checked before toJSON)", (raw) => {
     const out = pageview({ link: new URL(raw) });
     expect((out.properties as Record<string, unknown>).link).toBe("[url]");
     clean(out.properties);
   });
-
   it.each(schemes)("string %s under a non-URL key → [url]", (raw) => {
     const out = pageview({ note: raw });
     expect((out.properties as Record<string, unknown>).note).toBe("[url]");
     clean(out.properties);
   });
-
   it.each(schemes)("string %s under a URL key ($referrer) → [url]", (raw) => {
     const out = pageview({ $referrer: raw });
     expect((out.properties as Record<string, unknown>).$referrer).toBe("[url]");
     clean(out.properties);
   });
-
   it("an ENCODED non-http URL string → [url]", () => {
     const out = pageview({ note: encodeURIComponent("mailto:patient@example.com") });
     expect((out.properties as Record<string, unknown>).note).toBe("[url]");
   });
-
   it("ordinary string values are kept; http(s) URL instances are withheld", () => {
     const own = "01928f3a-7b2c-7d4e-8f00-123456789abc";
     const out = pageview({
@@ -338,17 +302,14 @@ describe("non-http(s) URLs fail closed to [url]", () => {
     expect(p.link).toBe("[url]");
   });
 });
-
 describe("only unambiguous non-http URL strings become [url]", () => {
   const chain = 'a.btn:attr__href="/pricing"attr__class="btn"nth-child="1"nth-of-type="1";div.hero:nth-child="2"';
-
   it("campaign values and autocapture's $elements_chain are kept as they are", () => {
     const p = pageview({ utm_campaign: "summer:sale", $elements_chain: chain, label: "plan:pro" }).properties as Record<string, string>;
     expect(p.utm_campaign).toBe("summer:sale");
     expect(p.$elements_chain).toBe(chain);
     expect(p.label).toBe("plan:pro");
   });
-
   it("an id inside a word:rest string or the elements chain is still redacted, shape kept", () => {
     const p = pageview({
       note: `word:${CLIENT}`,
@@ -359,7 +320,6 @@ describe("only unambiguous non-http URL strings become [url]", () => {
     expect(p.utm_campaign).toBe("summer:[id]");
     expect(p.$elements_chain).toBe('a:attr__href="/clients/[id]"nth-child="1"');
   });
-
   it.each([
     `ftp://files.example/clients/${CLIENT}?email=patient@example.com`,
     "mailto:patient@example.com",
@@ -372,14 +332,12 @@ describe("only unambiguous non-http URL strings become [url]", () => {
   ])("%s is still [url]", (raw) => {
     expect((pageview({ note: raw }).properties as Record<string, string>).note).toBe("[url]");
   });
-
   it("URL INSTANCES under any scheme are unchanged: non-http(s) still [url]", () => {
     const p = pageview({ a: new URL("custom:summer"), b: new URL("mailto:x@y.z") }).properties as Record<string, string>;
     expect(p.a).toBe("[url]");
     expect(p.b).toBe("[url]");
   });
 });
-
 describe("http(s) URL strings are classified by parsing, not by prefix", () => {
   it.each([
     ` https:\\\\hone.care\\clients\\${CLIENT}?email=patient@example.com`,
@@ -396,7 +354,6 @@ describe("http(s) URL strings are classified by parsing, not by prefix", () => {
     expect(note).not.toContain(CLIENT);
     expect(note).toBe("https://hone.care/clients/[id]");
   });
-
   it.each([
     ` /clients/${CLIENT}?email=patient@example.com`,
     `\\clients\\${CLIENT}?email=patient@example.com`,
@@ -404,27 +361,23 @@ describe("http(s) URL strings are classified by parsing, not by prefix", () => {
     const note = (pageview({ note: raw }).properties as Record<string, string>).note;
     expect(note).toBe("/clients/[id]");
   });
-
   it("the same variants under a URL key ($referrer) lose the query too", () => {
     const p = pageview({ $referrer: ` https:\\\\hone.care\\clients\\${CLIENT}?email=patient@example.com` })
       .properties as Record<string, string>;
     expect(p.$referrer).toBe("https://hone.care/clients/[id]");
   });
-
   it.each([
     "ftp:\\\\files.example\\x?email=patient@example.com",
     " wss:\\\\socket.example\\x?email=patient@example.com",
   ])("WHATWG-special non-http %j is [url]", (raw) => {
     expect((pageview({ note: raw }).properties as Record<string, string>).note).toBe("[url]");
   });
-
   it("ordinary values are still not URLs", () => {
     const p = pageview({ utm_campaign: "summer:sale", note: "localhost:3000" }).properties as Record<string, string>;
     expect(p.utm_campaign).toBe("summer:sale");
     expect(p.note).toBe("localhost:3000");
   });
 });
-
 describe("object serialization avoids overridden methods", () => {
   it("does not invoke the current URL getter while deciding whether to send", () => {
     const getter = vi.fn(() => `${HOST}/pricing`);
@@ -432,7 +385,6 @@ describe("object serialization avoids overridden methods", () => {
     expect(guardBrowserEvent({ event: "$pageview", properties })).toBeNull();
     expect(getter).not.toHaveBeenCalled();
   });
-
   it.each(["plain", "null-prototype", "array"])("withholds %s accessor containers without invoking getters", (kind) => {
     const value = kind === "array" ? [] : kind === "null-prototype" ? Object.create(null) : {};
     const getter = vi.fn(() => "synthetic-patient@example.test");
@@ -442,7 +394,6 @@ describe("object serialization avoids overridden methods", () => {
     expect(getter).not.toHaveBeenCalled();
     expect(JSON.stringify(out)).not.toContain("synthetic-patient");
   });
-
   it("copies array data without dispatching through an overridden map", () => {
     const value = ["ordinary"];
     const map = vi.fn(() => ["synthetic-patient@example.test"]);
@@ -451,7 +402,6 @@ describe("object serialization avoids overridden methods", () => {
     expect((out.properties as Record<string, unknown>).value).toEqual(["ordinary"]);
     expect(map).not.toHaveBeenCalled();
   });
-
   it.each(["plain", "null-prototype", "array", "inherited"])(
     "never invokes a non-enumerable toJSON getter on %s values", (kind) => {
       const value = kind === "array" ? [] : kind === "null-prototype" ? Object.create(null) : {};
@@ -468,12 +418,10 @@ describe("object serialization avoids overridden methods", () => {
       expect(JSON.stringify(out)).not.toContain("patient");
     },
   );
-
   it("keeps plain data with a non-callable toJSON field", () => {
     expect(pageview({ value: { toJSON: "label", count: 2 } }).properties)
       .toMatchObject({ value: { toJSON: "label", count: 2 } });
   });
-
   it("ignores own and subclass Date serialization overrides", () => {
     const iso = "2026-10-18T00:00:00.000Z";
     const override = vi.fn(() => "patient@example.com");
@@ -488,7 +436,6 @@ describe("object serialization avoids overridden methods", () => {
     expect(p).toMatchObject({ own: iso, subclass: iso, invalid: null });
     expect(override).not.toHaveBeenCalled();
   });
-
   it("withholds URL objects without calling own or subclass accessors", () => {
     const href = vi.fn(() => `${HOST}/patient@example.com`);
     const protocol = vi.fn(() => "mailto:");
@@ -504,7 +451,6 @@ describe("object serialization avoids overridden methods", () => {
     expect(href).not.toHaveBeenCalled();
     expect(protocol).not.toHaveBeenCalled();
   });
-
   it("an unknown class with toJSON over hidden state is [unsupported], toJSON not called", () => {
     const toJSON = vi.fn(function (this: { secret: string }) { return { email: this.secret }; });
     class Hidden {
@@ -517,7 +463,6 @@ describe("object serialization avoids overridden methods", () => {
     expect(toJSON).not.toHaveBeenCalled();
     expect(JSON.stringify(out.properties)).not.toContain("patient");
   });
-
   it("a prototype toJSON on a class is not called either", () => {
     const spy = vi.fn(() => ({ email: "patient@example.com" }));
     class Proto { toJSON() { return spy(); } }
@@ -525,14 +470,12 @@ describe("object serialization avoids overridden methods", () => {
     expect((out.properties as Record<string, unknown>).v).toBe("[unsupported]");
     expect(spy).not.toHaveBeenCalled();
   });
-
   it("a plain object carrying a toJSON is [unsupported], toJSON not called", () => {
     const toJSON = vi.fn(() => ({ email: "patient@example.com" }));
     const out = pageview({ v: { toJSON } });
     expect((out.properties as Record<string, unknown>).v).toBe("[unsupported]");
     expect(toJSON).not.toHaveBeenCalled();
   });
-
   it("Date is still serialized through intrinsics (a toJSON override is ignored)", () => {
     const d = new Date("2026-10-18T00:00:00.000Z");
     const override = vi.fn(() => "patient@example.com");
@@ -542,7 +485,6 @@ describe("object serialization avoids overridden methods", () => {
     expect(p.overridden).toBe("2026-10-18T00:00:00.000Z");
     expect(override).not.toHaveBeenCalled();
   });
-
   it("plain objects and arrays keep the normal recursion", () => {
     const p = pageview({ obj: { a: `/clients/${CLIENT}` }, arr: [`/clients/${CLIENT}`, "ok"] })
       .properties as Record<string, unknown>;

@@ -1,28 +1,23 @@
 import { describe, expect, it } from "vitest";
 import type { Breadcrumb, ErrorEvent, Event } from "@sentry/nextjs";
-
 import { guardBrowserEvent } from "@/lib/analytics/client-boundary";
 import { redactVercelAnalyticsUrl, redactVercelEvent } from "@/lib/analytics/vercel-url-redaction";
 import { scrubBreadcrumb, scrubErrorEvent, scrubTransactionEvent } from "@/lib/observability/sentry-scrub";
-
 const MEMBER = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
 const QUERY = `practitioner=${MEMBER}&period=custom&from=2026-01-05&to=2026-02-17&compare=last_year&series=visits`;
 const ROUTES = ["/financials/analytics", "/financials/analytics/print", "/financials/analytics/export.csv"] as const;
 const ORIGIN = "https://app.example.test";
 const URLS = ROUTES.map((r) => `${ORIGIN}${r}?${QUERY}`);
-
 function expectNoQuery(value: unknown, where: string): void {
   const json = JSON.stringify(value);
   for (const needle of [MEMBER, "2026-01-05", "2026-02-17", "practitioner=", "from=", "to=", "compare=", "series="]) {
     expect(json.toLowerCase(), `${where} still carries ${needle}`).not.toContain(needle.toLowerCase());
   }
 }
-
 function expectNoValues(value: unknown, where: string): void {
   const json = JSON.stringify(value).toLowerCase();
   for (const needle of [MEMBER, "2026-01-05", "2026-02-17"]) expect(json, `${where} still carries ${needle}`).not.toContain(needle.toLowerCase());
 }
-
 describe("Vercel Web Analytics and Speed Insights", () => {
   it("every route of the feature loses its whole query string; the path stays", () => {
     URLS.forEach((u, i) => {
@@ -45,7 +40,6 @@ describe("Vercel Web Analytics and Speed Insights", () => {
     expectNoQuery(e, "event");
   });
 });
-
 describe("PostHog (browser boundary)", () => {
   const event = (url: string) => ({ event: "$pageview", properties: { $current_url: url, $referrer: url, $initial_current_url: url, $pathname: new URL(url).pathname } });
   it("an event from any route of the feature is dropped: it is not a marketing page", () => {
@@ -58,7 +52,6 @@ describe("PostHog (browser boundary)", () => {
     }
   });
 });
-
 describe("Sentry", () => {
   const error = (over: Partial<ErrorEvent>): ErrorEvent => ({ type: undefined, ...over }) as ErrorEvent;
   it("the structured URL fields (request.url, request.query_string, headers, the transaction name) carry no part of the query", () => {

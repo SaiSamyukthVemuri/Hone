@@ -1,14 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const root = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
-
 const BOOK = read("app/(app)/clients/[id]/BookAppointment.tsx");
 const ACTIONS = read("app/(app)/clients/[id]/booking-actions.ts");
 const PAGE = read("app/(app)/clients/[id]/page.tsx");
-
 describe("target-aware slot loader + eligible-practitioners action", () => {
   it("the slot loader accepts a practitionerId and passes the capacity flag + target to the slot engine", () => {
     expect(ACTIONS).toMatch(/practitionerId\?: string \| null/);
@@ -29,7 +26,6 @@ describe("target-aware slot loader + eligible-practitioners action", () => {
     expect(ACTIONS).toMatch(/displayName: p\.display_name/);
     expect(ACTIONS).not.toMatch(/\.select\([^)]*email/);
   });
-
   it("1A: validates the requested target (active same-studio + service-eligible) with safe codes, no enumeration", () => {
     expect(ACTIONS).toMatch(/\.from\("practitioners"\)[\s\S]{0,160}\.eq\("active", true\)/);
     expect(ACTIONS).toMatch(/\.from\("service_practitioners"\)[\s\S]{0,160}\.eq\("service_id", params\.serviceId\)/);
@@ -39,7 +35,6 @@ describe("target-aware slot loader + eligible-practitioners action", () => {
     expect(ACTIONS).toMatch(/That practitioner isn't available\./);
   });
 });
-
 describe("BookAppointment — fail-closed selector + latest-request-wins (Item 6 1B/1C)", () => {
   it("1B: an eligible-lookup error clears target/slots and never falls back to self slots", () => {
     expect(BOOK).toMatch(/setEligibleError\(r\.error\)/);
@@ -55,7 +50,6 @@ describe("BookAppointment — fail-closed selector + latest-request-wins (Item 6
     expect(BOOK).toMatch(/if \(req !== eligibleReq\.current\) return/);
   });
 });
-
 describe("BookAppointment — owner selector, member self-only, confirmation", () => {
   it("shows the selector ONLY for an owner (either capacity mode)", () => {
     expect(BOOK).toMatch(/const showSelector = isOwner;/);

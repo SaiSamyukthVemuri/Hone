@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const MIGRATION = readFileSync(
   path.resolve(__dirname, "../../supabase/migrations/0082_clinical_memory.sql"),
   "utf8",
 );
-
 function codeOnly(src: string): string {
   return src
     .split("\n")
@@ -14,7 +12,6 @@ function codeOnly(src: string): string {
     .join("\n");
 }
 const SQL = codeOnly(MIGRATION);
-
 describe("0082: reaction vocabulary", () => {
   it("reaction vocabulary matches lib/sessions/clinical-response.ts", () => {
     const lib = readFileSync(

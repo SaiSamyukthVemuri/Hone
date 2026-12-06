@@ -3,13 +3,11 @@ import { buildClientsNeedingAttention, type AttentionBlockInput, type AttentionS
 import { buildMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
 import { attentionIdentity } from "@/lib/dashboard/attention-identity";
 import { buildNeedsAttention } from "@/lib/dashboard/needs-attention-model";
-
 const session: AttentionSessionInput = { id: "s1", client_id: "c1", client_name: "Client One", started_at: "2026-11-01T15:00:00Z", next_session_note: null };
 const block = (over: Partial<AttentionBlockInput> = {}): AttentionBlockInput => ({
   session_id: "s1", caution_for_next_session: false, caution_note: null, reaction_type: null, tolerance_rating: null, observation_chips_list: [], ...over,
 });
 const stamp = (blocks: AttentionBlockInput[], sessions = [session]) => buildClientsNeedingAttention(sessions, blocks).clients[0]?.stateStamp;
-
 describe("clinical reminder dismissal state", () => {
   it("is stable while nothing changed, and carries no readable clinical text", () => {
     const a = stamp([block({ caution_for_next_session: true, caution_note: "Avoid left cheek" })]);

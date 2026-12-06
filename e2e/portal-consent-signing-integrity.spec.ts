@@ -1,29 +1,23 @@
 import { test, expect, type Page } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { seedE2eStudio, sql } from "./helpers/seed";
-
 const COOKIE_NAME = "hone_portal_session";
-
 const TITLE_V1 = "Treatment consent";
 const BODY_V1 =
   "Studio-authored treatment consent, version one. Read this carefully.";
 const BODY_V2 =
   "Studio-authored treatment consent, version two. The terms have changed.";
-
 const STALE_MESSAGE =
   "This form changed while you were reviewing it. Please refresh and review the current version before signing.";
-
 const PHOTO_TITLE = "Photo consent";
 const PHOTO_BODY = "Studio-authored photo consent text.";
 const PHOTO_DENY_LABEL = "I do not consent to photo use.";
 const PHOTO_ACCEPT_LABEL = "I consent to photo use as described above.";
-
 function canonicalHash(title: string, body: string, version: number): string {
   return createHash("sha256")
     .update(`${title}\n---\n${body}\n---\n${version}`, "utf8")
     .digest("hex");
 }
-
 type SignatureRow = {
   studio_id: string;
   client_id: string;
@@ -36,7 +30,6 @@ type SignatureRow = {
   response: string;
   response_label_snapshot: string | null;
 };
-
 async function seedClient(studioId: string): Promise<string> {
   const clientId = randomUUID();
   await sql(
@@ -45,7 +38,6 @@ async function seedClient(studioId: string): Promise<string> {
   );
   return clientId;
 }
-
 async function seedLiveTemplate(
   studioId: string,
   formType: string,
@@ -61,7 +53,6 @@ async function seedLiveTemplate(
   );
   return templateId;
 }
-
 async function studioEditsTemplate(templateId: string, body: string) {
   await sql(
     `update public.consent_form_templates
@@ -70,7 +61,6 @@ async function studioEditsTemplate(templateId: string, body: string) {
     [templateId, body],
   );
 }
-
 async function establishPortalSession(
   page: Page,
   studioId: string,
@@ -95,7 +85,6 @@ async function establishPortalSession(
     },
   ]);
 }
-
 async function signaturesFor(
   studioId: string,
   clientId: string,
@@ -110,14 +99,12 @@ async function signaturesFor(
     [studioId, clientId],
   );
 }
-
 async function openForm(page: Page, title: string) {
   await page.goto("/portal?view=records");
   const card = page.locator("li", { hasText: title }).first();
   await expect(card).toBeVisible();
   await card.getByRole("button", { name: "Review and sign" }).click();
 }
-
 test.describe("portal consent signing integrity (real page, real action)", () => {
   test("A: an unchanged treatment consent signs and stores the server-derived snapshot", async ({
     page,
@@ -131,20 +118,16 @@ test.describe("portal consent signing integrity (real page, real action)", () =>
       BODY_V1,
     );
     await establishPortalSession(page, seed.studioId, clientId);
-
     await openForm(page, TITLE_V1);
     await expect(page.getByText(BODY_V1)).toBeVisible();
-
     await page.getByLabel("Type your full name to sign").fill("Jane Client");
     await page
       .getByRole("checkbox", { name: "I have read and agree to this form." })
       .check();
     await page.getByRole("button", { name: "Sign form" }).click();
-
     await expect
       .poll(async () => (await signaturesFor(seed.studioId, clientId)).length)
       .toBe(1);
-
     const [row] = await signaturesFor(seed.studioId, clientId);
     expect(row.studio_id).toBe(seed.studioId);
     expect(row.client_id).toBe(clientId);
@@ -155,7 +138,6 @@ test.describe("portal consent signing integrity (real page, real action)", () =>
     expect(row.template_hash).toBe(canonicalHash(TITLE_V1, BODY_V1, 1));
     expect(row.signature_name).toBe("Jane Client");
   });
-
   test("B: a form edited after render is REFUSED, writes nothing, and signs correctly after refresh", async ({
     page,
   }) => {
@@ -168,42 +150,32 @@ test.describe("portal consent signing integrity (real page, real action)", () =>
       BODY_V1,
     );
     await establishPortalSession(page, seed.studioId, clientId);
-
     await openForm(page, TITLE_V1);
     await expect(page.getByText(BODY_V1)).toBeVisible();
-
     await studioEditsTemplate(templateId, BODY_V2);
-
     await page.getByLabel("Type your full name to sign").fill("Jane Client");
     await page
       .getByRole("checkbox", { name: "I have read and agree to this form." })
       .check();
     await page.getByRole("button", { name: "Sign form" }).click();
-
     await expect(page.getByText(STALE_MESSAGE)).toBeVisible();
-
     expect(await signaturesFor(seed.studioId, clientId)).toHaveLength(0);
-
     await openForm(page, TITLE_V1);
     await expect(page.getByText(BODY_V2)).toBeVisible();
     await expect(page.getByText(BODY_V1)).toHaveCount(0);
-
     await page.getByLabel("Type your full name to sign").fill("Jane Client");
     await page
       .getByRole("checkbox", { name: "I have read and agree to this form." })
       .check();
     await page.getByRole("button", { name: "Sign form" }).click();
-
     await expect
       .poll(async () => (await signaturesFor(seed.studioId, clientId)).length)
       .toBe(1);
-
     const [row] = await signaturesFor(seed.studioId, clientId);
     expect(row.template_version).toBe(2);
     expect(row.template_body_snapshot).toBe(BODY_V2);
     expect(row.template_hash).toBe(canonicalHash(TITLE_V1, BODY_V2, 2));
   });
-
   test("C: an explicit photo DENY is stored as a denial with the server-owned label", async ({
     page,
   }) => {
@@ -216,21 +188,17 @@ test.describe("portal consent signing integrity (real page, real action)", () =>
       PHOTO_BODY,
     );
     await establishPortalSession(page, seed.studioId, clientId);
-
     await openForm(page, PHOTO_TITLE);
     await expect(page.getByText(PHOTO_BODY)).toBeVisible();
-
     await page.getByRole("radio", { name: PHOTO_DENY_LABEL }).check();
     await page.getByLabel("Type your full name to sign").fill("Jane Client");
     await page
       .getByRole("checkbox", { name: "I have read and agree to this form." })
       .check();
     await page.getByRole("button", { name: "Submit response" }).click();
-
     await expect
       .poll(async () => (await signaturesFor(seed.studioId, clientId)).length)
       .toBe(1);
-
     const [row] = await signaturesFor(seed.studioId, clientId);
     expect(row.response).toBe("denied");
     expect(row.response_label_snapshot).toBe(PHOTO_DENY_LABEL);

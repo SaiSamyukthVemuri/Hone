@@ -1,12 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 class Tripwire extends Error {}
-
 type SettingsOutcome =
   | { kind: "error" }
   | { kind: "zero_row" }
   | { kind: "row"; completedAt: string | null };
-
 const h = vi.hoisted(() => ({
   livemode: true,
   settings: { kind: "zero_row" } as SettingsOutcome,
@@ -18,12 +15,10 @@ const h = vi.hoisted(() => ({
   rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
   reads: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
 }));
-
 const DB_ERROR = {
   code: "57014",
   message: "canceling statement due to statement timeout",
 };
-
 vi.mock("@/lib/stripe/studio-platform", async () => {
   const server = await import("@/lib/stripe/server");
   return {
@@ -51,7 +46,6 @@ vi.mock("@/lib/stripe/server", () => ({
     },
   }),
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -89,24 +83,19 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { refreshAccountStatusFromStripe } = await import("@/lib/stripe/account");
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const ACCOUNT = "acct_test";
 const FIRST_COMPLETION = "2026-01-15T09:00:00.000Z";
-
 function call() {
   return refreshAccountStatusFromStripe({
     studioId: STUDIO,
     stripeAccountId: ACCOUNT,
   });
 }
-
 function syncCall() {
   return h.rpcCalls.find((c) => c.name === "sync_studio_account_status");
 }
-
 beforeEach(() => {
   h.livemode = true;
   h.settings = { kind: "zero_row" };
@@ -118,7 +107,6 @@ beforeEach(() => {
   h.rpcCalls = [];
   h.reads = [];
 });
-
 describe("the harness can tell a failed read from an empty one", () => {
   it("error and zero_row are independently representable", async () => {
     h.settings = { kind: "error" };
@@ -133,7 +121,6 @@ describe("the harness can tell a failed read from an empty one", () => {
     expect(DB_ERROR.code).toBe("57014");
   });
 });
-
 describe("R-32: a failed preserve read must not forge a first-completion time", () => {
   it("does NOT send a non-null onboarding timestamp into the sync RPC", async () => {
     h.settings = { kind: "error" };
@@ -143,13 +130,11 @@ describe("R-32: a failed preserve read must not forge a first-completion time", 
       expect(sync.args.p_onboarding_completed_at).toBeNull();
     }
   });
-
   it("does not call the sync RPC at all, and fails retryably", async () => {
     h.settings = { kind: "error" };
     await expect(call()).rejects.toThrow();
     expect(syncCall()).toBeUndefined();
   });
-
   it("the thrown message carries no database text", async () => {
     h.settings = { kind: "error" };
     const err = await call().then(
@@ -160,26 +145,22 @@ describe("R-32: a failed preserve read must not forge a first-completion time", 
     expect(err).not.toMatch(/57014|statement timeout|PGRST|supabase|studio_payment_settings/i);
   });
 });
-
 describe("clean reads keep their existing semantics exactly", () => {
   it("C. a stored completion is PRESERVED (RPC receives null)", async () => {
     h.settings = { kind: "row", completedAt: FIRST_COMPLETION };
     await call();
     expect(syncCall()?.args.p_onboarding_completed_at).toBeNull();
   });
-
   it("D. a row whose completion is NULL accepts the snapshot timestamp", async () => {
     h.settings = { kind: "row", completedAt: null };
     await call();
     expect(syncCall()?.args.p_onboarding_completed_at).toBeTruthy();
   });
-
   it("B. a clean ZERO ROW accepts the snapshot timestamp", async () => {
     h.settings = { kind: "zero_row" };
     await call();
     expect(syncCall()?.args.p_onboarding_completed_at).toBeTruthy();
   });
-
   it("a snapshot with no completion sends null regardless", async () => {
     h.chargesEnabled = false;
     h.settings = { kind: "zero_row" };
@@ -187,14 +168,12 @@ describe("clean reads keep their existing semantics exactly", () => {
     expect(syncCall()?.args.p_onboarding_completed_at).toBeNull();
   });
 });
-
 describe("unrelated failure semantics are untouched", () => {
   it("a sync RPC failure still throws", async () => {
     h.settings = { kind: "zero_row" };
     h.syncErr = { code: "23505", message: "conflict" };
     await expect(call()).rejects.toThrow();
   });
-
   it("a Stripe retrieve failure still throws, before any DB work", async () => {
     h.accountRetrieveThrows = true;
     await expect(call()).rejects.toThrow();
@@ -202,7 +181,6 @@ describe("unrelated failure semantics are untouched", () => {
     expect(h.rpcCalls).toEqual([]);
   });
 });
-
 describe("scoping is exact", () => {
   it("the preserve read filters studio_id AND the current stripe_livemode", async () => {
     h.livemode = false;
@@ -212,7 +190,6 @@ describe("scoping is exact", () => {
     expect(read?.filters).toContainEqual(["studio_id", STUDIO]);
     expect(read?.filters).toContainEqual(["stripe_livemode", false]);
   });
-
   it("the sync RPC is invoked for the same studio and mode", async () => {
     h.livemode = true;
     h.settings = { kind: "zero_row" };
@@ -221,7 +198,6 @@ describe("scoping is exact", () => {
     expect(syncCall()?.args.p_stripe_livemode).toBe(true);
   });
 });
-
 describe("owner refresh verifies retrieved account identity before any local status", () => {
   it.each(["acct_other", undefined])("returned id %s refuses before preserve read and status synchronization", async (id) => {
     h.returnedAccountId = id;

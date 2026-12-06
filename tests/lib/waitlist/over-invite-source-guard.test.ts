@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const read = (p: string) => readFileSync(p, "utf8");
 const code = (p: string) => read(p).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 const FILES = [
@@ -19,7 +18,6 @@ const FILES = [
   "lib/waitlist/over-invite-progress.ts",
   "lib/waitlist/over-invite-shown.ts",
 ];
-
 describe("over-invite source guards", () => {
   it("no file on the over-invite route can send an SMS", () => {
     for (const f of FILES) expect(code(f), f).not.toMatch(/sendWaitlistInvitationSms|delivery\/sms|twilio|\bsms\b/i);
@@ -66,7 +64,6 @@ describe("over-invite source guards", () => {
     expect(sel).toMatch(/return randomUUID\(\)/);
   });
 });
-
 describe("the page never says or enforces a cap of 25 ", () => {
   it("no copy or code on the route states an 'up to 25' limit", () => {
     const files = [...FILES, "components/waitlist/over-invite-confirm.tsx", "components/waitlist/recipient-chooser.tsx"];
@@ -81,7 +78,6 @@ describe("the page never says or enforces a cap of 25 ", () => {
     expect(read("app/(app)/settings/waitlist/over-invite/actions.ts")).not.toMatch(/entryIds\.slice\(|\.slice\(0, *\d+\)/);
   });
 });
-
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 describe("the worker is driven ONLY by the confirm action's first round and the cron route", () => {

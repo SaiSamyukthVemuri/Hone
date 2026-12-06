@@ -6,9 +6,7 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 let a: SeededStudio;
-
 beforeAll(async () => {
   a = await seedStudio("aae");
   await adminQuery(
@@ -21,7 +19,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 describe("admin_action_events — service-role-only, append-only", () => {
   it("service-role insert persisted the event", async () => {
     const { rows } = await adminQuery(
@@ -32,14 +29,12 @@ describe("admin_action_events — service-role-only, append-only", () => {
     expect(rows[0].action).toBe("studio_created");
     expect(rows[0].outcome).toBe("succeeded");
   });
-
   it("a normal authenticated user CANNOT read it (RLS has no SELECT policy)", async () => {
     const res = await asUser(a.userId, (q) =>
       q(`select * from public.admin_action_events`),
     );
     expect(res.rowCount).toBe(0);
   });
-
   it("a normal authenticated user CANNOT insert (no INSERT policy/grant)", async () => {
     await expect(
       asUser(a.userId, (q) =>
@@ -50,7 +45,6 @@ describe("admin_action_events — service-role-only, append-only", () => {
       ),
     ).rejects.toThrow();
   });
-
   it("a normal authenticated user CANNOT update or delete (append-only)", async () => {
     await expect(
       asUser(a.userId, (q) =>
@@ -61,7 +55,6 @@ describe("admin_action_events — service-role-only, append-only", () => {
       asUser(a.userId, (q) => q(`delete from public.admin_action_events`)),
     ).rejects.toThrow();
   });
-
   it("has NO column for any secret/PII (token, url, ip, card, password, clinical)", async () => {
     const { rows } = await adminQuery(
       `select column_name from information_schema.columns

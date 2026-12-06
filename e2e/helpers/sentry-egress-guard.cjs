@@ -1,6 +1,5 @@
 "use strict";
 /* eslint-disable @typescript-eslint/no-require-imports -- a CommonJS preload, loaded by `node --require` */
-
 const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
@@ -9,11 +8,8 @@ const os = require("node:os");
 const path = require("node:path");
 const tls = require("node:tls");
 const zlib = require("node:zlib");
-
 const GUARD_KEY = Symbol.for("hone.e2e.sentryEgressGuard");
-
 const SENTRY_HOST = /(^|\.)sentry\.io\.?$/i;
-
 function deployedEnvironmentSignal(env) {
   if (env.VERCEL === "1") return "VERCEL";
   if (env.VERCEL_ENV) return `VERCEL_ENV=${env.VERCEL_ENV}`;
@@ -21,7 +17,6 @@ function deployedEnvironmentSignal(env) {
   if (env.KUBERNETES_SERVICE_HOST) return "KUBERNETES";
   return null;
 }
-
 function normalizeHost(host) {
   if (typeof host !== "string") return null;
   let h = host.trim().toLowerCase();
@@ -30,22 +25,18 @@ function normalizeHost(host) {
   if (colon > -1 && /^\d+$/.test(h.slice(colon + 1))) h = h.slice(0, colon);
   return h;
 }
-
 function isSentryHost(host) {
   const h = normalizeHost(host);
   return h !== null && SENTRY_HOST.test(h);
 }
-
 const LOG = process.env.HONE_E2E_SENTRY_EGRESS_LOG || "";
 const PRIVATE_DIR = LOG ? path.dirname(LOG) : null;
 let privateDirReady = false;
-
 function ensurePrivateDir() {
   if (!PRIVATE_DIR || privateDirReady) return;
   fs.mkdirSync(PRIVATE_DIR, { recursive: true, mode: 0o700 });
   privateDirReady = true;
 }
-
 function record(entry) {
   if (!LOG) return;
   try {
@@ -59,11 +50,9 @@ function record(entry) {
     // Recording is evidence, never a reason to break the server under test.
   }
 }
-
 function clip(value, max = 500) {
   return typeof value === "string" ? value.slice(0, max) : value;
 }
-
 function parseEnvelope(buf) {
   const items = [];
   let pos = 0;
@@ -99,7 +88,6 @@ function parseEnvelope(buf) {
   }
   return { header, items };
 }
-
 function pathOnly(value) {
   if (typeof value !== "string" || value === "") return undefined;
   try {
@@ -108,7 +96,6 @@ function pathOnly(value) {
     return clip(value.split(/[?#]/)[0], 300);
   }
 }
-
 function frameSummary(frames) {
   return (Array.isArray(frames) ? frames : []).slice(-8).map((f) => ({
     filename: pathOnly(f && (f.filename || f.abs_path)),
@@ -117,7 +104,6 @@ function frameSummary(frames) {
     colno: f && f.colno,
   }));
 }
-
 function breadcrumbSummary(breadcrumbs) {
   const list = Array.isArray(breadcrumbs) ? breadcrumbs : (breadcrumbs && breadcrumbs.values) || [];
   return list.slice(-10).map((b) => ({
@@ -130,7 +116,6 @@ function breadcrumbSummary(breadcrumbs) {
     url: pathOnly(b && b.data && b.data.url),
   }));
 }
-
 function summarizeItem({ type, payload }) {
   const p = payload || {};
   if (type === "event") {
@@ -162,14 +147,12 @@ function summarizeItem({ type, payload }) {
   }
   return { type };
 }
-
 function decompress(body, encoding) {
   if (encoding === "gzip") return zlib.gunzipSync(body);
   if (encoding === "deflate") return zlib.inflateSync(body);
   if (encoding === "br") return zlib.brotliDecompressSync(body);
   return body;
 }
-
 function recordEnvelope(meta, body) {
   let items = [];
   let parseError;
@@ -182,10 +165,8 @@ function recordEnvelope(meta, body) {
   const event = items.find((i) => i.event_id);
   return JSON.stringify({ id: event ? event.event_id : null });
 }
-
 const originalHttpRequest = http.request;
 let sinkPath = null;
-
 function ensureSink() {
   if (sinkPath) return sinkPath;
   let dir = os.tmpdir();
@@ -238,7 +219,6 @@ function ensureSink() {
   sinkPath = candidate;
   return sinkPath;
 }
-
 function requestTarget(args) {
   let url = null;
   let options = {};
@@ -263,7 +243,6 @@ function requestTarget(args) {
   const reqPath = options.path || (url ? url.pathname + url.search : "/");
   return { options, callback, host, reqPath };
 }
-
 function headerObject(headers) {
   const out = {};
   if (Array.isArray(headers)) {
@@ -273,7 +252,6 @@ function headerObject(headers) {
   }
   return out;
 }
-
 function redirectToSink(via, args) {
   const { options, callback, host, reqPath } = requestTarget(args);
   if (!isSentryHost(host)) return null;
@@ -291,7 +269,6 @@ function redirectToSink(via, args) {
     callback,
   );
 }
-
 function refusedSocket(via, host) {
   record({ kind: "refused", via, host: normalizeHost(host) });
   const socket = new net.Socket();
@@ -305,7 +282,6 @@ function refusedSocket(via, host) {
   });
   return socket;
 }
-
 function netTarget(args) {
   const [a, b] = args;
   if (a && typeof a === "object") return a.path ? null : a.host || "localhost";
@@ -314,7 +290,6 @@ function netTarget(args) {
   }
   return null;
 }
-
 function tlsTarget(args) {
   const [a, b, c] = args;
   if (a && typeof a === "object") return a.path ? null : a.host || a.servername || "localhost";
@@ -326,7 +301,6 @@ function tlsTarget(args) {
   }
   return null;
 }
-
 function install() {
   for (const [mod, label] of [
     [http, "http"],
@@ -346,7 +320,6 @@ function install() {
       return originalGet.apply(this, args);
     };
   }
-
   const originalNetConnect = net.connect;
   const guardedNetConnect = function guardedNetConnect(...args) {
     const host = netTarget(args);
@@ -355,14 +328,12 @@ function install() {
   };
   net.connect = guardedNetConnect;
   net.createConnection = guardedNetConnect;
-
   const originalTlsConnect = tls.connect;
   tls.connect = function guardedTlsConnect(...args) {
     const host = tlsTarget(args);
     if (isSentryHost(host)) return refusedSocket("tls.connect", host);
     return originalTlsConnect.apply(this, args);
   };
-
   if (typeof globalThis.fetch === "function") {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = function guardedFetch(input, init) {
@@ -402,7 +373,6 @@ function install() {
     };
   }
 }
-
 const signal = deployedEnvironmentSignal(process.env);
 if (signal) {
   throw new Error(

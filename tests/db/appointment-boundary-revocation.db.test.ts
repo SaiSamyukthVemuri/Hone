@@ -9,13 +9,10 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 const INSUFFICIENT_PRIVILEGE = "42501";
 const NO_SUCH_ROW = "00000000-0000-0000-0000-000000000000";
-
 const TABLES = ["appointments", "appointment_audit"] as const;
 const CLIENT_ROLES = ["anon", "authenticated"] as const;
-
 const REVOKED_VERBS = [
   "INSERT",
   "UPDATE",
@@ -25,11 +22,8 @@ const REVOKED_VERBS = [
   "TRIGGER",
   "MAINTAIN",
 ] as const;
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 type Failure = { code: string | null; message: string };
-
 async function attempt(
   role: (typeof CLIENT_ROLES)[number] | "service_role",
   sql: string,
@@ -43,7 +37,6 @@ async function attempt(
     return { code: err.code ?? null, message: err.message ?? "" };
   }
 }
-
 async function attemptAsUser(
   userId: string,
   sql: string,
@@ -57,7 +50,6 @@ async function attemptAsUser(
     return { code: err.code ?? null, message: err.message ?? "" };
   }
 }
-
 function expectPrivilegeDenial(f: Failure | null, what: string): void {
   expect(f, `${what}: the statement SUCCEEDED — the privilege is still granted`).not.toBeNull();
   expect(f!.code, `${what} SQLSTATE`).toBe(INSUFFICIENT_PRIVILEGE);
@@ -67,16 +59,13 @@ function expectPrivilegeDenial(f: Failure | null, what: string): void {
     `${what} must NOT be an RLS refusal wearing the same SQLSTATE`,
   ).not.toMatch(/row-level security/i);
 }
-
 let A: SeededStudio;
 let apptId: string;
 let auditId: string;
 let serviceId: string;
-
 beforeAll(async () => {
   A = await seedStudio("appt-b3");
   await adminQuery(`update public.studios set buffer_minutes = 0 where id = $1`, [A.studioId]);
-
   const svc = await adminQuery(
     `insert into public.services (id, studio_id, name, default_duration_minutes, active)
      values (gen_random_uuid(), $1, 'B3 boundary service', 60, true)
@@ -84,7 +73,6 @@ beforeAll(async () => {
     [A.studioId],
   );
   serviceId = svc.rows[0].id as string;
-
   const appt = await adminQuery(
     `insert into public.appointments
        (id, studio_id, practitioner_id, client_id, service_id, starts_at, ends_at,
@@ -96,7 +84,6 @@ beforeAll(async () => {
     [A.studioId, A.practitionerId, A.clientId, hash64()],
   );
   apptId = appt.rows[0].id as string;
-
   const audit = await adminQuery(
     `insert into public.appointment_audit (id, appointment_id, actor_type, action)
      values (gen_random_uuid(), $1, 'system', 'created')
@@ -105,13 +92,11 @@ beforeAll(async () => {
   );
   auditId = audit.rows[0].id as string;
 });
-
 afterAll(async () => {
   await purgeAppointmentAudit(A.studioId);
   await adminQuery(`delete from public.appointments where studio_id = $1`, [A.studioId]);
   await closePool();
 });
-
 describe("0172 — the privilege matrix: every revoked verb is gone from both browser roles", () => {
   for (const table of TABLES) {
     for (const role of CLIENT_ROLES) {
@@ -130,19 +115,16 @@ describe("0172 — the privilege matrix: every revoked verb is gone from both br
     }
   }
 });
-
 describe("0172 — MAINTAIN is genuinely supported here, so its absence means something", () => {
   it("the server is PostgreSQL 17+ and MAINTAIN is a recognised table privilege", async () => {
     const v = await adminQuery(`select current_setting('server_version_num')::int n`);
     expect(v.rows[0].n, "MAINTAIN requires PostgreSQL 17+").toBeGreaterThanOrEqual(170000);
-
     const control = await adminQuery(
       `select has_table_privilege('postgres','public.appointments','MAINTAIN') p`,
     );
     expect(control.rows[0].p, "postgres must still hold MAINTAIN").toBe(true);
   });
 });
-
 describe("0172 — SELECT is RETAINED on both tables for both browser roles", () => {
   for (const table of TABLES) {
     for (const role of CLIENT_ROLES) {
@@ -153,20 +135,17 @@ describe("0172 — SELECT is RETAINED on both tables for both browser roles", ()
         ]);
         expect(r.rows[0].p).toBe(true);
       });
-
       it(`${table}: a ${role} SELECT statement is not refused at the privilege layer`, async () => {
         expect(await attempt(role, `select count(*) from public.${table}`)).toBeNull();
       });
     }
   }
-
   it("a real studio member can still READ their own appointment", async () => {
     const r = await asUser(A.userId, (q) =>
       q(`select id from public.appointments where id = $1`, [apptId]),
     );
     expect(r.rowCount, "the replacement SELECT policy must preserve member reads").toBe(1);
   });
-
   it("a real studio member can still READ the appointment's audit trail", async () => {
     const r = await asUser(A.userId, (q) =>
       q(`select id, action from public.appointment_audit where appointment_id = $1`, [apptId]),
@@ -175,7 +154,6 @@ describe("0172 — SELECT is RETAINED on both tables for both browser roles", ()
     expect(r.rows[0].action).toBe("created");
   });
 });
-
 describe("0172 — UPDATE and DELETE are refused by PRIVILEGE, not by a zero-row result", () => {
   for (const table of TABLES) {
     for (const role of CLIENT_ROLES) {
@@ -188,7 +166,6 @@ describe("0172 — UPDATE and DELETE are refused by PRIVILEGE, not by a zero-row
           `${role} UPDATE ${table}`,
         );
       });
-
       it(`${table}: a no-row DELETE as ${role} raises 42501`, async () => {
         expectPrivilegeDenial(
           await attempt(role, `delete from public.${table} where id = '${NO_SUCH_ROW}'`),
@@ -198,7 +175,6 @@ describe("0172 — UPDATE and DELETE are refused by PRIVILEGE, not by a zero-row
     }
   }
 });
-
 describe("0172 — INSERT is refused by PRIVILEGE, provably not merely by RLS", () => {
   for (const table of TABLES) {
     for (const role of CLIENT_ROLES) {
@@ -210,7 +186,6 @@ describe("0172 — INSERT is refused by PRIVILEGE, provably not merely by RLS", 
       });
     }
   }
-
   it("T4.5 — a REAL studio member inserting into their OWN studio is refused at the privilege layer", async () => {
     expectPrivilegeDenial(
       await attemptAsUser(
@@ -226,7 +201,6 @@ describe("0172 — INSERT is refused by PRIVILEGE, provably not merely by RLS", 
       "own-studio member INSERT",
     );
   });
-
   it("a member can no longer FORGE an audit row for their own studio", async () => {
     expectPrivilegeDenial(
       await attemptAsUser(
@@ -238,7 +212,6 @@ describe("0172 — INSERT is refused by PRIVILEGE, provably not merely by RLS", 
       "own-studio audit forge",
     );
   });
-
   it("a member can no longer TAMPER WITH or ERASE an existing audit row", async () => {
     expectPrivilegeDenial(
       await attemptAsUser(
@@ -254,7 +227,6 @@ describe("0172 — INSERT is refused by PRIVILEGE, provably not merely by RLS", 
       ]),
       "audit DELETE",
     );
-
     const surviving = await adminQuery(
       `select action from public.appointment_audit where id = $1`,
       [auditId],
@@ -262,7 +234,6 @@ describe("0172 — INSERT is refused by PRIVILEGE, provably not merely by RLS", 
     expect(surviving.rowCount, "the audit row must still exist").toBe(1);
     expect(surviving.rows[0].action).toBe("created");
   });
-
   it("the message discriminator is not vacuous — an RLS refusal really does read differently", async () => {
     const rls = await attempt(
       "authenticated",
@@ -276,7 +247,6 @@ describe("0172 — INSERT is refused by PRIVILEGE, provably not merely by RLS", 
     expect(rls!.message).not.toMatch(/permission denied/i);
   });
 });
-
 describe("0172 — the maintenance and definition verbs are behaviourally gone", () => {
   for (const table of TABLES) {
     for (const role of CLIENT_ROLES) {
@@ -287,7 +257,6 @@ describe("0172 — the maintenance and definition verbs are behaviourally gone",
         );
       });
     }
-
     it(`${table}: authenticated cannot LOCK the table (the MAINTAIN capability)`, async () => {
       expectPrivilegeDenial(
         await attempt("authenticated", `lock table public.${table} in access exclusive mode`),
@@ -296,7 +265,6 @@ describe("0172 — the maintenance and definition verbs are behaviourally gone",
     });
   }
 });
-
 describe("B5/0174 — service_role is NARROWED to SELECT (+ the temporary B8 postcare exception)", () => {
   for (const table of TABLES) {
     it(`${table}: service_role RETAINS SELECT`, async () => {
@@ -306,7 +274,6 @@ describe("B5/0174 — service_role is NARROWED to SELECT (+ the temporary B8 pos
       );
       expect(r.rows[0].p, `service_role must retain SELECT on ${table}`).toBe(true);
     });
-
     it(`${table}: service_role holds NONE of INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER/MAINTAIN at table level`, async () => {
       const r = await adminQuery(
         `select ${REVOKED_VERBS.map(
@@ -322,7 +289,6 @@ describe("B5/0174 — service_role is NARROWED to SELECT (+ the temporary B8 pos
       });
     });
   }
-
   it("service_role can no longer INSERT an appointment directly", async () => {
     const failure = await asRole("service_role", async (q) => {
       try {
@@ -343,7 +309,6 @@ describe("B5/0174 — service_role is NARROWED to SELECT (+ the temporary B8 pos
     expect(failure, "the direct insert must be refused").not.toBeNull();
     expect(failure!.code).toBe(INSUFFICIENT_PRIVILEGE);
   });
-
   it("the governed command layer still works — it runs as its postgres OWNER, not as service_role", async () => {
     const observed = await asRole("service_role", async (q) => {
       const r = await q(
@@ -361,7 +326,6 @@ describe("B5/0174 — service_role is NARROWED to SELECT (+ the temporary B8 pos
     expect(observed.result, "the governed create must succeed").toBe("created");
     expect(observed.audit, "and emit exactly one semantic audit row").toBe(1);
   });
-
   it("postgres (the migration channel and table owner) is unchanged", async () => {
     for (const table of TABLES) {
       const r = await adminQuery(
@@ -378,7 +342,6 @@ describe("B5/0174 — service_role is NARROWED to SELECT (+ the temporary B8 pos
     }
   });
 });
-
 describe("0172 — PUBLIC holds no grant, and the resulting ACL is exactly SELECT-only", () => {
   for (const table of TABLES) {
     it(`${table}: PUBLIC holds no grant of any kind`, async () => {
@@ -392,7 +355,6 @@ describe("0172 — PUBLIC holds no grant, and the resulting ACL is exactly SELEC
       );
       expect(Number(r.rows[0].n)).toBe(0);
     });
-
     it(`${table}: the browser roles' ACL entries are exactly the SELECT bit`, async () => {
       const r = await adminQuery(
         `select a.grantee::regrole::text role, string_agg(a.privilege_type, ',' order by a.privilege_type) privs
@@ -411,7 +373,6 @@ describe("0172 — PUBLIC holds no grant, and the resulting ACL is exactly SELEC
     });
   }
 });
-
 describe("0172 — the policy set is exactly the intended shape", () => {
   it("appointments carries exactly one policy: appointments_member_select, SELECT-only", async () => {
     const r = await adminQuery(
@@ -434,7 +395,6 @@ describe("0172 — the policy set is exactly the intended shape", () => {
     expect(r.rows[0].wc, "a SELECT policy has no WITH CHECK").toBeNull();
     expect(r.rows[0].roles).toEqual(["authenticated"]);
   });
-
   it("appointments_member_all is GONE", async () => {
     const r = await adminQuery(
       `select count(*)::int n from pg_policy p
@@ -444,7 +404,6 @@ describe("0172 — the policy set is exactly the intended shape", () => {
     );
     expect(r.rows[0].n).toBe(0);
   });
-
   it("appointment_audit carries exactly one policy: the PRESERVED read policy", async () => {
     const r = await adminQuery(
       `select p.polname, p.polcmd, pg_get_expr(p.polqual, p.polrelid) qual
@@ -460,7 +419,6 @@ describe("0172 — the policy set is exactly the intended shape", () => {
       "is_studio_member(studio_id)",
     );
   });
-
   it("appointment_audit_member_insert is GONE", async () => {
     const r = await adminQuery(
       `select count(*)::int n from pg_policy p
@@ -468,7 +426,6 @@ describe("0172 — the policy set is exactly the intended shape", () => {
     );
     expect(r.rows[0].n).toBe(0);
   });
-
   it("appointments carries NO policy granted to PUBLIC or to anon", async () => {
     const r = await adminQuery(
       `select p.polname,
@@ -484,7 +441,6 @@ describe("0172 — the policy set is exactly the intended shape", () => {
       expect(row.roles, `${row.polname} must not include anon`).not.toContain("anon");
     }
   });
-
   it("RLS is still ENABLED on both tables", async () => {
     const r = await adminQuery(
       `select c.relname, c.relrowsecurity
@@ -496,9 +452,7 @@ describe("0172 — the policy set is exactly the intended shape", () => {
     for (const row of r.rows) expect(row.relrowsecurity, row.relname).toBe(true);
   });
 });
-
 describe("0172 — the boundary's known edge: FK referential actions still reach appointments", () => {
-
   it("the delete actions on appointments' FKs are exactly as measured", async () => {
     const r = await adminQuery(
       `select conname, confdeltype
@@ -520,7 +474,6 @@ describe("0172 — the boundary's known edge: FK referential actions still reach
       appointments_cancelled_by_receptionist_same_studio_fk: "r",
     });
   });
-
   it("the two CASCADE parents are NOT member-deletable, so no member can delete an appointment row", async () => {
     const r = await adminQuery(
       `select c.relname, count(*) filter (where p.polcmd in ('d','*'))::int del_policies
@@ -535,7 +488,6 @@ describe("0172 — the boundary's known edge: FK referential actions still reach
       expect(row.del_policies, `${row.relname} must have no DELETE-capable policy`).toBe(0);
     }
   });
-
   it("a member can NO LONGER null appointments.service_id by deleting the service (0173 GROUP 5)", async () => {
     const s = await adminQuery(
       `insert into public.services (id, studio_id, name, default_duration_minutes, price_cents, active)
@@ -554,7 +506,6 @@ describe("0172 — the boundary's known edge: FK referential actions still reach
       [A.studioId, A.clientId, serviceId, hash64()],
     );
     const targetId = a.rows[0].id as string;
-
     const nulled = await asRole("authenticated", async (q) => {
       await q(`select set_config('request.jwt.claims', $1, true)`, [
         JSON.stringify({ sub: A.userId, role: "authenticated" }),
@@ -570,7 +521,6 @@ describe("0172 — the boundary's known edge: FK referential actions still reach
     expect(nulled, "the DIRECT update must still be refused by privilege").toBe(
       INSUFFICIENT_PRIVILEGE,
     );
-
     const after = await asRole("authenticated", async (q) => {
       await q(`select set_config('request.jwt.claims', $1, true)`, [
         JSON.stringify({ sub: A.userId, role: "authenticated" }),
@@ -587,7 +537,6 @@ describe("0172 — the boundary's known edge: FK referential actions still reach
       after,
       "0173 GROUP 5 revoked DELETE on services, so the parent delete is refused at the privilege layer",
     ).toBe(INSUFFICIENT_PRIVILEGE);
-
     const lineage = await adminQuery(
       `select service_id from public.appointments where id = $1`,
       [targetId],
@@ -595,12 +544,10 @@ describe("0172 — the boundary's known edge: FK referential actions still reach
     expect(lineage.rows[0].service_id, "appointment lineage intact").toBe(
       serviceId,
     );
-
     await adminQuery(`delete from public.appointments where id = $1`, [targetId]);
     await adminQuery(`delete from public.services where id = $1`, [serviceId]);
   });
 });
-
 describe("0172 — no trigger or function drift", () => {
   it("snapshot_appointment_buffer still EXISTS (that it was not replaced is proven by the source test)", async () => {
     const r = await adminQuery(
@@ -609,7 +556,6 @@ describe("0172 — no trigger or function drift", () => {
     );
     expect(r.rows[0].n).toBeGreaterThan(0);
   });
-
   it("both tables keep EXACTLY the non-internal triggers they had", async () => {
     const r = await adminQuery(
       `select c.relname t, count(*)::int n
@@ -638,7 +584,6 @@ describe("0172 — no trigger or function drift", () => {
     ]);
     expect(byTable.appointments, "appointments non-internal triggers").toBe(9);
     expect(byTable.appointment_audit ?? 0, "appointment_audit non-internal triggers").toBe(2);
-
     const named = await adminQuery(
       `select g.tgname from pg_trigger g
         where g.tgrelid = 'public.appointment_audit'::regclass and not g.tgisinternal
@@ -649,7 +594,6 @@ describe("0172 — no trigger or function drift", () => {
       "appointment_audit_derive_trusted_fields_trg",
     ]);
   });
-
   it("is_studio_member was not rewritten and is still authenticated-executable", async () => {
     const r = await adminQuery(
       `select p.prosecdef, p.provolatile,

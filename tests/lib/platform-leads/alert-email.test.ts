@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
 import { formatEventTime, leadConsoleUrl, renderPlatformLeadAlert } from "@/lib/platform-leads/alert-email";
-
 const LEAD_ID = "0b7f3c1e-2a4d-4c8e-9f10-1a2b3c4d5e6f";
 const ORIGIN = "https://hone.example";
 const URL_ = leadConsoleUrl(ORIGIN, "demo_request", LEAD_ID);
 const AT = "2026-10-11T18:05:42.123Z";
-
 describe("renderPlatformLeadAlert", () => {
   it("a demo request: a generic subject, the time, one link, and the sign-in note", () => {
     const out = renderPlatformLeadAlert({ kind: "demo_request", eventAt: AT }, URL_);
@@ -17,13 +15,11 @@ describe("renderPlatformLeadAlert", () => {
     expect(out.html).toContain(`<a href="${ORIGIN}/admin">`);
     expect(out.html).toContain("sign-in required");
   });
-
   it("an early-access signup says so", () => {
     const out = renderPlatformLeadAlert({ kind: "early_access", eventAt: AT }, URL_);
     expect(out.subject).toBe("New Hone early-access signup");
     expect(out.text).toContain("A new Hone early-access signup was saved.");
   });
-
   it("carries NO prospect detail: the renderer is not even handed any, and nothing submitted can appear", () => {
     const hostile = {
       kind: "demo_request",
@@ -43,43 +39,36 @@ describe("renderPlatformLeadAlert", () => {
       expect(all, detail).not.toContain(detail);
     }
   });
-
   it("one link only, to the /admin lead list; the subject carries no time or detail", () => {
     const out = renderPlatformLeadAlert({ kind: "demo_request", eventAt: AT }, URL_);
     expect([...out.text.matchAll(/https?:\/\/\S+/g)].map((m) => m[0])).toEqual([`${ORIGIN}/admin`]);
     expect([...out.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual([`${ORIGIN}/admin`]);
     expect(out.subject).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
-
   it("is deterministic: the same lead renders the same bytes (every retry reuses its keys)", () => {
     const a = renderPlatformLeadAlert({ kind: "demo_request", eventAt: AT }, URL_);
     const b = renderPlatformLeadAlert({ kind: "demo_request", eventAt: AT }, URL_);
     expect(a).toEqual(b);
   });
-
   it("a malformed time is said plainly, never a throw", () => {
     expect(renderPlatformLeadAlert({ kind: "demo_request", eventAt: "not a time" }, URL_).text).toContain("Time not recorded");
   });
 });
-
 describe("helpers", () => {
   it("the time is the event's own, in UTC", () => {
     expect(formatEventTime("2026-01-02T03:04:59.999Z")).toBe("2026-01-02 03:04 UTC");
     expect(formatEventTime("not a time")).toBe("Time not recorded");
   });
-
   it("the console link is the configured origin plus the /admin lead lists, whatever the trailing slashes", () => {
     expect(leadConsoleUrl("https://hone.example//", "demo_request", LEAD_ID)).toBe("https://hone.example/admin");
     expect(leadConsoleUrl("https://hone.example", "early_access", LEAD_ID)).toBe("https://hone.example/admin");
   });
 });
-
 describe("every link in the email resolves to a page that exists on this tree", () => {
   const routeFile = (pathname: string) => {
     const dir = pathname === "/" ? "app" : `app${pathname}`;
     return existsSync(`${dir}/page.tsx`) || existsSync(`app/(app)${pathname}/page.tsx`);
   };
-
   for (const kind of ["demo_request", "early_access"] as const) {
     it(`${kind}: each URL in the html and the text names an existing route`, () => {
       const out = renderPlatformLeadAlert({ kind, eventAt: AT }, leadConsoleUrl(ORIGIN, kind, LEAD_ID));
@@ -92,7 +81,6 @@ describe("every link in the email resolves to a page that exists on this tree", 
       }
     });
   }
-
   it("never links to the one-lead page, which is a follow-up and does not exist yet", () => {
     const out = renderPlatformLeadAlert({ kind: "demo_request", eventAt: AT }, URL_);
     expect(`${out.html}${out.text}`).not.toContain("/admin/leads/");

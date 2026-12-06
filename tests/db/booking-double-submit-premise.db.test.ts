@@ -3,25 +3,20 @@ import { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
-
 let B: SynthStudio;
 let serviceId: string;
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 function startsAt(daysAhead: number, hour: number): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + daysAhead);
   d.setUTCHours(hour, 0, 0, 0);
   return d.toISOString();
 }
-
 async function conn(): Promise<Client> {
   const c = new Client({ connectionString: resolveLocalDbUrl() });
   await c.connect();
   return c;
 }
-
 async function waitUntilBlocked(pid: number, timeoutMs = 8000): Promise<{ type: string; event: string } | null> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -31,12 +26,9 @@ async function waitUntilBlocked(pid: number, timeoutMs = 8000): Promise<{ type: 
   }
   return null;
 }
-
 type Result = { result: string; appointment_id: string | null };
-
 const submit = (c: Client, start: string, practitionerId: string | null) =>
   c.query<Result>(`select * from public.create_public_appointment_v2($1,$2,$3,$4::timestamptz,$5,null,null,$6)`, [B.studioId, B.clientId, serviceId, start, hash64(), practitionerId]);
-
 async function doubleSubmit(start: string, practitionerId: string | null): Promise<{ a: Result; b: Result; bWaited: { type: string; event: string } | null }> {
   const A = await conn();
   const Bc = await conn();
@@ -55,10 +47,8 @@ async function doubleSubmit(start: string, practitionerId: string | null): Promi
     await Bc.end();
   }
 }
-
 const confirmedAt = async (start: string) =>
   (await adminQuery(`select practitioner_id, client_id from public.appointments where studio_id=$1 and starts_at=$2::timestamptz and status='confirmed' order by practitioner_id`, [B.studioId, start])).rows as { practitioner_id: string | null; client_id: string }[];
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(`update public.studios set timezone='UTC', buffer_minutes=0, public_booking_horizon_months=3 where id=$1`, [B.studioId]);
@@ -76,14 +66,12 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const enableCapacity = async () => {
   await adminQuery(`update public.studios set practitioner_capacity_enabled = true, practitioner_capacity_booking_enabled = true, public_practitioner_choice_enabled = true where id = $1`, [B.studioId]);
   for (const p of B.practitioners) {
     await adminQuery(`insert into public.service_practitioners (studio_id, service_id, practitioner_id) values ($1,$2,$3) on conflict do nothing`, [B.studioId, serviceId, p.practitionerId]);
   }
 };
-
 describe("capacity OFF: a double submit is serialised, then the second is refused (not replayed, not duplicated)", () => {
   it("the second submit WAITS on the studio lock, then is refused; exactly one appointment exists", async () => {
     const start = startsAt(5, 10);
@@ -95,7 +83,6 @@ describe("capacity OFF: a double submit is serialised, then the second is refuse
     expect(await confirmedAt(start)).toHaveLength(1);
   }, 40_000);
 });
-
 describe("capacity ON, a practitioner named: the per-practitioner exclusion refuses the second submit", () => {
   it("one appointment for that practitioner; the second is refused", async () => {
     await enableCapacity();
@@ -111,7 +98,6 @@ describe("capacity ON, a practitioner named: the per-practitioner exclusion refu
     expect(rows[0].practitioner_id).toBe(named);
   }, 40_000);
 });
-
 describe("capacity ON, no practitioner named: the second submit is assigned to ANOTHER practitioner (the duplicate a key closes)", () => {
   it("both submits are created, for two different practitioners, for the same client at the same start", async () => {
     await enableCapacity();

@@ -2,7 +2,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedMember } from "./helpers/harness";
 import { cleanupPaymentScenario, seedEligibleQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
-
 const created: string[] = [];
 async function scenario(opts: Parameters<typeof seedEligibleQuickCheckoutScenario>[0] = {}): Promise<PaymentScenario> {
   const s = await seedEligibleQuickCheckoutScenario({ attempt: "succeeded", ...opts });
@@ -13,12 +12,10 @@ afterAll(async () => {
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
   await closePool();
 });
-
 const attemptOf = async (s: PaymentScenario) =>
   (await adminQuery(`select id, amount_cents, currency from public.payment_charge_attempts where studio_id=$1 and session_id=$2`, [s.studioId, s.sessionId])).rows[0] as {
     id: string; amount_cents: number; currency: string;
   };
-
 async function bill(s: PaymentScenario, totalCents = 22500) {
   const r = await adminQuery(
     `insert into public.visit_bills (studio_id, appointment_id, currency, total_cents, created_by_practitioner_id)
@@ -59,7 +56,6 @@ async function refund(
 }
 const refundable = async (attemptId: string | null, externalId: string | null) =>
   (await adminQuery(`select public.payment_refundable_cents($1,$2) as n`, [attemptId, externalId])).rows[0].n as number | null;
-
 describe("0393 structure and access", () => {
   it("the three tables hold read-only OWNER access and no write grant for any role", async () => {
     for (const table of ["visit_bills", "visit_external_payments", "payment_refunds"]) {
@@ -82,7 +78,6 @@ describe("0393 structure and access", () => {
       expect(a.rows.filter((r) => r.can), fn).toEqual([]);
     }
   });
-
   it("the studio's owner reads only its own studio's rows, and another practitioner of the studio reads none (owner-only, as payment_charge_attempts)", async () => {
     const a = await scenario();
     const b = await scenario();
@@ -96,13 +91,11 @@ describe("0393 structure and access", () => {
     expect(asMember.rows).toEqual([]);
   });
 });
-
 describe("visit_bills", () => {
   it("allows one live bill per visit, versions by superseding, and is never edited or deleted", async () => {
     const s = await scenario();
     const first = await bill(s, 22500);
     await expect(bill(s, 10000)).rejects.toThrow(/visit_bills_one_live_per_appointment|duplicate key/);
-
     const next = await adminQuery(
       `insert into public.visit_bills (studio_id, appointment_id, currency, total_cents, created_by_practitioner_id, supersedes_id, supersede_reason)
        select studio_id, appointment_id, currency, 18500, created_by_practitioner_id, id, 'goodwill' from public.visit_bills where id=$1 returning id`,
@@ -125,12 +118,10 @@ describe("visit_bills", () => {
     }
     const live = await adminQuery(`select total_cents from public.visit_bills where studio_id=$1 and superseded_at is null`, [s.studioId]);
     expect(live.rows).toEqual([{ total_cents: 18500 }]);
-
     await expect(adminQuery(`update public.visit_bills set total_cents=1 where id=$1`, [first])).rejects.toThrow(/never edited/);
     await expect(adminQuery(`delete from public.visit_bills where id=$1`, [first])).rejects.toThrow(/never deleted/);
     await expect(adminQuery(`update public.visit_bills set superseded_at=now() where id=$1`, [first])).rejects.toThrow(/retired once/);
   });
-
   it("refuses a bill above the cap, a bad currency and half-written fee evidence", async () => {
     const s = await scenario();
     const ins = (total: number, ccy: string, ref: number | null, why: string | null) =>
@@ -144,7 +135,6 @@ describe("visit_bills", () => {
     await expect(ins(1000, "cad", 5000, null)).rejects.toThrow(/visit_bills_reference_check/);
   });
 });
-
 describe("visit_external_payments", () => {
   it("cash is confirmed on entry; a transfer is pending until confirmed once, or voided; a confirmed payment is final", async () => {
     const s = await scenario();
@@ -154,7 +144,6 @@ describe("visit_external_payments", () => {
     const row = (await adminQuery(`select state, confirmed_at from public.visit_external_payments where id=$1`, [cash])).rows[0];
     expect(row.state).toBe("confirmed");
     expect(row.confirmed_at).not.toBeNull();
-
     const transfer = await external(s, b, "paid_other_external", "pending_confirmation", 7500);
     await adminQuery(
       `update public.visit_external_payments set state='confirmed', confirmed_by_practitioner_id=$2 where id=$1`,
@@ -165,7 +154,6 @@ describe("visit_external_payments", () => {
       adminQuery(`update public.visit_external_payments set state='voided', voided_by_practitioner_id=$2, void_reason='x' where id=$1`, [transfer, s.practitionerId]),
     ).rejects.toThrow(/not allowed/);
     await expect(adminQuery(`update public.visit_external_payments set amount_cents=1 where id=$1`, [transfer])).rejects.toThrow(/never edited/);
-
     const unpaid = await external(s, b, "paid_e_transfer", "pending_confirmation", 1000);
     await adminQuery(
       `update public.visit_external_payments set state='voided', voided_by_practitioner_id=$2, void_reason='never arrived' where id=$1`,
@@ -176,7 +164,6 @@ describe("visit_external_payments", () => {
     ).rejects.toThrow(/not allowed/);
     await expect(adminQuery(`delete from public.visit_external_payments where id=$1`, [cash])).rejects.toThrow(/never deleted/);
   });
-
   it("one submission id is one payment, and the amount is bounded", async () => {
     const s = await scenario();
     const b = await bill(s);
@@ -194,14 +181,12 @@ describe("visit_external_payments", () => {
     await expect(ins(200001, randomUUID())).rejects.toThrow(/amount_check/);
   });
 });
-
 describe("payment_refunds", () => {
   it("$225 card payment: $40 refund leaves $185; refunds add up to the payment and no further; a failed refund consumes nothing", async () => {
     const s = await scenario();
     const a = await attemptOf(s);
     expect(a.amount_cents).toBe(22500);
     expect(await refundable(a.id, null)).toBe(22500);
-
     await refund(s, { attemptId: a.id }, 4000, { status: "succeeded" });
     expect(await refundable(a.id, null)).toBe(18500);
     await expect(refund(s, { attemptId: a.id }, 18501)).rejects.toThrow(/more than the 18500 cents still refundable/);
@@ -211,7 +196,6 @@ describe("payment_refunds", () => {
     expect(await refundable(a.id, null)).toBe(0);
     await expect(refund(s, { attemptId: a.id }, 1)).rejects.toThrow(/still refundable/);
   });
-
   it("two refunds racing for the same remainder: exactly one is recorded", async () => {
     const s = await scenario();
     const a = await attemptOf(s);
@@ -221,7 +205,6 @@ describe("payment_refunds", () => {
     const total = await adminQuery(`select sum(amount_cents)::int n from public.payment_refunds where attempt_id=$1 and status in ('pending_stripe','succeeded')`, [a.id]);
     expect(total.rows[0].n).toBe(15000);
   });
-
   it("an external payment is refundable only once confirmed, and the repayment is recorded as succeeded", async () => {
     const s = await scenario();
     const b = await bill(s);
@@ -241,7 +224,6 @@ describe("payment_refunds", () => {
       ),
     ).rejects.toThrow(/external_stripe_check/);
   });
-
   it("names exactly one payment, never mixes studios, and a price reduction must name the bill version that records it", async () => {
     const s = await scenario();
     const other = await scenario();
@@ -265,7 +247,6 @@ describe("payment_refunds", () => {
     await expect(refund(s, { attemptId: a.id }, 100, { kind: "price_reduction" })).rejects.toThrow(/reduction_check/);
     await refund(s, { attemptId: a.id }, 100, { kind: "price_reduction", reducedBillId: b });
   });
-
   it("a retried submit (same submission id) cannot create a second refund; a refund is never edited, settled refunds are final, nothing is deleted", async () => {
     const s = await scenario();
     const a = await attemptOf(s);
@@ -283,7 +264,6 @@ describe("payment_refunds", () => {
     await expect(adminQuery(`update public.payment_refunds set platform_fee_returned_cents=101 where id=$1`, [second.rows[0].id])).rejects.toThrow(/payment_refunds_fee_check/);
   });
 });
-
 describe("the legacy single refund", () => {
   it("is mirrored into one row while the older code still writes the attempt's refund columns, and it counts against the cap", async () => {
     const s = await scenario();
@@ -298,7 +278,6 @@ describe("the legacy single refund", () => {
     await expect(refund(s, { attemptId: a.id }, 1)).rejects.toThrow(/still refundable/);
     await expect(adminQuery(`update public.payment_refunds set status='failed' where attempt_id=$1`, [a.id])).rejects.toThrow(/written only by the mirror/);
   });
-
   it("a legacy refund that failed frees the amount; a later partial refund then a (legacy) full claim is refused by the cap", async () => {
     const s = await scenario();
     const a = await attemptOf(s);
@@ -310,7 +289,6 @@ describe("the legacy single refund", () => {
       adminQuery(`update public.payment_charge_attempts set refund_status='pending_stripe', refund_amount_cents=amount_cents where id=$1`, [a.id]),
     ).rejects.toThrow(/still refundable/);
   });
-
   it("an attempt that is not a settled payment cannot be refunded", async () => {
     const s = await scenario({ attempt: "failed" });
     const a = await attemptOf(s);

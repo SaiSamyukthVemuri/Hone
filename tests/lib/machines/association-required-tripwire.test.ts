@@ -1,39 +1,29 @@
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
-
 import { describe, expect, it } from "vitest";
-
 const root = (rel: string) => nodePath.resolve(__dirname, "../../..", rel);
-
 const sql = readFileSync(
   root("supabase/migrations/0223_machine_inventory_and_setup_readings.sql"),
   "utf8",
 )
   .replace(/--[^\n]*/g, "")
   .replace(/\/\*[\s\S]*?\*\//g, "");
-
 const ts = (rel: string) =>
   readFileSync(root(rel), "utf8")
     .replace(/\/\/[^\n]*/g, "")
     .replace(/\/\*[\s\S]*?\*\//g, "");
-
 const CATALOGUES = [
   "lib/machines/catalogue.ts",
   "lib/machines/synthetic-profile.ts",
 ];
-
 const flaggedIn = (sources: ReadonlyArray<[string, string]>): string[] =>
   sources.filter(([, text]) => /associationRequired:\s*true/.test(text)).map(([rel]) => rel);
-
 const flagged = flaggedIn(CATALOGUES.map((rel) => [rel, ts(rel)] as [string, string]));
-
 const tableFrom = sql.indexOf("create table if not exists public.machine_profile_mode_contract");
 const tableBlock =
   tableFrom === -1 ? "" : sql.slice(tableFrom, sql.indexOf(");", tableFrom));
 const published = /association_required/.test(tableBlock);
-
 const refused = /association_required/.test(sql) && /requires an association/i.test(sql);
-
 describe("the deferred association requirement cannot ship half-done", () => {
   it("ANTI-VACUITY: the three detectors can all see their subject", () => {
     expect(tableFrom, "the mode-contract table was not found in 0223").toBeGreaterThan(-1);
@@ -56,14 +46,12 @@ describe("the deferred association requirement cannot ship half-done", () => {
       );
     }
   });
-
   it("TODAY: no profile declares it, so the deferral stands", () => {
     expect(
       flagged,
       "a profile now declares associationRequired: true — see the case below",
     ).toEqual([]);
   });
-
   it("THE PAIRING: a declared requirement must already be ENFORCED in the database", () => {
     if (flagged.length === 0) return;
     expect(
@@ -84,7 +72,6 @@ describe("the deferred association requirement cannot ship half-done", () => {
         "p_channels is empty.",
     ).toBe(true);
   });
-
   it("and the reverse: the database must not enforce a rule nothing declares", () => {
     if (!published) return;
     expect(

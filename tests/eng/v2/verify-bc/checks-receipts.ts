@@ -9,9 +9,7 @@ import { tmp as tmpUnderRoot } from "./support/tmp";
 // @ts-expect-error untyped support module
 import { canon, checksumOf, receiptProblem } from "./support/receipt-mutants.mjs";
 import { markRestrictive } from "./support/tmp";
-
 export type ReceiptsApi = { receiptFrom: (r: any) => any; writeReceipt: (d: string, r: any) => any; readReceipts: (d: string) => any; parseReceipt: (t: string) => any };
-
 const HEAD = "fe62f51f0fd95fc97d2e21eef71d179e2e701358";
 const TOOL = "eng-loop-v1@efc7e1865d434ed7ea44aba33cd12b0c2703bcd0";
 const TOKEN = "ghp_VERIFYbcFakeToken0Canary0000000000000";
@@ -21,11 +19,9 @@ const LINKCRASH = path.resolve(__dirname, "support/receipt-linkcrash.mjs");
 const TOCTOU = path.resolve(__dirname, "support/receipt-toctou.mjs");
 export const FINAL = /^\d{8}T\d{6}Z-pr\d+-\d+-[0-9a-f]{16}\.json$/;
 export const IS_ROOT = typeof process.getuid === "function" && process.getuid() === 0;
-
 export function tmp(prefix = "rcpt-") {
   return tmpUnderRoot(prefix);
 }
-
 export function validReceiptText(text: string): { ok: boolean; why?: string; rec?: any } {
   let rec: any;
   if (!text.endsWith("}\n") && !text.endsWith("}")) return { ok: false, why: "not a complete JSON object" };
@@ -37,7 +33,6 @@ export function validReceiptText(text: string): { ok: boolean; why?: string; rec
   const problem = receiptProblem(rec);
   return problem === null ? { ok: true, rec } : { ok: false, why: problem };
 }
-
 export function report(over: any = {}) {
   return {
     schema: "eng-loop-v1/shepherd@1",
@@ -57,7 +52,6 @@ export function report(over: any = {}) {
     ...over,
   };
 }
-
 const MAX = 25;
 function rowResult(row: string, clause: string) {
   const r: any = { row, clause, checked: 0, violations: [] as any[], total: 0, notes: [] as string[] };
@@ -74,7 +68,6 @@ const safe = <T>(f: () => T): { v?: T; e?: any } => {
     return { e };
   }
 };
-
 function readerInvariant(r: any, api: ReceiptsApi, dir: string, id: string, expectComplete: boolean | null) {
   const res = safe(() => api.readReceipts(dir));
   if (res.e) return r.add(id, `readReceipts threw ${res.e?.message}`);
@@ -86,7 +79,6 @@ function readerInvariant(r: any, api: ReceiptsApi, dir: string, id: string, expe
   if (expectComplete !== null && read.complete !== expectComplete) r.add(id, `complete ${read.complete}, want ${expectComplete} (${JSON.stringify({ invalid: read.invalid?.length ?? read.invalid, interrupted: read.interrupted, unreadable: read.unreadable })})`);
   return read;
 }
-
 export function checkFrom(api: ReceiptsApi) {
   const r = rowResult("R-FROM", "README: closed schema (pr, head, evidenceHash, decision, reasons, observed_at, tool_version, checksum); no credential, login, detail or URL");
   const sensitive = report({
@@ -134,7 +126,6 @@ export function checkFrom(api: ReceiptsApi) {
   }
   return r;
 }
-
 export function checkAppend(api: ReceiptsApi) {
   const r = rowResult("R-APPEND", "operator: valid append; README: each receipt one write-once file; read back complete");
   const dir = tmp();
@@ -169,7 +160,6 @@ export function checkAppend(api: ReceiptsApi) {
   if (read && canon((read.receipts ?? []).map(canon).sort()) !== canon(written.map(canon).sort())) r.add("read", `read ${read.receipts?.length} receipts, wrote ${written.length}`);
   return r;
 }
-
 export function checkTamper(api: ReceiptsApi) {
   const r = rowResult("R-TAMPER", "operator: no torn or malformed accepted record; README: a checksum; an invalid file makes the read complete: false");
   const tampers: [string, (rec: any) => string][] = [
@@ -216,7 +206,6 @@ export function checkTamper(api: ReceiptsApi) {
   }
   return r;
 }
-
 export function probeLegacyToolVersion(api: ReceiptsApi): string {
   const dir = tmp();
   const good = api.receiptFrom(report()).receipt;
@@ -226,7 +215,6 @@ export function probeLegacyToolVersion(api: ReceiptsApi): string {
   const read = api.readReceipts(dir);
   return `reader on a tool_version "eng-loop-v1@unknown" record: complete ${read.complete}, accepted ${read.receipts?.length}`;
 }
-
 export function checkDirEntries(api: ReceiptsApi) {
   const r = rowResult("R-ENTRIES", "README: an invalid file, or an unreadable directory, makes the read complete: false");
   if (IS_ROOT) r.notes.push("running as root: the two chmod-unreadable cases cannot be constructed and were not run");
@@ -271,7 +259,6 @@ export function checkDirEntries(api: ReceiptsApi) {
   }
   return r;
 }
-
 export function checkHang(receiptsPath: string, mutant = "real", childTimeoutMs = 15_000) {
   const r = rowResult("R-HANG", "operator: unreadable data is never clean; a hostile directory entry must not hang the reader");
   const cases: [string, (dir: string) => void][] = [
@@ -295,7 +282,6 @@ export function checkHang(receiptsPath: string, mutant = "real", childTimeoutMs 
   }
   return r;
 }
-
 function withFsFault<T>(name: string, mode: "throw" | "half", fn: () => T, code = "EIO") {
   const orig = (fs as any)[name];
   const calls: any[] = [];
@@ -326,7 +312,6 @@ function withFsFault<T>(name: string, mode: "throw" | "half", fn: () => T, code 
     syncBuiltinESMExports();
   }
 }
-
 export function checkFaults(api: ReceiptsApi) {
   const r = rowResult("R-FAULT", "README (pass 2): exclusive temporary file, fsynced, then hard-linked to its final name, which fails rather than replace; the temporary name removed; a reader never sees a torn record; an interrupted write makes the read complete: false");
   const faults: [string, "throw" | "half", string][] = [
@@ -371,7 +356,6 @@ export function checkFaults(api: ReceiptsApi) {
   }
   return r;
 }
-
 export function checkCollision(api: ReceiptsApi) {
   const r = rowResult("R-COLLIDE", "README (pass 2): write-once by construction — a name collision fails the write and never replaces another receipt; operator: append-only");
   r.checked += 1;
@@ -420,7 +404,6 @@ export function checkCollision(api: ReceiptsApi) {
   readerInvariant(r, api, dir, "after collision", null);
   return r;
 }
-
 function runChild(receiptsPath: string, mutant: string, dir: string, mode: string, count: number, id: number): Promise<{ code: number | null; signal: string | null; out: string }> {
   return new Promise((resolve) => {
     const c = spawn(process.execPath, [CHILD, receiptsPath, mutant, dir, mode, String(count), String(id)]);
@@ -429,7 +412,6 @@ function runChild(receiptsPath: string, mutant: string, dir: string, mode: strin
     c.on("close", (code, signal) => resolve({ code, signal, out }));
   });
 }
-
 export async function checkConcurrency(api: ReceiptsApi, receiptsPath: string, mutant = "real", children = 12, writes = 40) {
   const r = rowResult("R-CONC", "operator: concurrent-writer behaviour; README: concurrent writers cannot collide");
   const dir = tmp();
@@ -450,7 +432,6 @@ export async function checkConcurrency(api: ReceiptsApi, receiptsPath: string, m
   if (read && read.receipts?.length !== ok) r.add("read", `read ${read.receipts?.length}, wrote ${ok}`);
   return r;
 }
-
 export async function checkCrash(api: ReceiptsApi, receiptsPath: string, mutant = "real", rounds = 40) {
   const r = rowResult("R-CRASH", "operator: safe handling of interrupted writes; README: a reader never sees a torn record; an interrupted write → complete: false");
   const dir = tmp();
@@ -479,7 +460,6 @@ export async function checkCrash(api: ReceiptsApi, receiptsPath: string, mutant 
   if (read && others.length > 0 && !(read.interrupted > 0 || (read.invalid?.length ?? 0) > 0)) r.add("read", "leftover temporary files were not reported as interrupted or invalid");
   return r;
 }
-
 function runNode(args: string[], timeoutMs: number): Promise<{ code: number | null; signal: string | null; out: string; err: string }> {
   return new Promise((resolve) => {
     const c = spawn(process.execPath, args);
@@ -494,9 +474,7 @@ function runNode(args: string[], timeoutMs: number): Promise<{ code: number | nu
     });
   });
 }
-
 export const RACE_MODES = ["symlink", "fifo", "dir", "socket", "grow"] as const;
-
 export async function checkRace(api: ReceiptsApi, receiptsPath: string, mutant = "real", ms = 2500, modes: readonly string[] = RACE_MODES) {
   const r = rowResult("R-RACE", "README (pass 2): only regular files are read — never through a symlink, never blocking on a FIFO, never more than 4 KB — even while an entry is swapped or grows during the read");
   const valid = api.receiptFrom(report()).receipt;
@@ -530,7 +508,6 @@ export async function checkRace(api: ReceiptsApi, receiptsPath: string, mutant =
   }
   return r;
 }
-
 export async function checkLinkCrash(api: ReceiptsApi, receiptsPath: string) {
   const r = rowResult("R-LINKCRASH", "README (pass 2): a crash between the hard link and removing the temporary name leaves one published record, counted once; the interrupted write makes the read complete: false");
   r.checked += 1;
@@ -551,7 +528,6 @@ export async function checkLinkCrash(api: ReceiptsApi, receiptsPath: string) {
   if (read && (read.receipts ?? []).length !== finals.length) r.add("count", `the reader counted ${read.receipts?.length} receipts for ${finals.length} published record (double count through the temporary name?)`);
   return r;
 }
-
 export async function checkToctou(api: ReceiptsApi, receiptsPath: string, mutant = "real") {
   const r = rowResult("R-TOCTOU", "README (pass 2): never through a symlink, never blocking on a FIFO, only regular files — also when the entry is swapped between the reader's checks and its open, or between its open and fstat");
   const valid = api.receiptFrom(report()).receipt;
@@ -595,7 +571,6 @@ export async function checkToctou(api: ReceiptsApi, receiptsPath: string, mutant
   }
   return r;
 }
-
 function withConstantRandom<T>(fn: () => T): T {
   const restores: (() => void)[] = [];
   const override = (obj: any, key: string, value: any) => {
@@ -626,7 +601,6 @@ function withConstantRandom<T>(fn: () => T): T {
     syncBuiltinESMExports();
   }
 }
-
 export function checkWriterSymlink(api: ReceiptsApi) {
   const r = rowResult("R-WSYMLINK", "README (pass 2): an exclusive temporary file, then a hard link that fails rather than replace — so a planted symlink at either name is never followed or replaced");
   const rec = api.receiptFrom(report()).receipt;

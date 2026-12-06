@@ -1,5 +1,4 @@
 export type MigrationFile = { name: string; sql: string };
-
 export type FunctionDef = {
   schema: string;
   name: string;
@@ -8,9 +7,7 @@ export type FunctionDef = {
   body: string;
   file: string;
 };
-
 export type Unparseable = { file: string; reason: string; excerpt: string };
-
 export type Census = {
   functions: Map<string, FunctionDef>;
   unparseable: Unparseable[];
@@ -19,17 +16,13 @@ export type Census = {
   dynamicDefinitions: { file: string; excerpt: string }[];
   unmodelled: { file: string; reason: string; excerpt: string }[];
 };
-
 type Scan = { statements: string[]; unterminated: boolean };
-
 const isWord = (c: string | undefined) => c !== undefined && /[A-Za-z0-9_$\u0080-￿]/.test(c);
-
 function dollarOpener(sql: string, i: number): string | null {
   if (sql[i] !== "$" || isWord(sql[i - 1])) return null;
   const m = /^\$(?:[A-Za-z_\u0080-￿][A-Za-z0-9_\u0080-￿]*)?\$/.exec(sql.slice(i, i + 80));
   return m ? m[0] : null;
 }
-
 export function scan(sql: string): Scan {
   const statements: string[] = [];
   let cur = "";
@@ -131,14 +124,12 @@ export function scan(sql: string): Scan {
   if (openAtomicBody(cur)) unterminated = true;
   return { statements, unterminated };
 }
-
 function blankQuoted(sql: string): string {
   return sql
     .replace(/\$([A-Za-z_]\w*)?\$[\s\S]*?\$\1?\$/g, " ")
     .replace(/'(?:[^']|'')*'/g, " ")
     .replace(/"(?:[^"]|"")*"/g, " ");
 }
-
 function openAtomicBody(cur: string): boolean {
   const code = blankQuoted(cur);
   if (!/\bbegin\s+atomic\b/i.test(code)) return false;
@@ -146,12 +137,10 @@ function openAtomicBody(cur: string): boolean {
   const cases = (code.match(/\bcase\b/gi) ?? []).length;
   return !(ends >= cases + 1 && /\bend\s*$/i.test(code.trimEnd()));
 }
-
 export function stripComments(sql: string): string {
   const { statements } = scan(sql.replace(/;/g, "\u0001"));
   return statements.join("").replace(/\u0001/g, ";");
 }
-
 function balanced(text: string, open: number): { inner: string; end: number } | null {
   let depth = 0;
   for (let i = open; i < text.length; i++) {
@@ -170,7 +159,6 @@ function balanced(text: string, open: number): { inner: string; end: number } | 
   }
   return null;
 }
-
 function splitTop(list: string): string[] {
   const out: string[] = [];
   let depth = 0;
@@ -197,7 +185,6 @@ function splitTop(list: string): string[] {
   if (cur.trim() !== "") out.push(cur);
   return out;
 }
-
 const TYPE_ALIASES: [RegExp, string][] = [
   [/\btimestamp\s+with\s+time\s+zone\b/g, "timestamptz"],
   [/\btimestamp\s+without\s+time\s+zone\b/g, "timestamp"],
@@ -213,7 +200,6 @@ const TYPE_ALIASES: [RegExp, string][] = [
   [/\bdecimal\b/g, "numeric"],
   [/\bpublic\./g, ""],
 ];
-
 function normArg(arg: string): string {
   let a = arg.replace(/\s+/g, " ").trim();
   const m = /\s(?:default\s|=\s?)/i.exec(a);
@@ -222,23 +208,18 @@ function normArg(arg: string): string {
   for (const [re, to] of TYPE_ALIASES) a = a.replace(re, to);
   return a.replace(/\s+/g, " ").trim();
 }
-
 export function normArgs(list: string): string[] {
   return splitTop(list).map(normArg).filter((s) => s !== "");
 }
-
 const IDENT = String.raw`(?:"(?:[^"]|"")+"|[A-Za-z_\u0080-￿][A-Za-z0-9_$\u0080-￿]*)`;
 const QNAME = String.raw`(${IDENT})(?:\s*\.\s*(${IDENT}))?`;
 const unquote = (s: string) => (s.startsWith('"') ? s.slice(1, -1).replace(/""/g, '"') : s.toLowerCase());
-
 function parseName(a: string, b: string | undefined): { schema: string; name: string } {
   return b === undefined ? { schema: "public", name: unquote(a) } : { schema: unquote(a), name: unquote(b) };
 }
-
 const CREATE_HEAD = new RegExp(String.raw`^\s*create\s+(?:or\s+replace\s+)?function\s+${QNAME}\s*\(`, "i");
 const LOOKS_LIKE_CREATE = /\bcreate\s+(?:or\s+replace\s+)?function\b/i;
 const LOOKS_LIKE_OTHER_OBJECT = /\bcreate\s+(?:or\s+replace\s+)?(?:procedure|rule|aggregate)\b/i;
-
 function parseCreate(stmt: string, file: string): { def?: FunctionDef; bad?: Unparseable } {
   const head = CREATE_HEAD.exec(stmt);
   const excerpt = stmt.replace(/\s+/g, " ").trim().slice(0, 140);
@@ -268,9 +249,7 @@ function parseCreate(stmt: string, file: string): { def?: FunctionDef; bad?: Unp
   const norm = normArgs(args.inner);
   return { def: { schema, name, args: norm.join(", "), arity: norm.length, body, file } };
 }
-
 const keyOf = (d: { schema: string; name: string; args: string }) => `${d.schema}.${d.name}(${d.args})`;
-
 const argType = (a: string) => a.trim();
 function sameTypes(defArgs: string, dropArgs: string[]): boolean {
   const d = splitTop(defArgs).map(argType);
@@ -281,7 +260,6 @@ function sameTypes(defArgs: string, dropArgs: string[]): boolean {
     return x === y || x.endsWith(" " + y) || y.endsWith(" " + x) || (x.includes(" ") && y.includes(" ") && bare(x) === bare(y));
   });
 }
-
 function applyDrop(stmt: string, file: string, functions: Map<string, FunctionDef>, ambiguous: Census["ambiguousDrops"]): boolean {
   const m = /^\s*drop\s+function\s+(?:if\s+exists\s+)?([\s\S]*)$/i.exec(stmt);
   if (!m) return false;
@@ -313,7 +291,6 @@ function applyDrop(stmt: string, file: string, functions: Map<string, FunctionDe
   }
   return true;
 }
-
 export function buildCensus(files: readonly MigrationFile[]): Census {
   const functions = new Map<string, FunctionDef>();
   const census: Census = { functions, unparseable: [], ambiguousDrops: [], renames: [], dynamicDefinitions: [], unmodelled: [] };
@@ -352,27 +329,21 @@ export function buildCensus(files: readonly MigrationFile[]): Census {
   }
   return census;
 }
-
 const APPOINTMENT_INSERT = new RegExp(
   String.raw`\b(?:insert\s+into|merge\s+into)\s+(?:only\s+)?(?:(?:"public"|public)\s*\.\s*)?(?:"appointments"|appointments)(?![A-Za-z0-9_$])`,
   "i",
 );
-
 export function insertsAppointment(def: FunctionDef): boolean {
   return APPOINTMENT_INSERT.test(def.body);
 }
-
 export const labelOf = (d: Pick<FunctionDef, "schema" | "name" | "arity">) => `${d.schema === "public" ? "" : d.schema + "."}${d.name}/${d.arity}`;
-
 export function appointmentInserters(c: Census): string[] {
   return [...c.functions.values()].filter(insertsAppointment).map(labelOf).sort();
 }
-
 export function callsFunction(body: string, callee: string): boolean {
   const esc = callee.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(String.raw`(?<![A-Za-z0-9_$])${esc}"?\s*\(`, "i").test(body);
 }
-
 export function appointmentCreationSurface(c: Census): { direct: string[]; viaCalls: string[] } {
   const defs = [...c.functions.values()];
   const direct = new Set(defs.filter(insertsAppointment).map((d) => d.name));
@@ -394,13 +365,11 @@ export function appointmentCreationSurface(c: Census): { direct: string[]; viaCa
   const labels = (pred: (d: FunctionDef) => boolean) => defs.filter(pred).map(labelOf).sort();
   return { direct: labels((d) => direct.has(d.name) && insertsAppointment(d)), viaCalls: labels((d) => reach.has(d.name) && !insertsAppointment(d)) };
 }
-
 export function sameArityGroups(c: Census): string[] {
   const g = new Map<string, number>();
   for (const d of c.functions.values()) g.set(labelOf(d), (g.get(labelOf(d)) ?? 0) + 1);
   return [...g].filter(([, n]) => n > 1).map(([l]) => l).sort();
 }
-
 export function unknownInserters(c: Census): string[] {
   return [
     ...c.unparseable.map((u) => `unparseable: ${u.file}: ${u.reason}: ${u.excerpt}`),

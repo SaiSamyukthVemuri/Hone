@@ -4,7 +4,6 @@ import path from "node:path";
 import { DIRECTORY_MONTH_NOTE, DIRECTORY_PAGE_SIZES, FINDER_LIMIT, buildDirectory, findClients, offDocumentMoneyNotice, pageDirectory, type BuildDirectoryInput, type FinderClient } from "@/lib/finance/statement-directory";
 import type { AssembleAppointment } from "@/lib/finance/statement-document-assemble";
 import type { StatementCardRow } from "@/lib/finance/statement";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const NOW = "2026-11-19T18:00:00Z";
 let n = 0;
@@ -26,7 +25,6 @@ const must = (i: BuildDirectoryInput) => {
   if (!r.ok) throw new Error(r.error);
   return r.value;
 };
-
 describe("the Clients tab: one row per client with something on the document", () => {
   const a1 = appt("c1"), a2 = appt("c1", { startsAt: "2026-11-04T15:00:00Z" });
   const b1 = appt("c2", { startsAt: "2026-11-05T15:00:00Z" });
@@ -91,7 +89,6 @@ describe("the Clients tab: one row per client with something on the document", (
     expect(x.reconciliation.reconciled).toBe(true);
   });
 });
-
 describe("paging never changes counts or totals", () => {
   const many = Array.from({ length: 60 }, (_, i) => appt(`k${String(i).padStart(2, "0")}`, { startsAt: `2026-11-${String((i % 27) + 1).padStart(2, "0")}T15:00:00Z` }));
   const nm = new Map(many.map((a) => [a.clientId, `Client ${a.clientId}`]));
@@ -119,7 +116,6 @@ describe("paging never changes counts or totals", () => {
     expect(x.rows.map((y) => y.clientId)).toEqual(["e1"]);
   });
 });
-
 describe("Find a client", () => {
   const clients: FinderClient[] = [
     { id: "id-1", name: "Jane Smith", preferredName: null, archived: false },
@@ -167,7 +163,6 @@ describe("Find a client", () => {
     expect(r.state === "results" && [r.results.length, r.truncated]).toEqual([FINDER_LIMIT, true]);
   });
 });
-
 describe("source guard: the directory model is pure", () => {
   const code = readFileSync(path.join(ROOT, "lib/finance/statement-directory.ts"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   it("no server-only, supabase, stripe, mail, fetch, clock or env", () => {

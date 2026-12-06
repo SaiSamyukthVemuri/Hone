@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
-
 import {
   adminQuery,
   asUser,
@@ -10,15 +9,12 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 const PROFILE = "fixture:db-lockorder";
 const VERSION = 1;
 const ROUNDS = Number(process.env.LOCKORDER_ROUNDS ?? 24);
-
 afterAll(async () => {
   await closePool();
 });
-
 async function register(studio: SeededStudio): Promise<string> {
   await adminQuery(`select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)`, [
     PROFILE,
@@ -39,7 +35,6 @@ async function register(studio: SeededStudio): Promise<string> {
     return r.rows[0].id as string;
   });
 }
-
 const groups = (channel: number) => [
   {
     new_group_ref: `g${channel}`,
@@ -47,7 +42,6 @@ const groups = (channel: number) => [
     readings: [{ field_key: "current", value: String(channel), observation_source: "practitioner-entered" }],
   },
 ];
-
 const save = (studio: SeededStudio, sessionId: string, blockId: string, machine: string, key: string) =>
   asUser(studio.userId, (q) =>
     q(`select public.record_setup_submission_with_identity($1,$2,$3,$4,$5::jsonb,$6,$7) as r`, [
@@ -60,7 +54,6 @@ const save = (studio: SeededStudio, sessionId: string, blockId: string, machine:
       studio.clientId,
     ]),
   );
-
 async function seedSource(studio: SeededStudio, finalized: boolean, startedAt = "2026-01-01T10:00:00Z") {
   const sessionId = randomUUID();
   const blockId = randomUUID();
@@ -92,13 +85,10 @@ async function seedSource(studio: SeededStudio, finalized: boolean, startedAt = 
   }
   return { sessionId, blockId };
 }
-
 const deadlocked = (r: PromiseSettledResult<unknown>) =>
   r.status === "rejected" &&
   (((r.reason as { code?: string })?.code === "40P01") || /deadlock detected/i.test(String((r.reason as Error)?.message ?? r.reason)));
-
 const jitter = () => new Promise((res) => setTimeout(res, Math.floor(Math.random() * 25)));
-
 describe("0301: the setup-save wrapper takes SESSION then BLOCK", () => {
   it("(1) copy_session_setup FROM the session vs a setup save on one of its blocks: no deadlock, round after round", async () => {
     const studio = await seedStudio("lockorder-copy");
@@ -145,7 +135,6 @@ describe("0301: the setup-save wrapper takes SESSION then BLOCK", () => {
     expect(copied, "copy_session_setup actually ran in the rounds").toBeGreaterThan(0);
     expect(bothCommitted).toBeGreaterThanOrEqual(0);
   }, 900_000);
-
   it("(2) guard: correct_finalized_session is refused BEFORE its block step, and the studio flag that would let it past cannot be set", async () => {
     const studio = await seedStudio("lockorder-correct-guard");
     const { sessionId, blockId } = await seedSource(studio, true);
@@ -169,7 +158,6 @@ describe("0301: the setup-save wrapper takes SESSION then BLOCK", () => {
     const after = await adminQuery(`select tolerance_rating from public.session_blocks where id = $1`, [blockId]);
     expect(after.rows[0].tolerance_rating).toBeNull();
   });
-
   it("(2) correct_finalized_session vs a setup save: refused or committed, never a deadlock", async () => {
     const studio = await seedStudio("lockorder-correct");
     const machine = await register(studio);
@@ -200,7 +188,6 @@ describe("0301: the setup-save wrapper takes SESSION then BLOCK", () => {
       }
     }
   }, 900_000);
-
   it("(3) CONTROL, deterministic: a writer holding the SESSION FOR UPDATE and then wanting the BLOCK (the lock sequence of both) never deadlocks with a save", async () => {
     const studio = await seedStudio("lockorder-sequence");
     const machine = await register(studio);
@@ -226,7 +213,6 @@ describe("0301: the setup-save wrapper takes SESSION then BLOCK", () => {
       await a.end();
     }
   }, 60_000);
-
   const lockSequence = async (order: "block-first" | "session-first") => {
     const studio = await seedStudio(`lockorder-variant-${order}`);
     const { sessionId, blockId } = await seedSource(studio, false);
@@ -266,17 +252,14 @@ describe("0301: the setup-save wrapper takes SESSION then BLOCK", () => {
       await saver.end();
     }
   };
-
   it("NEGATIVE CONTROL (executed): the OLD order, block before session, DEADLOCKS against a session-then-block writer", async () => {
     const r = await lockSequence("block-first");
     expect(r.writerDeadlocked || r.saverDeadlocked, JSON.stringify(r)).toBe(true);
   }, 60_000);
-
   it("the SHIPPED order, session before block, does not deadlock against the same writer", async () => {
     const r = await lockSequence("session-first");
     expect(r, JSON.stringify(r)).toEqual({ writerDeadlocked: false, saverDeadlocked: false });
   }, 60_000);
-
   const waitsBehindCopy = async (
     label: string,
     command: (studio: SeededStudio, sessionId: string, blockId: string, machine: string) => Promise<unknown>,
@@ -327,11 +310,9 @@ describe("0301: the setup-save wrapper takes SESSION then BLOCK", () => {
       await copier.end();
     }
   };
-
   it("(4) record_setup_submission_with_identity waits behind a copy_session_setup holding the session FOR UPDATE, then completes: no deadlock (LM-2)", async () => {
     await waitsBehindCopy("submit", (studio, s, b, m) => save(studio, s, b, m, "lockorder-wait-submit"));
   }, 60_000);
-
   it("(4) record_block_machine_identity waits behind the same copy, then completes: no deadlock (LM-2)", async () => {
     await waitsBehindCopy("record", (studio, s, b, m) =>
       asUser(studio.userId, (q) =>
@@ -339,7 +320,6 @@ describe("0301: the setup-save wrapper takes SESSION then BLOCK", () => {
       ),
     );
   }, 60_000);
-
   it("(source order) the wrapper takes the session before the block, and both before the inner command", () => {
     const { readFileSync } = require("node:fs") as typeof import("node:fs");
     const sql = readFileSync("supabase/migrations/0301_session_block_machine_identity.sql", "utf8");

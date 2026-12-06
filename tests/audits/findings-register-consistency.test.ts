@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-
 const DIR = join(process.cwd(), "docs/audits/2026-07-30");
 const read = (f: string) => readFileSync(join(DIR, f), "utf8");
 const REG = JSON.parse(read("MASTER_FINDINGS_REGISTER.json"));
@@ -10,7 +9,6 @@ const CSV = read("MASTER_FINDINGS_REGISTER.csv");
 const PROD_SHA = "395532489a07defd16d5c3a04ce26d2aedf46096";
 const AUDIT_SHA = "c64366c9ba4130283932bbe21e32bf2ed62c4975";
 const RE_VERIFIED_AT_NEW_HEAD = ["CHLOE-001", "CHLOE-002", "F-PAY-001"];
-
 const Q = String.fromCharCode(34);
 function parseCSV(txt: string): string[][] {
   const rows: string[][] = []; let cur: string[] = [], f = "", q = false;
@@ -26,7 +24,6 @@ const csvRows = parseCSV(CSV);
 const csvHeader = csvRows[0];
 const csvData = csvRows.slice(1);
 const col = (name: string) => csvHeader.indexOf(name);
-
 describe("findings register — CSV structural integrity", () => {
   it("every data row has exactly as many fields as the header", () => {
     const bad = csvData
@@ -37,7 +34,6 @@ describe("findings register — CSV structural integrity", () => {
       `header has ${csvHeader.length} columns; ${bad.length} row(s) disagree`,
     ).toEqual([]);
   });
-
   it("the columns that must never be empty are populated on every row", () => {
     for (const name of ["source_register", "source_id", "source_original_severity"]) {
       const i = col(name);
@@ -47,7 +43,6 @@ describe("findings register — CSV structural integrity", () => {
     }
   });
 });
-
 describe("findings register — source preservation", () => {
   it("every source finding appears exactly once per register", () => {
     const seen = new Map<string, number>();
@@ -58,7 +53,6 @@ describe("findings register — source preservation", () => {
     const dupes = [...seen.entries()].filter(([, n]) => n > 1);
     expect(dupes, `duplicated (register, source_id) pairs: ${JSON.stringify(dupes)}`).toEqual([]);
   });
-
   it("preserves all 48 July-27 findings, and the historical registers, without loss", () => {
     const byReg = (name: string) => csvData.filter((r) => r[col("source_register")].includes(name)).length;
     expect(byReg("Hone_Independent_Audit_2026-07-27.md")).toBe(48);
@@ -67,42 +61,35 @@ describe("findings register — source preservation", () => {
     expect(byReg("Chloe production feedback")).toBe(5);
     expect(csvData.length).toBe(REG.counts.source_rows_in_csv_total);
   });
-
   it("every canonical finding has at least one source id", () => {
     for (const f of REG.findings) {
       expect(Array.isArray(f.source_ids) && f.source_ids.length >= 1, `${f.canonical_id} has no source`).toBe(true);
     }
   });
-
   it("canonical ids are unique", () => {
     const ids = REG.findings.map((f: { canonical_id: string }) => f.canonical_id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 });
-
 describe("findings register — classification integrity", () => {
   const OPEN_ISH = ["OPEN", "PARTIALLY_FIXED"];
-
   it("every OPEN/PARTIALLY_FIXED P0 or P1 has a remediation wave", () => {
     const offenders = REG.findings.filter(
       (f: any) => ["P0", "P1"].includes(f.current_severity) && OPEN_ISH.includes(f.current_status)
                   && (!f.remediation_wave || f.remediation_wave === "NONE"));
     expect(offenders.map((f: any) => f.canonical_id)).toEqual([]);
   });
-
   it("every finding has a launch gate", () => {
     const GATES = ["WILLOW_NOW","BEFORE_STUDIO_2","BEFORE_THREE_STUDIOS","BEFORE_TEN_STUDIOS",
       "BEFORE_PUBLIC_SELF_SERVICE","BEFORE_50_STUDIOS","POST_GA","NOT_REQUIRED_BY_CURRENT_PRODUCT_DECISION","NONE_CLOSED","NONE_SHIPPED"];
     for (const f of REG.findings) expect(GATES, `${f.canonical_id} gate=${f.launch_gate}`).toContain(f.launch_gate);
   });
-
   it("no RETIRED or SUPERSEDED finding is scheduled for implementation", () => {
     const bad = REG.findings.filter((f: any) =>
       ["RETIRED", "SUPERSEDED_BY_PRODUCT_DECISION"].includes(f.current_status) &&
       f.remediation_wave && f.remediation_wave !== "NONE");
     expect(bad.map((f: any) => `${f.canonical_id}:${f.remediation_wave}`)).toEqual([]);
   });
-
   it("every finding records the exact SHA it was verified against, and the delta is documented", () => {
     expect(REG.production_sha).toBe(PROD_SHA);
     expect(REG.audit_verification_sha).toBe(AUDIT_SHA);
@@ -116,7 +103,6 @@ describe("findings register — classification integrity", () => {
       "a finding must record the head it was actually verified against").toEqual([]);
     expect(REG.baseline_delta.findings_re_verified_at_new_head.sort()).toEqual([...RE_VERIFIED_AT_NEW_HEAD].sort());
   });
-
   it("no signed-record capability is scheduled in any remediation wave", () => {
     const BANNED = /snapshot ?-?v2|signed[- ]correction|re-?enable (the )?finalization|enable clinical_finalization/i;
     const NEGATED = /\b(not|never|no longer|must not|cannot|off the roadmap|retired|rejected|superseded|forbidden|do not|does not)\b/i;
@@ -135,7 +121,6 @@ describe("findings register — classification integrity", () => {
       }
     }
   });
-
   it("nothing closed, retired or product-decision-gated carries a remediation wave", () => {
     const CLOSED = ["PRODUCTION_VERIFIED", "DEPLOYED_NOT_VERIFIED", "RETIRED",
                     "SUPERSEDED_BY_PRODUCT_DECISION", "NOT_A_LAUNCH_REQUIREMENT", "FALSE_POSITIVE"];
@@ -144,14 +129,12 @@ describe("findings register — classification integrity", () => {
       f.remediation_wave !== "NONE");
     expect(bad.map((f: any) => `${f.canonical_id}:${f.current_status}:${f.remediation_wave}`)).toEqual([]);
   });
-
   it("the supersession map states the retirement is terminal for the historical enablement items", () => {
     const map = read("DUPLICATE_AND_SUPERSESSION_MAP.md");
     expect(map).toMatch(/HNE-REC-001/);
     expect(map).toMatch(/not a future enablement item/i);
     expect(map).toMatch(/no snapshot v2 will be built/i);
   });
-
   it("the clinical findings are reconciled against the retirement, not left as active P0/P1", () => {
     const find = (id: string) => REG.findings.find((f: any) => f.source_ids[0] === id);
     expect(find("F-CLIN-000").current_severity).not.toBe("P0");
@@ -160,37 +143,31 @@ describe("findings register — classification integrity", () => {
     }
   });
 });
-
 describe("findings register — counts agree across Markdown, CSV and JSON", () => {
   const sev = (s: string) => REG.findings.filter((f: any) => f.current_severity === s).length;
-
   it("JSON counts block matches the findings array and is self-describing", () => {
     expect(REG.counts.canonical_total).toBe(REG.findings.length);
     for (const [k, v] of Object.entries(REG.counts.canonical_by_severity)) expect(sev(k)).toBe(v);
     expect(REG.counts.note, "counts block must explain the CSV/JSON shape difference").toMatch(/canonical/i);
     expect(REG.counts).toHaveProperty("source_rows_in_csv_total");
   });
-
   it("the reconciliation report's P1 count matches the register", () => {
     const md = read("RECONCILIATION_REPORT.md");
     const m = md.match(/## C\. Current P1s \((\d+)\)/);
     expect(m, "P1 heading with a count not found").toBeTruthy();
     expect(Number(m![1])).toBe(sev("P1"));
   });
-
   it("the P0 claim is consistent everywhere", () => {
     expect(sev("P0")).toBe(0);
     expect(read("RECONCILIATION_REPORT.md")).toMatch(/Zero current P0 confirmed/i);
     expect(read("CURRENT_P0_P1_REPORT.md")).toMatch(/ZERO current P0 confirmed/i);
   });
-
   it("every P1 in the register appears in CURRENT_P0_P1_REPORT.md", () => {
     const rep = read("CURRENT_P0_P1_REPORT.md");
     for (const f of REG.findings.filter((x: any) => x.current_severity === "P1")) {
       expect(rep, `${f.source_ids[0]} missing from the P0/P1 report`).toContain(f.source_ids[0]);
     }
   });
-
   it("the input manifest records the mandatory audit and both unavailable optional artifacts", () => {
     const man = JSON.parse(read("AUDIT_INPUT_MANIFEST.json"));
     const primary = man.inputs.find((i: any) => i.role === "MANDATORY_PRIMARY_AUDIT");
@@ -200,13 +177,11 @@ describe("findings register — counts agree across Markdown, CSV and JSON", () 
     expect(gone.map((i: any) => i.name).sort()).toEqual(["Hone_Findings.csv", "hone_evidence_excerpt.txt"]);
   });
 });
-
 describe("findings register — source preservation is diffed, not asserted", () => {
   const j18Path = join(process.cwd(), "docs/roadmap/P1_MASTER_REGISTER_2026-07-18.csv");
   const j18 = parseCSV(readFileSync(j18Path, "utf8"));
   const j18Header = j18[0];
   const j18Rows = j18.slice(1);
-
   it("every non-empty July-18 source cell appears in some audit column", () => {
     const idIdx = j18Header.indexOf("original_id");
     const skip = new Set(["canonical_id", "last_verified_date"]);
@@ -224,7 +199,6 @@ describe("findings register — source preservation is diffed, not asserted", ()
     }
     expect(dropped, "a non-empty source cell landed in no audit column").toEqual({});
   });
-
   it("no audit column packs several source columns under an undocumented convention", () => {
     for (const c of ["source_code_status", "source_migration_status", "source_deployment_status",
                      "source_enabled_status", "source_exercised_status"]) {
@@ -235,7 +209,6 @@ describe("findings register — source preservation is diffed, not asserted", ()
       .filter((x) => /^(code|migration|deployment|enabled|exercised)=/.test(x.v));
     expect(packed.map((x) => x.line)).toEqual([]);
   });
-
   it("July-10 source columns land in columns whose names mean the same thing", () => {
     for (const c of ["source_existing_controls", "source_why_controls_insufficient",
                      "source_required_regression_tests", "source_reproduction",
@@ -252,10 +225,8 @@ describe("findings register — source preservation is diffed, not asserted", ()
     expect(j10.filter((r) => r[col("source_business_impact")] !== "").length).toBe(40);
   });
 });
-
 describe("findings register — source preservation is real, not claimed", () => {
   const rowsOf = (reg: string) => csvData.filter((r) => r[col("source_register")].includes(reg));
-
   it("every July-10 row carries its acceptance criteria and recommended remediation", () => {
     const rows = rowsOf("Hone_Findings_Register_2026-07-10.csv");
     expect(rows.length).toBe(40);
@@ -263,7 +234,6 @@ describe("findings register — source preservation is real, not claimed", () =>
     expect(rows.filter((r) => !r[acc]?.trim()).length, "July-10 rows missing acceptance criteria").toBe(0);
     expect(rows.filter((r) => !r[fix]?.trim()).length, "July-10 rows missing recommended remediation").toBe(0);
   });
-
   it("every July-18 row carries the disposition its own register recorded", () => {
     const rows = rowsOf("P1_MASTER_REGISTER_2026-07-18.csv");
     expect(rows.length).toBe(34);
@@ -272,7 +242,6 @@ describe("findings register — source preservation is real, not claimed", () =>
     const closed = rows.filter((r) => /DEPLOYED|PRODUCTION VERIFIED/i.test(r[disp]));
     expect(closed.length, "July-18 DEPLOYED/PRODUCTION VERIFIED rows must not be lost").toBe(8);
   });
-
   it("Chloe feedback rows are present and sanitized", () => {
     const rows = rowsOf("Chloe production feedback");
     expect(rows.length).toBe(5);
@@ -284,23 +253,19 @@ describe("findings register — source preservation is real, not claimed", () =>
     }
   });
 });
-
 describe("findings register — trains, PRs and gates", () => {
   const OPENISH = ["OPEN", "PARTIALLY_FIXED", "EVIDENCE_LIMITATION"];
   const TRAIN = readFileSync(join(DIR, "FIRST_REMEDIATION_PR_TRAIN.md"), "utf8");
-
   it("every open P0/P1 has a train and at least one concrete PR", () => {
     const bad = REG.findings.filter((f: any) =>
       ["P0", "P1"].includes(f.current_severity) && OPENISH.includes(f.current_status) &&
       (!f.train || f.train === "NONE" || !(f.required_prs || []).length));
     expect(bad.map((f: any) => f.canonical_id)).toEqual([]);
   });
-
   it("every PR named by a finding exists in the PR train document", () => {
     const prs = [...new Set(REG.findings.flatMap((f: any) => f.required_prs || []))] as string[];
     for (const pr of prs) expect(TRAIN, `${pr} referenced but not in the train`).toContain(`**${pr}**`);
   });
-
   it("a PR claims to CLOSE a gate only when it covers every open finding at that gate", () => {
     const openAt = (g: string) => REG.findings.filter((f: any) => f.launch_gate === g && OPENISH.includes(f.current_status));
     for (const m of TRAIN.matchAll(/\| \*\*(PR-\d+)\*\*[^\n]*?\| (Closes|Contributes to) ([A-Z_0-9]+)/g)) {
@@ -312,7 +277,6 @@ describe("findings register — trains, PRs and gates", () => {
         `${pr} claims to close ${gate} but does not cover every open finding there`).toBe(true);
     }
   });
-
   it("the finding dependency graph is acyclic", () => {
     const byId: Record<string, any> = {};
     for (const f of REG.findings) byId[f.source_ids[0]] = f;
@@ -326,12 +290,10 @@ describe("findings register — trains, PRs and gates", () => {
     const cycles = REG.findings.map((f: any) => walk(f.source_ids[0], [])).filter(Boolean);
     expect(cycles, "canonical depends_on must be acyclic").toEqual([]);
   });
-
   it("every PR's stated dependencies match the derived graph, and PR-11 waits for PR-10 deployed", () => {
     const train = read("FIRST_REMEDIATION_PR_TRAIN.md");
     const rows = train.split("\n").filter((l) => /^\| \*\*PR-\d+\*\*/.test(l));
     expect(rows.length).toBeGreaterThanOrEqual(20);
-
     const stated: Record<string, string> = {};
     for (const r of rows) {
       const cells = r.split("|").map((c) => c.trim());
@@ -354,7 +316,6 @@ describe("findings register — trains, PRs and gates", () => {
     expect(derived["PR-11"], "L18 cannot be solved revoke-first").toContain("PR-10 deployed");
     expect(stated["PR-11"]).toContain("PR-10 deployed");
   });
-
   it("the PR dependency graph is acyclic", () => {
     const g = REG.pr_dependencies as Record<string, string[]>;
     const walk = (id: string, seen: string[]): string[] | null => {
@@ -366,7 +327,6 @@ describe("findings register — trains, PRs and gates", () => {
     };
     expect(Object.keys(g).map((k) => walk(k, [])).filter(Boolean)).toEqual([]);
   });
-
   it("no code-only P1 is trapped behind migration authorization", () => {
     const byPR: Record<string, any[]> = {};
     for (const f of REG.findings) for (const p of f.required_prs ?? []) (byPR[p] ??= []).push(f);
@@ -383,7 +343,6 @@ describe("findings register — trains, PRs and gates", () => {
     );
     expect(trapped.map((f: any) => f.source_ids[0])).toEqual([]);
   });
-
   it("each PR's Migration and Rollback cells match its findings", () => {
     const train = read("FIRST_REMEDIATION_PR_TRAIN.md");
     const byPR: Record<string, any[]> = {};
@@ -405,7 +364,6 @@ describe("findings register — trains, PRs and gates", () => {
     }
     expect(bad).toEqual([]);
   });
-
   it("a closed finding carries no forward gate and no schedule", () => {
     const CLOSED = ["RETIRED", "SUPERSEDED_BY_PRODUCT_DECISION",
                     "PRODUCTION_VERIFIED", "DEPLOYED_NOT_VERIFIED", "FALSE_POSITIVE"];
@@ -416,17 +374,14 @@ describe("findings register — trains, PRs and gates", () => {
       .filter((f: any) => FORWARD.includes(f.launch_gate) || f.train !== "NONE" || (f.required_prs ?? []).length);
     expect(bad.map((f: any) => `${f.source_ids[0]} ${f.current_status}/${f.launch_gate}/${f.train}`)).toEqual([]);
   });
-
   it("status and launch gate are compatible", () => {
     const CLOSED = ["PRODUCTION_VERIFIED", "RETIRED", "SUPERSEDED_BY_PRODUCT_DECISION", "NOT_A_LAUNCH_REQUIREMENT", "FALSE_POSITIVE"];
     const bad = REG.findings.filter((f: any) => CLOSED.includes(f.current_status) && f.train !== "NONE");
     expect(bad.map((f: any) => `${f.canonical_id}:${f.current_status}:${f.train}`)).toEqual([]);
   });
 });
-
 describe("findings register — pass-2 corrections hold", () => {
   const find = (id: string) => REG.findings.find((f: any) => f.source_ids[0] === id);
-
   it("F-PAY-001 is P1 and scheduled", () => {
     const f = find("F-PAY-001");
     expect(f.current_severity).toBe("P1");
@@ -434,7 +389,6 @@ describe("findings register — pass-2 corrections hold", () => {
     expect(["BEFORE_STUDIO_2", "WILLOW_NOW"]).toContain(f.launch_gate);
     expect((f.required_prs || []).length).toBeGreaterThan(0);
   });
-
   it("the live public-claim defect is its own OPEN finding, split from F-BILL-001", () => {
     const doc = find("N-DOC-001"), bill = find("F-BILL-001");
     expect(doc, "N-DOC-001 must exist").toBeTruthy();
@@ -443,7 +397,6 @@ describe("findings register — pass-2 corrections hold", () => {
     expect(bill.current_status).toBe("NOT_A_LAUNCH_REQUIREMENT");
     expect(bill.train).toBe("NONE");
   });
-
   it("L18-L21 are first-class canonical rows", () => {
     for (const id of ["L18", "L19a", "L19b", "L20", "L21"]) {
       const f = find(id);
@@ -453,11 +406,9 @@ describe("findings register — pass-2 corrections hold", () => {
     }
     expect(find("L19a").production_reachable, "TRUNCATE grants are not browser-reachable").toBe(false);
   });
-
   it("one authoritative Willow practitioner fact is stated, and nothing still calls it unknown", () => {
     expect(REG.willow_practitioner_fact).toMatch(/1 ACTIVE owner/);
     expect(REG.willow_practitioner_fact).toMatch(/[Aa]ctive non-owner practitioners: 0/);
-
     const STALE = /(could not (be )?(determine|determined|establish|established)|no evidence of|cannot say how many|not established|undetermined|unknown)[^.]{0,140}(practitioner|non-owner)/i;
     const offenders: string[] = [];
     for (const f of REG.findings) {
@@ -470,7 +421,6 @@ describe("findings register — pass-2 corrections hold", () => {
     }
     expect(offenders, "the Willow practitioner count is hosted-verified; nothing may still call it undetermined").toEqual([]);
   });
-
   it("the payment gate's escalation rule is qualified by ACTIVE, not merely by existence", () => {
     const pay = REG.findings.find((f: any) => f.source_ids[0] === "F-PAY-001");
     const text = `${pay.missing_evidence} ${pay.rationale} ${pay.Willow_risk}`;
@@ -478,14 +428,12 @@ describe("findings register — pass-2 corrections hold", () => {
     expect(text).toMatch(/ACTIVE non-owner|active non-owner/);
     expect(text).not.toMatch(/if Willow already has an employee practitioner/i);
   });
-
   it("the reconciliation report has contiguous section lettering A–I", () => {
     const md = readFileSync(join(DIR, "RECONCILIATION_REPORT.md"), "utf8");
     for (const L of ["A", "B", "C", "D", "E", "F", "G", "H", "I"]) {
       expect(md, `section ${L} missing`).toMatch(new RegExp(`^## ${L}\\. `, "m"));
     }
   });
-
   it("every gate used is defined in the gate matrix", () => {
     const gm = readFileSync(join(DIR, "LAUNCH_GATE_MATRIX.md"), "utf8");
     for (const g of [...new Set(REG.findings.map((f: any) => f.launch_gate))] as string[]) {
@@ -493,25 +441,21 @@ describe("findings register — pass-2 corrections hold", () => {
     }
   });
 });
-
 describe("findings register — pass-2 review corrections hold", () => {
   const OPEN = ["OPEN", "PARTIALLY_FIXED"];
   const openish = REG.findings.filter((f: any) => OPEN.includes(f.current_status));
-
   it("acceptance evidence states what would close the finding, not what tests exist", () => {
     const echoed = REG.findings.filter((f: any) => f.acceptance_evidence === f.behavioural_test_evidence);
     expect(echoed.map((f: any) => f.source_ids[0]), "acceptance_evidence must not restate behavioural_test_evidence").toEqual([]);
     const missing = openish.filter((f: any) => !f.acceptance_evidence || f.acceptance_evidence.length < 30);
     expect(missing.map((f: any) => f.source_ids[0])).toEqual([]);
   });
-
   it("EVIDENCE_LIMITATION is never counted as open, in any report", () => {
     expect(REG.open_status_convention).toMatch(/EVIDENCE_LIMITATION is NOT counted as open/);
     const byGate: Record<string, number> = {};
     for (const f of openish) byGate[f.launch_gate] = (byGate[f.launch_gate] ?? 0) + 1;
     expect(REG.counts.canonical_open_or_partial).toBe(openish.length);
     expect(REG.counts.canonical_open_or_partial_by_gate).toEqual(byGate);
-
     const gateDoc = read("LAUNCH_GATE_MATRIX.md");
     for (const [gate, count] of Object.entries(byGate)) {
       const heading = new RegExp(`### ${gate} — ${count} open/partial`);
@@ -520,7 +464,6 @@ describe("findings register — pass-2 review corrections hold", () => {
     const el = REG.findings.filter((f: any) => f.current_status === "EVIDENCE_LIMITATION");
     expect(el.map((f: any) => f.source_ids[0])).toEqual([]);
   });
-
   it("every open finding either has a PR or a stated reason it is unscheduled", () => {
     const unscheduled = openish.filter((f: any) => (f.required_prs ?? []).length === 0);
     const silent = unscheduled.filter((f: any) => !f.unscheduled_reason);
@@ -529,7 +472,6 @@ describe("findings register — pass-2 review corrections hold", () => {
     const plan = read("DEPENDENCY_REMEDIATION_PLAN.md");
     for (const f of unscheduled) expect(plan, `${f.source_ids[0]} must be listed as unscheduled`).toContain(f.source_ids[0]);
   });
-
   it("the dependency plan's train membership equals canonical train membership", () => {
     const plan = read("DEPENDENCY_REMEDIATION_PLAN.md");
     const trains: Record<string, string[]> = {};
@@ -547,7 +489,6 @@ describe("findings register — pass-2 review corrections hold", () => {
       expect(strayFindings, `${t} lists a finding whose canonical train is different`).toEqual([]);
     }
   });
-
   it("a closed finding outside the clinical domain carries no signed-record product decision", () => {
     const bad = REG.findings.filter(
       (f: any) => !/^F-CLIN-/.test(f.source_ids[0]) && /signed-record/.test(f.product_decision ?? ""),
@@ -557,7 +498,6 @@ describe("findings register — pass-2 review corrections hold", () => {
     expect(exec.product_decision).toBe("n/a");
     expect(exec.launch_gate).not.toBe("POST_GA");
   });
-
   it("the CI evidence for F-EXEC-001 names one run, and the evidence appendix names the same one", () => {
     const exec = REG.findings.find((f: any) => f.source_ids[0] === "F-EXEC-001");
     expect(exec.current_status).toBe("RETIRED");
@@ -567,7 +507,6 @@ describe("findings register — pass-2 review corrections hold", () => {
     expect(ev).toContain("30572200532");
     expect(ev).not.toContain("30577864921");
   });
-
   it("no finding still cites the Upstash configuration question that F-OPS-001 closed", () => {
     const STALE = /(whether|if)[^.]{0,80}(upstash|rate.limit)[^.]{0,80}(configured|env vars|are set)/i;
     const stale: string[] = [];
@@ -581,14 +520,12 @@ describe("findings register — pass-2 review corrections hold", () => {
     }
     expect(stale).toEqual([]);
   });
-
   it("F-CLIN-004 is P1 and the demotion basis no longer rests on reversibility alone", () => {
     const f = REG.findings.find((x: any) => x.source_ids[0] === "F-CLIN-004");
     expect(f.current_severity).toBe("P1");
     expect(f.launch_gate).toBe("WILLOW_NOW");
     expect((f.required_prs ?? []).length).toBeGreaterThan(0);
   });
-
   it("the published-retention claim is gated like the other live false claims", () => {
     const ret = REG.findings.find((x: any) => x.source_ids[0] === "F-RET-001");
     const doc = REG.findings.find((x: any) => x.source_ids[0] === "N-DOC-001");
@@ -598,7 +535,6 @@ describe("findings register — pass-2 review corrections hold", () => {
     expect(ret.launch_gate, "a live published claim is WILLOW_NOW regardless of when its implementation lands").toBe("WILLOW_NOW");
     expect(ret.required_prs).toContain("PR-02");
   });
-
   it("the recommended first authorization states a derived fact, not a superlative", () => {
     const train = read("FIRST_REMEDIATION_PR_TRAIN.md");
     expect(train).not.toMatch(/the only two[^.]*P1s/i);
@@ -610,7 +546,6 @@ describe("findings register — pass-2 review corrections hold", () => {
     expect(train, "the count of code-only P1s must be stated and correct").toContain(`${codeOnly.length} open P1s`);
     for (const f of codeOnly) expect(train).toContain(f.source_ids[0]);
   });
-
   it("every review item in all four passes has a final disposition and no artifact contradicts it", () => {
     const closure = read("REVIEW_CLOSURE_REGISTER.md");
     const rows = closure
@@ -633,7 +568,6 @@ describe("findings register — pass-2 review corrections hold", () => {
     expect(contradictions, "INDEPENDENT_REVIEW_FINDINGS.md must not mark an item open that the closure register closes").toEqual([]);
   });
 });
-
 const MD_FILES = [
   "RECONCILIATION_REPORT.md", "CURRENT_P0_P1_REPORT.md", "P2_DISPOSITION_REPORT.md",
   "LAUNCH_GATE_MATRIX.md", "DEPENDENCY_REMEDIATION_PLAN.md", "FIRST_REMEDIATION_PR_TRAIN.md",
@@ -645,7 +579,6 @@ const openish = () => REG.findings.filter((f: any) => OPEN_STATUSES.includes(f.c
 const findingBy = (id: string) => REG.findings.find((f: any) => f.source_ids[0] === id);
 const prMembers = (pr: string) => REG.findings.filter((f: any) => (f.required_prs ?? []).includes(pr));
 const canonRows = () => csvData.filter((r) => r[col("canonical_id")] !== "UNMAPPED_HISTORICAL" && r[col("canonical_id")] !== "");
-
 describe("findings register — every artifact carries the same baseline", () => {
   const ALLOWED_OTHER_SHAS = new Set([
     "1468d051b5ed5bbcf2d8909b23bf4e9c1b6aeee0", // pass-1 review head, named as such
@@ -654,7 +587,6 @@ describe("findings register — every artifact carries the same baseline", () =>
     "c64366c9ba4130283932bbe21e32bf2ed62c4975", // the audit verification head, named as such
     "058b8bcbd1a80d6aa89c47f9357e1964328f220d", // the July-27 audit's own §1.2 ZIP comment
   ]);
-
   it("no artifact states a production SHA other than the audited one", () => {
     const bad: string[] = [];
     for (const f of MD_FILES) {
@@ -664,7 +596,6 @@ describe("findings register — every artifact carries the same baseline", () =>
     }
     expect(bad, "an artifact cites a 40-hex SHA that is neither the production baseline nor a named review head").toEqual([]);
   });
-
   it("no artifact states a hosted migration max other than the audited one", () => {
     const bad: string[] = [];
     for (const f of MD_FILES) {
@@ -675,14 +606,12 @@ describe("findings register — every artifact carries the same baseline", () =>
     expect(bad).toEqual([]);
     expect(REG.hosted_migration_max).toBe("0160");
   });
-
   it("no artifact cites evidence by an absolute local filesystem path", () => {
     const bad = MD_FILES.filter((f) => /\/Users\/[a-z]/i.test(read(f)));
     expect(bad, "evidence must be citable by anyone with the repository").toEqual([]);
     expect(JSON.stringify(REG)).not.toMatch(/\/Users\/[a-z]/i);
   });
 });
-
 describe("findings register — the CSV and the JSON cannot disagree", () => {
   it("every canonical CSV row matches the JSON field for field", () => {
     const bad: string[] = [];
@@ -707,12 +636,10 @@ describe("findings register — the CSV and the JSON cannot disagree", () => {
     }
     expect(bad).toEqual([]);
   });
-
   it("the preserved source content is pinned by digest, so a source cell cannot be emptied", () => {
     const manifest = JSON.parse(read("AUDIT_INPUT_MANIFEST.json"));
     const pinned = manifest.preserved_source_content_digests;
     expect(pinned, "the manifest must pin the preserved source content").toBeDefined();
-
     const SEP1 = String.fromCharCode(1), SEP2 = String.fromCharCode(2);
     const srcCols = csvHeader.map((n, i) => ({ n, i })).filter((x) => x.n.startsWith("source_"));
     const per: Record<string, string[]> = {};
@@ -733,7 +660,6 @@ describe("findings register — the CSV and the JSON cannot disagree", () => {
         .toBe(pinned.digests[key].sha256);
     }
   });
-
   it("the manifest's own checksums match the files they describe", () => {
     const manifest = JSON.parse(read("AUDIT_INPUT_MANIFEST.json"));
     const bad: string[] = [];
@@ -751,7 +677,6 @@ describe("findings register — the CSV and the JSON cannot disagree", () => {
     expect(bad, "the manifest must not drift from the artifacts it checksums").toEqual([]);
   });
 });
-
 describe("findings register — the reports are derived, not written", () => {
   it("LAUNCH_GATE_MATRIX.md's summary table matches the register row for row", () => {
     const doc = read("LAUNCH_GATE_MATRIX.md");
@@ -775,7 +700,6 @@ describe("findings register — the reports are derived, not written", () => {
     }
     expect(bad).toEqual([]);
   });
-
   it("LAUNCH_GATE_MATRIX.md lists exactly the open blockers at each gate", () => {
     const doc = read("LAUNCH_GATE_MATRIX.md");
     const sections = doc.split(/^### /m).slice(1);
@@ -801,7 +725,6 @@ describe("findings register — the reports are derived, not written", () => {
     }
     expect(bad).toEqual([]);
   });
-
   it("CURRENT_P0_P1_REPORT.md lists every P1, and no others, with the right count", () => {
     const doc = read("CURRENT_P0_P1_REPORT.md");
     const p1 = REG.findings.filter((f: any) => f.current_severity === "P1");
@@ -816,7 +739,6 @@ describe("findings register — the reports are derived, not written", () => {
     }
     expect(doc).not.toMatch(/\*\*Willow risk:\*\*\s*\n/);
   });
-
   it("P2_DISPOSITION_REPORT.md carries a row for every P2 and P3", () => {
     const doc = read("P2_DISPOSITION_REPORT.md");
     for (const sev of ["P2", "P3"]) {
@@ -826,14 +748,12 @@ describe("findings register — the reports are derived, not written", () => {
     }
   });
 });
-
 describe("findings register — the PR train is derived from the register", () => {
   const trainRows = () =>
     read("FIRST_REMEDIATION_PR_TRAIN.md").split("\n").filter((l) => /^\| \*\*PR-\d+\*\*/.test(l))
       .map((l) => { const c = l.split("|").map((x) => x.trim());
         return { pr: c[1].replace(/\*/g, ""), findings: c[3], deps: c[5], migration: c[6], risk: c[7],
                  verification: c[8], rollback: c[9], gate: c[10] }; });
-
   it("pr_dependencies is derivable from canonical depends_on, not hand-maintained", () => {
     const capabilityPR = (id: string) => {
       const f = findingBy(id);
@@ -855,7 +775,6 @@ describe("findings register — the PR train is derived from the register", () =
       expect([...deps].sort(), `${pr} dependencies must be derivable from canonical data`).toEqual([...derived[pr]].sort());
     }
   });
-
   it("each PR row names exactly the findings whose required_prs contain it", () => {
     const bad: string[] = [];
     for (const r of trainRows()) {
@@ -866,13 +785,11 @@ describe("findings register — the PR train is derived from the register", () =
     }
     expect(bad).toEqual([]);
   });
-
   it("no PR claims a finding the register lists as unscheduled", () => {
     const unscheduled = new Set(Object.keys(REG.unscheduled_findings));
     const claimed = new Set(REG.findings.flatMap((f: any) => (f.required_prs ?? []).length ? [f.source_ids[0]] : []));
     expect([...unscheduled].filter((id) => claimed.has(id)), "a finding cannot be both unscheduled and scheduled").toEqual([]);
   });
-
   it("each PR's gate effect equals the gates of the findings it carries", () => {
     const bad: string[] = [];
     for (const r of trainRows()) {
@@ -891,7 +808,6 @@ describe("findings register — the PR train is derived from the register", () =
     }
     expect(bad).toEqual([]);
   });
-
   it("each PR's production verification names every finding it carries", () => {
     const bad: string[] = [];
     for (const r of trainRows()) {
@@ -902,7 +818,6 @@ describe("findings register — the PR train is derived from the register", () =
     }
     expect(bad).toEqual([]);
   });
-
   it("no PR is shown as low risk while a finding it carries records a high one", () => {
     const bad: string[] = [];
     for (const r of trainRows()) {
@@ -913,7 +828,6 @@ describe("findings register — the PR train is derived from the register", () =
     }
     expect(bad).toEqual([]);
   });
-
   it("the plan's PR-level graph and per-finding dependencies match the register", () => {
     const plan = read("DEPENDENCY_REMEDIATION_PLAN.md");
     const bad: string[] = [];
@@ -937,7 +851,6 @@ describe("findings register — the PR train is derived from the register", () =
     }
     expect(bad).toEqual([]);
   });
-
   it("a finding's depends_on does not contradict a blocking phrase in its own prose", () => {
     const IDS = REG.findings.map((f: any) => f.source_ids[0]);
     const bad: string[] = [];
@@ -961,7 +874,6 @@ describe("findings register — the PR train is derived from the register", () =
     expect([...new Set(bad)]).toEqual([]);
   });
 });
-
 describe("findings register — the scope bar holds across every artifact", () => {
   const BANNED: [RegExp, string][] = [
     [/\b(see|attached|per|in) the screenshot\b/i, "a screenshot reference"],
@@ -985,7 +897,6 @@ describe("findings register — the scope bar holds across every artifact", () =
     }
     expect(bad, "the audit records sanitized reports only — no names, treatment content or screenshots").toEqual([]);
   });
-
   it("the Chloe rows record that they are sanitized", () => {
     const rows = csvData.filter((r) => r[col("source_register")].includes("Chloe"));
     expect(rows.length).toBe(5);
@@ -995,7 +906,6 @@ describe("findings register — the scope bar holds across every artifact", () =
     }
   });
 });
-
 describe("findings register — each acceptance criterion belongs to its own finding", () => {
   it("no two findings share an acceptance criterion", () => {
     const seen = new Map<string, string>();
@@ -1009,7 +919,6 @@ describe("findings register — each acceptance criterion belongs to its own fin
     }
     expect(dupes, "a shared criterion means at least one finding cannot be closed on its own evidence").toEqual([]);
   });
-
   it("each open limitation's acceptance criterion names its own subject", () => {
     const SUBJECT: Record<string, RegExp> = {
       L18: /clinical tables/i,
@@ -1026,7 +935,6 @@ describe("findings register — each acceptance criterion belongs to its own fin
     expect(bad).toEqual([]);
   });
 });
-
 describe("findings register — the retired direction cannot re-enter through acceptance criteria", () => {
   it("no scheduled finding's acceptance criterion asks for a retired capability", () => {
     const RETIRED = /finaliz|snapshot v2|snapshot migration|signed[- ]record/i;
@@ -1041,7 +949,6 @@ describe("findings register — the retired direction cannot re-enter through ac
     expect(bad).toEqual([]);
   });
 });
-
 describe("findings register — the canonical set itself is pinned", () => {
   it("every non-historical source row maps to a canonical finding, and the mapped count is pinned", () => {
     const mapped = csvData.filter((r) => {
@@ -1057,7 +964,6 @@ describe("findings register — the canonical set itself is pinned", () => {
     expect(orphans.map((r) => r[col("source_id")]), "a mapped row lost its canonical finding").toEqual([]);
     expect(REG.findings.length, "the canonical set is 60 findings").toBe(60);
   });
-
   it("the severity and gate of every P1, and the Willow aggregate, are pinned", () => {
     const EXPECTED: Record<string, [string, string]> = {
       "F-PAY-001": ["P1", "WILLOW_NOW"], "F-PRIV-001": ["P1", "WILLOW_NOW"],
@@ -1077,12 +983,10 @@ describe("findings register — the canonical set itself is pinned", () => {
     expect(bad).toEqual([]);
     const p1 = REG.findings.filter((f: any) => f.current_severity === "P1").map((f: any) => f.source_ids[0]);
     expect(p1.sort(), "the P1 set is exactly these twelve").toEqual(Object.keys(EXPECTED).sort());
-
     expect(REG.willow_practitioner_fact).toContain("2 practitioner");
     expect(REG.willow_practitioner_fact).toMatch(/1 ACTIVE owner/);
     expect(REG.willow_practitioner_fact).toMatch(/non-owner practitioners: 0/);
   });
-
   it("a discovered finding's original severity survives a later re-rating", () => {
     const ORIGINAL: Record<string, string> = { L18: "P2", L19a: "P2", L19b: "P2", L20: "P3", L21: "P3" };
     for (const [id, sev] of Object.entries(ORIGINAL)) {
@@ -1094,7 +998,6 @@ describe("findings register — the canonical set itself is pinned", () => {
     expect(l18.current_severity).toBe("P1");
   });
 });
-
 describe("findings register — report cells, not just report rows", () => {
   it("every cell of the P1 table matches the register", () => {
     const doc = read("CURRENT_P0_P1_REPORT.md");
@@ -1113,7 +1016,6 @@ describe("findings register — report cells, not just report rows", () => {
     }
     expect(bad).toEqual([]);
   });
-
   it("each P1's evidence section carries its real evidence, not a stub", () => {
     const doc = read("CURRENT_P0_P1_REPORT.md");
     const bad: string[] = [];
@@ -1133,7 +1035,6 @@ describe("findings register — report cells, not just report rows", () => {
     }
     expect(bad).toEqual([]);
   });
-
   it("every cell of the P2/P3 disposition tables matches the register", () => {
     const doc = read("P2_DISPOSITION_REPORT.md");
     const validPR = new Set(Object.keys(REG.pr_dependencies));
@@ -1153,7 +1054,6 @@ describe("findings register — report cells, not just report rows", () => {
     }
     expect(bad).toEqual([]);
   });
-
   it("the reconciliation report's counts are all derived from the register", () => {
     const doc = read("RECONCILIATION_REPORT.md");
     const n = (p: (f: any) => boolean) => REG.findings.filter(p).length;
@@ -1189,7 +1089,6 @@ describe("findings register — report cells, not just report rows", () => {
     expect(doc, "§I's limitation severity mix must match the register").toContain(expectedMix);
   });
 });
-
 describe("findings register — the closure register cannot be hollowed out", () => {
   it("every disposition row carries a defect, a correction and a verification", () => {
     const rows = read("REVIEW_CLOSURE_REGISTER.md").split("\n")
@@ -1214,7 +1113,6 @@ describe("findings register — the closure register cannot be hollowed out", ()
     expect(counts["DUPLICATE"]).toBe(5);
     expect(counts["REOPENED_IN_PASS_2 → CORRECTED_AND_VERIFIED"]).toBe(12);
   });
-
   it("the pass-1 record's status column matches the closure register item by item", () => {
     const closure = read("REVIEW_CLOSURE_REGISTER.md");
     const pass1Table = closure.slice(closure.indexOf("## Pass 1 —"), closure.indexOf("## Pass 2 —"));
@@ -1224,7 +1122,6 @@ describe("findings register — the closure register cannot be hollowed out", ()
       if (m) dispositions.set(m[1], m[2].trim());
     }
     expect(dispositions.size).toBe(33);
-
     const record = read("INDEPENDENT_REVIEW_FINDINGS.md");
     const bad: string[] = [];
     for (const l of record.split("\n")) {
@@ -1241,7 +1138,6 @@ describe("findings register — the closure register cannot be hollowed out", ()
     expect([...dispositions.keys()].length).toBe(33);
   });
 });
-
 describe("findings register — remaining artifact integrity", () => {
   it("the manifest and the JSON carry the same baseline as the reports", () => {
     const manifest = read("AUDIT_INPUT_MANIFEST.json");
@@ -1259,7 +1155,6 @@ describe("findings register — remaining artifact integrity", () => {
     }
     expect(JSON.parse(manifest).production_sha).toBe(PROD_SHA);
   });
-
   it("no source_* column can be renamed away", () => {
     const REQUIRED = [
       "source_register", "source_id", "source_title", "source_original_severity", "source_date",
@@ -1277,14 +1172,12 @@ describe("findings register — remaining artifact integrity", () => {
     ];
     for (const c of REQUIRED) expect(csvHeader, `${c} must exist`).toContain(c);
   });
-
   it("no PR row is shown without a Willow risk", () => {
     const rows = read("FIRST_REMEDIATION_PR_TRAIN.md").split("\n")
       .filter((l) => /^\| \*\*PR-\d+\*\*/.test(l)).map((l) => l.split("|").map((c) => c.trim()));
     const bad = rows.filter((c) => !c[7] || c[7].length < 4).map((c) => c[1]);
     expect(bad, "every PR must state a Willow risk").toEqual([]);
   });
-
   it("the audit's provenance statements name the current pass", () => {
     expect(read("RECONCILIATION_REPORT.md")).not.toMatch(/Corrected pass 2\b/);
     const manifest = JSON.parse(read("AUDIT_INPUT_MANIFEST.json"));

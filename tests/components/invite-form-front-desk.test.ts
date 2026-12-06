@@ -1,15 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("@/app/(app)/settings/team/actions", () => ({ invitePractitionerAction: vi.fn() }));
-
 const { InviteForm } = await import("@/app/(app)/settings/team/InviteForm");
-
 type Props = Parameters<typeof InviteForm>[0];
 const render = (props: Props) => renderToStaticMarkup(createElement(InviteForm, props));
 const receptionistOption = (html: string) => html.match(/<option[^>]*value="receptionist"[^>]*>[^<]*<\/option>/)?.[0] ?? null;
-
 describe("InviteForm: the receptionist role follows the studio's Front Desk state", () => {
   it("Front Desk off: the receptionist option is disabled and says why", () => {
     const option = receptionistOption(render({ receptionistInvites: "off" }));
@@ -17,19 +13,16 @@ describe("InviteForm: the receptionist role follows the studio's Front Desk stat
     expect(option).toMatch(/\sdisabled=""/);
     expect(option).toContain("not switched on");
   });
-
   it("Front Desk off: the form says what is true and what to do next", () => {
     const html = render({ receptionistInvites: "off" });
     expect(html).toContain("switched on for this studio yet, so receptionists can");
     expect(html).toContain("Contact Hone to turn it on.");
   });
-
   it("no free seat: the option is disabled and the form says how to free one", () => {
     const html = render({ receptionistInvites: "full" });
     expect(receptionistOption(html)).toMatch(/\sdisabled=""/);
     expect(html).toContain("front-desk seats are in use. Deactivate a receptionist or revoke a pending receptionist invitation to free one");
   });
-
   it("Front Desk on: the receptionist option is offered, with no refusal note", () => {
     const html = render({ receptionistInvites: "available" });
     expect(html).not.toContain("invite-role-desk-note");
@@ -38,7 +31,6 @@ describe("InviteForm: the receptionist role follows the studio's Front Desk stat
     expect(option).not.toMatch(/\sdisabled/);
     expect(option).toContain("Receptionist (front desk)");
   });
-
   it("state unknown (the read failed) fails open: offered, and the server refusal explains any problem", () => {
     for (const html of [render({ receptionistInvites: "unknown" }), render({})]) {
       const option = receptionistOption(html);
@@ -46,7 +38,6 @@ describe("InviteForm: the receptionist role follows the studio's Front Desk stat
       expect(option).not.toMatch(/\sdisabled/);
     }
   });
-
   it("practitioner and owner stay offered whatever the Front Desk state", () => {
     const html = render({ receptionistInvites: "off" });
     expect(html).toMatch(/<option value="practitioner"(?![^>]*disabled)[^>]*>Practitioner<\/option>/);

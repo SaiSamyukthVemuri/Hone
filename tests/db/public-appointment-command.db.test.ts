@@ -1,16 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 type Studio = {
   studioId: string;
   ownerId: string;
   clientId: string;
   serviceId: string;
 };
-
 async function seedPublicStudio(
   label: string,
   opts: { buffer?: number; tz?: string; durationMinutes?: number } = {},
@@ -21,7 +18,6 @@ async function seedPublicStudio(
   const clientId = randomUUID();
   const serviceId = randomUUID();
   const email = `${label}-${studioId.slice(0, 8)}@harness.local`;
-
   await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [userId, email]);
   await adminQuery(
     `insert into public.studios
@@ -53,14 +49,12 @@ async function seedPublicStudio(
   );
   return { studioId, ownerId, clientId, serviceId };
 }
-
 function at(days: number, hh: number, mm = 0): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + days);
   d.setUTCHours(hh, mm, 0, 0);
   return d.toISOString();
 }
-
 async function book(
   s: Studio,
   startsAt: string,
@@ -80,10 +74,8 @@ async function book(
   );
   return r.rows[0];
 }
-
 let A: Studio;
 let B: Studio;
-
 beforeAll(async () => {
   A = await seedPublicStudio("pubappt-a");
   B = await seedPublicStudio("pubappt-b");
@@ -91,7 +83,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 describe("success — the appointment and its audit row are created together", () => {
   it("creates a confirmed appointment with server-derived values", async () => {
     const row = await book(A, at(3, 10));
@@ -99,7 +90,6 @@ describe("success — the appointment and its audit row are created together", (
     expect(row.appointment_id).toBeTruthy();
     expect(row.duration_minutes).toBe(60);
     expect(row.practitioner_id).toBe(A.ownerId);
-
     const appt = await adminQuery(
       `select status, duration_minutes, starts_at, ends_at, practitioner_id, client_id,
               service_id, booked_outside_availability, capacity_enabled, buffer_minutes_snapshot,
@@ -118,7 +108,6 @@ describe("success — the appointment and its audit row are created together", (
     expect(a.blocked_ends_at).not.toBeNull();
     expect(a.sync_version).toBe(1);
   });
-
   it("writes EXACTLY ONE audit row, with the public-booking shape", async () => {
     const row = await book(A, at(4, 10));
     const audit = await adminQuery(
@@ -135,7 +124,6 @@ describe("success — the appointment and its audit row are created together", (
     expect(d.details.notes).toBe("hello");
     expect(d.details.email).toBe(`client-${A.studioId.slice(0, 8)}@harness.local`);
   });
-
   it("duration is re-derived from the CURRENT service row, not the caller", async () => {
     await adminQuery(`update public.services set default_duration_minutes = 45 where id = $1`, [
       A.serviceId,
@@ -147,7 +135,6 @@ describe("success — the appointment and its audit row are created together", (
       A.serviceId,
     ]);
   });
-
   it("creates the reservation shadow row via the existing trigger", async () => {
     const row = await book(A, at(6, 10));
     const res = await adminQuery(
@@ -160,25 +147,21 @@ describe("success — the appointment and its audit row are created together", (
     expect(res.rows[0].resource_key).toBe(A.studioId);
   });
 });
-
 describe("tenant isolation", () => {
   it("rejects a cross-studio client", async () => {
     const r = await book(A, at(7, 10), { clientId: B.clientId });
     expect(r.result).toBe("invalid_client");
   });
-
   it("rejects a cross-studio service", async () => {
     const r = await book(A, at(7, 12), { serviceId: B.serviceId });
     expect(r.result).toBe("invalid_service");
   });
-
   it("rejects an unknown client with the SAME code as a cross-studio one (no enumeration)", async () => {
     const unknown = await book(A, at(7, 14), { clientId: randomUUID() });
     const foreign = await book(A, at(7, 16), { clientId: B.clientId });
     expect(unknown.result).toBe("invalid_client");
     expect(foreign.result).toBe(unknown.result);
   });
-
   it("rejects an archived client", async () => {
     const archived = randomUUID();
     await adminQuery(
@@ -189,7 +172,6 @@ describe("tenant isolation", () => {
     const r = await book(A, at(8, 10), { clientId: archived });
     expect(r.result).toBe("invalid_client");
   });
-
   it("rejects an inactive service", async () => {
     const svc = randomUUID();
     await adminQuery(
@@ -200,7 +182,6 @@ describe("tenant isolation", () => {
     const r = await book(A, at(8, 12), { serviceId: svc });
     expect(r.result).toBe("invalid_service");
   });
-
   it("rejects a studio that does not exist", async () => {
     const r = await adminQuery(
       `select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`,
@@ -209,19 +190,16 @@ describe("tenant isolation", () => {
     expect(r.rows[0].result).toBe("studio_not_found");
   });
 });
-
 describe("availability contract — enforced with capacity OFF", () => {
   it("rejects a past instant", async () => {
     const past = new Date(Date.now() - 3600_000).toISOString();
     const r = await book(A, past);
     expect(r.result).toBe("invalid_time");
   });
-
   it("rejects an instant beyond the booking horizon", async () => {
     const r = await book(A, at(200, 10));
     expect(r.result).toBe("outside_horizon");
   });
-
   it("rejects a closed weekday", async () => {
     const s = await seedPublicStudio("closed-day");
     await adminQuery(`update public.studio_availability_default set is_open = false where studio_id = $1`, [
@@ -230,7 +208,6 @@ describe("availability contract — enforced with capacity OFF", () => {
     const r = await book(s, at(3, 10));
     expect(r.result).toBe("public_booking_unavailable");
   });
-
   it("rejects a time outside the open window", async () => {
     const s = await seedPublicStudio("narrow-window");
     await adminQuery(
@@ -240,7 +217,6 @@ describe("availability contract — enforced with capacity OFF", () => {
     const r = await book(s, at(3, 20));
     expect(r.result).toBe("outside_availability");
   });
-
   it("honours a date-specific override that CLOSES the day", async () => {
     const s = await seedPublicStudio("override-closed");
     const target = at(4, 10);
@@ -253,7 +229,6 @@ describe("availability contract — enforced with capacity OFF", () => {
     const r = await book(s, target);
     expect(r.result).toBe("studio_closed");
   });
-
   it("rejects a full-day blockout", async () => {
     const s = await seedPublicStudio("blockout");
     const target = at(4, 10);
@@ -264,7 +239,6 @@ describe("availability contract — enforced with capacity OFF", () => {
     const r = await book(s, target);
     expect(r.result).toBe("studio_closed");
   });
-
   it("rejects a timed block — which capacity-OFF reservations alone would miss", async () => {
     const s = await seedPublicStudio("timed-block");
     const target = at(5, 10);
@@ -276,21 +250,18 @@ describe("availability contract — enforced with capacity OFF", () => {
     const r = await book(s, target);
     expect(r.result).toBe("time_unavailable");
   });
-
   it("rejects an overlapping appointment", async () => {
     const s = await seedPublicStudio("overlap");
     expect((await book(s, at(6, 10))).result).toBe("created");
     const r = await book(s, at(6, 10, 30));
     expect(r.result).toBe("time_unavailable");
   });
-
   it("rejects a buffer-conflicting appointment", async () => {
     const s = await seedPublicStudio("buffer", { buffer: 30 });
     expect((await book(s, at(7, 10))).result).toBe("created");
     const r = await book(s, at(7, 11, 15));
     expect(r.result).toBe("time_unavailable");
   });
-
   it("accepts a slot exactly one buffer after the previous end", async () => {
     const s = await seedPublicStudio("buffer-edge", { buffer: 30 });
     expect((await book(s, at(8, 10))).result).toBe("created");
@@ -298,7 +269,6 @@ describe("availability contract — enforced with capacity OFF", () => {
     expect(r.result).toBe("created");
   });
 });
-
 describe("the caller cannot request privileged behaviour", () => {
   it("exposes no parameter for duration, end time, status, practitioner or override", async () => {
     const args = await adminQuery(
@@ -319,7 +289,6 @@ describe("the caller cannot request privileged behaviour", () => {
       expect(sig, `signature must not accept ${forbidden}`).not.toContain(forbidden);
     }
   });
-
   it("assigns the single active owner", async () => {
     const s = await seedPublicStudio("owner-assign");
     const other = randomUUID();
@@ -337,12 +306,10 @@ describe("the caller cannot request privileged behaviour", () => {
     expect(r.result).toBe("created");
     expect(r.practitioner_id).toBe(s.ownerId);
   });
-
   // NOTE: a studio with no active owner is covered by the regression block
   // below — it must still BOOK (with a null practitioner), which is what the
   // pre-0170 route did. Refusing was a silent visitor-facing regression.
 });
-
 describe("atomicity", () => {
   it("a refused booking leaves NO appointment, NO audit row and NO reservation", async () => {
     const s = await seedPublicStudio("atomic");
@@ -361,7 +328,6 @@ describe("atomicity", () => {
     expect(after.rows[0].a).toBe(before.rows[0].a);
     expect(after.rows[0].r).toBe(before.rows[0].r);
   });
-
   it("every created appointment in these suites has exactly one audit row", async () => {
     const orphans = await adminQuery(
       `select count(*)::int n from public.appointments a
@@ -371,7 +337,6 @@ describe("atomicity", () => {
     );
     expect(orphans.rows[0].n).toBe(0);
   });
-
   it("a true overlap is refused by the pre-check before the GiST exclusion is reached", async () => {
     const s = await seedPublicStudio("gist", { buffer: 0 });
     expect((await book(s, at(10, 10))).result).toBe("created");
@@ -379,10 +344,8 @@ describe("atomicity", () => {
     expect(r.result).toBe("time_unavailable");
   });
 });
-
 describe("privileges", () => {
   const SIG = "(uuid,uuid,uuid,timestamptz,text,text,text)";
-
   it("anon and authenticated cannot execute either function", async () => {
     const r = await adminQuery(
       `select p.proname,
@@ -401,7 +364,6 @@ describe("privileges", () => {
       expect(row.svc, `${row.proname} must be service_role-executable`).toBe(true);
     }
   });
-
   it("anon is refused at the privilege layer when it actually calls", async () => {
     await expect(
       asRole("anon", (q) =>
@@ -414,7 +376,6 @@ describe("privileges", () => {
       ),
     ).rejects.toMatchObject({ code: "42501" });
   });
-
   it("authenticated is refused at the privilege layer when it actually calls", async () => {
     await expect(
       asRole("authenticated", (q) =>
@@ -427,7 +388,6 @@ describe("privileges", () => {
       ),
     ).rejects.toMatchObject({ code: "42501" });
   });
-
   it("both functions are SECURITY DEFINER with an empty pinned search_path", async () => {
     const r = await adminQuery(
       `select p.proname, p.prosecdef, array_to_string(p.proconfig, ',') cfg
@@ -441,7 +401,6 @@ describe("privileges", () => {
     }
     expect(SIG).toContain("uuid");
   });
-
   it("migration 0172 has revoked every appointment write verb from both browser roles", async () => {
     const r = await adminQuery(
       `select r.rolname,
@@ -467,7 +426,6 @@ describe("privileges", () => {
       expect(row.sel, `${row.rolname} SELECT must be retained`).toBe(true);
     }
   });
-
   it("0172 left the public booking command's own privileges untouched", async () => {
     const r = await adminQuery(
       `select has_function_privilege('service_role', p.oid, 'EXECUTE') svc
@@ -478,7 +436,6 @@ describe("privileges", () => {
     expect(r.rows[0].svc).toBe(true);
   });
 });
-
 describe("regressions from adversarial review", () => {
   it("P1: a practitioner-scoped availability row must NOT override the studio-wide window", async () => {
     const s = await seedPublicStudio("scoped-availability");
@@ -504,7 +461,6 @@ describe("regressions from adversarial review", () => {
       "the studio-wide window must win — the loader never sees the scoped row",
     ).toBe("created");
   });
-
   it("P1: a scoped date OVERRIDE must not override the studio-wide window either", async () => {
     const s = await seedPublicStudio("scoped-override");
     const target = at(4, 10);
@@ -525,7 +481,6 @@ describe("regressions from adversarial review", () => {
     const r = await book(s, target);
     expect(r.result).toBe("created");
   });
-
   it("preserves pre-0170 behaviour: a studio with no active owner can still book", async () => {
     const s = await seedPublicStudio("no-active-owner");
     await adminQuery(`update public.practitioners set active = false where studio_id = $1`, [
@@ -541,7 +496,6 @@ describe("regressions from adversarial review", () => {
     expect(a.rows[0].practitioner_id).toBeNull();
     expect(a.rows[0].status).toBe("confirmed");
   });
-
   it("enforces the window correctly in a NON-UTC timezone", async () => {
     const s = await seedPublicStudio("toronto", { tz: "America/Toronto" });
     await adminQuery(
@@ -554,7 +508,6 @@ describe("regressions from adversarial review", () => {
     const outside = await book(s, at(7, 4));
     expect(["outside_availability", "studio_closed"]).toContain(outside.result);
   });
-
   it("the trailing buffer may extend past closing time, as the loader allows", async () => {
     const s = await seedPublicStudio("close-edge", { buffer: 30 });
     await adminQuery(
@@ -566,12 +519,10 @@ describe("regressions from adversarial review", () => {
     expect(r.result).toBe("created");
   });
 });
-
 describe("practitioner attribution is resolved by the command, under the lock", () => {
   it("returns the owner active AT COMMAND TIME, not one resolved earlier", async () => {
     const s = await seedPublicStudio("owner-swap");
     const ownerA = s.ownerId;
-
     const bUser = randomUUID();
     const ownerB = randomUUID();
     const bEmail = `ownerb-${ownerB.slice(0, 8)}@harness.local`;
@@ -582,19 +533,16 @@ describe("practitioner attribution is resolved by the command, under the lock", 
       [ownerB, s.studioId, bUser, bEmail],
     );
     await adminQuery(`update public.practitioners set active=false where id=$1`, [ownerA]);
-
     const r = await book(s, at(11, 10));
     expect(r.result).toBe("created");
     expect(r.practitioner_id, "must be the owner active at command time").toBe(ownerB);
     expect(r.practitioner_id).not.toBe(ownerA);
-
     const a = await adminQuery(
       `select practitioner_id from public.appointments where id=$1`,
       [r.appointment_id],
     );
     expect(a.rows[0].practitioner_id).toBe(ownerB);
   });
-
   it("returns a NULL practitioner when no active owner remains, and still books", async () => {
     const s = await seedPublicStudio("owner-gone");
     await adminQuery(`update public.practitioners set active=false where studio_id=$1`, [
@@ -605,9 +553,7 @@ describe("practitioner attribution is resolved by the command, under the lock", 
     expect(r.practitioner_id).toBeNull();
   });
 });
-
 describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
-
   async function addOwner(studioId: string, label: string, createdAt?: string) {
     const id = randomUUID();
     const user = randomUUID();
@@ -620,7 +566,6 @@ describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
     );
     return id;
   }
-
   it("ZERO active owners -> books with a NULL practitioner", async () => {
     const s = await seedPublicStudio("owners-zero");
     await adminQuery(`update public.practitioners set active=false where studio_id=$1`, [
@@ -630,14 +575,12 @@ describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
     expect(r.result).toBe("created");
     expect(r.practitioner_id).toBeNull();
   });
-
   it("EXACTLY ONE active owner -> assigns that owner", async () => {
     const s = await seedPublicStudio("owners-one");
     const r = await book(s, at(13, 12));
     expect(r.result).toBe("created");
     expect(r.practitioner_id).toBe(s.ownerId);
   });
-
   it("TWO active owners -> books with a NULL practitioner, never an arbitrary winner", async () => {
     const s = await seedPublicStudio("owners-two");
     const second = await addOwner(s.studioId, "second");
@@ -647,7 +590,6 @@ describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
     expect(r.practitioner_id).not.toBe(s.ownerId);
     expect(r.practitioner_id).not.toBe(second);
   });
-
   it("created_at ordering does NOT decide the winner", async () => {
     const s = await seedPublicStudio("owners-created-at");
     const older = await addOwner(s.studioId, "older", "2020-01-01T00:00:00Z");
@@ -656,7 +598,6 @@ describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
     expect(r.practitioner_id, "the oldest owner must NOT win").toBeNull();
     expect(r.practitioner_id).not.toBe(older);
   });
-
   it("insertion order does NOT decide the winner", async () => {
     const s = await seedPublicStudio("owners-insert-order");
     const a = await addOwner(s.studioId, "a");
@@ -665,7 +606,6 @@ describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
     expect(r.practitioner_id).toBeNull();
     expect([s.ownerId, a, b]).not.toContain(r.practitioner_id);
   });
-
   it("deactivating back down to one owner restores assignment", async () => {
     const s = await seedPublicStudio("owners-back-to-one");
     const extra = await addOwner(s.studioId, "extra");
@@ -674,7 +614,6 @@ describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
     const r = await book(s, at(14, 12));
     expect(r.practitioner_id).toBe(s.ownerId);
   });
-
   it("a non-owner practitioner never counts toward the owner set", async () => {
     const s = await seedPublicStudio("owners-with-member");
     const user = randomUUID();
@@ -689,7 +628,6 @@ describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
     const r = await book(s, at(14, 14));
     expect(r.practitioner_id, "one OWNER plus a member is still unambiguous").toBe(s.ownerId);
   });
-
   it("THREE active owners -> NULL (the bounded limit 2 still detects ambiguity)", async () => {
     const s = await seedPublicStudio("owners-three");
     await addOwner(s.studioId, "b");
@@ -699,9 +637,7 @@ describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
     expect(r.practitioner_id).toBeNull();
   });
 });
-
 describe("precision — public booking accepts ONLY exact-millisecond instants", () => {
-
   async function candidateWithFraction(label: string) {
     const s = await seedPublicStudio(label, { buffer: 30 });
     const day = new Date();
@@ -720,7 +656,6 @@ describe("precision — public booking accepts ONLY exact-millisecond instants",
     expect(cand.rowCount, "a fractional candidate must exist").toBe(1);
     return { s, candidate: new Date(cand.rows[0].c).toISOString() };
   }
-
   it("P4/P6: an exact-millisecond candidate with a real .123 fraction succeeds", async () => {
     const { s, candidate } = await candidateWithFraction("prec-ok");
     expect(candidate).toMatch(/\.\d{3}Z$/);
@@ -729,7 +664,6 @@ describe("precision — public booking accepts ONLY exact-millisecond instants",
     expect(new Date(r.starts_at).toISOString()).toBe(candidate);
     expect(new Date(r.ends_at).getTime() - new Date(r.starts_at).getTime()).toBe(60 * 60_000);
   });
-
   it("P5: the PERSISTED appointment and reservation carry zero microsecond remainder", async () => {
     const { s, candidate } = await candidateWithFraction("prec-persist");
     const r = await book(s, candidate);
@@ -752,7 +686,6 @@ describe("precision — public booking accepts ONLY exact-millisecond instants",
     expect(row.a_end).toBe(row.r_end);
     expect(row.a_start).toBe(candidate.replace("Z", "000").replace(/\.(\d{3})000$/, ".$1000"));
   });
-
   it("P1/P8: a candidate plus 999 microseconds is REJECTED and persists nothing", async () => {
     const { s, candidate } = await candidateWithFraction("prec-999us");
     const before = await adminQuery(
@@ -777,7 +710,6 @@ describe("precision — public booking accepts ONLY exact-millisecond instants",
     expect(after.rows[0].r).toBe(before.rows[0].r);
     expect(after.rows[0].o).toBe(before.rows[0].o);
   });
-
   it("P7: a candidate plus ONE microsecond is REJECTED", async () => {
     const { s, candidate } = await candidateWithFraction("prec-1us");
     const r = await adminQuery(
@@ -787,7 +719,6 @@ describe("precision — public booking accepts ONLY exact-millisecond instants",
     );
     expect(r.rows[0].result).toBe("invalid_time");
   });
-
   it("P2: the VALIDATOR rejects a sub-millisecond start with invalid_time", async () => {
     const { s, candidate } = await candidateWithFraction("prec-val-start");
     const r = await adminQuery(
@@ -798,7 +729,6 @@ describe("precision — public booking accepts ONLY exact-millisecond instants",
     );
     expect(r.rows[0].v).toBe("invalid_time");
   });
-
   it("P3: the VALIDATOR rejects a sub-millisecond END with invalid_time", async () => {
     const { s, candidate } = await candidateWithFraction("prec-val-end");
     const r = await adminQuery(
@@ -808,7 +738,6 @@ describe("precision — public booking accepts ONLY exact-millisecond instants",
     );
     expect(r.rows[0].v).toBe("invalid_time");
   });
-
   it("the token hash of a rejected submission is never consumed", async () => {
     const { s, candidate } = await candidateWithFraction("prec-token");
     const token = hash64();

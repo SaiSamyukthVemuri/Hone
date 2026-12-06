@@ -1,12 +1,10 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
 import { E2E_SENTRY_EGRESS_GUARD, E2E_SENTRY_EGRESS_LOG } from "./local-env";
-
 export type EgressException = {
   type?: string;
   value?: string;
   mechanism?: { type?: string; handled?: boolean } | null;
 };
-
 export type EgressItem = {
   type: string;
   platform?: string;
@@ -15,7 +13,6 @@ export type EgressItem = {
   logentry?: string;
   exceptions?: EgressException[];
 };
-
 export type EgressRecord = {
   t: string;
   pid: number;
@@ -27,11 +24,8 @@ export type EgressRecord = {
   forwardedHost?: string | null;
   items?: EgressItem[];
 };
-
 export type EgressErrorEvent = { record: EgressRecord; item: EgressItem };
-
 export type EgressMark = { offset: number };
-
 export function markSentryEgress(): EgressMark {
   if (!existsSync(E2E_SENTRY_EGRESS_LOG)) return { offset: 0 };
   const fd = openSync(E2E_SENTRY_EGRESS_LOG, "r");
@@ -41,7 +35,6 @@ export function markSentryEgress(): EgressMark {
     closeSync(fd);
   }
 }
-
 export function readSentryEgress(mark: EgressMark): EgressRecord[] {
   if (!existsSync(E2E_SENTRY_EGRESS_LOG)) return [];
   const fd = openSync(E2E_SENTRY_EGRESS_LOG, "r");
@@ -61,19 +54,16 @@ export function readSentryEgress(mark: EgressMark): EgressRecord[] {
     .filter(Boolean)
     .map((line) => JSON.parse(line) as EgressRecord);
 }
-
 export function errorEvents(records: EgressRecord[]): EgressErrorEvent[] {
   return records.flatMap((record) =>
     (record.items ?? []).filter((item) => item.type === "event").map((item) => ({ record, item })),
   );
 }
-
 export function eventTexts(item: EgressItem): string[] {
   return [item.message, item.logentry, ...(item.exceptions ?? []).map((e) => e.value)].filter(
     (t): t is string => typeof t === "string",
   );
 }
-
 export function assertSentryEgressGuardWired(
   serverEnv: Record<string, string> | undefined,
 ): void {
@@ -95,13 +85,10 @@ export function assertSentryEgressGuardWired(
     ].join("\n"),
   );
 }
-
 export const SENTRY_EGRESS_MARK_ENV = "HONE_E2E_SENTRY_EGRESS_MARK";
-
 export function sentryEgressReport(since: EgressMark): string[] {
   return formatSentryEgressReport(readSentryEgress(since));
 }
-
 export function formatSentryEgressReport(records: EgressRecord[]): string[] {
   const held = records.filter((r) => r.kind === "envelope").length;
   const refused = records.filter((r) => r.kind === "refused").length;
@@ -122,7 +109,6 @@ export function formatSentryEgressReport(records: EgressRecord[]): string[] {
   }
   return lines;
 }
-
 export async function waitForSentryEgress<T>(
   pick: (records: EgressRecord[]) => T | undefined,
   { since, timeoutMs = 20_000 }: { since: EgressMark; timeoutMs?: number },

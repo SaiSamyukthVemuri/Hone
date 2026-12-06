@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import ts from "typescript";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
-
 import {
   WAITLIST_ENTRY_STATUSES,
   actionAvailability,
@@ -42,13 +41,9 @@ import {
 } from "@/lib/waitlist/b4-invitation-draft";
 import { RESEND_MINTS_A_NEW_LINK } from "@/lib/waitlist/invite-to-book-contract";
 import type { AdapterCapabilities } from "@/lib/waitlist/invite-to-book-contract";
-
 const ROOT = process.cwd();
-
 const APPLICATION_EXTENSIONS = ["ts", "tsx", "js", "jsx", "mjs", "cjs"] as const;
-
 const APPLICATION_FILE = new RegExp(`\\.(${APPLICATION_EXTENSIONS.join("|")})$`);
-
 function walk(dir: string): string[] {
   let entries: string[];
   try {
@@ -68,7 +63,6 @@ function walk(dir: string): string[] {
   }
   return out;
 }
-
 const CONTEXTS: ReadonlyArray<{ name: string; context: AdmissionContext }> = [
   { name: "no invitation facts", context: {} },
   { name: "live, unused", context: { invitationElapsed: false, invitationRedeemed: false } },
@@ -80,7 +74,6 @@ const CONTEXTS: ReadonlyArray<{ name: string; context: AdmissionContext }> = [
     context: { invitationElapsed: true, invitationFactsUnknown: true },
   },
 ];
-
 function surfaceItems(
   status: WaitlistEntryStatus,
   context: AdmissionContext,
@@ -88,14 +81,12 @@ function surfaceItems(
   const surface = entryActionSurface(status, context);
   return [...(surface.primary ? [surface.primary] : []), ...surface.secondary];
 }
-
 const PROTOTYPE_ENTRY_POINTS = [
   "lib/waitlist/b4-invitation-draft.ts",
   "lib/waitlist/invite-to-book-contract.ts",
   "components/waitlist/admission-row.tsx",
   "components/waitlist/invite-composer.tsx",
 ] as const;
-
 function importSpecifiers(file: string, text: string): string[] {
   const source = ts.createSourceFile(
     file,
@@ -136,28 +127,22 @@ function importSpecifiers(file: string, text: string): string[] {
   ts.forEachChild(source, visit);
   return specs;
 }
-
 const COMPILER_OPTIONS: ts.CompilerOptions = (() => {
   const raw = ts.readConfigFile(join(ROOT, "tsconfig.json"), ts.sys.readFile);
   const options = ts.parseJsonConfigFileContent(raw.config ?? {}, ts.sys, ROOT).options;
   return { ...options, allowJs: true };
 })();
-
 const RESOLUTION_CACHE = ts.createModuleResolutionCache(
   ROOT,
   (x) => x,
   COMPILER_OPTIONS,
 );
-
 const RESOLUTION_MEMO = new Map<string, string | null>();
-
 function resolveSpecifier(fromFile: string, spec: string): string | null {
   if (!spec.startsWith("@/") && !spec.startsWith(".")) return null;
-
   const key = `${dirname(fromFile)}\u0000${spec}`;
   const memo = RESOLUTION_MEMO.get(key);
   if (memo !== undefined) return memo;
-
   const resolved = ts.resolveModuleName(
     spec,
     join(ROOT, fromFile),
@@ -185,19 +170,16 @@ function resolveSpecifier(fromFile: string, spec: string): string | null {
   RESOLUTION_MEMO.set(key, answer);
   return answer;
 }
-
 const SPECIAL_ROOT_BASENAMES = [
   "middleware",
   "instrumentation",
   "instrumentation-client",
 ] as const;
-
 function specialRootCandidates(): string[] {
   return SPECIAL_ROOT_BASENAMES.flatMap((base) =>
     APPLICATION_EXTENSIONS.map((ext) => `${base}.${ext}`),
   );
 }
-
 function shippedApplicationRoots(): string[] {
   const roots = [...walk("app")];
   for (const rel of specialRootCandidates()) {
@@ -209,7 +191,6 @@ function shippedApplicationRoots(): string[] {
   }
   return roots;
 }
-
 function reachableFromApp(): Map<string, string[]> {
   const reached = new Map<string, string[]>();
   const queue: string[] = [];
@@ -235,9 +216,7 @@ function reachableFromApp(): Map<string, string[]> {
   }
   return reached;
 }
-
 const specifierCache = new Map<string, string[]>();
-
 function cachedImportSpecifiers(file: string): string[] {
   const hit = specifierCache.get(file);
   if (hit !== undefined) return hit;
@@ -250,7 +229,6 @@ function cachedImportSpecifiers(file: string): string[] {
   specifierCache.set(file, specs);
   return specs;
 }
-
 function rootsReachingEachModule(): Map<string, Set<string>> {
   const roots = new Map<string, Set<string>>();
   const queue: string[] = [];
@@ -277,14 +255,11 @@ function rootsReachingEachModule(): Map<string, Set<string>> {
   }
   return roots;
 }
-
 const CONTRACT_MODULE = "lib/waitlist/invite-to-book-contract.ts";
-
 type LiteralIndex = {
   locals: Map<string, ts.ObjectLiteralExpression>;
   imported: Map<string, { spec: string; exported: string }>;
 };
-
 function literalIndexOf(source: ts.SourceFile): LiteralIndex {
   const locals = new Map<string, ts.ObjectLiteralExpression>();
   const imported = new Map<string, { spec: string; exported: string }>();
@@ -326,7 +301,6 @@ function literalIndexOf(source: ts.SourceFile): LiteralIndex {
   ts.forEachChild(source, visit);
   return { locals, imported };
 }
-
 function exportedMemberNames(
   fromRel: string,
   binding: { spec: string; exported: string },
@@ -356,7 +330,6 @@ function exportedMemberNames(
   const reExported = index.imported.get(binding.exported);
   return reExported ? exportedMemberNames(target, reExported, seen) : [];
 }
-
 function literalMemberNames(
   literal: ts.ObjectLiteralExpression,
   rel: string,
@@ -388,7 +361,6 @@ function literalMemberNames(
   }
   return out;
 }
-
 function adapterSignals(
   rel: string,
   text: string,
@@ -409,9 +381,7 @@ function adapterSignals(
     rel.endsWith(".tsx") || rel.endsWith(".jsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
   const found: string[] = [];
-
   const index = literalIndexOf(source);
-
   const names = (
     list: ReadonlyArray<{ name?: ts.PropertyName | ts.BindingName }>,
   ): string[] =>
@@ -424,7 +394,6 @@ function adapterSignals(
       .filter((n): n is string => n !== null);
   const mentionsType = (node: ts.Node | undefined): boolean =>
     node !== undefined && /\bWaitlistInvitationAdapter\b/.test(node.getText(source));
-
   const visit = (node: ts.Node): void => {
     if (ts.isObjectLiteralExpression(node)) {
       const declared = literalMemberNames(node, rel, index, new Set());
@@ -447,7 +416,6 @@ function adapterSignals(
   ts.forEachChild(source, visit);
   return found;
 }
-
 function adapterMemberNames(): string[] {
   const source = ts.createSourceFile(
     CONTRACT_MODULE,
@@ -472,7 +440,6 @@ function adapterMemberNames(): string[] {
   }
   return names;
 }
-
 describe("this module is UNREACHABLE from the application", () => {
   const EXPECTED_SUPPORTED_APPLICATION_EXTENSIONS = [
     "ts",
@@ -482,49 +449,41 @@ describe("this module is UNREACHABLE from the application", () => {
     "mjs",
     "cjs",
   ] as const;
-
   const EXPECTED_SPECIAL_ROOT_NAMES = [
     "middleware",
     "instrumentation",
     "instrumentation-client",
   ] as const;
-
   it("the walker vocabulary is EXACTLY the supported vocabulary", () => {
     expect(
       [...APPLICATION_EXTENSIONS].sort(),
       "APPLICATION_EXTENSIONS drifted from the supported application vocabulary",
     ).toEqual([...EXPECTED_SUPPORTED_APPLICATION_EXTENSIONS].sort());
-
     for (const ext of EXPECTED_SUPPORTED_APPLICATION_EXTENSIONS) {
       expect(APPLICATION_FILE.test(`probe.${ext}`), `${ext} must be walked`).toBe(true);
     }
     expect(APPLICATION_FILE.test("probe.md")).toBe(false);
     expect(APPLICATION_FILE.test("probe.json")).toBe(false);
   });
-
   it("special roots are the full cross product of NAMES x SUPPORTED EXTENSIONS", () => {
     const expected = EXPECTED_SPECIAL_ROOT_NAMES.flatMap((name) =>
       EXPECTED_SUPPORTED_APPLICATION_EXTENSIONS.map((ext) => `${name}.${ext}`),
     );
     expect(expected).toContain("middleware.js");
     expect(expected.length).toBe(18);
-
     expect(
       [...specialRootCandidates()].sort(),
       "a supported shipped entry point spelling is no longer enumerated as a root",
     ).toEqual([...expected].sort());
-
     expect([...SPECIAL_ROOT_BASENAMES].sort()).toEqual(
       [...EXPECTED_SPECIAL_ROOT_NAMES].sort(),
     );
-
     expect(
       specialRootCandidates().some(
         (c) => c.startsWith("scripts/") || c.startsWith("tests/"),
       ),
     ).toBe(false);
   });
-
   const SANCTIONED_INTEGRATION_ENTRY = [
     "app/(app)/settings/waitlist/invite-actions.ts",
     "app/(app)/settings/waitlist/page.tsx",
@@ -534,17 +493,14 @@ describe("this module is UNREACHABLE from the application", () => {
     "app/(app)/waitlist/over-invite/page.tsx", // same owner page, at the standalone route
     "app/api/cron/waitlist-invitation-batches/route.ts",
   ];
-
   it("no prototype entry point is reachable from the SHIPPED APPLICATION, at ANY depth", { timeout: 30_000 }, () => {
     const reached = reachableFromApp();
-
     expect(reached.size, "the import graph walk found almost nothing").toBeGreaterThan(200);
     const liveModel = reached.get("lib/waitlist/admission-model.ts");
     expect(liveModel, "the live model is no longer reachable from the shipped application").toBeDefined();
     expect(liveModel!.length).toBeGreaterThan(1);
     const deepest = Math.max(...[...reached.values()].map((p) => p.length));
     expect(deepest, "the walk never went beyond a single hop").toBeGreaterThan(3);
-
     const rootsByModule = rootsReachingEachModule();
     for (const entry of PROTOTYPE_ENTRY_POINTS) {
       const rootSet = rootsByModule.get(entry);
@@ -557,7 +513,6 @@ describe("this module is UNREACHABLE from the application", () => {
         `UNSANCTIONED shipped roots now reach ${entry}`,
       ).toBeNull();
     }
-
     const draft = reached.get("lib/waitlist/b4-invitation-draft.ts");
     expect(
       draft,
@@ -565,7 +520,6 @@ describe("this module is UNREACHABLE from the application", () => {
     ).toBeDefined();
     expect(SANCTIONED_INTEGRATION_ENTRY).toContain(draft![0]);
   });
-
   it("reads imports from the syntax tree, not from a pattern", () => {
     const cases: ReadonlyArray<[string, string, string]> = [
       ["plain static", 'import { A } from "@/x/a";', "@/x/a"],
@@ -593,10 +547,8 @@ describe("this module is UNREACHABLE from the application", () => {
         expected,
       );
     }
-
     const tsx = 'import { A } from "@/x/a";\nexport const V = () => <div a={1 as number} />;';
     expect(importSpecifiers("probe.tsx", tsx)).toContain("@/x/a");
-
     const notImports = [
       'const s = "import { A } from \'@/x/fake\'";',
       "// import { A } from \"@/x/fake\";",
@@ -604,7 +556,6 @@ describe("this module is UNREACHABLE from the application", () => {
     ].join("\n");
     expect(importSpecifiers("probe.ts", notImports)).not.toContain("@/x/fake");
   });
-
   it("the fast path rests on a tsconfig property, not on a guess", () => {
     expect(COMPILER_OPTIONS.baseUrl).toBeUndefined();
     expect(Object.keys(COMPILER_OPTIONS.paths ?? {})).toEqual(["@/*"]);
@@ -618,10 +569,8 @@ describe("this module is UNREACHABLE from the application", () => {
       expect(resolved.resolvedModule?.resolvedFileName, `${bare} reached a repo file`).toBeUndefined();
     }
   });
-
   it("resolves specifiers with the compiler, not a candidate list", () => {
     const from = "app/(app)/settings/waitlist/page.tsx";
-
     expect(resolveSpecifier(from, "@/components/waitlist/admission-row.js")).toBe(
       "components/waitlist/admission-row.tsx",
     );
@@ -640,12 +589,10 @@ describe("this module is UNREACHABLE from the application", () => {
         "@/lib/waitlist/b4-invitation-draft",
       ),
     ).toBe("lib/waitlist/b4-invitation-draft.ts");
-
     expect(resolveSpecifier(from, "react")).toBeNull();
     expect(resolveSpecifier(from, "next/link")).toBeNull();
     expect(resolveSpecifier(from, "@/does/not/exist")).toBeNull();
   });
-
   it("guards the COMPONENTS, not only the modules they import", () => {
     for (const component of [
       "components/waitlist/admission-row.tsx",
@@ -660,15 +607,12 @@ describe("this module is UNREACHABLE from the application", () => {
       expect(PROTOTYPE_ENTRY_POINTS as ReadonlyArray<string>).toContain(component);
     }
   });
-
   it("no SHIPPED APPLICATION path binds an adapter for this surface", { timeout: 30_000 }, () => {
     const members = adapterMemberNames();
     expect(members).toContain("inviteToBook");
     expect(members.length).toBeGreaterThan(4);
-
     const reachable = [...reachableFromApp().keys()];
     expect(reachable.length).toBeGreaterThan(200);
-
     const SANCTIONED_ADAPTER = [
       "lib/waitlist/invite-to-book-adapter.ts",
       "app/(app)/settings/waitlist/invite-actions.ts",
@@ -679,12 +623,10 @@ describe("this module is UNREACHABLE from the application", () => {
         ? []
         : adapterSignals(rel, readFileSync(join(ROOT, rel), "utf8"), members),
     );
-
     expect(
       [...new Set(offenders)].sort(),
       "a module the shipped application can reach is an invitation adapter",
     ).toEqual([]);
-
     expect(
       adapterSignals(
         SANCTIONED_ADAPTER[0],
@@ -695,7 +637,6 @@ describe("this module is UNREACHABLE from the application", () => {
     ).toBeGreaterThan(0);
   });
 });
-
 describe("the adapter detector, exercised on sources that ARE adapters", () => {
   const M = adapterMemberNames();
   const CAPS =
@@ -710,7 +651,6 @@ describe("the adapter detector, exercised on sources that ARE adapters", () => {
     "capabilities = { enforcesScope: true, canResend: true, canCancel: true, canReturnToWaitlist: true, canRemove: true };",
     ...M.filter((m) => m !== "capabilities").map((m) => `async ${m}() { return null as never; }`),
   ].join("\n");
-
   it("catches every shape a real adapter can take", () => {
     const adapters: ReadonlyArray<[string, string]> = [
       ["bare object literal", `export const a = {\n${LITERAL_BODY}\n};`],
@@ -750,7 +690,6 @@ describe("the adapter detector, exercised on sources that ARE adapters", () => {
       ).not.toEqual([]);
     }
   });
-
   it("does not cry wolf, or the guard gets loosened", () => {
     const innocent: ReadonlyArray<[string, string]> = [
       [
@@ -775,13 +714,11 @@ describe("the adapter detector, exercised on sources that ARE adapters", () => {
       expect(adapterSignals("probe.ts", source, M), `${label} was falsely flagged`).toEqual([]);
     }
   });
-
   it("does not hang on a spread cycle", () => {
     const cyclic = `const a = { ...b, ${CAPS} };\nconst b = { ...a };\nexport const c = a;`;
     expect(cyclic).toContain(M[0]);
     expect(adapterSignals("probe.ts", cyclic, M)).toEqual([]);
   });
-
   it("a shape SPLIT ACROSS MODULES is still one shape", () => {
     const dir = "tests/fixtures/adapter-spread";
     const read = (f: string) => readFileSync(join(ROOT, dir, f), "utf8");
@@ -810,20 +747,16 @@ describe("the adapter detector, exercised on sources that ARE adapters", () => {
     expect([...halves].sort()).toEqual([...M].sort());
     expect(adapterSignals(`${dir}/parts-a.ts`, read("parts-a.ts"), M)).toEqual([]);
     expect(adapterSignals(`${dir}/parts-b.ts`, read("parts-b.ts"), M)).toEqual([]);
-
     expect(
       adapterSignals(`${dir}/assembled.ts`, read("assembled.ts"), M),
     ).toContain(`${dir}/assembled.ts (shape)`);
   });
-
   it("the structural scan is a tripwire; REACHABILITY is the invariant", () => {
     expect(
       adapterSignals("probe.ts", "export const a = Object.assign({}, parts);", M),
     ).toEqual([]);
-
     expect(PROTOTYPE_ENTRY_POINTS).toContain(CONTRACT_MODULE);
   });
-
   it("tightens automatically when the contract grows a method", () => {
     const withExtra = [...M, "cancelEverything"];
     const todaysAdapter = `export const a = {\n${LITERAL_BODY}\n};`;
@@ -831,7 +764,6 @@ describe("the adapter detector, exercised on sources that ARE adapters", () => {
     expect(adapterSignals("probe.ts", todaysAdapter, withExtra)).toEqual([]);
   });
 });
-
 describe("DOM ids are unique per entry, injectively", () => {
   it("never maps two distinct entries onto one namespace", () => {
     const entries = [
@@ -855,12 +787,10 @@ describe("DOM ids are unique per entry, injectively", () => {
     }
     expect(seen.size).toBe(entries.length);
   });
-
   it("keeps the entry and the suffix from bleeding into each other", () => {
     expect(waitlistDomId("a", "b-c")).not.toBe(waitlistDomId("a-b", "c"));
   });
 });
-
 describe("the state machine is invisible", () => {
   it("offers no Claim, Claim next, Reinvite or Record expired — by any spelling", () => {
     const actionVocabulary = [
@@ -875,7 +805,6 @@ describe("the state machine is invisible", () => {
         `"${forbidden}" is a database verb, not a practitioner's action`,
       ).not.toContain(forbidden);
     }
-
     const everythingRendered = [
       ...Object.values(PRACTITIONER_STATUS_LABEL),
       ...Object.values(PRACTITIONER_ACTION_LABEL),
@@ -889,7 +818,6 @@ describe("the state machine is invisible", () => {
     }
     expect(Object.values(PRACTITIONER_STATUS_LABEL)).toContain("Invitation expired");
   });
-
   it("never names an internal status in anything a practitioner reads", () => {
     const internal = ["claimed", "released", "converted", "requeue"];
     const rendered: string[] = [...Object.values(PRACTITIONER_STATUS_LABEL)];
@@ -907,7 +835,6 @@ describe("the state machine is invisible", () => {
       expect(text, `"${word}" leaked into practitioner-facing copy`).not.toContain(word);
     }
   });
-
   it("an elapsed invitation reads as expired, though the entry is still `invited`", () => {
     expect(practitionerStatusLabel("invited", { invitationElapsed: true, invitationRedeemed: false })).toBe(
       "Invitation expired",
@@ -922,7 +849,6 @@ describe("the state machine is invisible", () => {
       }),
     ).toBe("Invitation created");
   });
-
   it("a previously invited person who is eligible again gets the ordinary invite", () => {
     for (const status of INVITE_TO_BOOK_STATUSES) {
       const surface = entryActionSurface(status);
@@ -937,7 +863,6 @@ describe("the state machine is invisible", () => {
     expect(new Set(everySendingControl.map((i) => i.label)).size).toBeLessThanOrEqual(1);
   });
 });
-
 describe("every verdict is the live model's, not a second copy of it", () => {
   it("never offers a control the live model refuses", () => {
     let compared = 0;
@@ -957,7 +882,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
     }
     expect(compared).toBeGreaterThan(20);
   });
-
   it("diverges from the live verdict ONLY where it fails closed, and only there", () => {
     const divergences: string[] = [];
     let inspected = 0;
@@ -981,7 +905,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
     ]);
     expect(inspected).toBeGreaterThan(20);
   });
-
   it("fails closed on an unreadable invitation rather than guessing", () => {
     const verdict = practitionerActionAvailability("return_to_waitlist", "invited", {
       invitationFactsUnknown: true,
@@ -992,20 +915,17 @@ describe("every verdict is the live model's, not a second copy of it", () => {
       UNKNOWN_INVITATION_FAILS_CLOSED,
     );
   });
-
   it("treats a MISSING invitation context as unknown, not as a live invitation", () => {
     for (const raw of [undefined, {}]) {
       expect(normalizeInvitationContext("invited", raw)).toEqual({
         invitationFactsUnknown: true,
       });
-
       const actions = surfaceItems("invited", raw as AdmissionContext);
       const resend = actions.find((i) => i.action === "resend_invitation")!;
       const cancel = actions.find((i) => i.action === "cancel_invitation")!;
       expect(resend.available, "Resend offered on unknown facts").toBe(false);
       expect(cancel.available, "Cancel offered on unknown facts").toBe(false);
       expect(actions.map((i) => i.action)).not.toContain("return_to_waitlist");
-
       expect(practitionerStatusDetail("invited", raw as AdmissionContext)).toContain(
         "could not be checked",
       );
@@ -1013,13 +933,11 @@ describe("every verdict is the live model's, not a second copy of it", () => {
         "Invitation created",
       );
     }
-
     const known = { invitationElapsed: false, invitationRedeemed: false };
     const live = surfaceItems("invited", known);
     expect(live.find((i) => i.action === "resend_invitation")!.available).toBe(true);
     expect(live.find((i) => i.action === "cancel_invitation")!.available).toBe(true);
   });
-
   it("treats PARTIAL invitation facts as unknown, not as a live invitation", () => {
     const partial: ReadonlyArray<[string, AdmissionContext]> = [
       ["elapsed only", { invitationElapsed: false }],
@@ -1037,7 +955,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
         normalizeInvitationContext("invited", context),
         `${label} was accepted as complete`,
       ).toEqual({ invitationFactsUnknown: true });
-
       const actions = surfaceItems("invited", context);
       for (const action of ["resend_invitation", "cancel_invitation"] as const) {
         expect(
@@ -1048,7 +965,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
       expect(practitionerStatusDetail("invited", context)).toContain("could not be checked");
     }
   });
-
   it("accepts the three shapes that ARE complete, and keeps their controls", () => {
     const complete: ReadonlyArray<[string, AdmissionContext]> = [
       ["explicitly unreadable", { invitationFactsUnknown: true }],
@@ -1062,7 +978,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
         `${label} was discarded as incomplete`,
       ).toEqual(context);
     }
-
     const live = surfaceItems("invited", {
       invitationElapsed: false,
       invitationRedeemed: false,
@@ -1074,7 +989,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
         .primary?.action,
     ).toBe("return_to_waitlist");
   });
-
   it("discards every flag that accompanies an unknown invitation", () => {
     const CANONICAL = { invitationFactsUnknown: true };
     const cases: ReadonlyArray<[string, AdmissionContext]> = [
@@ -1090,19 +1004,16 @@ describe("every verdict is the live model's, not a second copy of it", () => {
       ],
       ["unknown alone", { invitationFactsUnknown: true }],
     ];
-
     for (const [label, context] of cases) {
       expect(
         normalizeInvitationContext("invited", context),
         `${label} kept a companion flag`,
       ).toEqual(CANONICAL);
-
       const detail = practitionerStatusDetail("invited", context);
       expect(detail).toContain("could not be checked");
       expect(detail, `${label}: claimed the invitation was used`).not.toContain("have used");
       expect(detail, `${label}: claimed the invitation ran out`).not.toContain("ran out");
       expect(practitionerStatusLabel("invited", context)).not.toBe("Invitation expired");
-
       for (const item of surfaceItems("invited", context)) {
         expect(item.available, `${label}: ${item.action} was offered`).toBe(false);
         const reason = item.available === false ? item.reason : "";
@@ -1114,7 +1025,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
         "return_to_waitlist",
       );
     }
-
     for (const status of WAITLIST_ENTRY_STATUSES) {
       expect(
         normalizeInvitationContext(status, {
@@ -1124,7 +1034,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
       ).toEqual(CANONICAL);
     }
   });
-
   it("preserves a READABLE redeemed or elapsed invitation, unchanged", () => {
     const redeemed = { invitationRedeemed: true };
     expect(normalizeInvitationContext("invited", redeemed)).toEqual(redeemed);
@@ -1135,7 +1044,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
     expect(
       removeOnRedeemed.available === false ? removeOnRedeemed.reason : "",
     ).toContain("already used their invitation");
-
     const elapsed = { invitationElapsed: true, invitationRedeemed: false };
     expect(normalizeInvitationContext("invited", elapsed)).toEqual(elapsed);
     expect(practitionerStatusLabel("invited", elapsed)).toBe("Invitation expired");
@@ -1143,7 +1051,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
       "return_to_waitlist",
     );
   });
-
   it("discards the partial fact rather than carrying it beside the unknown flag", () => {
     expect(normalizeInvitationContext("invited", { invitationElapsed: true })).toEqual({
       invitationFactsUnknown: true,
@@ -1152,7 +1059,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
       normalizeInvitationContext("invited", { invitationElapsed: true }),
     ).not.toHaveProperty("invitationElapsed");
   });
-
   it("does not give a non-invited row invitation semantics", () => {
     for (const status of WAITLIST_ENTRY_STATUSES) {
       if (status === "invited") continue;
@@ -1163,14 +1069,11 @@ describe("every verdict is the live model's, not a second copy of it", () => {
     expect(entryActionSurface("waiting").primary?.available).toBe(true);
     expect(entryActionSurface("released").primary?.available).toBe(true);
   });
-
   it("lets unreadable facts beat a stale elapsed flag, everywhere at once", () => {
     const unreadable = { invitationFactsUnknown: true, invitationElapsed: true };
-
     expect(invitationHasRunOut(unreadable)).toBe(false);
     expect(practitionerStatusLabel("invited", unreadable)).toBe("Invitation created");
     expect(practitionerStatusDetail("invited", unreadable)).toContain("could not be checked");
-
     const actions = surfaceItems("invited", unreadable).map((i) => i.action);
     expect(actions).toContain("cancel_invitation");
     expect(actions).toContain("resend_invitation");
@@ -1178,7 +1081,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
       if (item.action === "remove_from_waitlist") continue;
       expect(item.available, `${item.action} was offered on unreadable facts`).toBe(false);
     }
-
     const readable = {
       invitationFactsUnknown: false,
       invitationElapsed: true,
@@ -1187,7 +1089,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
     expect(invitationHasRunOut(readable)).toBe(true);
     expect(practitionerStatusLabel("invited", readable)).toBe("Invitation expired");
   });
-
   it("reads a closed entry's refusal from the live model rather than restating it", () => {
     for (const status of ["converted", "removed"] as const) {
       for (const action of PRACTITIONER_ACTIONS) {
@@ -1202,7 +1103,6 @@ describe("every verdict is the live model's, not a second copy of it", () => {
     }
   });
 });
-
 describe("`Invite to book` accepts exactly the statuses the database can reach", () => {
   it("derives its domain from 0188's own transition table", () => {
     const sql = readFileSync(
@@ -1214,13 +1114,11 @@ describe("`Invite to book` accepts exactly the statuses the database can reach",
       m[2],
     ]);
     expect(edges.length).toBeGreaterThan(10);
-
     const reachesClaimed = WAITLIST_ENTRY_STATUSES.filter(
       (s) => s === "claimed" || edges.some(([from, to]) => from === s && to === "claimed"),
     );
     expect(new Set(INVITE_TO_BOOK_STATUSES)).toEqual(new Set(reachesClaimed));
   });
-
   it("sends `expired` and `released` back to the queue instead", () => {
     for (const status of ["expired", "released"] as const) {
       const surface = entryActionSurface(status);
@@ -1230,14 +1128,12 @@ describe("`Invite to book` accepts exactly the statuses the database can reach",
     }
   });
 });
-
 describe("the row's action surface", () => {
   it("gives a closed entry nothing at all", () => {
     for (const status of ["converted", "removed"] as const) {
       expect(entryActionSurface(status)).toEqual({ primary: null, secondary: [] });
     }
   });
-
   it("leaves a live invitation with no primary action", () => {
     const surface = entryActionSurface("invited", { invitationElapsed: false, invitationRedeemed: false });
     expect(surface.primary).toBeNull();
@@ -1247,13 +1143,11 @@ describe("the row's action surface", () => {
       "remove_from_waitlist",
     ]);
   });
-
   it("promotes `Return to waitlist` once the invitation has run out", () => {
     const surface = entryActionSurface("invited", { invitationElapsed: true, invitationRedeemed: false });
     expect(surface.primary?.action).toBe("return_to_waitlist");
     expect(surface.secondary.map((i) => i.action)).not.toContain("cancel_invitation");
   });
-
   it("renders an elapsed invitation EXACTLY as the expired entry it becomes", () => {
     const elapsed = entryActionSurface("invited", { invitationElapsed: true, invitationRedeemed: false });
     const expired = entryActionSurface("expired");
@@ -1278,7 +1172,6 @@ describe("the row's action surface", () => {
       practitionerStatusLabel("expired"),
     );
   });
-
   it("refuses to resend into a window that has already closed", () => {
     const verdict = practitionerActionAvailability("resend_invitation", "invited", {
       invitationElapsed: true,
@@ -1293,13 +1186,11 @@ describe("the row's action surface", () => {
       }).available,
     ).toBe(true);
   });
-
   it("never leaves a legacy held entry without a way out", () => {
     const actions = surfaceItems("claimed", {}).map((i) => i.action);
     expect(actions).toContain("invite_to_book");
     expect(actions).toContain("return_to_waitlist");
   });
-
   it("names the exit the row actually offers when removal is blocked", () => {
     const removeReason = (context: AdmissionContext) => {
       const item = surfaceItems("invited", context).find(
@@ -1307,12 +1198,10 @@ describe("the row's action surface", () => {
       )!;
       return item.available === false ? item.reason : null;
     };
-
     expect(removeReason({ invitationElapsed: false, invitationRedeemed: false })).toContain(
       "Cancel their invitation",
     );
     expect(removeReason({ invitationElapsed: true, invitationRedeemed: false })).toBeNull();
-
     for (const [context, verb] of [
       [{ invitationElapsed: false, invitationRedeemed: false }, "Cancel"],
     ] as const) {
@@ -1325,18 +1214,15 @@ describe("the row's action surface", () => {
       ).toBe(true);
     }
   });
-
   it("applies the unknown-over-elapsed precedence to the removal reason too", () => {
     const unreadable = { invitationFactsUnknown: true, invitationElapsed: true };
     const shown = surfaceItems("invited", unreadable);
     expect(shown.map((i) => i.action)).not.toContain("return_to_waitlist");
-
     const remove = shown.find((i) => i.action === "remove_from_waitlist")!;
     expect(remove.available).toBe(false);
     const reason = remove.available === false ? remove.reason : "";
     expect(reason).not.toContain("Return them to the waitlist");
     expect(reason).toContain("could not be checked");
-
     const readable = { invitationElapsed: true, invitationRedeemed: false };
     const readableActions = surfaceItems("invited", readable);
     expect(readableActions.map((i) => i.action)).toContain("return_to_waitlist");
@@ -1344,7 +1230,6 @@ describe("the row's action surface", () => {
       readableActions.find((i) => i.action === "remove_from_waitlist")!.available,
     ).toBe(true);
   });
-
   it("never names a control the row is not showing, at any status or context", () => {
     const VERBS: ReadonlyArray<[string, PractitionerAction]> = [
       ["Cancel their invitation", "cancel_invitation"],
@@ -1367,7 +1252,6 @@ describe("the row's action surface", () => {
       }
     }
   });
-
   it("does not send a redeemed entry chasing a control that will refuse it too", () => {
     const item = surfaceItems("invited", { invitationRedeemed: true }).find(
       (i) => i.action === "remove_from_waitlist",
@@ -1377,7 +1261,6 @@ describe("the row's action surface", () => {
     expect(reason).toContain("already used their invitation");
     expect(reason).not.toContain("Cancel their invitation first");
   });
-
   it("marks exactly the two irreversible actions destructive", () => {
     const destructive = new Set(
       WAITLIST_ENTRY_STATUSES.flatMap((s) =>
@@ -1389,7 +1272,6 @@ describe("the row's action surface", () => {
     expect(destructive).toEqual(new Set(["cancel_invitation", "remove_from_waitlist"]));
   });
 });
-
 describe("wiring state is not eligibility", () => {
   it("explains an unwired control by naming that control", () => {
     for (const item of surfaceItems("waiting", {})) {
@@ -1399,7 +1281,6 @@ describe("wiring state is not eligibility", () => {
       expect(state.reason?.toLowerCase()).not.toContain("sending is not available");
     }
   });
-
   it("keeps the eligibility reason when the entry itself forbids the action", () => {
     const item = surfaceItems("invited", { invitationRedeemed: true }).find(
       (i) => i.action === "resend_invitation",
@@ -1409,13 +1290,11 @@ describe("wiring state is not eligibility", () => {
       item.available === false ? item.reason : null,
     );
   });
-
   it("withholds resend from an adapter that cannot carry the scope it sends", () => {
     const item = surfaceItems("invited", { invitationElapsed: false, invitationRedeemed: false }).find(
       (i) => i.action === "resend_invitation",
     )!;
     expect(item.available).toBe(true);
-
     const halfWired = controlState(item, {
       enforcesScope: false,
       canResend: true,
@@ -1425,7 +1304,6 @@ describe("wiring state is not eligibility", () => {
     });
     expect(halfWired.disabled).toBe(true);
     expect(halfWired.reason).toContain("booking window");
-
     expect(
       controlState(item, {
         enforcesScope: true,
@@ -1436,7 +1314,6 @@ describe("wiring state is not eligibility", () => {
       }).disabled,
     ).toBe(false);
   });
-
   it("gates each action on the capabilities it actually needs — the full matrix", () => {
     const caps = (over: Partial<AdapterCapabilities> = {}): AdapterCapabilities => ({
       enforcesScope: true,
@@ -1451,21 +1328,17 @@ describe("wiring state is not eligibility", () => {
       context: AdmissionContext,
       action: PractitionerAction,
     ) => surfaceItems(status, context).find((i) => i.action === action)!;
-
     const live = { invitationElapsed: false, invitationRedeemed: false };
     const resend = find("invited", live, "resend_invitation");
     const cancel = find("invited", live, "cancel_invitation");
     const invite = find("waiting", {}, "invite_to_book");
     const requeue = find("released", {}, "return_to_waitlist");
     const remove = find("waiting", {}, "remove_from_waitlist");
-
     expect(controlState(resend, caps({ canResend: true, enforcesScope: false })).disabled).toBe(true);
     expect(controlState(resend, caps({ canResend: false, enforcesScope: true })).disabled).toBe(true);
     expect(controlState(resend, caps()).disabled).toBe(false);
-
     expect(controlState(invite, caps({ enforcesScope: false })).disabled).toBe(false);
     expect(controlState(invite, null).disabled).toBe(true);
-
     expect(controlState(cancel, caps({ canCancel: false })).disabled).toBe(true);
     expect(controlState(cancel, caps({ enforcesScope: false })).disabled).toBe(false);
     expect(controlState(requeue, caps({ canReturnToWaitlist: false })).disabled).toBe(true);
@@ -1473,7 +1346,6 @@ describe("wiring state is not eligibility", () => {
     expect(controlState(remove, caps({ canRemove: false })).disabled).toBe(true);
     expect(controlState(remove, caps({ enforcesScope: false })).disabled).toBe(false);
   });
-
   it("is not ready to bind, because no adapter exists", () => {
     expect(readyToBind(null)).toBe(false);
     expect(readyToBind({
@@ -1492,25 +1364,21 @@ describe("wiring state is not eligibility", () => {
     })).toBe(true);
   });
 });
-
 describe("the composer's draft", () => {
   const draft = (over: Partial<InviteDraft> = {}): InviteDraft => ({
     ...emptyDraft(),
     serviceId: "svc-1",
     ...over,
   });
-
   it("treats NO SERVICE as incomplete, and no permitted day as an error", () => {
     const noService = validateDraft(draft({ serviceId: null }));
     expect(noService.ok).toBe(false);
     expect(noService.ok === false && noService.errors.service).toBeTruthy();
-
     expect(validateDraft(draft({ allowedWeekdays: null })).ok).toBe(true);
     const empty = validateDraft(draft({ allowedWeekdays: [] }));
     expect(empty.ok).toBe(false);
     expect(empty.ok === false && empty.errors.days).toBeTruthy();
   });
-
   it("bounds the booking window", () => {
     expect(validateDraft(draft({ windowDays: 1 })).ok).toBe(true);
     expect(validateDraft(draft({ windowDays: 365 })).ok).toBe(true);
@@ -1518,7 +1386,6 @@ describe("the composer's draft", () => {
       expect(validateDraft(draft({ windowDays: bad })).ok, `${bad}`).toBe(false);
     }
   });
-
   it("hands the adapter nothing at all for an invalid draft", () => {
     expect(draftToInviteInput("e1", draft({ serviceId: null }))).toBeNull();
     expect(draftToInviteInput("e1", draft())).toEqual({
@@ -1526,24 +1393,19 @@ describe("the composer's draft", () => {
       scope: { serviceId: "svc-1", windowDays: DEFAULT_BOOKING_WINDOW_DAYS, allowedWeekdays: null },
     });
   });
-
   it("refuses a service that is no longer selectable instead of widening the scope", () => {
     const withService = draft({ serviceId: "svc-gone" });
     expect(validateDraft(withService).ok).toBe(true);
-
     const judged = validateDraft(withService, { serviceIds: ["svc-1", "svc-2"] });
     expect(judged.ok).toBe(false);
     expect(judged.ok === false && judged.errors.service).toBeTruthy();
-
     expect(draftToInviteInput("e1", withService, { serviceIds: ["svc-1"] })).toBeNull();
     expect(sendState(withService, null, { serviceIds: ["svc-1"] }).disabled).toBe(true);
-
     expect(validateDraft(withService, { serviceIds: ["svc-gone"] }).ok).toBe(true);
     const unchosen = validateDraft(draft({ serviceId: null }), { serviceIds: [] });
     expect(unchosen.ok).toBe(false);
     expect(unchosen.ok === false && unchosen.errors.service).toBeTruthy();
   });
-
   it("derives the pressed preset from the value, so the two cannot disagree", () => {
     expect(activeWindowPreset(7)).toBe(7);
     expect(activeWindowPreset(9)).toBe("custom");
@@ -1556,7 +1418,6 @@ describe("the composer's draft", () => {
       expect(activeAllowedDaysPreset(value)).toBe(preset);
     }
   });
-
   it("renders weekdays Monday-first while keeping Sunday at index 0", () => {
     expect(WEEKDAYS_IN_DISPLAY_ORDER.map((d) => d.label)).toEqual([
       "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun",
@@ -1564,16 +1425,13 @@ describe("the composer's draft", () => {
     expect(WEEKDAYS_IN_DISPLAY_ORDER.map((d) => d.index)).toEqual([1, 2, 3, 4, 5, 6, 0]);
     expect(WEEKDAYS_IN_DISPLAY_ORDER.find((d) => d.label === "Sun")?.index).toBe(0);
   });
-
   it("blocks the send for a fixable field before blaming the missing service", () => {
     const broken = sendState(draft({ windowDays: 999 }), null);
     expect(broken.disabled).toBe(true);
     expect(broken.reason).toContain("highlighted");
-
     const unbound = sendState(draft(), null);
     expect(unbound.disabled).toBe(true);
     expect(unbound.reason).toContain("Invite to book");
-
     const unscoped = sendState(draft(), {
       enforcesScope: false,
       canResend: true,
@@ -1584,17 +1442,14 @@ describe("the composer's draft", () => {
     expect(unscoped.disabled).toBe(true);
     expect(unscoped.reason).toContain("booking window");
   });
-
   it("offers presets that are all inside the bounds they claim", () => {
     for (const preset of BOOKING_WINDOW_PRESETS) {
       expect(validateDraft(draft({ windowDays: preset.days })).ok).toBe(true);
     }
   });
 });
-
 describe("the invited row describes a LIFECYCLE, never a delivery", () => {
   const DELIVERY_WORDS = /\bsent\b|\bdelivered\b|\bis out\b|\breceived\b|reached them|\bthey have a (live )?booking link\b/i;
-
   const INVITED_CONTEXTS: Array<[string, AdmissionContext]> = [
     ["no facts at all", {}],
     ["facts unreadable", { invitationFactsUnknown: true }],
@@ -1603,7 +1458,6 @@ describe("the invited row describes a LIFECYCLE, never a delivery", () => {
     ["redeemed", { invitationElapsed: false, invitationRedeemed: true }],
     ["partial facts", { invitationElapsed: false }],
   ];
-
   it("never implies the email was sent, delivered or received", () => {
     for (const [name, context] of INVITED_CONTEXTS) {
       const detail = practitionerStatusDetail("invited", context);
@@ -1614,7 +1468,6 @@ describe("the invited row describes a LIFECYCLE, never a delivery", () => {
       expect(label, `${name}: "${label}" claims delivery`).not.toMatch(DELIVERY_WORDS);
     }
   });
-
   it("says the invitation EXISTS when its state cannot be read", () => {
     const unknown = practitionerStatusDetail("invited", { invitationFactsUnknown: true });
     expect(unknown).toBe(
@@ -1622,7 +1475,6 @@ describe("the invited row describes a LIFECYCLE, never a delivery", () => {
     );
     expect(unknown).not.toMatch(/has been used|has not been used|ran out/i);
   });
-
   it("keeps the facts the row DOES carry specific", () => {
     expect(
       practitionerStatusDetail("invited", { invitationElapsed: false, invitationRedeemed: true }),
@@ -1634,12 +1486,10 @@ describe("the invited row describes a LIFECYCLE, never a delivery", () => {
       practitionerStatusDetail("invited", { invitationElapsed: false, invitationRedeemed: false }),
     ).toBe("Their invitation is active and has not been used yet.");
   });
-
   it("uses ONE vocabulary before the invitation exists too", () => {
     const beforeInvitation = practitionerStatusDetail("claimed", {});
     expect(beforeInvitation).toBe("Held for this studio. No invitation has been created yet.");
     expect(beforeInvitation).not.toMatch(/\bsent\b/i);
-
     const cannotResend = practitionerActionAvailability("resend_invitation", "claimed", {});
     expect(cannotResend.available).toBe(false);
     if (!cannotResend.available) {
@@ -1647,12 +1497,10 @@ describe("the invited row describes a LIFECYCLE, never a delivery", () => {
       expect(cannotResend.reason).toMatch(/no invitation has been created/i);
     }
   });
-
   it("keeps the base invited label delivery-neutral", () => {
     expect(PRACTITIONER_STATUS_LABEL.invited).toBe("Invitation created");
     expect(PRACTITIONER_STATUS_LABEL.invited).not.toMatch(DELIVERY_WORDS);
   });
-
   it("extends the same rule to every ACTION LABEL", () => {
     for (const [action, label] of Object.entries(PRACTITIONER_ACTION_LABEL)) {
       expect(label, `${action}: "${label}" claims delivery`).not.toMatch(DELIVERY_WORDS);
@@ -1662,12 +1510,10 @@ describe("the invited row describes a LIFECYCLE, never a delivery", () => {
     }
     expect(PRACTITIONER_ACTION_LABEL.resend_invitation).toBe("Replace invitation");
   });
-
   it("keeps the internal identifier, and changes only the words", () => {
     expect(PRACTITIONER_ACTIONS).toContain("resend_invitation");
     expect(Object.keys(PRACTITIONER_ACTION_LABEL)).toContain("resend_invitation");
   });
-
   it("never claims a previous send in an action REFUSAL either", () => {
     for (const status of WAITLIST_ENTRY_STATUSES) {
       for (const action of PRACTITIONER_ACTIONS) {
@@ -1682,7 +1528,6 @@ describe("the invited row describes a LIFECYCLE, never a delivery", () => {
       }
     }
   });
-
   it("still discloses that replacing MINTS A NEW LINK and window", () => {
     expect(RESEND_MINTS_A_NEW_LINK).toMatch(/new booking link/i);
     expect(RESEND_MINTS_A_NEW_LINK).toMatch(/expiry window/i);
@@ -1690,7 +1535,6 @@ describe("the invited row describes a LIFECYCLE, never a delivery", () => {
     expect(RESEND_MINTS_A_NEW_LINK).not.toMatch(DELIVERY_WORDS);
     expect(RESEND_MINTS_A_NEW_LINK).not.toMatch(/\bresending\b/i);
   });
-
   it("leaves the capability gate exactly where it was", () => {
     const noAdapter = practitionerActionAvailability("resend_invitation", "invited", {
       invitationElapsed: false,

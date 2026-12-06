@@ -2,7 +2,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { adminTx, closePool } from "./helpers/harness";
-
 const ROOT = join(__dirname, "..", "..", "supabase");
 const UP = readFileSync(join(ROOT, "migrations", "0391_retire_direct_public_lead_inserts.sql"), "utf8")
   .replace(/^begin;\s*$/m, "")
@@ -10,15 +9,12 @@ const UP = readFileSync(join(ROOT, "migrations", "0391_retire_direct_public_lead
 const DOWN = readFileSync(join(ROOT, "rollbacks", "0391_retire_direct_public_lead_inserts.down.sql"), "utf8")
   .replace(/^begin;\s*$/m, "")
   .replace(/^commit;\s*$/m, "");
-
 class Rollback<T> extends Error {
   constructor(readonly value: T) {
     super("rollback");
   }
 }
-
 type Outcome = { ok: boolean; code: string | null; message: string; policies: number; anonPrivs: number };
-
 async function run(setup: (q: (t: string, p?: unknown[]) => Promise<any>) => Promise<void>): Promise<Outcome> {
   try {
     await adminTx(async (q) => {
@@ -55,14 +51,11 @@ async function run(setup: (q: (t: string, p?: unknown[]) => Promise<any>) => Pro
   }
   throw new Error("unreachable");
 }
-
 const lead = (q: (t: string, p?: unknown[]) => Promise<any>) =>
   q("insert into public.demo_requests (name, email) values ('Guard Lead', $1) returning id", [`guard-${Date.now()}@example.com`]);
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("0391 guard: leads without any alert refuse; an empty or alerted database proceeds", () => {
   it("(b) leads exist and no alert exists: refuses with 23514 and changes nothing", async () => {
     const o = await run(async (q) => {
@@ -74,7 +67,6 @@ describe("0391 guard: leads without any alert refuse; an empty or alerted databa
     expect(o.policies).toBe(2);
     expect(o.anonPrivs).toBeGreaterThan(0);
   });
-
   it("(b2) a waitlist lead alone also refuses", async () => {
     const o = await run(async (q) => {
       await q("insert into public.waitlist (email) values ($1)", [`guard-w-${Date.now()}@example.com`]);
@@ -82,7 +74,6 @@ describe("0391 guard: leads without any alert refuse; an empty or alerted databa
     expect(o.ok).toBe(false);
     expect(o.code).toBe("23514");
   });
-
   it("(c) leads exist and at least one alert exists: proceeds", async () => {
     const o = await run(async (q) => {
       await q("select public.record_platform_early_access_signup($1)", [`guard-a-${Date.now()}@example.com`]);
@@ -93,14 +84,12 @@ describe("0391 guard: leads without any alert refuse; an empty or alerted databa
     expect(o.policies).toBe(0);
     expect(o.anonPrivs).toBe(0);
   });
-
   it("(d) no leads at all: proceeds", async () => {
     const o = await run(async () => {});
     expect(o.ok).toBe(true);
     expect(o.policies).toBe(0);
     expect(o.anonPrivs).toBe(0);
   });
-
   it("(e) the later check is unchanged: a lead after the first alert with no alert still refuses", async () => {
     const o = await run(async (q) => {
       await q("select public.record_platform_early_access_signup($1)", [`guard-e-${Date.now()}@example.com`]);

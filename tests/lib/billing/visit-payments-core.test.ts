@@ -1,14 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 import {
   canStartCharge, cardReduce, commandNote, historyLines, parseDollarsToCents, showCheckingStatus, unresolvedCardAttempt, visitBalance,
   splitMoneyFound, type CardPhase, type VisitLedger,
 } from "@/lib/billing/visit-payments-core";
-
 const bill = { id: "b1", totalCents: 22500, currency: "cad" as const, referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "2026-11-27T10:00:00Z" };
 const ledger = (over: Partial<VisitLedger> = {}): VisitLedger => ({ bill, cards: [], externals: [], refunds: [], ...over });
-
 describe("parseDollarsToCents", () => {
   it("accepts plain dollars and cents and nothing else", () => {
     expect(parseDollarsToCents("75")).toBe(7500);
@@ -19,7 +16,6 @@ describe("parseDollarsToCents", () => {
     expect(parseDollarsToCents(75 as unknown)).toBeNull();
   });
 });
-
 describe("visitBalance mirrors the database position", () => {
   it("$100 card + $50 cash + $75 pending transfer on $225: nothing collectable, $75 still owed", () => {
     const b = visitBalance(ledger({
@@ -59,7 +55,6 @@ describe("visitBalance mirrors the database position", () => {
   });
   it("no bill, no balance (a legacy visit is read the old way)", () => expect(visitBalance({ bill: null, cards: [], externals: [], refunds: [] })).toBeNull());
 });
-
 describe("visitBalance: only a SUCCEEDED price reduction frees capacity (0394)", () => {
   const bill = { id: "b", totalCents: 22500, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, at: "2026-11-27T10:00" } as never;
   const card = { kind: "card", id: "c1", amountCents: 22500, status: "succeeded", at: "2026-11-27T10:01", platformFeeCents: null } as const;
@@ -72,7 +67,6 @@ describe("visitBalance: only a SUCCEEDED price reduction frees capacity (0394)",
     expect(at("succeeded")).toBe(5000);
   });
 });
-
 describe("historyLines", () => {
   it("lists everything in order, keeps voided and failed visible, and lists a prepared-but-never-run card as not sent (it holds its amount)", () => {
     const lines = historyLines(ledger({
@@ -88,7 +82,6 @@ describe("historyLines", () => {
     ]);
   });
 });
-
 describe("commandNote", () => {
   it("the reserved refusal says what to do, and never exposes a code", () => {
     for (const code of ["PY001", "reserved_for_pending_transfer"]) {
@@ -109,7 +102,6 @@ describe("commandNote", () => {
     expect(commandNote("exceeds_balance", { collectableCents: 7500, currency: "cad" }).message).toContain("$75.00");
   });
 });
-
 describe("the card phase never offers a second charge while the outcome is unknown", () => {
   it("a lost response leaves 'Checking payment status' and no charge control until Stripe's answer is known", () => {
     let s: CardPhase = { phase: "idle" };
@@ -140,7 +132,6 @@ describe("the card phase never offers a second charge while the outcome is unkno
     expect(cardReduce(idle, { type: "status", outcome: "succeeded" })).toBe(idle);
   });
 });
-
 import { billedOutstanding } from "@/lib/billing/visit-payments-core";
 describe("billedOutstanding (dashboard outstanding view)", () => {
   const bill = { totalCents: 22500, currency: "cad", externals: [] as { amountCents: number; state: string }[], refunds: [] as { amountCents: number; status: string }[] };
@@ -163,7 +154,6 @@ describe("billedOutstanding (dashboard outstanding view)", () => {
     expect(billedOutstanding({ ...bill, currency: "eur" }, [])).toEqual({ kind: "amount_unavailable" });
   });
 });
-
 import { proportionalFeeReturn } from "@/lib/billing/visit-payments-core";
 describe("proportionalFeeReturn (fee returned with a partial card refund)", () => {
   const base = { feeCents: 50, chargeCents: 10000, alreadyRefundedCents: 0, alreadyReturnedCents: 0 };
@@ -183,7 +173,6 @@ describe("proportionalFeeReturn (fee returned with a partial card refund)", () =
     expect(proportionalFeeReturn({ ...base, feeCents: 0, refundCents: 4000 })).toBeNull();
   });
 });
-
 describe("a partial card payment is not 'Paid' on the roster", () => {
   it("$100 card on a $225 bill stays chargeable (Checkout stays open); fully paid is paid; unknown is unavailable", async () => {
     const { billedPaymentState } = await import("@/lib/billing/billed-visits");
@@ -194,7 +183,6 @@ describe("a partial card payment is not 'Paid' on the roster", () => {
     expect(billedPaymentState({ ...bill, externals: [{ amountCents: 22500, state: "pending_confirmation" }] }, [])).toBe("chargeable");
   });
 });
-
 describe("a reload while a card payment is unresolved (Codex P1)", () => {
   const pending = ledger({ cards: [{ kind: "card", id: "a-pending", amountCents: 5000, status: "pending_stripe", at: "t1", platformFeeCents: null }] });
   it("finds the unresolved attempt and starts the panel in Checking payment status with NO charge control", () => {
@@ -217,7 +205,6 @@ describe("a reload while a card payment is unresolved (Codex P1)", () => {
     expect(l[0]).toMatchObject({ key: "refund:r1", status: "refund_in_progress" });
   });
 });
-
 describe("visitBalance counts REAL money only, in every studio", () => {
   const testCard = { kind: "card" as const, id: "t", amountCents: 22500, status: "succeeded", at: "t", platformFeeCents: null, test: true };
   const liveCard = { kind: "card" as const, id: "l", amountCents: 10000, status: "succeeded", at: "t", platformFeeCents: null };
@@ -241,7 +228,6 @@ describe("visitBalance counts REAL money only, in every studio", () => {
     expect(visitBalance(ledger({ cards: [testCard, liveCard], externals: [{ ...(cash as object), amountCents: 2000 } as never, pend] }))).toMatchObject({ collectableCents: 22500 - 10000 - 2000 - 1000 });
   });
 });
-
 describe("visitBalance: the room for a new card by tender mode ($100 bill, a $100 test charge on it)", () => {
   const b100 = { ...bill, totalCents: 10000 };
   const testCard = { kind: "card" as const, id: "t", amountCents: 10000, status: "succeeded", at: "t", platformFeeCents: null, test: true };
@@ -255,7 +241,6 @@ describe("visitBalance: the room for a new card by tender mode ($100 bill, a $10
     expect(visitBalance({ bill: b100, cards: [testCard], externals: [], refunds: [], studioLive: true, cardAssumesLive: false })).toMatchObject({ collectableCents: 10000, cardCollectableCents: 10000 });
   });
 });
-
 describe("splitMoneyFound: TRUE means refuse the outcome repair", () => {
   const ok = { data: true };
   const none = { data: [] };

@@ -7,9 +7,7 @@ import {
   summarizeSupplyExpiry,
   supplyExpiryHorizon,
 } from "@/lib/record-keeping/expiry";
-
 const TODAY = "2026-07-02";
-
 describe("supplyExpiryState", () => {
   it("null / blank expiry is neutral", () => {
     expect(supplyExpiryState(null, TODAY)).toBe("neutral");
@@ -36,7 +34,6 @@ describe("supplyExpiryState", () => {
     expect(supplyExpiryState("2026-07-01T00:00:00Z", TODAY)).toBe("expired");
   });
 });
-
 describe("supplyExpiryLabel + supplyExpiryPrintMarker (PR #317)", () => {
   it("labels each state (null for neutral)", () => {
     expect(supplyExpiryLabel("expired")).toBe("Expired");
@@ -52,7 +49,6 @@ describe("supplyExpiryLabel + supplyExpiryPrintMarker (PR #317)", () => {
     expect(supplyExpiryPrintMarker(null, TODAY)).toBe("");
   });
 });
-
 describe("summarizeSupplyExpiry (banner counts)", () => {
   it("counts expired and expiring separately; 'today' folds into expiring; ignores neutral/null", () => {
     const rows = [
@@ -71,7 +67,6 @@ describe("summarizeSupplyExpiry (banner counts)", () => {
     ).toEqual({ expired: 0, expiring: 0 });
   });
 });
-
 describe("supplyExpiryHorizon", () => {
   it("is today + N days (the query upper bound)", () => {
     expect(SUPPLY_EXPIRING_WITHIN_DAYS).toBe(30);

@@ -9,9 +9,7 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 const tokenHash = () => createHash("sha256").update(randomUUID()).digest("hex");
-
 const POSTCARE_COLUMNS = [
   "postcare_email_claimed_at",
   "postcare_email_failed_at",
@@ -20,7 +18,6 @@ const POSTCARE_COLUMNS = [
   "postcare_email_send_attempts",
   "postcare_email_sent_at",
 ] as const;
-
 async function seedAppt(
   f: SeededStudio,
   status = "completed",
@@ -41,14 +38,12 @@ async function seedAppt(
   );
   return r.rows[0].id as string;
 }
-
 type ClaimOut = {
   result: string;
   claimed_at: string | null;
   send_attempts: number | null;
   previous_sent_at: string | null;
 };
-
 async function claim(
   f: SeededStudio,
   apptId: string,
@@ -60,14 +55,12 @@ async function claim(
   );
   return r.rows[0] as ClaimOut;
 }
-
 type SettleOut = {
   result: string;
   sent_at: string | null;
   failed_at: string | null;
   last_error: string | null;
 };
-
 async function settle(
   f: SeededStudio,
   apptId: string,
@@ -81,7 +74,6 @@ async function settle(
   );
   return r.rows[0] as SettleOut;
 }
-
 async function row(id: string) {
   const r = await adminQuery(
     `select status, starts_at, ends_at, practitioner_id, cancelled_at, cancelled_by,
@@ -94,7 +86,6 @@ async function row(id: string) {
   );
   return r.rows[0];
 }
-
 const auditCount = async (id: string) =>
   Number(
     (
@@ -104,7 +95,6 @@ const auditCount = async (id: string) =>
       )
     ).rows[0].n,
   );
-
 async function ageClaim(id: string, interval: string): Promise<string> {
   const r = await adminQuery(
     `update public.appointments
@@ -115,30 +105,24 @@ async function ageClaim(id: string, interval: string): Promise<string> {
   );
   return new Date(String(r.rows[0].postcare_email_claimed_at)).toISOString();
 }
-
 async function conn(): Promise<Client> {
   const c = new Client({ connectionString: resolveLocalDbUrl() });
   await c.connect();
   return c;
 }
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("T1-T4 — a winning first claim", () => {
   it("T1/T2/T3/T4 — claims, issues a token, increments once, and stamps one instant", async () => {
     const f = await seedStudio("b8-t1");
     const a = await seedAppt(f);
     const before = await row(a);
     expect(before.postcare_email_send_attempts ?? 0).toBe(0);
-
     const c = await claim(f, a);
-
     expect(c.result).toBe("claimed");
     expect(c.claimed_at).not.toBeNull();
     expect(Number(c.send_attempts)).toBe(1);
-
     const r = await row(a);
     expect(String(r.postcare_email_claimed_at)).toBe(String(c.claimed_at));
     expect(String(r.postcare_email_last_attempt_at)).toBe(
@@ -147,7 +131,6 @@ describe("T1-T4 — a winning first claim", () => {
     expect(Number(r.postcare_email_send_attempts)).toBe(1);
   });
 });
-
 describe("T5-T10 — everything the claim refuses", () => {
   const expectNoPostcareMutation = async (id: string) => {
     const r = await row(id);
@@ -156,7 +139,6 @@ describe("T5-T10 — everything the claim refuses", () => {
       expect(v === null || v === 0, `${col} must be untouched`).toBe(true);
     }
   };
-
   it.each([
     ["T5 confirmed", "confirmed"],
     ["T6 cancelled", "cancelled"],
@@ -169,7 +151,6 @@ describe("T5-T10 — everything the claim refuses", () => {
     expect(c.claimed_at).toBeNull();
     await expectNoPostcareMutation(a);
   });
-
   it("T8 — an INACTIVE practitioner is refused", async () => {
     const f = await seedStudio("b8-t8");
     const a = await seedAppt(f);
@@ -180,7 +161,6 @@ describe("T5-T10 — everything the claim refuses", () => {
     expect(c.result).toBe("not_authorized");
     await expectNoPostcareMutation(a);
   });
-
   it("T9 — a practitioner from ANOTHER studio is refused", async () => {
     const f = await seedStudio("b8-t9a");
     const other = await seedStudio("b8-t9b");
@@ -189,7 +169,6 @@ describe("T5-T10 — everything the claim refuses", () => {
     expect(c.result).toBe("not_authorized");
     await expectNoPostcareMutation(a);
   });
-
   it("T10 — an appointment in another studio is refused", async () => {
     const f = await seedStudio("b8-t10a");
     const other = await seedStudio("b8-t10b");
@@ -198,7 +177,6 @@ describe("T5-T10 — everything the claim refuses", () => {
     expect(c.result).toBe("not_found");
     await expectNoPostcareMutation(a);
   });
-
   it("any active same-studio practitioner may send — assignment is NOT required", async () => {
     const f = await seedStudio("b8-peer");
     const peerUser = randomUUID();
@@ -217,19 +195,16 @@ describe("T5-T10 — everything the claim refuses", () => {
     expect(c.result).toBe("claimed");
   });
 });
-
 describe("T11-T13 — first send vs resend", () => {
   it("T11 — a FIRST send is refused once sent_at exists", async () => {
     const f = await seedStudio("b8-t11");
     const a = await seedAppt(f);
     const c1 = await claim(f, a);
     await settle(f, a, c1.claimed_at, true);
-
     const c2 = await claim(f, a, { resend: false });
     expect(c2.result).toBe("already_sent");
     expect(c2.claimed_at).toBeNull();
   });
-
   it("T12 — a RESEND requires an existing sent_at", async () => {
     const f = await seedStudio("b8-t12");
     const a = await seedAppt(f);
@@ -237,13 +212,11 @@ describe("T11-T13 — first send vs resend", () => {
     expect(c.result).toBe("never_sent");
     expect(c.claimed_at).toBeNull();
   });
-
   it("T13 — a valid resend wins and carries the previous sent_at", async () => {
     const f = await seedStudio("b8-t13");
     const a = await seedAppt(f);
     const c1 = await claim(f, a);
     const s1 = await settle(f, a, c1.claimed_at, true);
-
     const c2 = await claim(f, a, { resend: true });
     expect(c2.result).toBe("claimed");
     expect(c2.claimed_at).not.toBeNull();
@@ -251,7 +224,6 @@ describe("T11-T13 — first send vs resend", () => {
     expect(Number(c2.send_attempts)).toBe(2);
   });
 });
-
 describe("T14-T18 — concurrency and the stale window", () => {
   async function race(sql: string, args: unknown[]) {
     const a = await conn();
@@ -264,27 +236,22 @@ describe("T14-T18 — concurrency and the stale window", () => {
       await b.end();
     }
   }
-
   it("T14 — two concurrent FIRST sends: exactly one wins, attempts +1 not +2", async () => {
     const f = await seedStudio("b8-t14");
     const a = await seedAppt(f);
-
     const out = await race(`select * from public.claim_postcare_send($1,$2,$3,false)`, [
       a,
       f.studioId,
       f.practitionerId,
     ]);
     expect(out.map((o) => o.result).sort()).toEqual(["already_claimed", "claimed"]);
-
     expect(Number((await row(a)).postcare_email_send_attempts)).toBe(1);
   });
-
   it("T15 — two concurrent RESENDS: exactly one wins", async () => {
     const f = await seedStudio("b8-t15");
     const a = await seedAppt(f);
     const c1 = await claim(f, a);
     await settle(f, a, c1.claimed_at, true);
-
     const out = await race(`select * from public.claim_postcare_send($1,$2,$3,true)`, [
       a,
       f.studioId,
@@ -293,26 +260,21 @@ describe("T14-T18 — concurrency and the stale window", () => {
     expect(out.map((o) => o.result).sort()).toEqual(["already_claimed", "claimed"]);
     expect(Number((await row(a)).postcare_email_send_attempts)).toBe(2);
   });
-
   it("T16 — a FRESH claim cannot be stolen", async () => {
     const f = await seedStudio("b8-t16");
     const a = await seedAppt(f);
     const first = await claim(f, a);
     expect(first.result).toBe("claimed");
-
     const second = await claim(f, a);
     expect(second.result).toBe("already_claimed");
     expect(String((await row(a)).postcare_email_claimed_at)).toBe(String(first.claimed_at));
   });
-
   it("T17/T18 — a claim older than five minutes is reclaimable, with a NEW token", async () => {
     const f = await seedStudio("b8-t17");
     const a = await seedAppt(f);
     const first = await claim(f, a);
-
     const displaced = await ageClaim(a, "6 minutes");
     expect(first.result).toBe("claimed");
-
     const second = await claim(f, a);
     expect(second.result).toBe("claimed");
     expect(new Date(String(second.claimed_at)).getTime()).not.toBe(
@@ -320,7 +282,6 @@ describe("T14-T18 — concurrency and the stale window", () => {
     );
     expect(Number(second.send_attempts)).toBe(2);
   });
-
   it("a claim just INSIDE the window is still protected", async () => {
     const f = await seedStudio("b8-t17b");
     const a = await seedAppt(f);
@@ -329,7 +290,6 @@ describe("T14-T18 — concurrency and the stale window", () => {
     expect((await claim(f, a)).result).toBe("already_claimed");
   });
 });
-
 describe("T19-T24 — settlement", () => {
   it("T19 — exact-token SUCCESS stamps sent_at and clears claim + failure", async () => {
     const f = await seedStudio("b8-t19");
@@ -337,60 +297,48 @@ describe("T19-T24 — settlement", () => {
     const c = await claim(f, a);
     await settle(f, a, c.claimed_at, false, true);
     const c2 = await claim(f, a);
-
     const s = await settle(f, a, c2.claimed_at, true);
     expect(s.result).toBe("settled");
-
     const r = await row(a);
     expect(r.postcare_email_sent_at).not.toBeNull();
     expect(r.postcare_email_failed_at).toBeNull();
     expect(r.postcare_email_last_error).toBeNull();
     expect(r.postcare_email_claimed_at).toBeNull();
   });
-
   it("T20 — exact-token FAILURE stamps failed_at, clears the claim, invents no sent_at", async () => {
     const f = await seedStudio("b8-t20");
     const a = await seedAppt(f);
     const c = await claim(f, a);
-
     const s = await settle(f, a, c.claimed_at, false, true);
     expect(s.result).toBe("settled");
-
     const r = await row(a);
     expect(r.postcare_email_failed_at).not.toBeNull();
     expect(r.postcare_email_claimed_at).toBeNull();
     expect(r.postcare_email_sent_at).toBeNull();
   });
-
   it("T21 — a FAILED RESEND preserves the historical sent_at", async () => {
     const f = await seedStudio("b8-t21");
     const a = await seedAppt(f);
     const c1 = await claim(f, a);
     const s1 = await settle(f, a, c1.claimed_at, true);
     const originalSentAt = String(s1.sent_at);
-
     const c2 = await claim(f, a, { resend: true });
     const s2 = await settle(f, a, c2.claimed_at, false, false);
-
     expect(s2.result).toBe("settled");
     const r = await row(a);
     expect(String(r.postcare_email_sent_at)).toBe(originalSentAt);
     expect(r.postcare_email_failed_at).not.toBeNull();
   });
-
   it("T22/T23/T24 — last_error is derived from p_retryable ALONE", async () => {
     const f = await seedStudio("b8-t22");
-
     const a1 = await seedAppt(f);
     const c1 = await claim(f, a1);
     const r1 = await settle(f, a1, c1.claimed_at, false, true);
     expect(r1.last_error).toBe("Temporary email provider error. Try again.");
-
     const a2 = await seedAppt(f, "completed", "-6 hours");
     const c2 = await claim(f, a2);
     const r2 = await settle(f, a2, c2.claimed_at, false, false);
     expect(r2.last_error).toBe("The email provider rejected the send. Try again.");
-
     const args = (
       await adminQuery(
         `select pg_get_function_arguments(p.oid) as a from pg_proc p
@@ -401,7 +349,6 @@ describe("T19-T24 — settlement", () => {
     expect(args).not.toMatch(/error|message|detail|payload|reason/i);
   });
 });
-
 describe("T25-T28 — a superseded sender returning late", () => {
   async function supersede(label: string) {
     const f = await seedStudio(label);
@@ -413,13 +360,11 @@ describe("T25-T28 — a superseded sender returning late", () => {
     expect(fresh.result).toBe("claimed");
     return { f, a, old: { claimed_at: displaced }, fresh };
   }
-
   it("T25 — an OLD token settles as a stable no-op", async () => {
     const { f, a, old } = await supersede("b8-t25");
     const s = await settle(f, a, old.claimed_at, true);
     expect(s.result).toBe("stale_claim");
   });
-
   it("T26 — a stale SUCCESS cannot stamp sent_at", async () => {
     const { f, a, old, fresh } = await supersede("b8-t26");
     await settle(f, a, old.claimed_at, true);
@@ -427,27 +372,22 @@ describe("T25-T28 — a superseded sender returning late", () => {
     expect(r.postcare_email_sent_at, "no send happened").toBeNull();
     expect(String(r.postcare_email_claimed_at)).toBe(String(fresh.claimed_at));
   });
-
   it("T27 — a stale FAILURE cannot clear the newer claim", async () => {
     const { f, a, old, fresh } = await supersede("b8-t27");
     await settle(f, a, old.claimed_at, false, true);
     expect(String((await row(a)).postcare_email_claimed_at)).toBe(String(fresh.claimed_at));
   });
-
   it("T28 — a stale FAILURE cannot stamp failed_at over newer state", async () => {
     const { f, a, old, fresh } = await supersede("b8-t28");
     await settle(f, a, fresh.claimed_at, true);
     const sentAt = String((await row(a)).postcare_email_sent_at);
-
     const late = await settle(f, a, old.claimed_at, false, false);
     expect(late.result).toBe("stale_claim");
-
     const r = await row(a);
     expect(r.postcare_email_failed_at, "no failure written over a success").toBeNull();
     expect(r.postcare_email_last_error).toBeNull();
     expect(String(r.postcare_email_sent_at)).toBe(sentAt);
   });
-
   it("a null token is a stale claim, never a wildcard", async () => {
     const f = await seedStudio("b8-null");
     const a = await seedAppt(f);
@@ -456,37 +396,29 @@ describe("T25-T28 — a superseded sender returning late", () => {
     expect((await row(a)).postcare_email_sent_at).toBeNull();
   });
 });
-
 describe("ROUND TRIP — the claim token must survive the real serialization path", () => {
   it("a token serialized through JSON still settles its own claim", async () => {
     const f = await seedStudio("b8-roundtrip");
     const a = await seedAppt(f);
-
     const c = await claim(f, a);
     expect(c.result).toBe("claimed");
-
     const overTheWire = JSON.parse(JSON.stringify({ t: c.claimed_at })).t as string;
     expect(typeof overTheWire).toBe("string");
-
     const settled = await settle(f, a, overTheWire, true);
-
     expect(settled.result, "the round-tripped token must settle its own claim").toBe(
       "settled",
     );
     expect((await row(a)).postcare_email_sent_at).not.toBeNull();
   });
-
   it("and the stored value is exactly what the round trip carried", async () => {
     const f = await seedStudio("b8-roundtrip2");
     const a = await seedAppt(f);
     const c = await claim(f, a);
     const overTheWire = JSON.parse(JSON.stringify({ t: c.claimed_at })).t as string;
-
     const stored = (await row(a)).postcare_email_claimed_at as unknown as Date;
     expect(new Date(stored).getTime()).toBe(new Date(overTheWire).getTime());
   });
 });
-
 describe("T29 — every new timestamp is the database's", () => {
   it("T29 — neither command accepts a caller-supplied state timestamp", async () => {
     const claimArgs = (
@@ -497,7 +429,6 @@ describe("T29 — every new timestamp is the database's", () => {
       )
     ).rows[0].a as string;
     expect(claimArgs).not.toMatch(/timestamp/i);
-
     const settleArgs = (
       await adminQuery(
         `select pg_get_function_arguments(p.oid) as a from pg_proc p
@@ -507,7 +438,6 @@ describe("T29 — every new timestamp is the database's", () => {
     ).rows[0].a as string;
     expect((settleArgs.match(/timestamp with time zone/g) ?? []).length).toBe(1);
     expect(settleArgs).toMatch(/p_claimed_at timestamp with time zone/);
-
     const f = await seedStudio("b8-t29");
     const a = await seedAppt(f);
     const c = await claim(f, a);
@@ -520,7 +450,6 @@ describe("T29 — every new timestamp is the database's", () => {
     expect(c.claimed_at).not.toBeNull();
   });
 });
-
 describe("T34-T37 — the privilege boundary after 0177", () => {
   it.each(POSTCARE_COLUMNS)(
     "T34 — service_role direct UPDATE of %s is denied",
@@ -540,7 +469,6 @@ describe("T34-T37 — the privilege boundary after 0177", () => {
       ).rejects.toThrow(/permission denied/i);
     },
   );
-
   it("T35 — a COMBINED update touching any postcare column is denied", async () => {
     const f = await seedStudio("b8-t35");
     const a = await seedAppt(f);
@@ -556,7 +484,6 @@ describe("T34-T37 — the privilege boundary after 0177", () => {
       ),
     ).rejects.toThrow(/permission denied/i);
   });
-
   it("T36 — service_role SELECT on appointments still works", async () => {
     const f = await seedStudio("b8-t36");
     const a = await seedAppt(f);
@@ -565,7 +492,6 @@ describe("T34-T37 — the privilege boundary after 0177", () => {
     );
     expect(r.rows).toHaveLength(1);
   });
-
   it("service_role holds NO column-level UPDATE on appointments at all", async () => {
     const n = await adminQuery(
       `select count(*)::int as n from information_schema.column_privileges
@@ -574,7 +500,6 @@ describe("T34-T37 — the privilege boundary after 0177", () => {
     );
     expect(Number(n.rows[0].n)).toBe(0);
   });
-
   it("T37 — both commands are service_role EXECUTE only", async () => {
     for (const sig of [
       "public.claim_postcare_send(uuid,uuid,uuid,boolean)",
@@ -592,29 +517,23 @@ describe("T34-T37 — the privilege boundary after 0177", () => {
     }
   });
 });
-
 describe("T38-T40 — what postcare must NOT disturb", () => {
   it("T38 — claim and settle produce ZERO appointment_audit rows", async () => {
     const f = await seedStudio("b8-t38");
     const a = await seedAppt(f);
     const before = await auditCount(a);
-
     const c = await claim(f, a);
     await settle(f, a, c.claimed_at, true);
     const c2 = await claim(f, a, { resend: true });
     await settle(f, a, c2.claimed_at, false, true);
-
     expect(await auditCount(a)).toBe(before);
   });
-
   it("T39 — lifecycle, timing and attribution are untouched", async () => {
     const f = await seedStudio("b8-t39");
     const a = await seedAppt(f);
     const before = await row(a);
-
     const c = await claim(f, a);
     await settle(f, a, c.claimed_at, true);
-
     const after = await row(a);
     for (const col of [
       "status",
@@ -627,7 +546,6 @@ describe("T38-T40 — what postcare must NOT disturb", () => {
       expect(String(after[col]), `${col} must not move`).toBe(String(before[col]));
     }
   });
-
   it("T40 — the B6 capacity trigger does not fire from postcare bookkeeping", async () => {
     const f = await seedStudio("b8-t40");
     await adminQuery(
@@ -640,15 +558,12 @@ describe("T38-T40 — what postcare must NOT disturb", () => {
     ]);
     const booked = (await row(a)).capacity_enabled;
     expect(booked).toBe(false);
-
     const c = await claim(f, a);
     await settle(f, a, c.claimed_at, true);
-
     expect((await row(a)).capacity_enabled, "postcare must not re-derive capacity").toBe(
       booked,
     );
   });
-
   it("postcare writes still pass through B6's updated_at trigger", async () => {
     const f = await seedStudio("b8-upd");
     const a = await seedAppt(f);

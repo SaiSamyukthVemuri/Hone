@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 const S = vi.hoisted(() => ({
   create: vi.fn(),
   list: vi.fn(),
@@ -20,11 +18,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     rpc: (name: string, args: unknown) => { S.finish(name, args); return Promise.resolve({ data: [{ result: "x" }], error: null }); },
   }),
 }));
-
 import Stripe from "stripe";
 import { StripePlatformUnavailableError } from "@/lib/stripe/studio-platform";
 import { refundCardPaymentPartial, isDefinitiveRefundRefusal, DEFINITIVE_REFUND_REFUSAL_CODES, type PendingRefundRow } from "@/lib/billing/payment-partial-refund";
-
 const now = Date.now();
 const row = (ageMs: number, stripeRefundId: string | null = null): PendingRefundRow => ({ id: "rf-1", studioId: "st-1", attemptId: "att-1", amountCents: 4000, status: "pending_stripe", source: "hone", requestedAt: new Date(now - ageMs).toISOString(), stripeRefundId });
 const made = { id: "re_1", status: "succeeded", charge: "ch_1", metadata: { hone_payment_refund_id: "rf-1" } };
@@ -32,11 +28,9 @@ const stripeErr = (code: string, type: "invalid_request_error" | "card_error" = 
   Stripe.errors.StripeError.generate({ type, code, message: "synthetic", statusCode: status } as never);
 const finishCalls = () => S.finish.mock.calls.filter((c) => c[0] === "finish_payment_refund").map((c) => c[1]);
 const sentCalls = () => S.finish.mock.calls.filter((c) => c[0] === "record_refund_sent").map((c) => c[1]);
-
 const PAYMENT = { accountId: "acct_1", livemode: false };
 const caClient = { refunds: { create: S.create, list: S.list, retrieve: S.retrieve } };
 const usClient = { refunds: { create: S.usCreate, list: S.usList, retrieve: S.usRetrieve } };
-
 beforeEach(() => {
   S.create.mockReset(); S.list.mockReset(); S.finish.mockReset(); S.retrieve.mockReset();
   S.usCreate.mockReset(); S.usList.mockReset(); S.usRetrieve.mockReset();
@@ -48,7 +42,6 @@ beforeEach(() => {
     throw new Error("wrong studio " + studioId);
   });
 });
-
 describe("the Stripe client is resolved for THIS studio, for the existing connected account", () => {
   it("lookup, retrieve and create each ask for (st-1, existing_account), once per call", async () => {
     S.list.mockResolvedValue({ data: [], has_more: false });
@@ -67,7 +60,6 @@ describe("the Stripe client is resolved for THIS studio, for the existing connec
     await refundCardPaymentPartial({ row: row(1000), feeReturnedCents: null });
     expect(S.getStripe.mock.calls).toEqual([["st-1", "existing_account", PAYMENT]]);
   });
-
   it("a US studio's refund goes through the US client and never the Canadian one (and the reverse)", async () => {
     S.usCreate.mockResolvedValue({ ...made });
     const us = await refundCardPaymentPartial({ row: { ...row(1000), studioId: "st-us" }, feeReturnedCents: null });
@@ -85,7 +77,6 @@ describe("the Stripe client is resolved for THIS studio, for the existing connec
     expect(S.usRetrieve).toHaveBeenCalledTimes(1);
     expect(S.retrieve).not.toHaveBeenCalled();
   });
-
   it.each([
     ["a recent row (create)", () => row(1000)],
     ["a stored id (retrieve)", () => row(1000, "re_1")],
@@ -99,7 +90,6 @@ describe("the Stripe client is resolved for THIS studio, for the existing connec
     expect(sentCalls()).toHaveLength(0);
   });
 });
-
 describe("refundCardPaymentPartial", () => {
   it("a first call creates ONCE with the row id as key and no list call, stores the Stripe id, then settles", async () => {
     S.create.mockResolvedValue({ ...made });
@@ -111,7 +101,6 @@ describe("refundCardPaymentPartial", () => {
     expect(finishCalls()[0]).toMatchObject({ p_outcome: "succeeded", p_stripe_refund_id: "re_1" });
     expect(out.outcome).toBe("succeeded");
   });
-
   it("a row with a STORED id retrieves it and never creates; a pending refund stays unknown, then settles when Stripe says succeeded", async () => {
     S.retrieve.mockResolvedValueOnce({ ...made, status: "pending" });
     expect((await refundCardPaymentPartial({ row: row(60_000, "re_1"), feeReturnedCents: null })).outcome).toBe("unknown");
@@ -121,7 +110,6 @@ describe("refundCardPaymentPartial", () => {
     expect(S.create).not.toHaveBeenCalled();
     expect(S.list).not.toHaveBeenCalled();
   });
-
   it("a stored id that Stripe says failed or canceled settles the row failed; one on ANOTHER charge is not trusted", async () => {
     S.retrieve.mockResolvedValueOnce({ ...made, status: "canceled" });
     expect((await refundCardPaymentPartial({ row: row(1000, "re_1"), feeReturnedCents: null })).outcome).toBe("failed");
@@ -131,14 +119,12 @@ describe("refundCardPaymentPartial", () => {
     expect((await refundCardPaymentPartial({ row: row(1000, "re_1"), feeReturnedCents: null })).outcome).toBe("unknown");
     expect(finishCalls()).toHaveLength(0);
   });
-
   it("a retrieve error is unknown, never failed and never a create", async () => {
     S.retrieve.mockRejectedValue(new Error("connection reset"));
     expect((await refundCardPaymentPartial({ row: row(1000, "re_1"), feeReturnedCents: null })).outcome).toBe("unknown");
     expect(S.create).not.toHaveBeenCalled();
     expect(finishCalls()).toHaveLength(0);
   });
-
   it("an old row (past the idempotency window) whose refund exists at Stripe is settled from the list: ZERO creates", async () => {
     S.list.mockResolvedValue({ data: [{ id: "re_other", status: "succeeded", metadata: { hone_payment_refund_id: "rf-9" } }, made], has_more: false });
     const out = await refundCardPaymentPartial({ row: row(24 * 3600 * 1000), feeReturnedCents: null });
@@ -146,7 +132,6 @@ describe("refundCardPaymentPartial", () => {
     expect(finishCalls()[0]).toMatchObject({ p_refund_id: "rf-1", p_outcome: "succeeded", p_stripe_refund_id: "re_1" });
     expect(out.outcome).toBe("succeeded");
   });
-
   it("an old row with nothing at Stripe creates exactly one; a list that errors or has_more is unknown, never a blind create", async () => {
     S.list.mockResolvedValue({ data: [], has_more: false });
     S.create.mockResolvedValue({ ...made });
@@ -159,11 +144,9 @@ describe("refundCardPaymentPartial", () => {
     expect((await refundCardPaymentPartial({ row: row(30 * 3600 * 1000), feeReturnedCents: null })).outcome).toBe("unknown");
     expect(S.create).not.toHaveBeenCalled();
   });
-
   it("the allowlist is exactly the four documented codes", () => {
     expect([...DEFINITIVE_REFUND_REFUSAL_CODES].sort()).toEqual(["amount_too_large", "charge_already_refunded", "charge_disputed", "refund_disputed_payment"]);
   });
-
   it.each([...DEFINITIVE_REFUND_REFUSAL_CODES])("%s after ONE list that finds nothing records a terminal fail", async (code) => {
     S.create.mockRejectedValue(stripeErr(code));
     S.list.mockResolvedValue({ data: [], has_more: false });
@@ -172,7 +155,6 @@ describe("refundCardPaymentPartial", () => {
     expect(out.outcome).toBe("failed");
     expect(finishCalls()[0]).toMatchObject({ p_outcome: "failed", p_failure_code: code });
   });
-
   it("charge_already_refunded when the list FINDS this row's refund settles from it (not failed); a list error leaves the row pending", async () => {
     S.create.mockRejectedValue(stripeErr("charge_already_refunded"));
     S.list.mockResolvedValueOnce({ data: [made], has_more: false });
@@ -182,7 +164,6 @@ describe("refundCardPaymentPartial", () => {
     expect((await refundCardPaymentPartial({ row: row(1000), feeReturnedCents: null })).outcome).toBe("unknown");
     expect(finishCalls()).toHaveLength(0);
   });
-
   it.each([
     ["409 idempotency error", Stripe.errors.StripeError.generate({ type: "idempotency_error", message: "x", statusCode: 409 } as never)],
     ["429 rate limit", stripeErr("rate_limit", "invalid_request_error", 429)],
@@ -200,7 +181,6 @@ describe("refundCardPaymentPartial", () => {
     expect(S.list).not.toHaveBeenCalled();
   });
 });
-
 describe("what is passed to finish_payment_refund as the failure fields", () => {
   const HOSTILE = "Card ending 4242 for alice@example.com was refused, call +1 555 010 0000";
   it("a definitive Stripe refusal stores the fixed sentence, not the Stripe message", async () => {

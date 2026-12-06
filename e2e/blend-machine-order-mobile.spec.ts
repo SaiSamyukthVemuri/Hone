@@ -7,9 +7,7 @@ import {
   getSavedBlockSetup,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 const T = 20_000;
-
 const BLEND_ORDER = [
   "Energy level (EL)",
   "Units of lye (UL)",
@@ -19,7 +17,6 @@ const BLEND_ORDER = [
   "Thermolysis intensity %",
   "Thermolysis pulse count",
 ];
-
 async function openAddForm(page: Page, clientId: string, sessionId: string) {
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
@@ -27,20 +24,17 @@ async function openAddForm(page: Page, clientId: string, sessionId: string) {
     timeout: T,
   });
 }
-
 async function selectBlend(page: Page, modalityLabel: string, stored: string) {
   await page.getByRole("button", { name: "Blend", exact: true }).click();
   const modality = page.getByRole("combobox", { name: "Modality", exact: true });
   await modality.selectOption({ label: modalityLabel });
   await expect(modality).toHaveValue(stored);
 }
-
 function pulseCountInput(scope: Page | Locator): Locator {
   return scope
     .getByRole("button", { name: "Increase thermolysis pulse count" })
     .locator("xpath=preceding-sibling::input");
 }
-
 function fieldLocator(scope: Page | Locator, name: string): Locator {
   if (name === "Thermolysis pulse count") return pulseCountInput(scope);
   if (name === "Pulse delay") {
@@ -48,7 +42,6 @@ function fieldLocator(scope: Page | Locator, name: string): Locator {
   }
   return scope.getByRole("spinbutton", { name, exact: true });
 }
-
 async function visualOrder(scope: Page | Locator, names: string[]): Promise<string[]> {
   const withTop: Array<{ name: string; top: number; left: number }> = [];
   for (const name of names) {
@@ -62,7 +55,6 @@ async function visualOrder(scope: Page | Locator, names: string[]): Promise<stri
     .sort((a, b) => (Math.abs(a.top - b.top) > 8 ? a.top - b.top : a.left - b.left))
     .map((f) => f.name);
 }
-
 async function tabOrder(page: Page, names: string[]): Promise<string[]> {
   const want = new Set(names);
   const seen: string[] = [];
@@ -88,7 +80,6 @@ async function tabOrder(page: Page, names: string[]): Promise<string[]> {
   }
   return seen;
 }
-
 async function expectNoHorizontalOverflow(page: Page) {
   const overflow = await page.evaluate(() => {
     const d = document.documentElement;
@@ -96,17 +87,14 @@ async function expectNoHorizontalOverflow(page: Page) {
   });
   expect(overflow.scroll).toBeLessThanOrEqual(overflow.client + 1);
 }
-
 test.describe("iPhone 390px", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
   test("Blend: visual order, tab order and DB round-trip all follow the machine", async ({
     page,
   }) => {
     const seed = await seedE2eStudio();
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
-
     await test.step("new chart → exact machine order, visually and by keyboard", async () => {
       await openAddForm(page, clientId, sessionId);
       await page.getByRole("button", { name: "Chin", exact: true }).click();
@@ -114,12 +102,10 @@ test.describe("iPhone 390px", () => {
       await expect(
         page.getByRole("spinbutton", { name: "Units of lye (UL)", exact: true }),
       ).toBeVisible({ timeout: T });
-
       expect(await visualOrder(page, BLEND_ORDER)).toEqual(BLEND_ORDER);
       expect(await tabOrder(page, BLEND_ORDER)).toEqual(BLEND_ORDER);
       await expectNoHorizontalOverflow(page);
     });
-
     await test.step("PicoBlend precision survives the reorder (0.74 mA, 0.733 s)", async () => {
       const num = (n: string) => page.getByRole("spinbutton", { name: n, exact: true });
       await num("Energy level (EL)").fill("42");
@@ -135,7 +121,6 @@ test.describe("iPhone 390px", () => {
       const delayBox = await delay.boundingBox();
       expect(delayBox!.y).toBeGreaterThan(countBox!.y);
       await delay.fill("0.40");
-
       await page.getByTestId("save-treatment-area").click();
       await expect
         .poll(async () => (await getSavedBlockSetup(sessionId))?.entry ?? null, { timeout: T })
@@ -152,7 +137,6 @@ test.describe("iPhone 390px", () => {
       expect(Number(saved?.energy_level)).toBe(42);
       expect(e.galvanic_intensity_percent).toBeNull();
     });
-
     await test.step("edit chart → same order, and every value reopens unchanged", async () => {
       await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
       await page.getByTestId(/^edit-area-/).first().click();
@@ -163,12 +147,10 @@ test.describe("iPhone 390px", () => {
       await expect(num("Energy level (EL)")).toHaveValue("42");
       await expect(num("Thermolysis intensity %")).toHaveValue("30");
       await expect(pulseCountInput(page)).toHaveValue("3");
-
       expect(await visualOrder(page, BLEND_ORDER)).toEqual(BLEND_ORDER);
       expect(await tabOrder(page, BLEND_ORDER)).toEqual(BLEND_ORDER);
       await expectNoHorizontalOverflow(page);
     });
-
     await test.step("re-saving an untouched edit changes nothing", async () => {
       const before = JSON.stringify(await getSavedBlockSetup(sessionId));
       await page.getByTestId("save-treatment-area").click();
@@ -180,7 +162,6 @@ test.describe("iPhone 390px", () => {
       expect(before).toBeTruthy();
     });
   });
-
   test("Add another pass uses the same machine order", async ({ page }) => {
     const seed = await seedE2eStudio();
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -198,35 +179,29 @@ test.describe("iPhone 390px", () => {
       pulseCount: 3,
     });
     await loginAsOwner(page, seed);
-
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByRole("button", { name: /Add another pass/i }).click({ timeout: T });
     const form = page.getByTestId("add-pass-form");
     await expect(form).toBeVisible({ timeout: T });
-
     const expected = BLEND_ORDER.filter((n) => n !== "Energy level (EL)");
     expect(await visualOrder(form, expected)).toEqual(expected);
     await expectNoHorizontalOverflow(page);
   });
-
   test("pure Galvanic shows units of lye → duration → mA and NO thermolysis", async ({
     page,
   }) => {
     const seed = await seedE2eStudio();
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
-
     await openAddForm(page, clientId, sessionId);
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await page.getByRole("button", { name: "Galvanic", exact: true }).click();
-
     const galv = ["Units of lye (UL)", "Galvanic duration (s)", "Galvanic mA"];
     await expect(
       page.getByRole("spinbutton", { name: "Units of lye (UL)", exact: true }),
     ).toBeVisible({ timeout: T });
     expect(await visualOrder(page, galv)).toEqual(galv);
     expect(await tabOrder(page, galv)).toEqual(galv);
-
     for (const hidden of ["Thermolysis duration (s)", "Thermolysis intensity %"]) {
       await expect(
         page.getByRole("spinbutton", { name: hidden, exact: true }),
@@ -238,18 +213,15 @@ test.describe("iPhone 390px", () => {
     ).toHaveCount(1);
     await expectNoHorizontalOverflow(page);
   });
-
   test("pure Thermolysis shows EL → duration → intensity → pulse and NO galvanic", async ({
     page,
   }) => {
     const seed = await seedE2eStudio();
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
-
     await openAddForm(page, clientId, sessionId);
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await page.getByRole("button", { name: "Thermolysis", exact: true }).click();
-
     const thermo = [
       "Energy level (EL)",
       "Thermolysis duration (s)",
@@ -261,7 +233,6 @@ test.describe("iPhone 390px", () => {
     ).toBeVisible({ timeout: T });
     expect(await visualOrder(page, thermo)).toEqual(thermo);
     expect(await tabOrder(page, thermo)).toEqual(thermo);
-
     for (const hidden of ["Units of lye (UL)", "Galvanic mA", "Galvanic duration (s)"]) {
       await expect(
         page.getByRole("spinbutton", { name: hidden, exact: true }),
@@ -269,12 +240,10 @@ test.describe("iPhone 390px", () => {
     }
     await expectNoHorizontalOverflow(page);
   });
-
   test("MultiBlend charts in the same order as PicoBlend", async ({ page }) => {
     const seed = await seedE2eStudio();
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
-
     await openAddForm(page, clientId, sessionId);
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await selectBlend(page, "MultiBlend", "Multiblend");
@@ -285,14 +254,12 @@ test.describe("iPhone 390px", () => {
     expect(await tabOrder(page, BLEND_ORDER)).toEqual(BLEND_ORDER);
     await expectNoHorizontalOverflow(page);
   });
-
   test("OmniBlend keeps the order minus its absent thermolysis duration", async ({
     page,
   }) => {
     const seed = await seedE2eStudio();
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
-
     await openAddForm(page, clientId, sessionId);
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await selectBlend(page, "OmniBlend", "Omniblend");
@@ -307,31 +274,25 @@ test.describe("iPhone 390px", () => {
     await expectNoHorizontalOverflow(page);
   });
 });
-
 test.describe("desktop", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
-
   test("Blend keeps the machine order in the two-column desktop grid", async ({ page }) => {
     const seed = await seedE2eStudio();
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     await loginAsOwner(page, seed);
-
     await openAddForm(page, clientId, sessionId);
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await selectBlend(page, "PicoBlend", "Picoblend");
     await expect(
       page.getByRole("spinbutton", { name: "Units of lye (UL)", exact: true }),
     ).toBeVisible({ timeout: T });
-
     expect(await visualOrder(page, BLEND_ORDER)).toEqual(BLEND_ORDER);
     expect(await tabOrder(page, BLEND_ORDER)).toEqual(BLEND_ORDER);
     await expectNoHorizontalOverflow(page);
   });
 });
-
 test.describe("copy surfaces @390px", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
   test("same-session Copy settings keeps the machine order", async ({ page }) => {
     const seed = await seedE2eStudio();
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -349,11 +310,9 @@ test.describe("copy surfaces @390px", () => {
       pulseCount: 3,
     });
     await loginAsOwner(page, seed);
-
     await openAddForm(page, clientId, sessionId);
     await page.getByRole("button", { name: "Upper lip", exact: true }).click();
     await page.getByRole("button", { name: /Copy settings from another area/i }).click();
-
     expect(await visualOrder(page, BLEND_ORDER)).toEqual(BLEND_ORDER);
     expect(await tabOrder(page, BLEND_ORDER)).toEqual(BLEND_ORDER);
     await expect(
@@ -364,17 +323,14 @@ test.describe("copy surfaces @390px", () => {
     ).toHaveValue("0.733");
     await expectNoHorizontalOverflow(page);
   });
-
   test("whole-session copy preview card keeps the machine order", async ({ page }) => {
     const seed = await seedE2eStudio();
     const { clientId, todaySessionId } = await seedE2eClientWithPreviousAreas(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);
-
     await page.getByTestId("copy-previous-preview").click();
     const card = page.getByTestId(/^copy-draft-[0-9a-f-]+$/).first();
     await expect(card).toBeVisible({ timeout: T });
-
     const ids = [
       "energy",
       "units-lye",

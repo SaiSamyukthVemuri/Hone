@@ -7,7 +7,6 @@ import type {
   ConversionProviderAdapter,
   ProviderConfig,
 } from "@/lib/conversion/types";
-
 function fakeAdapter(
   over: Partial<ConversionProviderAdapter> = {},
 ): ConversionProviderAdapter & { sent: unknown[] } {
@@ -23,7 +22,6 @@ function fakeAdapter(
     ...over,
   } as ConversionProviderAdapter & { sent: unknown[] };
 }
-
 function event(over: Partial<ConversionEvent> = {}): ConversionEvent {
   return {
     name: "booking_confirmed",
@@ -35,9 +33,7 @@ function event(over: Partial<ConversionEvent> = {}): ConversionEvent {
     ...over,
   };
 }
-
 const enabledMeta: ProviderConfig = { provider: "meta", enabled: true, browserTagId: "PX" };
-
 describe("deliverConversionEvent — gating", () => {
   it("disabled provider sends nothing (skipped: provider_disabled)", async () => {
     const a = fakeAdapter();
@@ -49,7 +45,6 @@ describe("deliverConversionEvent — gating", () => {
     expect(a.sent).toHaveLength(0);
     expect(recs[0]).toMatchObject({ status: "skipped", skippedReason: "provider_disabled" });
   });
-
   it("missing marketing consent sends nothing (skipped: marketing_consent_absent)", async () => {
     const a = fakeAdapter();
     const recs = await deliverConversionEvent(event(), {
@@ -60,7 +55,6 @@ describe("deliverConversionEvent — gating", () => {
     expect(a.sent).toHaveLength(0);
     expect(recs[0].skippedReason).toBe("marketing_consent_absent");
   });
-
   it("enabled provider + consent sends exactly one event", async () => {
     const a = fakeAdapter();
     const recs = await deliverConversionEvent(event(), {
@@ -72,7 +66,6 @@ describe("deliverConversionEvent — gating", () => {
     expect(recs[0]).toMatchObject({ status: "sent", providerEventId: "prov_1" });
   });
 });
-
 describe("deliverConversionEvent — reliability + dedup", () => {
   it("does NOT throw / fail booking when a provider send fails", async () => {
     const throwing = fakeAdapter({
@@ -88,7 +81,6 @@ describe("deliverConversionEvent — reliability + dedup", () => {
     expect(recs[0]).toMatchObject({ status: "failed", lastErrorSafe: "adapter_threw" });
     expect(JSON.stringify(recs)).not.toContain("provider 500");
   });
-
   it("deterministic event_id prevents duplicate delivery", async () => {
     const a = fakeAdapter();
     const delivered = new Set<string>();
@@ -99,7 +91,6 @@ describe("deliverConversionEvent — reliability + dedup", () => {
     expect(second[0]).toMatchObject({ status: "skipped", skippedReason: "already_delivered" });
   });
 });
-
 describe("deliverConversionEvent — isolation + redaction", () => {
   it("only processes the caller-supplied (single-studio) configs; records carry that studioId", async () => {
     const a = fakeAdapter();
@@ -110,7 +101,6 @@ describe("deliverConversionEvent — isolation + redaction", () => {
     });
     expect(recs.every((r) => r.studioId === "studio_A")).toBe(true);
   });
-
   it("emits status records with NO raw email/phone/token/clinical data", async () => {
     const records: unknown[] = [];
     await deliverConversionEvent(event({ email: "jane@example.com", phone: "4165551234" }), {
@@ -124,7 +114,6 @@ describe("deliverConversionEvent — isolation + redaction", () => {
     expect(json).not.toContain("4165551234");
     expect(json).not.toMatch(/token|notes|intake|contraindication/i);
   });
-
   it("skips a provider with no registered adapter (no throw)", async () => {
     const recs = await deliverConversionEvent(event(), {
       configs: [{ provider: "google_ads", enabled: true, browserTagId: "G" }],
@@ -134,7 +123,6 @@ describe("deliverConversionEvent — isolation + redaction", () => {
     expect(recs[0]).toMatchObject({ status: "skipped", skippedReason: "adapter_not_available" });
   });
 });
-
 describe("service is server-only + does no network itself", () => {
   const SRC = readFileSync(path.resolve(__dirname, "../../../lib/conversion/service.ts"), "utf8");
   it("declares server-only and never calls fetch", () => {

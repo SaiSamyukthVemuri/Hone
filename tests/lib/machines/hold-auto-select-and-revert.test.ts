@@ -1,10 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 import { legacySettingsEntered } from "@/lib/machines/pending-setup";
-
 const blank = { mode: "", apilusModality: "", energyLevel: "", machineFrequency: "", thermolysisIntensityPercent: "", thermolysisDurationSeconds: "", galvanicMa: "", galvanicDurationSeconds: "", unitsOfLye: "" };
-
 describe("legacySettingsEntered", () => {
   it("an untouched draft holds nothing, so the machine may be auto-selected", () => {
     expect(legacySettingsEntered(blank)).toBe(false);
@@ -16,11 +13,9 @@ describe("legacySettingsEntered", () => {
     }
   });
 });
-
 const conn = readFileSync("components/machines/machine-first-setup-connected.tsx", "utf8");
 const panel = readFileSync("components/machines/machine-first-setup-panel.tsx", "utf8");
 const form = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");
-
 describe("auto-resolution is held while legacy values are entered", () => {
   it("the host passes the flag through autoSelectHeld, which counts a PERSISTED frequency but not a prefilled default", () => {
     expect(form).toContain("holdAutoSelect={autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}");
@@ -67,7 +62,6 @@ describe("auto-resolution is held while legacy values are entered", () => {
     expect(panel).not.toContain("holdAutoSelect");
   });
 });
-
 describe("a refused identity write puts the panel back on the stored machine", () => {
   it("every refusal of the area's own identity write is marked reverted", () => {
     expect(conn.match(/reverted: true/g)?.length).toBe(4);
@@ -92,7 +86,6 @@ describe("a refused identity write puts the panel back on the stored machine", (
     expect(pre.match(/setModeKey\(nextMode\)/g)?.length).toBe(1);
   });
 });
-
 describe("a refusal on a saved area clears nothing and restores nothing", () => {
   it("there is no restore path left: no kept snapshot, no revert callback, no write outcome plumbing", () => {
     for (const src of [form, conn, panel]) {

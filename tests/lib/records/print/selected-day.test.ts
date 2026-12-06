@@ -5,17 +5,14 @@ import {
   selectSessionsForDay,
   type SelectableSession,
 } from "@/lib/records/print/selected-day";
-
 const TZ = "America/Toronto";
 const STUDIO = "studio-a";
 const CLIENT = "client-1";
-
 function s(id: string, startedAt: string, over: Partial<SelectableSession> = {}): SelectableSession {
   return { id, client_id: CLIENT, studio_id: STUDIO, started_at: startedAt, deleted_at: null, ...over };
 }
 const scope = (day: string, timezone = TZ) => ({ studioId: STUDIO, clientId: CLIENT, day, timezone });
 const ids = (r: ReturnType<typeof selectSessionsForDay>) => (r.kind === "sessions" ? r.sessions.map((x) => x.id) : []);
-
 describe("parseSelectedDay", () => {
   it("accepts a real calendar date", () => {
     expect(parseSelectedDay("2026-02-28")).toEqual({ ok: true, day: "2026-02-28" });
@@ -29,7 +26,6 @@ describe("parseSelectedDay", () => {
     }
   });
 });
-
 describe("selectedDayBounds (studio-local day -> half-open UTC interval)", () => {
   it("an ordinary EDT day is 24h starting at 04:00Z", () => {
     expect(selectedDayBounds("2026-05-10", TZ)).toEqual({
@@ -51,7 +47,6 @@ describe("selectedDayBounds (studio-local day -> half-open UTC interval)", () =>
     expect(selectedDayBounds("2026-05-10", "Pacific/Auckland")?.fromUtc).toBe("2026-05-09T12:00:00.000Z");
   });
 });
-
 describe("zones that skip midnight (America/Santiago, 2026-09-06: 00:00 -> 01:00)", () => {
   const SCL = "America/Santiago";
   it("the selected day starts at the first real instant, not an hour into the day before", () => {
@@ -74,7 +69,6 @@ describe("zones that skip midnight (America/Santiago, 2026-09-06: 00:00 -> 01:00
     expect(ids(selectSessionsForDay(rows, scope("2026-09-06", SCL)))).toEqual(["first-6th"]);
   });
 });
-
 describe("unresolvable day or timezone is unavailable, never empty", () => {
   it("returns kind unavailable for an unknown timezone and for an impossible date", () => {
     const rows = [s("x", "2026-05-10T15:00:00.000Z")];
@@ -92,7 +86,6 @@ describe("unresolvable day or timezone is unavailable, never empty", () => {
     }
   });
 });
-
 describe("malformed input is unavailable, never an empty day (Privacy Q-3, Q-6)", () => {
   it("a row missing deleted_at, ids or started_at refuses the whole selection", () => {
     const good = s("g", "2026-05-10T15:00:00.000Z");
@@ -110,7 +103,6 @@ describe("malformed input is unavailable, never an empty day (Privacy Q-3, Q-6)"
     expect(selectSessionsForDay(rows, { ...scope("2026-05-10"), studioId: "" }).kind).toBe("unavailable");
   });
 });
-
 describe("selectSessionsForDay: midnight boundaries", () => {
   const day = "2026-05-10";
   it("includes the first instant of the local day and excludes the last instant of the previous one", () => {
@@ -131,7 +123,6 @@ describe("selectSessionsForDay: midnight boundaries", () => {
     expect(ids(selectSessionsForDay(fall, scope("2026-11-01")))).toEqual(["c", "d"]);
   });
 });
-
 describe("selectSessionsForDay: multiple sessions, scoping, empty day", () => {
   const day = "2026-05-10";
   it("returns every session that day, oldest first, with id as the stable tie-break", () => {

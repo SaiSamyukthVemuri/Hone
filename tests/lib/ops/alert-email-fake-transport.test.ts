@@ -2,17 +2,14 @@ import { mkdtempSync, readFileSync, existsSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ from: () => ({ insert: async () => ({ error: null }) }) }),
 }));
-
 const DEPLOY_SIGNALS = ["VERCEL", "VERCEL_ENV", "AWS_REGION", "AWS_EXECUTION_ENV", "KUBERNETES_SERVICE_HOST"];
 let dir: string;
 let file: string;
 const saved = { ...process.env };
-
 beforeEach(() => {
   vi.resetModules();
   dir = mkdtempSync(path.join(os.tmpdir(), "hone-ops-alert-fake-"));
@@ -31,16 +28,13 @@ afterEach(() => {
   Object.assign(process.env, saved);
   vi.restoreAllMocks();
 });
-
 const ledger = () =>
   existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
-
 const CLIENT_DATA = {
   clientEmail: "jane.doe@client-example.test",
   uuid: "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5",
   paymentIntent: "pi_3AbCdEfGhIjKlMnO",
 };
-
 describe("critical ops alert email through the fake transport", () => {
   it("sends exactly ONE fake email, to the operator list only, with no client data", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -54,7 +48,6 @@ describe("critical ops alert email through the fake transport", () => {
       clientId: CLIENT_DATA.uuid,
       stripePaymentIntentId: CLIENT_DATA.paymentIntent,
     });
-
     const rows = ledger();
     expect(rows).toHaveLength(1);
     expect(rows[0].to).toEqual(["ops@harness.local"]);
@@ -67,7 +60,6 @@ describe("critical ops alert email through the fake transport", () => {
       expect(raw).not.toContain(secret);
     }
   });
-
   it("the email BODY carries no client data (inspected through the fake transport itself)", async () => {
     const seen: Array<{ to: unknown; text: string }> = [];
     const mod = await import("@/lib/email/e2e-fake-resend");
@@ -97,7 +89,6 @@ describe("critical ops alert email through the fake transport", () => {
     }
     expect(seen[0]!.text).toContain("Record and payment details are on the alert itself");
   });
-
   it("a list with ANY non-harness address never reaches the ledger in plaintext (only hashes)", async () => {
     process.env.OPS_ALERT_EMAILS = "ops@harness.local, real.operator@example.com";
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -113,7 +104,6 @@ describe("critical ops alert email through the fake transport", () => {
     expect(raw).not.toContain("example.com");
     expect(raw).not.toContain("ops@harness.local");
   });
-
   it("CONTROL: a list of ONLY harness addresses is stored in plaintext (the hashing is the non-harness rule, not a broken ledger)", async () => {
     process.env.OPS_ALERT_EMAILS = "ops@harness.local,second@harness.local";
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -122,7 +112,6 @@ describe("critical ops alert email through the fake transport", () => {
     await recordOpsAlert({ severity: "critical", event: "x_event", message: "m" });
     expect(ledger()[0].to).toEqual(["ops@harness.local", "second@harness.local"]);
   });
-
   it("CONTROL: with the fake NOT armed and no Resend key, nothing is sent (the lane flag is what routes it)", async () => {
     delete process.env.HONE_E2E_FAKE_RESEND;
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -132,7 +121,6 @@ describe("critical ops alert email through the fake transport", () => {
     expect(ledger()).toHaveLength(0);
     expect(warn.mock.calls.some((c) => String(c[0]).includes("ops_alert_email_disabled_no_resend_key"))).toBe(true);
   });
-
   it("a deployed runtime never uses the fake, even with the flag set", async () => {
     process.env.VERCEL_ENV = "preview";
     const { isE2eFakeResendEnabled } = await import("@/lib/email/e2e-fake-resend");

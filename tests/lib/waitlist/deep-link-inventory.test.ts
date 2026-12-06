@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 import { NAV_ENTRIES, NON_SEARCHABLE_ROUTES } from "@/lib/search/navigation-registry";
 import { SETTINGS_NAV } from "@/lib/settings/nav-registry";
 import {
@@ -14,7 +12,6 @@ import {
   WAITLIST_REPLIES_PATH,
   WAITLIST_SEARCH_PATH,
 } from "@/lib/waitlist/paths";
-
 const ROOT = process.cwd();
 const CONSUMERS = [
   "app/(app)/layout.tsx",
@@ -45,18 +42,15 @@ const CONSUMERS = [
   "app/(app)/settings/waitlist/replies/actions.ts",
   "app/(app)/settings/waitlist/over-invite/actions.ts",
 ];
-
 describe("deep-link inventory", () => {
   it.each(CONSUMERS)("%s reads the waitlist path from the one module", (f) => {
     const src = readFileSync(join(ROOT, f), "utf8");
     expect(src).toMatch(/from "@\/lib\/waitlist\/paths"/);
   });
-
   it("the settings nav's Waitlist entry points at the queue", () => {
     const e = SETTINGS_NAV.find((x) => x.id === "waitlist");
     expect(e?.href).toBe(WAITLIST_PATH);
   });
-
   it("the search registry knows exactly the queue and its five sub-pages, nothing else under it", () => {
     const routes = [...NAV_ENTRIES.map((e) => e.href.split(/[?#]/)[0]), ...NON_SEARCHABLE_ROUTES.map((e) => e.route)].filter((r) => r.startsWith(WAITLIST_PATH));
     expect(new Set(routes)).toEqual(

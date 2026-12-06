@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const UP = readFileSync("supabase/migrations/0385_unspecified_machine.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0385_unspecified_machine.down.sql", "utf8");
 const code = (s: string) => s.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");
 const U = code(UP);
-
 describe("0385 is shaped like a sealed migration", () => {
   it("opens its own transaction and arms lock_timeout inside it", () => {
     expect(UP).toMatch(/^begin;$/m);
@@ -16,7 +14,6 @@ describe("0385 is shaped like a sealed migration", () => {
   });
   it("is a numbered migration file with a rollback beside it", () => expect(UP.length > 0 && DOWN.length > 0).toBe(true));
 });
-
 describe("ensure_unspecified_machine", () => {
   const fn = U.slice(U.indexOf("create or replace function public.ensure_unspecified_machine"), U.indexOf("comment on function public.ensure_unspecified_machine"));
   it("is SECURITY DEFINER with a pinned search_path, taking only the studio", () => {
@@ -44,7 +41,6 @@ describe("ensure_unspecified_machine", () => {
   });
   it("returns the id only", () => expect(fn).toMatch(/returns uuid/));
 });
-
 describe("grants: authenticated only, the other three revoked by name", () => {
   it.each([
     "public.ensure_unspecified_machine(uuid)",
@@ -65,7 +61,6 @@ describe("grants: authenticated only, the other three revoked by name", () => {
     expect(UP).toContain("has_function_privilege('service_role'");
   });
 });
-
 describe("the table", () => {
   it("is_unspecified is a not-null boolean default false, the display-name index exempts it, one placeholder per studio, profile and version", () => {
     expect(U).toMatch(/add column if not exists is_unspecified boolean not null default false/);
@@ -82,7 +77,6 @@ describe("the table", () => {
     expect(U).toMatch(/before update on public\.studio_machines/);
   });
 });
-
 describe("the three production commands that take a machine id refuse the placeholder", () => {
   it("register refuses the reserved name: whitespace (Unicode spaces included) is collapsed FIRST, then trimmed, then folded for case", () => {
     expect(U).toContain("lower(btrim(regexp_replace(coalesce(p_display_name, ''), '[[:space:]\\u00a0\\u1680\\u2000-\\u200b\\u202f\\u205f\\u3000\\ufeff]+', ' ', 'g'))) = 'machine not specified'");
@@ -91,7 +85,6 @@ describe("the three production commands that take a machine id refuse the placeh
     expect(U.match(/if v_unspec then/g)?.length).toBe(2);
   });
 });
-
 describe("the down", () => {
   it("is labelled an emergency measure (application first, then down) and refuses on EVERY table that references studio_machines", () => {
     expect(DOWN).toMatch(/EMERGENCY ONLY/);
@@ -106,7 +99,6 @@ describe("the down", () => {
     expect(code(DOWN)).not.toMatch(/is_unspecified[^;]*register_studio_machine|v_unspec/);
   });
 });
-
 describe("every table that references studio_machines is in the down's guard (derived from the migrations)", () => {
   it("no migration adds a reference the down does not check", () => {
     const { readdirSync } = require("node:fs") as typeof import("node:fs");
@@ -120,7 +112,6 @@ describe("every table that references studio_machines is in the down's guard (de
     for (const t of tables) expect(DOWN, t).toContain(`public.${t} `);
   });
 });
-
 describe("the export registry names the placeholder", () => {
   it("studio_machines' registry note says the placeholder is excluded and the readings column is blanked for it", () => {
     const reg = readFileSync("lib/export/resource-registry.ts", "utf8");

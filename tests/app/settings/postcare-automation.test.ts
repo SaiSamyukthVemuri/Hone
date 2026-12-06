@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -10,7 +9,6 @@ const CAL_ACTIONS = read("app/(app)/calendar/actions.ts");
 const SESSION_ACTIONS = read("app/(app)/clients/[id]/sessions/new/actions.ts");
 const SETTINGS_FORM = read("app/(app)/settings/studio/PostcareSettingsForm.tsx");
 const STUDIO_ACTION = read("app/(app)/settings/studio/actions.ts");
-
 describe("auto-send helper — safe, idempotent, studio-scoped", () => {
   it("B8 / 0177: the claim's rules moved INTO the database", () => {
     expect(HELPER).toMatch(/claim_postcare_send/);
@@ -32,7 +30,6 @@ describe("auto-send helper — safe, idempotent, studio-scoped", () => {
     expect(HELPER).toMatch(/sendPostcareToClient/);
   });
 });
-
 describe("completion hooks call auto-send after the RPC succeeds (fail-soft)", () => {
   it("markAppointmentCompleteAction auto-sends after mark_appointment_complete", () => {
     const idx = CAL_ACTIONS.indexOf('rpc("mark_appointment_complete"');
@@ -46,7 +43,6 @@ describe("completion hooks call auto-send after the RPC succeeds (fail-soft)", (
     expect(SESSION_ACTIONS).not.toMatch(/autoSendPostcareOnComplete/);
   });
 });
-
 describe("settings UI + save", () => {
   it("form offers Manual / Automatic and submits postcare_delivery_mode", () => {
     expect(SETTINGS_FORM).toMatch(/Manual only/);

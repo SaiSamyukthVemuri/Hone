@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 import { fakeSettingsAdmin, newFakeSettings, type SettingsRow } from "./helpers/fake-settings-admin";
 const h = vi.hoisted(() => ({ jurisdiction: null as unknown, fake: null as unknown as ReturnType<typeof newFakeSettings>, forCalls: [] as string[] }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: async () => h.jurisdiction }));
@@ -11,10 +9,8 @@ vi.mock("@/lib/stripe/server", () => ({
   getStripe: () => clients.ca,
   getStripeFor: (p: string) => { h.forCalls.push(p); return p === "US" ? clients.us : clients.ca; },
 }));
-
 import { StripePlatformUnavailableError, requireStripeForStudio, resolveStudioPlatform } from "@/lib/stripe/studio-platform";
 import { runWithWebhookPlatform, usWebhookStudioPlatform } from "@/lib/stripe/webhook-platform";
-
 const body = (n: string) => n.padEnd(40, "A1b2C3d4E5");
 const envFor = (mode: "test" | "live") => ({ STRIPE_SECRET_KEY: `sk_${mode}_${body("ca")}`, STRIPE_SECRET_KEY_US: `sk_${mode}_${body("us")}` });
 const US = { ok: true, jurisdiction: { country: "US", currency: "usd" } };
@@ -23,9 +19,7 @@ const S = "studio-1";
 const row = (acct: string | null, livemode: boolean | null, platform: unknown, studio = S): SettingsRow => ({ studio_id: studio, stripe_livemode: livemode, stripe_account_id: acct, stripe_platform: platform });
 const ok = (platform: "CA" | "US") => ({ ok: true, platform });
 const no = (reason: string) => ({ ok: false, reason });
-
 beforeEach(() => { h.fake = newFakeSettings(); h.jurisdiction = US; h.forCalls.length = 0; });
-
 type Case = { name: string; j: unknown; rows: SettingsRow[]; mode: "test" | "live"; purpose: "existing_account" | "new_money"; payment?: { accountId: string | null; livemode: boolean }; want: unknown };
 const MIXED_US_STUDIO = [row("acct_t", false, "CA"), row("acct_l", true, "US")];
 const MIXED_CA_STUDIO = [row("acct_t", false, "US"), row("acct_l", true, "CA")];
@@ -62,14 +56,12 @@ const CASES: Case[] = [
   { name: "C2: a payment with a null account id refuses", j: US, rows: MIXED_US_STUDIO, mode: "test", purpose: "existing_account", payment: { accountId: null, livemode: false }, want: no("account_mismatch") },
   { name: "a platform value outside CA/US reads as a failure", j: US, rows: [row("acct_t", false, "GB")], mode: "test", purpose: "existing_account", want: no("read_failed") },
 ];
-
 describe("the matrix: one (studio, mode) row decides, in every purpose", () => {
   it.each(CASES.map((c) => [c.name, c] as const))("%s", async (_n, c) => {
     h.jurisdiction = c.j;
     h.fake.rows = c.rows;
     expect(await resolveStudioPlatform(S, c.purpose, envFor(c.mode), c.payment)).toEqual(c.want);
   });
-
   it("every settings read carries the studio AND the deployment's mode, plus the account-present filter (spied on the query)", async () => {
     for (const mode of ["test", "live"] as const) {
       h.fake = newFakeSettings();
@@ -81,7 +73,6 @@ describe("the matrix: one (studio, mode) row decides, in every purpose", () => {
       expect(settings[0].notNull).toEqual(["stripe_account_id"]);
     }
   });
-
   it("requireStripeForStudio returns the owning platform's client under the same rule, with a payment identity (the refund path)", async () => {
     h.fake.rows = MIXED_US_STUDIO;
     vi.stubEnv("STRIPE_SECRET_KEY", envFor("test").STRIPE_SECRET_KEY);
@@ -99,7 +90,6 @@ describe("the matrix: one (studio, mode) row decides, in every purpose", () => {
     }
   });
 });
-
 describe("failures and mode mismatches refuse closed", () => {
   it("an unreadable binding refuses under every purpose, even with a good jurisdiction and a payment identity", async () => {
     h.fake.error = true;
@@ -118,7 +108,6 @@ describe("failures and mode mismatches refuse closed", () => {
     expect(await resolveStudioPlatform(S, "existing_account", { STRIPE_SECRET_KEY: envFor("test").STRIPE_SECRET_KEY })).toEqual(no("platform_not_configured"));
   });
 });
-
 describe("usWebhookStudioPlatform decides from the route's own row", () => {
   const onUs = <T,>(fn: () => Promise<T>) => runWithWebhookPlatform("US", fn);
   it("recorded US: ok, without reading the jurisdiction", async () => {
@@ -141,7 +130,6 @@ describe("usWebhookStudioPlatform decides from the route's own row", () => {
     expect(await usWebhookStudioPlatform(S, "CA")).toBe("ok");
   });
 });
-
 describe("account_mismatch reaches people as its own fixed, truthful sentence", () => {
   const SENTENCE = "This payment was taken with a previous Stripe connection, so it can't be changed here. Contact support.";
   it("the error message is exactly that sentence, with no ids; every other refusal keeps the country sentence", () => {

@@ -12,7 +12,6 @@ import {
   type CommandCounts,
   type OutcomeCounts,
 } from "@/lib/waitlist/invitation-booking-summary";
-
 const START = "2026-10-23T12:00:00.000Z";
 const outcomes = (over: Partial<OutcomeCounts> = {}): OutcomeCounts => ({
   total: 20, declined: 3, linkUsed: 8, expiredRecorded: 2, released: 1, open: 4, deadlinePassed: 2, ...over,
@@ -22,7 +21,6 @@ const command = (over: Partial<CommandCounts> = {}): CommandCounts => ({
 });
 const build = (c: CommandCounts | null = command(), o: OutcomeCounts = outcomes()) => buildInvitationBookingSummary({ periodStartIso: START, command: c, outcomes: o });
 const row = (s: ReturnType<typeof build>, key: string) => s.rows.find((r) => r.key === key)!;
-
 describe("the figures", () => {
   it("states invitations sent and different people separately, from the command", () => {
     const s = build();
@@ -60,7 +58,6 @@ describe("the figures", () => {
     ]);
   });
 });
-
 describe("what could not be read is never 0", () => {
   it("without the command, the booking figures and the people count are Not available, the outcomes still show, and the denominator is the direct count", () => {
     const s = build(null);
@@ -86,7 +83,6 @@ describe("what could not be read is never 0", () => {
     expect(row(s, "other").value).toBeNull();
   });
 });
-
 describe("email opens and booking-page visits", () => {
   it("are always Not tracked, with no number", () => {
     for (const s of [build(), build(null)]) {
@@ -97,7 +93,6 @@ describe("email opens and booking-page visits", () => {
     }
   });
 });
-
 describe("counts that moved while the page loaded", () => {
   it("parts larger than the whole are flagged, and no row is negative", () => {
     const s = build(command({ invitationsTotal: 10 }), outcomes());
@@ -113,7 +108,6 @@ describe("counts that moved while the page loaded", () => {
     expect(build().inconsistent).toBe(false);
   });
 });
-
 describe("the period", () => {
   it("is the last 30 days, counted back from now", () => {
     expect(SUMMARY_PERIOD_DAYS).toBe(30);

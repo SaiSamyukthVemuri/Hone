@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import { currentHistoryIndex, historyDelta, useUnsavedGuard } from "@/lib/sessions/use-unsaved-guard";
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 describe("historyDelta", () => {
   it("Forward is positive, Back is negative, and a multi-step jump keeps its size", () => {
     expect(historyDelta(3, 4)).toBe(1);
@@ -22,7 +19,6 @@ describe("historyDelta", () => {
     expect(historyDelta(3, 3)).toBe(0);
   });
 });
-
 describe("currentHistoryIndex", () => {
   it("prefers the Navigation API's entry index", () => {
     expect(currentHistoryIndex({ navigation: { currentEntry: { index: 7 } }, history: { state: { __unsavedGuardIdx: 2 } } })).toBe(7);
@@ -33,12 +29,10 @@ describe("currentHistoryIndex", () => {
     expect(currentHistoryIndex({ history: { state: null } })).toBeNull();
   });
 });
-
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 let entry = 5;
 let go: ReturnType<typeof vi.spyOn>;
-
 beforeEach(() => {
   entry = 5;
   (window as unknown as { navigation: unknown }).navigation = {
@@ -56,12 +50,10 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
-
 function Probe({ onLeave }: { onLeave: (proceed: () => void) => void }) {
   useUnsavedGuard(true, onLeave);
   return null;
 }
-
 async function mount(onLeave: (proceed: () => void) => void) {
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -76,7 +68,6 @@ const navigate = async (to: number) => {
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
 };
-
 describe("the guard puts history back the way it came", () => {
   it("BACK: puts it one entry forward again, and Leave goes back", async () => {
     let proceed: (() => void) | null = null;
@@ -88,7 +79,6 @@ describe("the guard puts history back the way it came", () => {
     proceed!();
     expect(go).toHaveBeenLastCalledWith(-1);
   });
-
   it("FORWARD: puts it one entry BACK (not go(1), which is a no-op at the end of the stack), and Leave goes forward", async () => {
     let proceed: (() => void) | null = null;
     await mount((p) => (proceed = p));
@@ -98,7 +88,6 @@ describe("the guard puts history back the way it came", () => {
     proceed!();
     expect(go).toHaveBeenLastCalledWith(1);
   });
-
   it("a multi-step jump is put back by its whole distance", async () => {
     let proceed: (() => void) | null = null;
     await mount((p) => (proceed = p));
@@ -108,7 +97,6 @@ describe("the guard puts history back the way it came", () => {
     proceed!();
     expect(go).toHaveBeenLastCalledWith(-3);
   });
-
   it("an unknown position keeps the original behaviour: one step Back", async () => {
     delete (window as unknown as { navigation?: unknown }).navigation;
     let proceed: (() => void) | null = null;
@@ -121,7 +109,6 @@ describe("the guard puts history back the way it came", () => {
     proceed!();
     expect(go).toHaveBeenLastCalledWith(-1);
   });
-
   it("without the Navigation API the guard stamps its own entry and tells Forward from Back by it", async () => {
     delete (window as unknown as { navigation?: unknown }).navigation;
     await mount(() => undefined);
@@ -133,7 +120,6 @@ describe("the guard puts history back the way it came", () => {
     });
     expect(go).toHaveBeenLastCalledWith(-1);
   });
-
   it("a popstate that stays on the same entry (a hash change) is not a departure", async () => {
     const onLeave = vi.fn();
     await mount(onLeave);
@@ -142,7 +128,6 @@ describe("the guard puts history back the way it came", () => {
     expect(go).not.toHaveBeenCalled();
   });
 });
-
 describe("the own-move flag cannot stay set after a move that raised no popstate", () => {
   it("the NEXT real navigation is still guarded once the timer lapses (it used to slip past)", async () => {
     vi.useFakeTimers();
@@ -156,7 +141,6 @@ describe("the own-move flag cannot stay set after a move that raised no popstate
     await navigate(7);
     expect(onLeave, "the second navigation must be asked about, not swallowed as the guard's own move").toHaveBeenCalledTimes(2);
   });
-
   it("NEGATIVE CONTROL: within the window the guard's OWN restore popstate is not asked about", async () => {
     const onLeave = vi.fn();
     await mount(onLeave);
@@ -166,7 +150,6 @@ describe("the own-move flag cannot stay set after a move that raised no popstate
     expect(onLeave).toHaveBeenCalledTimes(1);
   });
 });
-
 describe("where the Navigation API exists the traversal is cancelled before it happens", () => {
   type Fake = EventTarget & { currentEntry: { index: number }; traverseTo: ReturnType<typeof vi.fn> };
   function install(): Fake {
@@ -185,7 +168,6 @@ describe("where the Navigation API exists the traversal is cancelled before it h
     });
     return ev;
   };
-
   it("a Back/Forward traversal is cancelled, asked about, and Leave replays it by key", async () => {
     const nav = install();
     let proceed: (() => void) | null = null;
@@ -208,7 +190,6 @@ describe("where the Navigation API exists the traversal is cancelled before it h
     expect(traverse(nav).defaultPrevented).toBe(false);
     expect(traverse(nav).defaultPrevented, "and only once").toBe(true);
   });
-
   it("NEGATIVE CONTROLS: a push, a non-cancelable traversal and a hash change are not held", async () => {
     const nav = install();
     const onLeave = vi.fn();

@@ -1,13 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-
 type Appt = {
   id: string; studio_id: string; status: string; client_id: string; starts_at: string; ends_at: string;
   client: { id: string; name: string; archived_at: string | null };
   sessions: Array<{ id: string; studio_id: string; deleted_at: string | null }>;
 };
 const h = vi.hoisted(() => ({ table: [] as unknown[], failRead: false, recs: [] as string[] }));
-
 function get(row: Record<string, unknown>, path: string): unknown {
   const [head, ...rest] = path.split(".");
   const v = row[head];
@@ -15,7 +13,6 @@ function get(row: Record<string, unknown>, path: string): unknown {
   const inner = Array.isArray(v) ? v : [v];
   return inner.map((x) => get(x as Record<string, unknown>, rest.join(".")));
 }
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (t: string) => {
@@ -49,10 +46,8 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 import { countUnfinishedVisits, loadUnfinishedPage, parseUnfinishedPage, UNFINISHED_PAGE_SIZE } from "@/lib/dashboard/unfinished-visits";
 import { UnfinishedVisitsNote, unfinishedTotalLabel } from "@/app/(app)/dashboard/unfinished-visits-note";
-
 const NOW = "2026-11-18T12:00:00.000Z";
 const mk = (i: number, over: Partial<Appt> = {}): Appt => ({
   id: `a${String(i).padStart(4, "0")}`,
@@ -65,16 +60,13 @@ const mk = (i: number, over: Partial<Appt> = {}): Appt => ({
   sessions: [{ id: `s${i}`, studio_id: "S1", deleted_at: null }],
   ...over,
 });
-
 beforeEach(() => { h.table = []; h.failRead = false; h.recs.length = 0; });
-
 describe("the exact total", () => {
   it("counts beyond 100 (never capped), and the head count equals the list total", async () => {
     h.table = Array.from({ length: 130 }, (_, i) => mk(i));
     expect(await countUnfinishedVisits("S1", NOW)).toBe(130);
     expect((await loadUnfinishedPage("S1", NOW, 1)).total).toBe(130);
   });
-
   it("counts only what the Finish nudge means: confirmed, ended, live chart, active client", async () => {
     h.table = [
       mk(1),
@@ -86,7 +78,6 @@ describe("the exact total", () => {
     ];
     expect(await countUnfinishedVisits("S1", NOW)).toBe(1);
   });
-
   it("another studio's visits are never counted or listed", async () => {
     h.table = [
       ...Array.from({ length: 30 }, (_, i) => mk(i)),
@@ -100,7 +91,6 @@ describe("the exact total", () => {
     expect(ids.some((id) => Number(id.slice(1)) >= 1000)).toBe(false);
   });
 });
-
 describe("pagination", () => {
   it("the pages cover every row exactly once (no gaps, no duplicates), newest ended first with id as the tie-break", async () => {
     h.table = Array.from({ length: 130 }, (_, i) => mk(i));
@@ -117,26 +107,22 @@ describe("pagination", () => {
     const expected = [...all].sort((a, b) => (a.endsAt === b.endsAt ? (a.id < b.id ? 1 : -1) : a.endsAt < b.endsAt ? 1 : -1));
     expect(all).toEqual(expected);
   });
-
   it("a page past the end is empty but still reports the exact total", async () => {
     h.table = Array.from({ length: 3 }, (_, i) => mk(i));
     const pg = await loadUnfinishedPage("S1", NOW, 9);
     expect(pg.rows).toEqual([]);
     expect(pg.total).toBe(3);
   });
-
   it("parses the page parameter safely", () => {
     expect([parseUnfinishedPage(undefined), parseUnfinishedPage("0"), parseUnfinishedPage("-3"), parseUnfinishedPage("abc"), parseUnfinishedPage("4"), parseUnfinishedPage(["2", "5"])]).toEqual([1, 1, 1, 1, 4, 2]);
   });
 });
-
 describe("a failed read refuses instead of showing nothing", () => {
   it("the list and the count throw a fixed message", async () => {
     h.failRead = true;
     await expect(loadUnfinishedPage("S1", NOW, 1)).rejects.toThrow(/^Failed to load unfinished visits$/);
     await expect(countUnfinishedVisits("S1", NOW)).rejects.toThrow(/^Failed to load unfinished visits$/);
   });
-
   it("the dashboard line says it could not check, never a zero or an empty line", async () => {
     h.failRead = true;
     const html = renderToStaticMarkup(await UnfinishedVisitsNote({ studioId: "S1", nowIso: NOW }));
@@ -144,7 +130,6 @@ describe("a failed read refuses instead of showing nothing", () => {
     expect(html).not.toContain("not finished");
   });
 });
-
 describe("the dashboard line", () => {
   it("shows the total and a View all link, and says the list below is only the most recent", async () => {
     h.table = Array.from({ length: 130 }, (_, i) => mk(i));
@@ -154,19 +139,16 @@ describe("the dashboard line", () => {
     expect(html).toContain("View all");
     expect(html).toContain("most recent only");
   });
-
   it("says nothing when there is nothing to finish, and uses the singular for one", async () => {
     expect(await UnfinishedVisitsNote({ studioId: "S1", nowIso: NOW })).toBeNull();
     expect(unfinishedTotalLabel(1)).toBe("1 visit not finished");
     expect(unfinishedTotalLabel(12)).toBe("12 visits not finished");
   });
 });
-
 describe("each filter is load-bearing (rows that only ONE filter excludes)", () => {
   const mismatchedAppt = () => mk(2001, { studio_id: "S2", sessions: [{ id: "s2001", studio_id: "S1", deleted_at: null }] });
   const mismatchedChart = () => mk(2002, { studio_id: "S1", sessions: [{ id: "s2002", studio_id: "S2", deleted_at: null }] });
   const archived = () => mk(2003, { client: { id: "c2003", name: "Gone", archived_at: "2026-01-01T00:00:00Z" } });
-
   it("the appointment's own studio_id is required: a S2 appointment with an S1 chart is neither counted nor listed", async () => {
     h.table = [mk(1), mismatchedAppt()];
     expect(await countUnfinishedVisits("S1", NOW)).toBe(1);
@@ -174,13 +156,11 @@ describe("each filter is load-bearing (rows that only ONE filter excludes)", () 
     expect(pg.total).toBe(1);
     expect(pg.rows.map((r) => r.appointmentId)).toEqual(["a0001"]);
   });
-
   it("the chart's studio_id is required: an S1 appointment with an S2 chart is neither counted nor listed", async () => {
     h.table = [mk(1), mismatchedChart()];
     expect(await countUnfinishedVisits("S1", NOW)).toBe(1);
     expect((await loadUnfinishedPage("S1", NOW, 1)).rows.map((r) => r.appointmentId)).toEqual(["a0001"]);
   });
-
   it("archived clients are excluded from the LIST as well as the count", async () => {
     h.table = [mk(1), archived()];
     const pg = await loadUnfinishedPage("S1", NOW, 1);

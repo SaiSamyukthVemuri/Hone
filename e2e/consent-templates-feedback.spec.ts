@@ -1,12 +1,10 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio, sql } from "./helpers/seed";
-
 const T = 20_000;
 const SETTLE = 400;
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
-
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
   await page.waitForTimeout(SETTLE);
@@ -24,7 +22,6 @@ async function threeStates(page: Page, row: Locator, label: string) {
   expect(pressed, `${label}: pressed differs from hover`).not.toBe(hover);
   await page.mouse.move(1, 1);
 }
-
 async function focusRing(page: Page, row: Locator, label: string) {
   await row.evaluate((e) => (e as HTMLElement).blur());
   const rest = await ring(row);
@@ -34,7 +31,6 @@ async function focusRing(page: Page, row: Locator, label: string) {
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
-
 type Snapshot = Array<{ title: string; status: string; is_live: boolean; version: number; updated_at: string }>;
 const EXPECTED = [
   { title: "E2E active form", status: "active", is_live: false, version: 1 },
@@ -51,7 +47,6 @@ async function expectUntouched(studioId: string, before: Snapshot) {
   expect(after.map(({ title, status, is_live, version }) => ({ title, status, is_live, version })), "the three forms keep their exact status, live flag and version").toEqual(EXPECTED);
   expect(after.map((r) => r.updated_at), "no form was saved (updated_at unchanged)").toEqual(before.map((r) => r.updated_at));
 }
-
 async function openPage(page: Page): Promise<{ studioId: string; before: Snapshot }> {
   const seed = await seedE2eStudio();
   const row = (title: string, type: string, status: string, live: boolean) =>
@@ -68,7 +63,6 @@ async function openPage(page: Page): Promise<{ studioId: string; before: Snapsho
   await expect(page.getByRole("button", { name: "+ New consent form" })).toBeVisible({ timeout: T });
   return { studioId: seed.studioId, before: await snapshot(seed.studioId) };
 }
-
 async function walk(page: Page) {
   const { studioId, before } = await openPage(page);
   const rowButtons: Array<[string, Locator]> = [
@@ -101,20 +95,16 @@ async function walk(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, "no horizontal scroll").toBeLessThanOrEqual(0);
 }
-
 test("desktop: the consent forms' buttons show hover, pressed and focus", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await walk(page);
 });
-
 test("390 px: the consent forms' buttons show hover, pressed and focus, and the page does not scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await walk(page);
 });
-
 test.describe("on a touch device", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-
   test("the consent forms' buttons are at least 44px tall where the pointer is coarse", async ({ page }) => {
     const { studioId, before } = await openPage(page);
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "touch emulation must be in effect").toBe(true);

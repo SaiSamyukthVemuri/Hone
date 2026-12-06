@@ -8,18 +8,14 @@ import {
   userQuery,
   type SeededStudio,
 } from "./helpers/harness";
-
 const CHECK_VIOLATION = "23514";
 const INSUFFICIENT_PRIVILEGE = "42501";
-
 let A: SeededStudio;
 let B: SeededStudio;
 let sessionA: string;
 let sessionB: string;
 let blockA: string;
-
 const LASER_SQL = `select public.create_laser_entry($1,$2,$3,$4,$5::jsonb,$6) as id`;
-
 beforeAll(async () => {
   A = await seedStudio("entrycmd-a");
   B = await seedStudio("entrycmd-b");
@@ -32,7 +28,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 async function countLaser(sessionId: string): Promise<number> {
   const r = await adminQuery(
     `select count(*)::int as n from public.laser_entries where session_id = $1`,
@@ -40,7 +35,6 @@ async function countLaser(sessionId: string): Promise<number> {
   );
   return r.rows[0].n as number;
 }
-
 async function expectLaserDenied(
   userId: string,
   params: unknown[],
@@ -54,7 +48,6 @@ async function expectLaserDenied(
   }
   expect(got).toBe(code);
 }
-
 describe("0164 — authorized laser create succeeds through the command", () => {
   it("creates the entry and stores its values", async () => {
     const res = await userQuery(A.userId, LASER_SQL, [
@@ -67,7 +60,6 @@ describe("0164 — authorized laser create succeeds through the command", () => 
     ]);
     const id = res.rows[0].id as string;
     expect(id).toBeTruthy();
-
     const row = await adminQuery(
       `select session_id, zone, session_number, equipment_params, observation_notes
          from public.laser_entries where id = $1`,
@@ -82,7 +74,6 @@ describe("0164 — authorized laser create succeeds through the command", () => 
     });
     expect(row.rows[0].observation_notes).toBe("no adverse response");
   });
-
   it("accepts the null-optional shape the action can send", async () => {
     const res = await userQuery(A.userId, LASER_SQL, [
       sessionA,
@@ -95,14 +86,12 @@ describe("0164 — authorized laser create succeeds through the command", () => 
     expect(res.rows[0].id).toBeTruthy();
   });
 });
-
 describe("0164 — authorization and lineage are database-derived", () => {
   it("a cross-studio caller is denied", async () => {
     const before = await countLaser(sessionA);
     await expectLaserDenied(B.userId, [sessionA, A.clientId, "z", null, null, null]);
     expect(await countLaser(sessionA)).toBe(before);
   });
-
   it("a same-studio caller asserting the WRONG client is denied", async () => {
     const other = await adminQuery(
       `insert into public.clients (studio_id, name)
@@ -118,15 +107,12 @@ describe("0164 — authorization and lineage are database-derived", () => {
       null,
     ]);
   });
-
   it("a FOREIGN session is denied", async () => {
     await expectLaserDenied(A.userId, [sessionB, B.clientId, "z", null, null, null]);
   });
-
   it("a NULL asserted client is denied", async () => {
     await expectLaserDenied(A.userId, [sessionA, null, "z", null, null, null]);
   });
-
   it("an INACTIVE practitioner is denied", async () => {
     await adminQuery(`update public.practitioners set active = false where id = $1`, [
       A.practitionerId,
@@ -139,7 +125,6 @@ describe("0164 — authorization and lineage are database-derived", () => {
       ]);
     }
   });
-
   it("a caller cannot assert another practitioner — there is no such parameter", async () => {
     const args = await adminQuery(
       `select pg_get_function_arguments(p.oid) as args
@@ -151,7 +136,6 @@ describe("0164 — authorization and lineage are database-derived", () => {
       /practitioner|p_studio_id|created_by|actor/i,
     );
   });
-
   it("studio and client resolve from the session, not the caller", async () => {
     const res = await userQuery(A.userId, LASER_SQL, [
       sessionA,
@@ -171,7 +155,6 @@ describe("0164 — authorization and lineage are database-derived", () => {
     expect(row.rows[0].client_id).toBe(A.clientId);
   });
 });
-
 describe("0164 — validation preserved; a failed command leaves no residue", () => {
   it("a NULL zone is rejected (the NOT NULL column is still the authority)", async () => {
     await expectLaserDenied(
@@ -180,7 +163,6 @@ describe("0164 — validation preserved; a failed command leaves no residue", ()
       "23502",
     );
   });
-
   it("a refused command writes no laser row at all", async () => {
     const before = await countLaser(sessionA);
     await expectLaserDenied(A.userId, [sessionB, A.clientId, "z", null, null, null]);
@@ -190,7 +172,6 @@ describe("0164 — validation preserved; a failed command leaves no residue", ()
     ).toBe(before);
   });
 });
-
 describe("0164 — EXECUTE is authenticated-only", () => {
   it("anon and PUBLIC cannot execute the command", async () => {
     const r = await adminQuery(
@@ -199,7 +180,6 @@ describe("0164 — EXECUTE is authenticated-only", () => {
         where n.nspname='public' and p.proname='create_laser_entry'`,
     );
     expect(r.rows[0].anon_x).toBe(false);
-
     let code: string | undefined;
     try {
       await asRole("anon", (q) =>
@@ -210,7 +190,6 @@ describe("0164 — EXECUTE is authenticated-only", () => {
     }
     expect(code).toBe(INSUFFICIENT_PRIVILEGE);
   });
-
   it("authenticated can execute it", async () => {
     const r = await adminQuery(
       `select has_function_privilege('authenticated', p.oid, 'execute') as auth_x
@@ -219,7 +198,6 @@ describe("0164 — EXECUTE is authenticated-only", () => {
     );
     expect(r.rows[0].auth_x).toBe(true);
   });
-
   it("0165: service_role EXECUTE is REVOKED, and the full ACL is exact", async () => {
     const r = await adminQuery(
       `select has_function_privilege('authenticated', p.oid, 'execute') as auth_x,
@@ -241,7 +219,6 @@ describe("0164 — EXECUTE is authenticated-only", () => {
     );
     expect(r.rows[0].owner, "postgres ownership is preserved").toBe("postgres");
   });
-
   it("it is SECURITY DEFINER with a pinned empty search_path", async () => {
     const r = await adminQuery(
       `select p.prosecdef, array_to_string(p.proconfig, ',') as cfg
@@ -251,7 +228,6 @@ describe("0164 — EXECUTE is authenticated-only", () => {
     expect(r.rows[0].prosecdef).toBe(true);
     expect(r.rows[0].cfg).toBe('search_path=""');
   });
-
   it("a service-role caller (no auth.uid()) is refused — no admin shortcut", async () => {
     let code: string | undefined;
     try {
@@ -261,7 +237,6 @@ describe("0164 — EXECUTE is authenticated-only", () => {
     }
     expect(code).toBe(CHECK_VIOLATION);
   });
-
   it("NO electrolysis command was created by this phase", async () => {
     const r = await adminQuery(
       `select count(*)::int as n
@@ -274,7 +249,6 @@ describe("0164 — EXECUTE is authenticated-only", () => {
     ).toBe(0);
   });
 });
-
 describe("0164 — additive phase: direct DML and existing boundaries intact", () => {
   it("0164 itself revoked nothing — the capability was removed later, by 0169", async () => {
     const r = await adminQuery(
@@ -292,7 +266,6 @@ describe("0164 — additive phase: direct DML and existing boundaries intact", (
     ).replace(/\s+/g, " ");
     expect(sql).not.toMatch(/revoke[^;]*on table/i);
   });
-
   it("the electrolysis writers deferred by 0164 are now command-bound and privilege-denied", async () => {
     let code: string | undefined;
     try {
@@ -307,7 +280,6 @@ describe("0164 — additive phase: direct DML and existing boundaries intact", (
     }
     expect(code).toBe("42501");
   });
-
   it("the 0162 intake review boundary is untouched", async () => {
     const r = await adminQuery(
       `select md5(pg_get_functiondef(p.oid)) as md5
@@ -316,7 +288,6 @@ describe("0164 — additive phase: direct DML and existing boundaries intact", (
     );
     expect(r.rows[0].md5).toBe("9e50a57a0781d5caa045224f2dd05970");
   });
-
   it("the 0163 intake INSERT boundary is untouched", async () => {
     const r = await adminQuery(
       `select has_table_privilege('authenticated','public.client_intake_forms','insert') as ins,
@@ -325,7 +296,6 @@ describe("0164 — additive phase: direct DML and existing boundaries intact", (
     expect(r.rows[0].ins).toBe(false);
     expect(r.rows[0].anon_ins).toBe(false);
   });
-
   it("the 0159 retirement and 0160 lineage guards still fire on both entry tables", async () => {
     const r = await adminQuery(
       `select c.relname, t.tgname from pg_trigger t join pg_class c on c.oid=t.tgrelid
@@ -339,7 +309,6 @@ describe("0164 — additive phase: direct DML and existing boundaries intact", (
     expect(names).toContain("laser_entries.laser_entries_guard_finalized");
     expect(names).toContain("laser_entries.laser_entries_immutable_lineage");
   });
-
   it("a command-created laser entry cannot be re-pointed to another session (0160)", async () => {
     const res = await userQuery(A.userId, LASER_SQL, [
       sessionA,
@@ -360,7 +329,6 @@ describe("0164 — additive phase: direct DML and existing boundaries intact", (
       code = (e as { code?: string }).code;
     }
     expect(code).toBe("42501");
-
     let trigCode: string | undefined;
     try {
       await asRole("service_role", (q) =>

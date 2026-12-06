@@ -1,12 +1,9 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
 import { exportSpec, exportedResources } from "@/lib/export/resource-registry";
-
 const RESOURCE = "waitlist_decline_answers";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
-
 function newestAuditMap(): { file: string; map: Record<string, string> } {
   const dir = join(process.cwd(), "supabase/migrations");
   const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
@@ -18,12 +15,10 @@ function newestAuditMap(): { file: string; map: Record<string, string> } {
   }
   throw new Error("no migration defines the export audit map");
 }
-
 describe("the decline answers file is named identically in the audit map, the registry and the exporter", () => {
   const { file: migration, map } = newestAuditMap();
   const spec = exportSpec(RESOURCE);
   const actions = read("app/(app)/settings/data/actions.ts");
-
   it("the newest audit map is the one that carries it (0325 or later)", () => {
     expect(Number(migration.slice(0, 4))).toBeGreaterThanOrEqual(325);
   });

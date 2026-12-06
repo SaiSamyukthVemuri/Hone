@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const TAB = read("components/profile-tab.ts");
@@ -9,7 +8,6 @@ const PAGE = read("app/(app)/clients/[id]/page.tsx");
 const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
 const INFO = read("components/session-performer-line.tsx");
 const SUM = read("components/last-session-summary.tsx");
-
 describe("1. Messages tab actually opens", () => {
   it("isProfileTab accepts messages (the bug: validator omitted it)", () => {
     expect(TAB).toMatch(/value === "messages" \|\|/);
@@ -20,7 +18,6 @@ describe("1. Messages tab actually opens", () => {
     expect(overview).not.toMatch(/<PortalMessagesCard/);
   });
 });
-
 describe("2. Last Session carries cautions + next-visit context", () => {
   it("client page renders watch/plan via FromLastVisitForToday and per-area summaries", () => {
     expect(PAGE).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
@@ -30,7 +27,6 @@ describe("2. Last Session carries cautions + next-visit context", () => {
     expect(SUM).toMatch(/Tolerance/);
   });
 });
-
 describe("3. charting order + chips", () => {
   it("order: readings ... Client tolerance -> Treatment observations & skin response (PR #199: area-level For next visit is gone)", () => {
     const tol = FORM.indexOf(">Client tolerance<");
@@ -57,7 +53,6 @@ describe("3. charting order + chips", () => {
     expect(FORM).toMatch(/TOLERANCE_OPTIONS\.map/);
   });
 });
-
 describe("4. session header", () => {
   it("no price UI; performer select remains", () => {
     expect(INFO).not.toMatch(/Add session price/);
@@ -65,7 +60,6 @@ describe("4. session header", () => {
     expect(INFO).toMatch(/performer/i);
   });
 });
-
 describe("5. Client info card", () => {
   it("one card holds birthday + emergency + address with an Edit link", () => {
     const card = PAGE.slice(PAGE.indexOf(">\n                Client info"), PAGE.indexOf("Pricing moved to the end"));

@@ -15,27 +15,22 @@ import {
   FINALIZE_RESULTS,
 } from "@/lib/sms/provisioning-store";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const MIGRATION_PATH = "supabase/migrations/0191_studio_sms_sender_provisioning.sql";
 const MIGRATION = readFileSync(path.join(ROOT, MIGRATION_PATH), "utf8");
 const MIGRATION_LINES = MIGRATION.split("\n");
-
 type AuthoritativeCommand = {
   readonly fn: string;
   readonly returns: "words" | "boolean";
 };
-
 const AUTHORITATIVE_COMMANDS: readonly AuthoritativeCommand[] = [
   { fn: "claim_studio_sms_provisioning", returns: "words" },
   { fn: "finalize_studio_sms_provisioning", returns: "words" },
   { fn: "fail_studio_sms_provisioning", returns: "words" },
   { fn: "renew_studio_sms_lease", returns: "boolean" },
 ];
-
 type ReturnStatement = { line: number; text: string };
 type Vocabulary = { words: string[]; violations: string[] };
-
 function functionBody(fn: string): { body: string; firstLine: number } {
   const at = MIGRATION.indexOf(`create or replace function public.${fn}`);
   expect(at, `${fn} is not defined in ${MIGRATION_PATH}`).toBeGreaterThan(-1);
@@ -46,14 +41,12 @@ function functionBody(fn: string): { body: string; firstLine: number } {
     firstLine: MIGRATION.slice(0, at).split("\n").length,
   };
 }
-
 function returnStatements(fn: string): ReturnStatement[] {
   const { body, firstLine } = functionBody(fn);
   const code = body
     .split("\n")
     .map((line) => line.replace(/--.*$/, ""))
     .join("\n");
-
   const out: ReturnStatement[] = [];
   for (const match of code.matchAll(/\breturn\b/g)) {
     const from = match.index ?? 0;
@@ -69,33 +62,27 @@ function returnStatements(fn: string): ReturnStatement[] {
   }
   return out;
 }
-
 function vocabularyOf(cmd: AuthoritativeCommand): Vocabulary {
   const words = new Set<string>();
   const violations: string[] = [];
-
   for (const stmt of returnStatements(cmd.fn)) {
     if (/^return\s*;$/.test(stmt.text)) continue;
-
     const queried = stmt.text.match(/^return query select '([a-z_]+)'::text\s*,/);
     if (queried) {
       words.add(queried[1]);
       continue;
     }
-
     const literal = stmt.text.match(/^return '([a-z_]+)';$/);
     if (literal) {
       words.add(literal[1]);
       continue;
     }
-
     if (
       cmd.returns === "boolean" &&
       /^return (true|false|coalesce\([a-z_]+, (true|false)\));$/.test(stmt.text)
     ) {
       continue;
     }
-
     violations.push(
       `${cmd.fn} at ${MIGRATION_PATH}:${stmt.line} returns a shape whose ` +
         `vocabulary cannot be enumerated: \`${stmt.text}\`. Return a literal ` +
@@ -103,22 +90,18 @@ function vocabularyOf(cmd: AuthoritativeCommand): Vocabulary {
         "hides a word from this guard and defeats the fail-closed check.",
     );
   }
-
   return { words: [...words].sort(), violations };
 }
-
 const STUDIO = "studio-a";
 const OWNER = "owner-a";
 const CHOSEN = "+14165550100";
 const CLAIM_KEY = `hone-sms-${"a".repeat(32)}`;
 const GEN = 3;
-
 let provider: FakeSmsProvisioningProvider;
 beforeEach(() => {
   provider = new FakeSmsProvisioningProvider();
   provider.reset();
 });
-
 class CensusStore implements ProvisioningStore {
   constructor(
     private readonly words: {
@@ -129,7 +112,6 @@ class CensusStore implements ProvisioningStore {
     },
   ) {}
   finalizeCalls = 0;
-
   async claim(): Promise<ClaimRow> {
     const result = this.words.claim ?? "claimed";
     const usable = result === "claimed" || result === "already_active";
@@ -141,23 +123,19 @@ class CensusStore implements ProvisioningStore {
       leaseGeneration: usable ? GEN : null,
     };
   }
-
   async finalize(input: { testOk: boolean }): Promise<FinalizeResult> {
     this.finalizeCalls += 1;
     return input.testOk
       ? (this.words.finalizeActivating ?? "activated")
       : (this.words.finalizeIdentifiers ?? "provisioned_untested");
   }
-
   async fail(): Promise<FailResult> {
     return this.words.fail ?? "failed";
   }
-
   async renewLease(): Promise<boolean> {
     return true;
   }
 }
-
 function run(store: ProvisioningStore) {
   return provisionStudioSmsSender({
     store,
@@ -174,7 +152,6 @@ function run(store: ProvisioningStore) {
     testBody: "Hone provisioning test.",
   });
 }
-
 describe("the SQL vocabulary is READABLE, and the application knows all of it", () => {
   it.each(AUTHORITATIVE_COMMANDS.map((c) => [c.fn, c] as const))(
     "%s exposes a mechanically enumerable vocabulary",
@@ -183,7 +160,6 @@ describe("the SQL vocabulary is READABLE, and the application knows all of it", 
       expect(violations).toEqual([]);
     },
   );
-
   it.each([
     ["claim_studio_sms_provisioning", CLAIM_RESULTS],
     ["finalize_studio_sms_provisioning", FINALIZE_RESULTS],
@@ -194,7 +170,6 @@ describe("the SQL vocabulary is READABLE, and the application knows all of it", 
     expect(violations).toEqual([]);
     expect(words).toEqual([...known].sort());
   });
-
   it("the boolean command carries no word vocabulary at all", () => {
     const renew = AUTHORITATIVE_COMMANDS.find((c) => c.returns === "boolean")!;
     const { words, violations } = vocabularyOf(renew);
@@ -202,14 +177,11 @@ describe("the SQL vocabulary is READABLE, and the application knows all of it", 
     expect(words).toEqual([]);
   });
 });
-
 describe("claim: every result word is handled", () => {
   const SUCCESSFUL: ClaimResult[] = ["claimed", "already_active"];
-
   it.each(CLAIM_RESULTS)("%s", async (word) => {
     const store = new CensusStore({ claim: word });
     const outcome = await run(store);
-
     if (word === "claimed") {
       expect(outcome).toMatchObject({ ok: true, result: "activated" });
       return;
@@ -227,19 +199,16 @@ describe("claim: every result word is handled", () => {
     expect(provider.calls.purchase).toBe(0);
     expect(provider.ownedNumbers()).toEqual([]);
   });
-
   it("no successful word leaks through as a refusal, and vice versa", () => {
     for (const word of CLAIM_RESULTS) {
       expect(SUCCESSFUL.includes(word) || word !== "claimed").toBe(true);
     }
   });
 });
-
 describe("finalize while activating: every result word is handled", () => {
   it.each(FINALIZE_RESULTS)("%s", async (word) => {
     const store = new CensusStore({ finalizeActivating: word });
     const outcome = await run(store);
-
     if (word === "activated" || word === "already_active") {
       expect(outcome).toMatchObject({ ok: true, result: "activated" });
       return;
@@ -251,55 +220,44 @@ describe("finalize while activating: every result word is handled", () => {
     expect(outcome).toMatchObject({ ok: false, result: "failed", reason: word });
   });
 });
-
 describe("identifier persistence on a failed test: every result word is handled", () => {
   it.each(FINALIZE_RESULTS)("%s", async (word) => {
     provider.reset({ testSendFails: "provider_rejected" });
     const store = new CensusStore({ finalizeIdentifiers: word });
     const outcome = await run(store);
-
     if (word === "lease_lost") {
       expect(outcome).toMatchObject({ ok: false, result: "lease_lost" });
       return;
     }
-
     expect(outcome).toMatchObject({ ok: false, result: "failed" });
     if (outcome.ok || outcome.result !== "failed") return;
-
     const recorded = word === "provisioned_untested" || word === "already_active";
     expect(outcome.identifiersRecorded).toBe(recorded);
     expect(outcome.identifierResult).toBe(word);
   });
 });
-
 describe("the parking write: every result word is handled", () => {
   it.each(FAIL_RESULTS)("%s", async (word) => {
     provider.reset({ purchaseFails: "provider_rejected" });
     const store = new CensusStore({ fail: word });
     const outcome = await run(store);
-
     if (word === "lease_lost") {
       expect(outcome).toMatchObject({ ok: false, result: "lease_lost" });
       return;
     }
-
     if (word === "already_active") {
       expect(outcome).toMatchObject({ ok: true, result: "already_active" });
       return;
     }
-
     expect(outcome).toMatchObject({ ok: false, result: "failed" });
     if (outcome.ok || outcome.result !== "failed") return;
-
     expect(outcome.parked).toBe(word === "failed");
     expect(outcome.parkResult).toBe(word);
     expect(outcome.reason).toBe("provider_rejected");
   });
 });
-
 describe("the selected number is canonicalized once", () => {
   const PADDED = "  +14165550100  ";
-
   class NumberWitnessStore implements ProvisioningStore {
     seen: { claim?: string; renew: string[]; finalize?: string } = { renew: [] };
     async claim(input: { phoneNumber: string }): Promise<ClaimRow> {
@@ -324,7 +282,6 @@ describe("the selected number is canonicalized once", () => {
       return input.phoneNumber === CHOSEN;
     }
   }
-
   it("a padded selection is canonicalized and the fence SUCCEEDS", async () => {
     const store = new NumberWitnessStore();
     const outcome = await provisionStudioSmsSender({
@@ -341,7 +298,6 @@ describe("the selected number is canonicalized once", () => {
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
     });
-
     expect(outcome).toMatchObject({ ok: true, result: "activated" });
     expect(store.seen.claim).toBe(CHOSEN);
     expect(store.seen.finalize).toBe(CHOSEN);
@@ -349,7 +305,6 @@ describe("the selected number is canonicalized once", () => {
     expect([...new Set(store.seen.renew)]).toEqual([CHOSEN]);
     expect(provider.ownedNumbers()).toEqual([CHOSEN]);
   });
-
   it("a selection that cannot be canonicalized is refused BEFORE the claim", async () => {
     const store = new NumberWitnessStore();
     const outcome = await provisionStudioSmsSender({
@@ -366,19 +321,16 @@ describe("the selected number is canonicalized once", () => {
       serviceLabel: "Studio A",
       testBody: "Hone provisioning test.",
     });
-
     expect(outcome).toMatchObject({ ok: false, result: "refused", reason: "invalid_input" });
     expect(store.seen.claim).toBeUndefined();
     expect(provider.calls.purchase).toBe(0);
   });
-
   it("MUTATION CONTROL: without canonicalization the legitimate worker fails its own fence", async () => {
     const store = new NumberWitnessStore();
     expect(await store.renewLease({ phoneNumber: PADDED })).toBe(false);
     expect(await store.renewLease({ phoneNumber: CHOSEN })).toBe(true);
   });
 });
-
 describe("identifiersRecorded reflects DB acknowledgement, never inference", () => {
   class ActivatingVerdictStore implements ProvisioningStore {
     constructor(private readonly verdict: FinalizeResult) {}
@@ -401,12 +353,10 @@ describe("identifiersRecorded reflects DB acknowledgement, never inference", () 
       return true;
     }
   }
-
   it.each(["conflict", "not_provisioning", "claim_not_found", "invalid_input"] as const)(
     "provider test PASSED but finalize -> %s: identifiersRecorded is false",
     async (verdict) => {
       const outcome = await run(new ActivatingVerdictStore(verdict));
-
       expect(outcome).toMatchObject({ ok: false, result: "failed" });
       if (outcome.ok || outcome.result !== "failed") return;
       expect(outcome.identifiersRecorded).toBe(false);
@@ -414,12 +364,10 @@ describe("identifiersRecorded reflects DB acknowledgement, never inference", () 
       expect(outcome.mayOwnUnfinalizedResources).toBe(true);
     },
   );
-
   it("provider test PASSED but finalize -> lease_lost: displacement authority is preserved", async () => {
     const outcome = await run(new ActivatingVerdictStore("lease_lost"));
     expect(outcome).toMatchObject({ ok: false, result: "lease_lost" });
   });
-
   it.each(["activated", "already_active"] as const)(
     "finalize -> %s is the ONLY shape that reports success",
     async (verdict) => {
@@ -427,7 +375,6 @@ describe("identifiersRecorded reflects DB acknowledgement, never inference", () 
       expect(outcome).toMatchObject({ ok: true, result: "activated" });
     },
   );
-
   it("no failed outcome ever claims persistence the database did not acknowledge", async () => {
     for (const verdict of FINALIZE_RESULTS) {
       if (verdict === "activated" || verdict === "already_active") continue;
@@ -440,7 +387,6 @@ describe("identifiersRecorded reflects DB acknowledgement, never inference", () 
     }
   });
 });
-
 describe("a parking write that finds the row ACTIVE reports success", () => {
   class LostActivationStore implements ProvisioningStore {
     constructor(private readonly failVerdict: FailResult = "already_active") {}
@@ -465,14 +411,11 @@ describe("a parking write that finds the row ACTIVE reports success", () => {
       return true;
     }
   }
-
   it("ALREADY_ACTIVE from the parking write is terminal success, not failure", async () => {
     const store = new LostActivationStore();
     const outcome = await run(store);
-
     expect(outcome).toMatchObject({ ok: true, result: "already_active" });
   });
-
   it("recognising it causes NO second provider effect", async () => {
     const store = new LostActivationStore();
     const purchasesBefore = provider.calls.purchase;
@@ -481,7 +424,6 @@ describe("a parking write that finds the row ACTIVE reports success", () => {
     expect(provider.ownedNumbers()).toEqual([CHOSEN]);
     expect(store.failCalls).toBe(1);
   });
-
   it("the DB's active verdict wins over the local provider error too", async () => {
     provider.reset({ purchaseFails: "provider_rejected" });
     const outcome = await run(new LostActivationStore());
@@ -489,7 +431,6 @@ describe("a parking write that finds the row ACTIVE reports success", () => {
     if (outcome.ok) return;
     expect(outcome).not.toMatchObject({ reason: "provider_rejected" });
   });
-
   it.each(["failed", "invalid_input", "not_provisioning", "claim_not_found"] as const)(
     "parking verdict %s is UNCHANGED — still a failure outcome",
     async (verdict) => {
@@ -501,14 +442,12 @@ describe("a parking write that finds the row ACTIVE reports success", () => {
       expect(outcome.parked).toBe(verdict === "failed");
     },
   );
-
   it("parking verdict lease_lost is UNCHANGED — still displacement", async () => {
     provider.reset({ purchaseFails: "provider_rejected" });
     const outcome = await run(new LostActivationStore("lease_lost"));
     expect(outcome).toMatchObject({ ok: false, result: "lease_lost" });
   });
 });
-
 describe("census coverage", () => {
   it("counts the authoritative writes and their words", () => {
     expect(CLAIM_RESULTS.length).toBeGreaterThanOrEqual(9);

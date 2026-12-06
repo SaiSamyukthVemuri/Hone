@@ -2,9 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const S = {
   prepareIds: [] as string[],
   runOutcomes: [] as Array<"unknown" | "succeeded">,
@@ -39,22 +37,18 @@ vi.mock("@/app/(app)/visit-payment-actions", () => ({
   voidTransferAction: vi.fn(), cancelSplitCardAttemptAction: vi.fn(), recheckCardRefundAction: vi.fn(),
   resolveRefundReviewAction: vi.fn(),
 }));
-
 import { SplitVisitPayments } from "@/components/split-visit-payments";
 import { visitBalance, type VisitLedger } from "@/lib/billing/visit-payments-core";
 import type { SplitState } from "@/app/(app)/visit-payment-actions";
-
 const ledgerOf = (cards: VisitLedger["cards"]): VisitLedger => ({
   bill: { id: "b1", totalCents: 10000, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "2026-11-27T00:00:00Z" },
   cards, externals: [], refunds: [],
 });
 const card = (id: string, status: string) => ({ kind: "card" as const, id, amountCents: 5000, status, at: "2026-11-27T00:00:00Z", platformFeeCents: null });
 const stateOf = (l: VisitLedger): SplitState => ({ ledger: l, balance: visitBalance(l) });
-
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 let setState: ((s: SplitState) => void) | null = null;
-
 function Host({ initial }: { initial: SplitState }) {
   const [state, set] = useState(initial);
   setState = set;
@@ -76,7 +70,6 @@ async function chargeFifty() {
   await act(async () => { button(/Charge card/).dispatchEvent(new MouseEvent("click", { bubbles: true })); });
   await flush();
 }
-
 beforeEach(() => {
   vi.useFakeTimers();
   S.prepareIds = []; S.runOutcomes = []; S.attempts = 0; S.lose = false; S.cash.clear(); S.refunds.clear(); S.prepared.clear(); S.sids = [];
@@ -85,7 +78,6 @@ afterEach(() => {
   act(() => root?.unmount()); host?.remove(); root = null; host = null; setState = null;
   vi.useRealTimers();
 });
-
 describe("the $50 + $50 sequence after an unknown outcome", () => {
   it("settled by the POLL: the second $50 is a new command", async () => {
     S.runOutcomes = ["unknown", "succeeded"];
@@ -98,7 +90,6 @@ describe("the $50 + $50 sequence after an unknown outcome", () => {
     expect(S.prepareIds).toHaveLength(2);
     expect(S.prepareIds[1]).not.toBe(S.prepareIds[0]);
   });
-
   it("settled by the MANUAL status check: the second $50 is a new command (not 'success' with nothing collected)", async () => {
     S.runOutcomes = Array.from({ length: 40 }, () => "unknown" as const);
     mount(stateOf(ledgerOf([])));
@@ -113,7 +104,6 @@ describe("the $50 + $50 sequence after an unknown outcome", () => {
     expect(S.prepareIds).toHaveLength(2);
     expect(S.prepareIds[1]).not.toBe(S.prepareIds[0]);
   });
-
   it("settled by the LEDGER (restore effect, then settle): the second $50 is a new command", async () => {
     S.runOutcomes = ["unknown", "unknown"];
     mount(stateOf(ledgerOf([])));
@@ -127,7 +117,6 @@ describe("the $50 + $50 sequence after an unknown outcome", () => {
     expect(S.prepareIds).toHaveLength(2);
     expect(S.prepareIds[1]).not.toBe(S.prepareIds[0]);
   });
-
   it("control: while the first answer is still unknown, a retry of the SAME charge keeps the id", async () => {
     S.runOutcomes = ["unknown", "unknown"];
     mount(stateOf(ledgerOf([])));
@@ -135,11 +124,9 @@ describe("the $50 + $50 sequence after an unknown outcome", () => {
     expect(S.prepareIds).toHaveLength(1);
   });
 });
-
 describe("a lost answer after the commit keeps the id: exactly one row", () => {
   const click = async (el: Element) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await flush(); };
   const pick = async (label: RegExp) => { const l = [...host!.querySelectorAll("label")].find((x) => label.test(x.textContent ?? ""))!; await click(l.querySelector("input")!); };
-
   it.each([["cash", /^Cash$/, /Record cash received/], ["transfer", /^E-transfer$/, /Record transfer/]] as const)("%s", async (_n, tenderLabel, submit) => {
     mount(stateOf(ledgerOf([])));
     await pick(tenderLabel);
@@ -152,7 +139,6 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
     expect(S.sids[1]).toBe(S.sids[0]);
     expect(S.cash.size).toBe(1);
   });
-
   it.each([["external refund", /Return the payment/], ["price reduction", /Reduce the price/]] as const)("%s", async (_n, kindLabel) => {
     const ext = { kind: "external" as const, id: "ex-1", method: "paid_cash" as const, amountCents: 5000, state: "confirmed" as const, at: "2026-11-27T00:00:00Z", note: null };
     mount(stateOf({ ...ledgerOf([]), externals: [ext] }));
@@ -168,7 +154,6 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
     expect(S.sids[1]).toBe(S.sids[0]);
     expect(S.refunds.size).toBe(1);
   });
-
   it("cash answer lost, then an UNRELATED refund appears and clears: the retry still reuses the id (no second row)", async () => {
     mount(stateOf(ledgerOf([])));
     await pick(/^Cash$/);
@@ -185,7 +170,6 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
     expect(S.sids[1]).toBe(S.sids[0]);
     expect(S.cash.size).toBe(1);
   });
-
   it("card prepare: the answer is lost after the attempt was created; the retry returns the same attempt", async () => {
     S.runOutcomes = ["succeeded"];
     mount(stateOf(ledgerOf([])));
@@ -200,7 +184,6 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
     expect(S.prepareIds[1]).toBe(S.prepareIds[0]);
     expect(S.attempts).toBe(1);
   });
-
   it("a BLOCKED card refund (code requested, ok:false: a pending row exists, Stripe was not asked) keeps its id", async () => {
     mount(stateOf(ledgerOf([card("att-1", "succeeded")])));
     await click(button(/Refund or reduce a payment/));

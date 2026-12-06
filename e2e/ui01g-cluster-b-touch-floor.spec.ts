@@ -5,7 +5,6 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 const IPHONE = {
   viewport: { width: 390, height: 844 },
   hasTouch: true,
@@ -14,7 +13,6 @@ const IPHONE = {
   userAgent:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
 };
-
 async function freshProfile() {
   const seed: E2eSeed = await seedE2eStudio();
   const charted = await seedE2eEndedAppointmentSession(seed, {
@@ -24,13 +22,11 @@ async function freshProfile() {
   });
   return { seed, clientId: charted.clientId };
 }
-
 async function box(l: Locator) {
   const b = await l.boundingBox();
   if (!b) throw new Error("control not rendered");
   return b;
 }
-
 async function hitTestsTo(page: Page, l: Locator, x: number, y: number) {
   const handle = await l.elementHandle();
   return page.evaluate(
@@ -41,11 +37,9 @@ async function hitTestsTo(page: Page, l: Locator, x: number, y: number) {
     [handle, x, y] as const,
   );
 }
-
 async function timelineControls(page: Page, clientId: string) {
   await page.goto(`/clients/${clientId}?tab=sessions`);
   await page.waitForLoadState("networkidle");
-
   const groups = page.locator("details:has(a)");
   const gn = await groups.count();
   for (let i = 0; i < gn; i++) {
@@ -54,30 +48,25 @@ async function timelineControls(page: Page, clientId: string) {
       await g.locator("summary").first().click();
     }
   }
-
   const row = page
     .locator("a:visible")
     .filter({ hasText: /^(View session|Chart session|Open appointment)$/ });
   await expect(row.first()).toBeVisible({ timeout: 15_000 });
   return row;
 }
-
 test.describe("UI-01G: Cluster B on a touch device", () => {
   test.use(IPHONE);
-
   test("every timeline action clears 44px and hit-tests at its centre AND corners", async ({ page }) => {
     const { seed, clientId } = await freshProfile();
     await loginAsOwner(page, seed);
     const controls = await timelineControls(page, clientId);
     const n = await controls.count();
     expect(n, "the Sessions tab must render its action row").toBeGreaterThan(0);
-
     for (let i = 0; i < n; i++) {
       const c = controls.nth(i);
       const name = (await c.innerText()).trim();
       const b = await box(c);
       expect(b.height, `"${name}" is under the thumb floor`).toBeGreaterThanOrEqual(44);
-
       const inset = 3;
       expect(await hitTestsTo(page, c, b.x + b.width / 2, b.y + b.height / 2), `"${name}" centre`).toBe(true);
       expect(await hitTestsTo(page, c, b.x + inset, b.y + inset), `"${name}" top-left`).toBe(true);
@@ -87,7 +76,6 @@ test.describe("UI-01G: Cluster B on a touch device", () => {
       ).toBe(true);
     }
   });
-
   test("keyboard reaches each action and a focus indicator actually paints", async ({ page }) => {
     const { seed, clientId } = await freshProfile();
     await loginAsOwner(page, seed);
@@ -110,7 +98,6 @@ test.describe("UI-01G: Cluster B on a touch device", () => {
       "a keyboard-focused action must paint an indicator",
     ).toBe(true);
   });
-
   test("the row wraps at 390px and never scrolls the page sideways", async ({ page }) => {
     const { seed, clientId } = await freshProfile();
     await loginAsOwner(page, seed);
@@ -120,7 +107,6 @@ test.describe("UI-01G: Cluster B on a touch device", () => {
     );
     expect(overflow, "no horizontal page overflow at 390px").toBeLessThanOrEqual(1);
   });
-
   test("navigation still works: the action goes where it always did", async ({ page }) => {
     const { seed, clientId } = await freshProfile();
     await loginAsOwner(page, seed);
@@ -131,7 +117,6 @@ test.describe("UI-01G: Cluster B on a touch device", () => {
     await Promise.all([page.waitForURL(`**${href}`, { timeout: 20_000 }), target.click()]);
     expect(page.url()).toContain(href!);
   });
-
   test("rapid repeated activation navigates once and leaves the app usable", async ({ page }) => {
     const { seed, clientId } = await freshProfile();
     await loginAsOwner(page, seed);
@@ -145,10 +130,8 @@ test.describe("UI-01G: Cluster B on a touch device", () => {
     await expect(page.locator("body")).toBeVisible();
   });
 });
-
 test.describe("UI-01G: desktop density is not inflated", () => {
   test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false });
-
   test("a fine pointer keeps the compact box, and still paints focus", async ({ page }) => {
     const { seed, clientId } = await freshProfile();
     await loginAsOwner(page, seed);

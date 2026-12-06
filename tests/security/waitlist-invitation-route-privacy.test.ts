@@ -2,10 +2,8 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { TOKEN_ROUTE_PREFIXES } from "@/lib/security/token-routes";
-
 const ROOT = process.cwd();
 const APP_DIR = join(ROOT, "app");
-
 const CLASSIFIED_NON_BEARER: ReadonlyArray<{ prefix: string; why: string }> = [
   { prefix: "/admin/studios", why: "platform-operator surface behind isAdmin; the segment is a studio row id, not a credential" },
   { prefix: "/book", why: "public booking page keyed by the studio's PUBLIC slug — the slug is meant to be shared" },
@@ -20,38 +18,29 @@ const CLASSIFIED_NON_BEARER: ReadonlyArray<{ prefix: string; why: string }> = [
   { prefix: "/settings/calendar", why: "authenticated Settings route; the segment is a fixed view slug resolved against the per-practitioner Calendar slot (unknown slug is notFound), never a credential" },
   { prefix: "/ingest", why: "same-origin PostHog proxy (app/ingest/[...path], #828 G-07/G-26); the catch-all segments are PostHog SDK endpoint paths (e, flags, static/<version>, array/<public project key>), allowlisted by prefix, never a Hone credential" },
 ];
-
 function isRouteGroup(segment: string): boolean {
   return segment.startsWith("(") && segment.endsWith(")");
 }
-
 function isParallelSlot(segment: string): boolean {
   return segment.startsWith("@");
 }
-
 const INTERCEPT_MARKER = /^(?:\(\.\)|\(\.\.\.\)|(?:\(\.\.\))+)/;
-
 function isInterceptingRoute(segment: string): boolean {
   return INTERCEPT_MARKER.test(segment);
 }
-
 function stripInterceptMarker(segment: string): string {
   return segment.replace(INTERCEPT_MARKER, "");
 }
-
 function isDynamic(segment: string): boolean {
   return segment.startsWith("[") && segment.endsWith("]");
 }
-
 function isPrivate(segment: string): boolean {
   return segment.startsWith("_");
 }
-
 type DiscoveredRoute = {
   dir: string;
   publicPrefix: string;
 };
-
 function containsDynamicSegment(absDir: string): boolean {
   let entries: string[];
   try {
@@ -72,18 +61,13 @@ function containsDynamicSegment(absDir: string): boolean {
   }
   return false;
 }
-
 function interceptorCarriesDynamicSegment(entry: string, absDir: string): boolean {
   return isDynamic(stripInterceptMarker(entry)) || containsDynamicSegment(absDir);
 }
-
 type UnmappableRoute = { dir: string; why: string };
-
 const unmappable: UnmappableRoute[] = [];
-
 function discoverDynamicRoutes(): DiscoveredRoute[] {
   const found: DiscoveredRoute[] = [];
-
   function walk(absDir: string, urlSegments: string[], relDir: string): void {
     let entries: string[];
     try {
@@ -101,9 +85,7 @@ function discoverDynamicRoutes(): DiscoveredRoute[] {
       }
       if (!isDir) continue;
       if (isPrivate(entry)) continue;
-
       const rel = relDir ? `${relDir}/${entry}` : entry;
-
       if (isInterceptingRoute(entry)) {
         if (interceptorCarriesDynamicSegment(entry, abs)) {
           unmappable.push({
@@ -113,36 +95,29 @@ function discoverDynamicRoutes(): DiscoveredRoute[] {
         }
         continue;
       }
-
       if (isDynamic(entry)) {
         found.push({ dir: `app/${rel}`, publicPrefix: `/${urlSegments.join("/")}` });
         walk(abs, [...urlSegments, entry], rel);
         continue;
       }
-
       const contributesToUrl = !isRouteGroup(entry) && !isParallelSlot(entry);
       walk(abs, contributesToUrl ? [...urlSegments, entry] : urlSegments, rel);
     }
   }
-
   unmappable.length = 0;
   walk(APP_DIR, [], "");
   return found;
 }
-
 function isRegisteredBearer(prefix: string): boolean {
   return TOKEN_ROUTE_PREFIXES.some(
     (p) => prefix === p || prefix.startsWith(`${p}/`),
   );
 }
-
 function isClassifiedNonBearer(prefix: string): boolean {
   return CLASSIFIED_NON_BEARER.some((e) => prefix === e.prefix);
 }
-
 describe("every dynamic route is classified, so a bearer route cannot arrive unnoticed", () => {
   const discovered = discoverDynamicRoutes();
-
   it("finds the dynamic routes that actually exist", () => {
     const prefixes = discovered.map((r) => r.publicPrefix);
     expect(prefixes).toContain("/intake");
@@ -152,7 +127,6 @@ describe("every dynamic route is classified, so a bearer route cannot arrive unn
     expect(prefixes).not.toContain("/clients/sessions");
     expect(discovered.length).toBeGreaterThanOrEqual(10);
   });
-
   it("a route whose public URL cannot be computed FAILS rather than guessing", () => {
     discoverDynamicRoutes();
     expect(
@@ -163,7 +137,6 @@ describe("every dynamic route is classified, so a bearer route cannot arrive unn
         `deliberately. Offending: ${JSON.stringify(unmappable, null, 2)}`,
     ).toEqual([]);
   });
-
   it("UNKNOWN dynamic route => FAIL (this is the gate)", () => {
     const unclassified = discovered.filter(
       (r) => !isRegisteredBearer(r.publicPrefix) && !isClassifiedNonBearer(r.publicPrefix),
@@ -181,7 +154,6 @@ describe("every dynamic route is classified, so a bearer route cannot arrive unn
         `Offending: ${JSON.stringify(unclassified, null, 2)}`,
     ).toEqual([]);
   });
-
   it("a nested dynamic route is NOT blessed by its parent's classification", () => {
     const prefixes = discoverDynamicRoutes().map((r) => r.publicPrefix);
     const blessedByAncestor = prefixes.filter(
@@ -197,7 +169,6 @@ describe("every dynamic route is classified, so a bearer route cannot arrive unn
         `classify or register each one. Offending: ${JSON.stringify(blessedByAncestor)}`,
     ).toEqual([]);
   });
-
   it("a bearer route under a DYNAMIC ancestor fails closed — the registry cannot express it", () => {
     const dynamicAncestor = discovered.filter((r) => r.publicPrefix.includes("["));
     for (const r of dynamicAncestor) {
@@ -211,14 +182,12 @@ describe("every dynamic route is classified, so a bearer route cannot arrive unn
       ).toBe(false);
     }
   });
-
   it("no route is BOTH registered and classified non-bearer", () => {
     const both = discovered
       .map((r) => r.publicPrefix)
       .filter((p) => isRegisteredBearer(p) && isClassifiedNonBearer(p));
     expect(both).toEqual([]);
   });
-
   it("every CLASSIFIED_NON_BEARER entry still corresponds to a real route", () => {
     const prefixes = new Set(discovered.map((r) => r.publicPrefix));
     const stale = CLASSIFIED_NON_BEARER.filter(
@@ -226,14 +195,12 @@ describe("every dynamic route is classified, so a bearer route cannot arrive unn
     ).map((e) => e.prefix);
     expect(stale).toEqual([]);
   });
-
   it("every CLASSIFIED_NON_BEARER entry states a reason", () => {
     for (const e of CLASSIFIED_NON_BEARER) {
       expect(e.why.trim().length, `${e.prefix} needs a reason`).toBeGreaterThan(20);
     }
   });
 });
-
 describe("no decoy prefix is registered ahead of a real route", () => {
   it("REVERSE: a waitlist/invitation prefix requires a waitlist/invitation route", () => {
     const discovered = discoverDynamicRoutes();
@@ -253,44 +220,36 @@ describe("no decoy prefix is registered ahead of a real route", () => {
     }
   });
 });
-
 describe("segment classification — which directories reach the URL", () => {
-
   it("route groups and parallel slots contribute NOTHING to the URL", () => {
     expect(isRouteGroup("(app)")).toBe(true);
     expect(isRouteGroup("(auth)")).toBe(true);
     expect(isParallelSlot("@modal")).toBe(true);
     expect(isParallelSlot("@sidebar")).toBe(true);
   });
-
   it("an ordinary directory contributes to the URL", () => {
     expect(isRouteGroup("clients")).toBe(false);
     expect(isParallelSlot("clients")).toBe(false);
     expect(isInterceptingRoute("clients")).toBe(false);
   });
-
   it("intercepting markers are recognised at all three depths", () => {
     expect(isInterceptingRoute("(.)photo")).toBe(true);
     expect(isInterceptingRoute("(..)photo")).toBe(true);
     expect(isInterceptingRoute("(...)photo")).toBe(true);
   });
-
   it("ORDER MATTERS: an interceptor must not be read as a route group", () => {
     expect(isInterceptingRoute("(.)photo")).toBe(true);
     expect(isRouteGroup("(.)photo")).toBe(false);
     expect(isInterceptingRoute("(app)")).toBe(false);
   });
-
   it("containsDynamicSegment keeps the interceptor refusal narrow", () => {
     expect(containsDynamicSegment(join(APP_DIR, "(app)", "clients"))).toBe(true);
     expect(containsDynamicSegment(join(APP_DIR, "demo"))).toBe(false);
     expect(containsDynamicSegment(join(APP_DIR, "no-such-directory"))).toBe(false);
   });
-
   it("an interceptor may WRAP the dynamic segment, at EVERY marker depth", () => {
     const staticDir = join(APP_DIR, "demo");
     const carries = (seg: string) => interceptorCarriesDynamicSegment(seg, staticDir);
-
     expect(carries("(.)[token]")).toBe(true);
     expect(carries("(..)[token]")).toBe(true);
     expect(carries("(..)(..)[token]")).toBe(true);
@@ -298,15 +257,12 @@ describe("segment classification — which directories reach the URL", () => {
     expect(carries("(..)(..)(..)[token]")).toBe(true);
     expect(carries("(..)(..)[...slug]")).toBe(true);
     expect(carries("(...)[[...slug]]")).toBe(true);
-
     expect(carries("(.)photo")).toBe(false);
     expect(carries("(..)(..)photo")).toBe(false);
-
     expect(
       interceptorCarriesDynamicSegment("(.)clients", join(APP_DIR, "(app)", "clients")),
     ).toBe(true);
   });
-
   it("recognising a marker and stripping it use ONE definition", () => {
     for (const seg of [
       "(.)[token]",
@@ -324,7 +280,6 @@ describe("segment classification — which directories reach the URL", () => {
       expect(stripInterceptMarker(seg), seg).toBe(seg);
     }
   });
-
   it("a dynamic segment is none of the above", () => {
     for (const seg of ["[token]", "[...slug]", "[[...slug]]"]) {
       expect(isDynamic(seg)).toBe(true);

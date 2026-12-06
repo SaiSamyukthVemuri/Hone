@@ -9,11 +9,9 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 let a: SeededStudio;
 let b: SeededStudio;
 let aMember: { userId: string; practitionerId: string };
-
 type ClaimRow = {
   result: string;
   sender_id: string | null;
@@ -21,12 +19,10 @@ type ClaimRow = {
   sender_status: string | null;
   lease_generation: number | null;
 };
-
 const allocateNumber = makeNumberAllocator();
 function numFor(studioId: string, slot: "A" | "B"): string {
   return allocateNumber(studioId, slot);
 }
-
 async function claim(
   studioId: string,
   actorUserId: string,
@@ -41,7 +37,6 @@ async function claim(
   );
   return res.rows[0] as ClaimRow;
 }
-
 async function finalize(
   studioId: string,
   claimKey: string,
@@ -58,7 +53,6 @@ async function finalize(
   );
   return (res.rows[0] as { r: string }).r;
 }
-
 async function currentGeneration(studioId: string): Promise<number | null> {
   const res = await adminQuery(
     `select provisioning_lease_generation as g from public.studio_sms_senders
@@ -67,7 +61,6 @@ async function currentGeneration(studioId: string): Promise<number | null> {
   );
   return (res.rows[0] as { g: number } | undefined)?.g ?? null;
 }
-
 async function renewLease(
   studioId: string,
   claimKey: string,
@@ -80,7 +73,6 @@ async function renewLease(
   );
   return (res.rows[0] as { ok: boolean }).ok;
 }
-
 async function expireLease(studioId: string): Promise<void> {
   await adminQuery(
     `alter table public.studio_sms_senders disable trigger studio_sms_senders_transition_guard`,
@@ -98,7 +90,6 @@ async function expireLease(studioId: string): Promise<void> {
     );
   }
 }
-
 async function failAttempt(
   studioId: string,
   claimKey: string,
@@ -112,7 +103,6 @@ async function failAttempt(
   );
   return (res.rows[0] as { r: string }).r;
 }
-
 async function row(studioId: string) {
   const res = await adminQuery(
     `select * from public.studio_sms_senders
@@ -121,23 +111,19 @@ async function row(studioId: string) {
   );
   return res.rows[0] as Record<string, unknown> | undefined;
 }
-
 const pn = (seed: string) => `PN${seed.repeat(32).slice(0, 32)}`;
 const mg = (seed: string) => `MG${seed.repeat(32).slice(0, 32)}`;
-
 beforeAll(async () => {
   a = await seedStudio("comms01b-a");
   b = await seedStudio("comms01b-b");
   aMember = await seedMember(a, "comms01b-a-member");
 });
-
 afterAll(async () => {
   await adminQuery(`delete from public.studio_sms_senders where studio_id = any($1)`, [
     [a.studioId, b.studioId],
   ]);
   await closePool();
 });
-
 describe("authorization", () => {
   it("OWNER_OWN_STUDIO: the owner may claim", async () => {
     const claimed = await claim(a.studioId, a.userId);
@@ -148,16 +134,13 @@ describe("authorization", () => {
       a.practitionerId,
     );
   });
-
   it("NON_OWNER_REFUSED: an active non-owner member is refused", async () => {
     const attempt = await claim(b.studioId, aMember.userId);
     expect(attempt.result).toBe("not_a_member");
-
     const inOwnStudio = await claim(a.studioId, aMember.userId);
     expect(inOwnStudio.result).toBe("not_owner");
     expect(inOwnStudio.claim_key).toBeNull();
   });
-
   it("CROSS_STUDIO_REFUSED: studio B's owner cannot claim for studio A", async () => {
     const attempt = await claim(a.studioId, b.userId);
     expect(attempt.result).toBe("not_a_member");
@@ -168,7 +151,6 @@ describe("authorization", () => {
     );
     expect((res.rows[0] as { n: number }).n).toBe(1);
   });
-
   it("an unknown studio is refused without leaking whether it exists", async () => {
     const attempt = await claim(
       "00000000-0000-0000-0000-000000000000",
@@ -177,14 +159,12 @@ describe("authorization", () => {
     expect(attempt.result).toBe("studio_not_found");
   });
 });
-
 describe("DOUBLE_SUBMIT_ONE_CLAIM", () => {
   it("a second submit while a claim is live is turned away with no key", async () => {
     const second = await claim(a.studioId, a.userId);
     expect(second.result).toBe("claim_held");
     expect(second.claim_key).toBeNull();
   });
-
   it("ONE LIVE SENDER PER STUDIO is enforced by the index, not by the command", async () => {
     await expect(
       adminQuery(
@@ -196,7 +176,6 @@ describe("DOUBLE_SUBMIT_ONE_CLAIM", () => {
       ),
     ).rejects.toThrow(/one_live_per_studio|duplicate key/i);
   });
-
   it("CONCURRENT_FIRST_CLAIM: two simultaneous first submits yield one row and no exception", async () => {
     const fresh = await seedStudio("comms01b-race");
     try {
@@ -209,17 +188,13 @@ describe("DOUBLE_SUBMIT_ONE_CLAIM", () => {
           await new Promise((r) => setTimeout(r, 250));
           return res.rows[0] as { result: string; claim_key: string | null };
         });
-
       const [first, second] = await Promise.all([attempt(), attempt()]);
       const results = [first.result, second.result].sort();
-
       expect(results).toEqual(["claim_held", "claimed"]);
-
       const winner = first.result === "claimed" ? first : second;
       const held = first.result === "claimed" ? second : first;
       expect(winner.claim_key).toMatch(/^hone-sms-[0-9a-f]{32}$/);
       expect(held.claim_key).toBeNull();
-
       const count = await adminQuery(
         `select count(*)::int as n from public.studio_sms_senders where studio_id = $1`,
         [fresh.studioId],
@@ -231,11 +206,9 @@ describe("DOUBLE_SUBMIT_ONE_CLAIM", () => {
       ]);
     }
   });
-
   it("a stale lease is taken over ON THE SAME KEY", async () => {
     const before = await row(a.studioId);
     const key = before?.provisioning_claim_key as string;
-
     await adminQuery(
       `alter table public.studio_sms_senders disable trigger studio_sms_senders_transition_guard`,
     );
@@ -251,24 +224,19 @@ describe("DOUBLE_SUBMIT_ONE_CLAIM", () => {
         `alter table public.studio_sms_senders enable trigger studio_sms_senders_transition_guard`,
       );
     }
-
     const beforeGen = before?.provisioning_lease_generation as number;
-
     const takeover = await claim(a.studioId, a.userId);
     expect(takeover.result).toBe("claimed");
     expect(takeover.claim_key).toBe(key);
     expect(takeover.lease_generation).toBe(beforeGen + 1);
   });
-
   it("STALLED_WORKER_FENCED: the displaced worker cannot spend and cannot write", async () => {
     const fresh = await seedStudio("comms01b-fence");
     try {
       const mine = await claim(fresh.studioId, fresh.userId);
       expect(mine.result).toBe("claimed");
       const staleGen = mine.lease_generation as number;
-
       expect(await renewLease(fresh.studioId, mine.claim_key!, staleGen)).toBe(true);
-
       await adminQuery(
         `alter table public.studio_sms_senders disable trigger studio_sms_senders_transition_guard`,
       );
@@ -286,9 +254,7 @@ describe("DOUBLE_SUBMIT_ONE_CLAIM", () => {
       }
       const takeover = await claim(fresh.studioId, fresh.userId);
       expect(takeover.lease_generation).toBe(staleGen + 1);
-
       expect(await renewLease(fresh.studioId, mine.claim_key!, staleGen)).toBe(false);
-
       expect(
         await finalize(
           fresh.studioId, mine.claim_key!, "+14165550888", pn("9"), mg("9"), true, staleGen,
@@ -297,7 +263,6 @@ describe("DOUBLE_SUBMIT_ONE_CLAIM", () => {
       expect(
         await failAttempt(fresh.studioId, mine.claim_key!, "provider_timeout", staleGen),
       ).toBe("lease_lost");
-
       expect(
         await renewLease(fresh.studioId, takeover.claim_key!, takeover.lease_generation!),
       ).toBe(true);
@@ -308,7 +273,6 @@ describe("DOUBLE_SUBMIT_ONE_CLAIM", () => {
       ]);
     }
   });
-
   it("the lease generation is monotonic: rewinding it is REFUSED", async () => {
     await expect(
       adminQuery(
@@ -320,7 +284,6 @@ describe("DOUBLE_SUBMIT_ONE_CLAIM", () => {
     ).rejects.toThrow(/monotonic/i);
   });
 });
-
 describe("the claim key is write-once", () => {
   it("REFUSES a reminted key, even from the table owner", async () => {
     await expect(
@@ -332,7 +295,6 @@ describe("the claim key is write-once", () => {
       ),
     ).rejects.toThrow(/write-once/i);
   });
-
   it("refuses to clear the key", async () => {
     await expect(
       adminQuery(
@@ -342,7 +304,6 @@ describe("the claim key is write-once", () => {
       ),
     ).rejects.toThrow(/write-once|claim_evidence|claim_required/i);
   });
-
   it("refuses to backdate the lease", async () => {
     await expect(
       adminQuery(
@@ -353,12 +314,10 @@ describe("the claim key is write-once", () => {
       ),
     ).rejects.toThrow(/forward only/i);
   });
-
   it("the key is globally unique across studios", async () => {
     const aKey = (await row(a.studioId))?.provisioning_claim_key as string;
     const bClaim = await claim(b.studioId, b.userId);
     expect(bClaim.claim_key).not.toBe(aKey);
-
     await expect(
       adminQuery(
         `update public.studio_sms_senders
@@ -369,27 +328,22 @@ describe("the claim key is write-once", () => {
     ).rejects.toThrow(/write-once|duplicate key|claim_key_unique/i);
   });
 });
-
 describe("the claim owns the number", () => {
   it("CROSS_NUMBER_TAKEOVER: G claims A, lease expires, G2 asks for B -> refused", async () => {
     const fresh = await seedStudio("comms01b-xnum");
     try {
       const g1 = await claim(fresh.studioId, fresh.userId, "CA", "416", numFor(fresh.studioId, "A"));
       expect(g1.result).toBe("claimed");
-
       await expireLease(fresh.studioId);
-
       const g2 = await claim(fresh.studioId, fresh.userId, "CA", "416", numFor(fresh.studioId, "B"));
       expect(g2.result).toBe("number_mismatch");
       expect(g2.claim_key).toBeNull();
       expect(g2.lease_generation).toBeNull();
-
       expect((await row(fresh.studioId))?.claimed_phone_number).toBe(numFor(fresh.studioId, "A"));
     } finally {
       await adminQuery(`delete from public.studio_sms_senders where studio_id = $1`, [fresh.studioId]);
     }
   });
-
   it("a takeover carrying the BOUND number still works", async () => {
     const fresh = await seedStudio("comms01b-xnum-ok");
     try {
@@ -403,7 +357,6 @@ describe("the claim owns the number", () => {
       await adminQuery(`delete from public.studio_sms_senders where studio_id = $1`, [fresh.studioId]);
     }
   });
-
   it("REFUSES rewriting the bound number, even as table owner", async () => {
     const fresh = await seedStudio("comms01b-xnum-wo");
     try {
@@ -418,7 +371,6 @@ describe("the claim owns the number", () => {
       await adminQuery(`delete from public.studio_sms_senders where studio_id = $1`, [fresh.studioId]);
     }
   });
-
   it("REFUSES recording a purchase that is not the claimed number", async () => {
     const fresh = await seedStudio("comms01b-xnum-buy");
     try {
@@ -432,21 +384,18 @@ describe("the claim owns the number", () => {
     }
   });
 });
-
 describe("atomic check-and-renew", () => {
   it("EXPIRED_LEASE: refused even though nobody has displaced it", async () => {
     const fresh = await seedStudio("comms01b-exp");
     try {
       const c = await claim(fresh.studioId, fresh.userId, "CA", "416", numFor(fresh.studioId, "A"));
       expect(await renewLease(fresh.studioId, c.claim_key!, c.lease_generation!)).toBe(true);
-
       await expireLease(fresh.studioId);
       expect(await renewLease(fresh.studioId, c.claim_key!, c.lease_generation!)).toBe(false);
     } finally {
       await adminQuery(`delete from public.studio_sms_senders where studio_id = $1`, [fresh.studioId]);
     }
   });
-
   it("SUCCESSFUL_RENEWAL moves the lease forward", async () => {
     const fresh = await seedStudio("comms01b-renew");
     try {
@@ -459,21 +408,18 @@ describe("atomic check-and-renew", () => {
       await adminQuery(`delete from public.studio_sms_senders where studio_id = $1`, [fresh.studioId]);
     }
   });
-
   it("DISPLACED_CANNOT_RENEW, and the current holder is unaffected", async () => {
     const fresh = await seedStudio("comms01b-disp");
     try {
       const g1 = await claim(fresh.studioId, fresh.userId, "CA", "416", numFor(fresh.studioId, "A"));
       await expireLease(fresh.studioId);
       const g2 = await claim(fresh.studioId, fresh.userId, "CA", "416", numFor(fresh.studioId, "A"));
-
       expect(await renewLease(fresh.studioId, g1.claim_key!, g1.lease_generation!)).toBe(false);
       expect(await renewLease(fresh.studioId, g2.claim_key!, g2.lease_generation!)).toBe(true);
     } finally {
       await adminQuery(`delete from public.studio_sms_senders where studio_id = $1`, [fresh.studioId]);
     }
   });
-
   it("refuses a renewal for a number the claim does not own", async () => {
     const fresh = await seedStudio("comms01b-renew-num");
     try {
@@ -486,7 +432,6 @@ describe("atomic check-and-renew", () => {
     }
   });
 });
-
 describe("readiness", () => {
   it("finalize without a passing test records identifiers but does NOT activate", async () => {
     const key = (await row(a.studioId))?.provisioning_claim_key as string;
@@ -499,13 +444,11 @@ describe("readiness", () => {
       false,
     );
     expect(result).toBe("provisioned_untested");
-
     const after = await row(a.studioId);
     expect(after?.status).toBe("provisioning");
     expect(after?.phone_number_sid).toBe(pn("a"));
     expect(after?.last_test_ok_at).toBeNull();
   });
-
   it("REFUSES a hand-written active row with no test proof", async () => {
     await expect(
       adminQuery(
@@ -515,7 +458,6 @@ describe("readiness", () => {
       ),
     ).rejects.toThrow(/active_readiness/i);
   });
-
   it("activates once the test passes", async () => {
     const key = (await row(a.studioId))?.provisioning_claim_key as string;
     const result = await finalize(
@@ -531,14 +473,12 @@ describe("readiness", () => {
     expect(after?.status).toBe("active");
     expect(after?.last_test_ok_at).not.toBeNull();
   });
-
   it("replaying the same finalize is benign", async () => {
     const key = (await row(a.studioId))?.provisioning_claim_key as string;
     expect(
       await finalize(a.studioId, key, numFor(a.studioId, "A"), pn("a"), mg("a"), true),
     ).toBe("already_active");
   });
-
   it("finalizing DIFFERENT resources against the same claim is a conflict, never an overwrite", async () => {
     const key = (await row(a.studioId))?.provisioning_claim_key as string;
     expect(
@@ -546,7 +486,6 @@ describe("readiness", () => {
     ).toBe("conflict");
     expect((await row(a.studioId))?.phone_number_sid).toBe(pn("a"));
   });
-
   it("a claim key from another studio cannot finalize this one", async () => {
     const bKey = (await row(b.studioId))?.provisioning_claim_key as string;
     expect(
@@ -554,18 +493,15 @@ describe("readiness", () => {
     ).toBe("claim_not_found");
   });
 });
-
 describe("failure keeps the claim", () => {
   it("fail parks the attempt in error WITHOUT surrendering the key", async () => {
     const key = (await row(b.studioId))?.provisioning_claim_key as string;
     expect(await failAttempt(b.studioId, key, "provider_timeout")).toBe("failed");
-
     const after = await row(b.studioId);
     expect(after?.status).toBe("error");
     expect(after?.last_error_code).toBe("provider_timeout");
     expect(after?.provisioning_claim_key).toBe(key);
   });
-
   it("a non-conforming error tag is coerced, never stored", async () => {
     const fresh = await seedStudio("comms01b-c");
     const claimed = await claim(fresh.studioId, fresh.userId);
@@ -577,7 +513,6 @@ describe("failure keeps the claim", () => {
       fresh.studioId,
     ]);
   });
-
   it("REFUSES error -> off", async () => {
     await expect(
       adminQuery(
@@ -587,7 +522,6 @@ describe("failure keeps the claim", () => {
       ),
     ).rejects.toThrow(/illegal sender transition/i);
   });
-
   it("a retry from error reuses the same key", async () => {
     const before = (await row(b.studioId))?.provisioning_claim_key as string;
     const retry = await claim(b.studioId, b.userId);
@@ -595,7 +529,6 @@ describe("failure keeps the claim", () => {
     expect(retry.claim_key).toBe(before);
   });
 });
-
 describe("provider identifiers", () => {
   it("rejects a malformed SID outright", async () => {
     const fresh = await seedStudio("comms01b-d");
@@ -612,7 +545,6 @@ describe("provider identifiers", () => {
       fresh.studioId,
     ]);
   });
-
   it("two studios cannot record the same messaging service", async () => {
     const fresh = await seedStudio("comms01b-e");
     const claimed = await claim(fresh.studioId, fresh.userId, "CA", "416", "+14165550777");
@@ -624,7 +556,6 @@ describe("provider identifiers", () => {
       fresh.studioId,
     ]);
   });
-
   it("resolves an inbound callback to exactly one studio", async () => {
     const res = await adminQuery(
       `select public.resolve_studio_by_sms_messaging_service($1) as studio_id`,
@@ -632,7 +563,6 @@ describe("provider identifiers", () => {
     );
     expect((res.rows[0] as { studio_id: string }).studio_id).toBe(a.studioId);
   });
-
   it("an unknown messaging service resolves to NOBODY, not to any studio", async () => {
     const res = await adminQuery(
       `select public.resolve_studio_by_sms_messaging_service($1) as studio_id`,
@@ -641,11 +571,9 @@ describe("provider identifiers", () => {
     expect((res.rows[0] as { studio_id: string | null }).studio_id).toBeNull();
   });
 });
-
 describe("privileges", () => {
   const denied = (role: "anon" | "authenticated", sql: string, params: unknown[] = []) =>
     expect(asRole(role, (q) => q(sql, params))).rejects.toThrow(/permission denied/i);
-
   it.each(["anon", "authenticated"] as const)(
     "%s cannot execute claim_studio_sms_provisioning",
     async (role) => {
@@ -656,7 +584,6 @@ describe("privileges", () => {
       );
     },
   );
-
   it.each(["anon", "authenticated"] as const)(
     "%s cannot execute fail_studio_sms_provisioning",
     async (role) => {
@@ -667,7 +594,6 @@ describe("privileges", () => {
       );
     },
   );
-
   it.each(["anon", "authenticated"] as const)(
     "%s cannot execute finalize_studio_sms_provisioning",
     async (role) => {
@@ -678,7 +604,6 @@ describe("privileges", () => {
       );
     },
   );
-
   it.each(["anon", "authenticated"] as const)(
     "%s cannot execute renew_studio_sms_lease",
     async (role) => {
@@ -689,29 +614,24 @@ describe("privileges", () => {
       ]);
     },
   );
-
   it.each(["anon", "authenticated"] as const)(
     "%s cannot execute resolve_studio_by_sms_messaging_service",
     async (role) => {
       await denied(role, `select public.resolve_studio_by_sms_messaging_service($1)`, [mg("a")]);
     },
   );
-
   it("authenticated cannot read phone_number_sid, even for its own studio", async () => {
     await denied("authenticated", `select phone_number_sid from public.studio_sms_senders limit 1`);
   });
-
   it("authenticated cannot read the claim key", async () => {
     await denied("authenticated", `select provisioning_claim_key from public.studio_sms_senders limit 1`);
   });
-
   it("authenticated CAN read its own studio's sender status", async () => {
     const res = await asRole("authenticated", (q) =>
       q(`select status from public.studio_sms_senders limit 0`),
     );
     expect(res.rows).toEqual([]);
   });
-
   it("anon cannot read the table at all", async () => {
     await asRole("anon", async (q) => {
       await expect(
@@ -719,7 +639,6 @@ describe("privileges", () => {
       ).rejects.toThrow(/permission denied/i);
     });
   });
-
   it("authenticated cannot write the table directly", async () => {
     await asRole("authenticated", async (q) => {
       await expect(

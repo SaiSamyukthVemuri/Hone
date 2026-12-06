@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readAllPages } from "@/lib/records/print/paging";
-
 type Row = { id: string };
 const rows = (n: number): Row[] => Array.from({ length: n }, (_, i) => ({ id: String(i + 1).padStart(5, "0") }));
-
 function store(all: Row[], pageSize: number) {
   const calls: Array<string | null> = [];
   const page = (after: string | null) => {
@@ -13,7 +11,6 @@ function store(all: Row[], pageSize: number) {
   };
   return { page, calls };
 }
-
 describe("readAllPages", () => {
   it("reads past the first page: 2,500 rows at a 1,000 cap are all returned, in order", async () => {
     const all = rows(2500);

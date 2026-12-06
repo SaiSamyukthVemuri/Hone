@@ -2,9 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-
 vi.mock("server-only", () => ({}));
-
 type Row = Record<string, unknown>;
 const fake = {
   templates: [] as Row[],
@@ -13,7 +11,6 @@ const fake = {
   failTable: null as string | null,
   reads: [] as string[],
 };
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -43,9 +40,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const NO_CARD = { includeCardAuthorization: false };
-
 beforeEach(() => {
   fake.templates = [
     { id: "t-photo", studio_id: "s1", form_type: "photo_consent", title: "Photo" },
@@ -61,21 +56,18 @@ beforeEach(() => {
   vi.restoreAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
-
 const FAILED = "consent_signatures_for_practitioner_failed";
 function loggedEvents(): string[] {
   return (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => {
     try { return String(JSON.parse(String(c[0])).event); } catch { return ""; }
   });
 }
-
 describe("F-3: the signature loader fails closed", () => {
   it("control: the happy path returns only the non-card signature and logs nothing", async () => {
     const { getLatestSignaturesForPractitionerView } = await import("@/lib/consent/queries");
     expect((await getLatestSignaturesForPractitionerView("s1", "c1", NO_CARD)).map((s) => s.id)).toEqual(["g1"]);
     expect(loggedEvents()).toEqual([]);
   });
-
   it.each(["consent_form_templates", "client_payment_methods"])(
     "a read error on %s takes the classification-error branch: returns nothing, logs, never reads signatures",
     async (table) => {
@@ -86,7 +78,6 @@ describe("F-3: the signature loader fails closed", () => {
       expect(fake.reads).not.toContain("client_consent_signatures");
     },
   );
-
   it("an empty allowed set (no non-card template) returns nothing, logs nothing, never reads signatures", async () => {
     fake.templates = [{ id: "t-card", studio_id: "s1", form_type: "card_authorization", title: "Card" }];
     const { getLatestSignaturesForPractitionerView } = await import("@/lib/consent/queries");
@@ -94,14 +85,12 @@ describe("F-3: the signature loader fails closed", () => {
     expect(loggedEvents()).toEqual([]);
     expect(fake.reads).not.toContain("client_consent_signatures");
   });
-
   it("a signature read error returns nothing and is logged (the empty result alone could not tell)", async () => {
     fake.failTable = "client_consent_signatures";
     const { getLatestSignaturesForPractitionerView } = await import("@/lib/consent/queries");
     expect(await getLatestSignaturesForPractitionerView("s1", "c1", NO_CARD)).toEqual([]);
     expect(loggedEvents()).toEqual([FAILED]);
   });
-
   it("A-2: a signature on an allowed template that THIS client's card points at is withheld; another client's pointer does not withhold it", async () => {
     fake.signatures = [
       { id: "g1", studio_id: "s1", client_id: "c1", template_id: "t-photo", signed_at: "2026-10-01T00:00:00Z" },
@@ -114,7 +103,6 @@ describe("F-3: the signature loader fails closed", () => {
     expect((await getLatestSignaturesForPractitionerView("s1", "c1", NO_CARD)).map((s) => s.id)).toEqual(["g7"]);
   });
 });
-
 describe("H-2: the non-owner template list is exactly the non-card templates", () => {
   it("returns the full expected list, in every form type", async () => {
     fake.templates = [
@@ -131,7 +119,6 @@ describe("H-2: the non-owner template list is exactly the non-card templates", (
     expect(out.map((t) => t.id).sort()).toEqual(["a", "b", "c", "d"]);
   });
 });
-
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
@@ -141,18 +128,14 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-
 function parse(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 }
-
 function visit(node: ts.Node, fn: (n: ts.Node) => void): void {
   fn(node);
   ts.forEachChild(node, (c) => visit(c, fn));
 }
-
 const LOADERS = ["getConsentTemplatesForStudio", "checkConsentTemplatesForStudio", "getLatestSignaturesForPractitionerView"];
-
 describe("no caller reaches a card-authorization loader without naming the scope", () => {
   it("every reference is a direct call whose scope argument is an object literal naming includeCardAuthorization", { timeout: 60_000 }, () => {
     const files = [...sourceFiles("app"), ...sourceFiles("lib"), ...sourceFiles("components")].filter(
@@ -183,7 +166,6 @@ describe("no caller reaches a card-authorization loader without naming the scope
     expect(new Set(seen).size).toBeGreaterThanOrEqual(2);
   });
 });
-
 describe("F-2: an inactive owner never becomes the viewer", () => {
   it("requirePractitionerWithStudio redirects an inactive owner and resolves an active one", async () => {
     vi.resetModules();
@@ -213,10 +195,8 @@ describe("F-2: an inactive owner never becomes the viewer", () => {
     try {
       const { requirePractitionerWithStudio } = await import("@/lib/supabase/queries");
       const { canViewClientBilling } = await import("@/lib/clients/profile-tabs");
-
       userId = "u-inactive";
       await expect(requirePractitionerWithStudio()).rejects.toThrow("REDIRECT:/no-access");
-
       userId = "u-owner";
       const ok = await requirePractitionerWithStudio();
       expect(canViewClientBilling(ok.practitioner.role)).toBe(true);
@@ -228,9 +208,7 @@ describe("F-2: an inactive owner never becomes the viewer", () => {
     }
   });
 });
-
 const OWNER_DECL = /^(canViewClientBilling\(practitioner\.role\)|practitioner\.role === "owner")$/;
-
 function declaredValue(sf: ts.SourceFile, name: string): string | null {
   let found: string | null = null;
   visit(sf, (n) => {
@@ -240,7 +218,6 @@ function declaredValue(sf: ts.SourceFile, name: string): string | null {
   });
   return found;
 }
-
 function ownerDerived(sf: ts.SourceFile, expr: string): boolean {
   if (OWNER_DECL.test(expr)) return true;
   if (expr === "isOwner") {
@@ -249,13 +226,11 @@ function ownerDerived(sf: ts.SourceFile, expr: string): boolean {
   }
   return false;
 }
-
 function propName(p: ts.ObjectLiteralElementLike): string {
   if (!p.name) return "";
   if (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) return p.name.text;
   return "";
 }
-
 describe("P-1: includePrices is only ever derived from the owner role", () => {
   it("every includePrices key (identifier or quoted) in app/, components/ and lib/ resolves to an owner gate", () => {
     const files = [...sourceFiles("app"), ...sourceFiles("components"), ...sourceFiles("lib")];
@@ -290,14 +265,12 @@ describe("P-1: includePrices is only ever derived from the owner role", () => {
     // parse (createSourceFile with parent pointers) and a full AST walk of every .ts/.tsx under app/, components/ and lib/ (about 1,350
     // files); no single read dominates. The assertion is unchanged.
   }, 30_000);
-
   it("a file that defines isOwner as a constant true would not pass the resolver", () => {
     const sf = ts.createSourceFile("x.tsx", "const isOwner = true; read({ includePrices: isOwner });", ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     expect(ownerDerived(sf, "isOwner")).toBe(false);
     expect(ownerDerived(sf, "true")).toBe(false);
   });
 });
-
 describe("A-1: the card scope value is owner-derived, or a literal true only on a page that refuses non-owners", () => {
   it("every loader call's includeCardAuthorization value resolves", () => {
     const files = [...sourceFiles("app"), ...sourceFiles("lib"), ...sourceFiles("components")].filter(

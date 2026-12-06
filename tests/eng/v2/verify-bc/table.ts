@@ -1,14 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { CODEX, HUMAN, baseValue, ciValue, collected, evidence, ext, fail, key, ok, review, thread } from "./oracle";
-
 export const FAIL_REASON = { base: "base_ref", ci: "base_history_unverified", external: "external_contexts_too_large", reviews: "review_evidence_too_large" };
-
 export const BASE_VARIANTS: Record<string, () => any> = {
   F: () => fail(FAIL_REASON.base, "base: compare failed"),
   B0: () => ok(baseValue(0)),
   B3: () => ok(baseValue(3)),
 };
-
 export const CI_VARIANTS: Record<string, () => any> = {
   F: () => fail(FAIL_REASON.ci, "ci: production does not block force pushes"),
   SUCCEEDED: () => ok(ciValue("SUCCEEDED")),
@@ -17,7 +14,6 @@ export const CI_VARIANTS: Record<string, () => any> = {
   NO_RUN: () => ok(ciValue("NO_RUN")),
   INCOMPLETE: () => ok(ciValue("INCOMPLETE")),
 };
-
 export const EXT_VARIANTS: Record<string, () => any> = {
   F: () => fail(FAIL_REASON.external, "external: too many contexts"),
   none: () => ok({ external: [] }),
@@ -27,10 +23,8 @@ export const EXT_VARIANTS: Record<string, () => any> = {
   pf: () => ok({ external: [ext("mid-pending", "pending"), ext("mid-fail", "failure")] }),
   spf: () => ok({ external: [ext("vercel", "success"), ext("q-pending", "pending"), ext("b-fail", "failure"), ext("a-fail", "failure")] }),
 };
-
 const C = CODEX;
 const U = (id: number, type: string) => ({ id, type });
-
 export const REVIEW_SETS: Record<string, () => any[]> = {
   none: () => [],
   cleanHead: () => [review("CLEAN_COMMENT", C, "CLEAN", true)],
@@ -58,7 +52,6 @@ export const REVIEW_SETS: Record<string, () => any[]> = {
   lowercaseBotType: () => [review("PR_REVIEW", U(C.id, "bot"), "CHANGES_REQUESTED", true), review("PR_REVIEW", U(C.id, "bot"), "APPROVED", true)],
   approvedPlusUntrustedCr: () => [review("PR_REVIEW", C, "APPROVED", true), review("PR_REVIEW", U(777, "Bot"), "CHANGES_REQUESTED", true)],
 };
-
 export const THREAD_SETS: Record<string, () => any[]> = {
   none: () => [],
   codexOpen: () => [thread(C, false, null)],
@@ -76,9 +69,7 @@ export const THREAD_SETS: Record<string, () => any[]> = {
   codexOpenOutdated: () => [thread(C, false, null, true)],
   twoClosedOneOpen: () => [thread(C, true, HUMAN), thread(C, false, null, true), thread(C, true, HUMAN, true)],
 };
-
 export type TableEntry = { id: string; input: any; dims: Record<string, string> };
-
 export function* openTable(keep: (combo: number, rv: number, dims: { draft: boolean; base: string; ci: string; external: string }) => boolean = () => true): Generator<TableEntry> {
   let combo = -1;
   for (const draft of [false, true]) {
@@ -105,18 +96,15 @@ export function* openTable(keep: (combo: number, rv: number, dims: { draft: bool
     }
   }
 }
-
 export function terminalTable(): TableEntry[] {
   const out: TableEntry[] = [];
   for (const state of ["CLOSED", "MERGED"]) for (const draft of [false, true]) out.push({ id: `terminal ${state} draft=${draft}`, input: collected(evidence(key(state, draft), null)), dims: { state, draft: String(draft) } });
   return out;
 }
-
 export function* fullTable(): Generator<TableEntry> {
   yield* terminalTable();
   yield* openTable();
 }
-
 export function* stratifiedTable(stride: number): Generator<TableEntry> {
   yield* terminalTable();
   yield* openTable((combo, rv, d) => rv === 0 || (rv + combo * 7) % stride === 0 || (!d.draft && d.base === "B0" && d.ci === "SUCCEEDED" && (d.external === "none" || d.external === "s")));

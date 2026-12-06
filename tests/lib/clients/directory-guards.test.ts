@@ -1,7 +1,6 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
 const ROOT = process.cwd();
 const DIRECTORY_FILES = [
   "lib/clients/directory-rules.ts",
@@ -12,11 +11,9 @@ const DIRECTORY_FILES = [
   "app/(app)/clients/page.tsx",
   "app/(app)/clients/ClientsDirectory.tsx",
 ];
-
 function stripComments(src: string): string {
   return src.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
 }
-
 export const FORBIDDEN: Array<[string, RegExp]> = [
   ["legal_ column", /legal_/],
   ["legal identities table", /client_legal_identities/],
@@ -30,12 +27,10 @@ export const FORBIDDEN: Array<[string, RegExp]> = [
   ["wildcard select", /select\(\s*[`"']\s*\*/],
   ["address column", /\baddress\b/],
 ];
-
 function violations(src: string): string[] {
   const code = stripComments(src);
   return FORBIDDEN.filter(([, re]) => re.test(code)).map(([n]) => n);
 }
-
 describe("the scanner catches every forbidden spelling (controls)", () => {
   const samples: Record<string, string> = {
     "legal_ column": 'const c = "legal_given_name";',
@@ -57,7 +52,6 @@ describe("the scanner catches every forbidden spelling (controls)", () => {
     expect(violations("// never readLegalName here\n/* legal_ */ const a = 1;")).toEqual([]);
   });
 });
-
 describe("the directory source is clean", () => {
   for (const f of DIRECTORY_FILES) {
     it(`${f} has no legal read, no legal-aware matcher, no wildcard, no address`, () => {
@@ -78,7 +72,6 @@ describe("the directory source is clean", () => {
     }
   });
 });
-
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of readdirSync(dir)) {
     if (e === "node_modules" || e === ".next" || e === ".git") continue;
@@ -88,7 +81,6 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-
 describe("R1: nothing outside tests imports the receptionist projection", () => {
   it("projectReceptionistRow and projectRowForRole are referenced only by their module", () => {
     const users = ["app", "lib", "components"]

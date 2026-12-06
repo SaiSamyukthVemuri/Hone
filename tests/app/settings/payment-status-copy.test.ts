@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
-
 const PRA_SURFACES = [
   "app/(app)/settings/payments/PaymentsSettings.tsx",
   "app/(app)/settings/payments/PaymentsView.tsx",
@@ -14,7 +12,6 @@ const PRA_SURFACES = [
   "lib/onboarding/getting-started.ts",
   "app/(app)/getting-started/page.tsx",
 ];
-
 describe("banned stale claims are gone from PR-A surfaces", () => {
   const BANNED: Array<[string, RegExp]> = [
     ["client payments are not enabled", /Client payments are not enabled/i],
@@ -32,7 +29,6 @@ describe("banned stale claims are gone from PR-A surfaces", () => {
       }
     });
   }
-
   it("live-ready presenter copy itself never contains banned strings (belt)", () => {
     const presenter = read("lib/payments/payment-status-presenter.ts");
     expect(presenter).not.toMatch(/future update/i);
@@ -40,11 +36,9 @@ describe("banned stale claims are gone from PR-A surfaces", () => {
     expect(presenter).not.toMatch(/Client payments are not enabled/i);
   });
 });
-
 describe("Settings → Payments is presenter-driven", () => {
   const page = read("app/(app)/settings/payments/PaymentsView.tsx");
   const component = read("app/(app)/settings/payments/PaymentsSettings.tsx");
-
   it("page derives banner + portal + booking copy from the presenter", () => {
     expect(page).toMatch(/from "@\/lib\/payments\/payment-status-presenter"/);
     expect(page).toMatch(/connectBannerCopy\(runtimeMode, connect\)/);
@@ -52,11 +46,9 @@ describe("Settings → Payments is presenter-driven", () => {
     expect(page).toMatch(/bookingCardCopy\(bookingCardCollection\(\)\)/);
     expect(page).toMatch(/const runtimeMode = currentRuntimeMode\(\)/);
   });
-
   it("the read-error path degrades to 'unknown', never an all-clear", () => {
     expect(page).toMatch(/error\s*\n?\s*\? undefined/);
   });
-
   it("component renders the banner + messages as data (no static claims)", () => {
     expect(component).toMatch(/\{banner\.headline\}/);
     expect(component).toMatch(/\{banner\.detail\}/);
@@ -65,13 +57,11 @@ describe("Settings → Payments is presenter-driven", () => {
     expect(component).not.toMatch(/showTestBanner/);
     expect(component).not.toMatch(/Test mode: not collecting payments/);
   });
-
   it("the mode readiness row keys off the RUNTIME (row-null bug fixed)", () => {
     expect(component).toMatch(/const isTestMode = runtimeMode !== "live"/);
     expect(component).not.toMatch(/const isTestMode = livemode !== true/);
     expect(component).toMatch(/Test mode: no live charges/);
   });
-
   it("live-ready / test-ready / payouts-warning copy is exactly the approved wording (presenter source)", () => {
     const presenter = read("lib/payments/payment-status-presenter.ts");
     expect(presenter).toMatch(/Live payments are ready\./);
@@ -90,7 +80,6 @@ describe("Settings → Payments is presenter-driven", () => {
       /Booking-time card collection is off\. Clients can still book without entering a card\./,
     );
   });
-
   it("manual-fee posture: configuration only, never automatic; fee card keeps 'Money is not charged here'", () => {
     expect(component).toMatch(/money\s*\n?\s*is never charged automatically/);
     expect(component).toMatch(/run manual fees only if explicitly approved/i);
@@ -99,7 +88,6 @@ describe("Settings → Payments is presenter-driven", () => {
     );
   });
 });
-
 describe("public booking stays card-free", () => {
   it("public booking still confirms no payment was collected and adds no card step", () => {
     const src = read("app/book/[slug]/PublicBookForm.tsx");
@@ -107,7 +95,6 @@ describe("public booking stays card-free", () => {
     expect(src).not.toMatch(/loadStripe|Elements|card number/i);
   });
 });
-
 describe("getting-started payments copy is mode-aware", () => {
   it("lib builder: mode-scoped count + runtime-derived items (no unscoped count)", () => {
     const src = read("lib/onboarding/getting-started.ts");

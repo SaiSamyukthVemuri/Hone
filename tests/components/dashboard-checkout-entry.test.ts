@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
-
 const { complete, refresh, loadQuote, loadState } = vi.hoisted(() => ({ complete: vi.fn(), refresh: vi.fn(), loadQuote: vi.fn(), loadState: vi.fn() }));
 vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getDashboardCheckoutQuoteAction: loadQuote, getDashboardCheckoutStateAction: loadState }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -14,13 +13,11 @@ vi.mock("@/components/quick-checkout-modal", () => ({
   QuickCheckoutModal: ({ appointmentId, open, initialMethod, initialFeeDraft }: { appointmentId: string; open: boolean; initialMethod?: string; initialFeeDraft?: unknown }) =>
     open ? createElement("div", { role: "dialog", "data-appointment": appointmentId, "data-method": initialMethod, "data-draft": JSON.stringify(initialFeeDraft) }, "Session checkout") : null,
 }));
-
 const appointmentId = "dashboard-appointment";
 let host: HTMLDivElement;
 let root: Root;
 const past = new Date(Date.now() - 60_000).toISOString();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 beforeEach(() => {
   vi.clearAllMocks();
   loadQuote.mockResolvedValue(null);
@@ -32,7 +29,6 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
-
 async function render(
   status: string,
   startsAt?: string,
@@ -50,7 +46,6 @@ function button(label: string) {
 }
 const click = (label: string) => act(async () => { button(label).click(); });
 const checkout = () => host.querySelector('[role="dialog"]');
-
 describe("checkout for a confirmed dashboard visit", () => {
   it("offers one enabled way to finish the visit and review the saved-card charge", async () => {
     loadQuote.mockResolvedValue({ referenceCents: 9000, currency: "cad" });
@@ -68,7 +63,6 @@ describe("checkout for a confirmed dashboard visit", () => {
     await render("completed", past);
     expect(checkout()?.getAttribute("data-appointment")).toBe(appointmentId);
   });
-
   it("opens the payment flow for this appointment only after explicit completion and keeps it open through refresh", async () => {
     complete.mockResolvedValue({ ok: true });
     await render("confirmed", past);
@@ -92,14 +86,12 @@ describe("checkout for a confirmed dashboard visit", () => {
     expect(checkout()?.getAttribute("data-appointment")).toBe(appointmentId);
     expect(host.querySelector('[role="alertdialog"]')).toBeNull();
   });
-
   it("carries the edited fee and partial receipt into review without sending either to the finish action", async () => {
     loadQuote.mockResolvedValue({ referenceCents: 9000, currency: "cad" });
     complete.mockResolvedValue({ ok: true });
     await render("confirmed", past, "chargeable", "no_card");
     await click("Checkout");
     expect(button("Confirm payment · $90.00 CAD").disabled).toBe(true);
-
     async function type(label: string, value: string) {
       const input = host.querySelector<HTMLInputElement>(`[data-testid="${label}"]`)!;
       await act(async () => {
@@ -119,7 +111,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       referenceCents: 9000, finalFee: "75.50", received: "50.25", reason: "Agreed visit fee",
     });
   });
-
   it("honours a fresh zero quote even if the cached roster showed a chargeable visit", async () => {
     loadQuote.mockResolvedValue({ referenceCents: 0, currency: "cad" });
     complete.mockResolvedValue({ ok: true });
@@ -131,7 +122,6 @@ describe("checkout for a confirmed dashboard visit", () => {
     expect(complete).toHaveBeenCalledTimes(1);
     expect(checkout()).toBeNull();
   });
-
   it("stays on the dashboard if cancelled or if completion fails", async () => {
     complete.mockResolvedValue({ ok: false, error: "Could not complete." });
     await render("confirmed", past);
@@ -151,7 +141,6 @@ describe("checkout for a confirmed dashboard visit", () => {
     expect(refresh).not.toHaveBeenCalled();
     expect(checkout()).toBeNull();
   });
-
   it.each([
     ["chargeable", "no_card", "no saved card"],
     ["chargeable", "unavailable", "could not be verified"],
@@ -166,7 +155,6 @@ describe("checkout for a confirmed dashboard visit", () => {
     expect(button("Confirm payment").disabled).toBe(true);
     expect(complete).not.toHaveBeenCalled();
   });
-
   it.each([
     ["chargeable", "no_card", "E-transfer", "paid_e_transfer"],
     ["no_session", "card_on_file", "E-transfer", "paid_e_transfer"],
@@ -185,7 +173,6 @@ describe("checkout for a confirmed dashboard visit", () => {
     expect([...completionBody.entries()]).toEqual([["appointment_id", appointmentId]]);
     expect(checkout()?.getAttribute("data-method")).toBe(method);
   });
-
   describe("fresh eligibility when the dialog opens", () => {
     it("enables and preselects Stripe when the visit was charted after the page loaded", async () => {
       loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "card_on_file" });
@@ -200,7 +187,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       await click("Finish visit and review card charge");
       expect(checkout()?.getAttribute("data-method")).toBe("stripe");
     });
-
     it("enables Stripe when a card was added after the page loaded", async () => {
       loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "card_on_file" });
       await render("confirmed", past, "chargeable", "no_card");
@@ -208,7 +194,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(button("Stripe").disabled).toBe(false);
       expect(button("Stripe").getAttribute("aria-pressed")).toBe("true");
     });
-
     it("keeps the chart requirement and its copy when the fresh read still has no chart", async () => {
       loadState.mockResolvedValue({ paymentState: "no_session", cardOnFile: "card_on_file" });
       await render("confirmed", past, "chargeable", "card_on_file");
@@ -217,7 +202,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(host.textContent).toContain("A treatment chart is needed for card checkout.");
       expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
     });
-
     it("does not override a method the owner already chose, and falls back to the page values when the read fails", async () => {
       let resolve!: (v: unknown) => void;
       loadState.mockReturnValue(new Promise(r => { resolve = r; }));
@@ -233,7 +217,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(button("Stripe").disabled).toBe(true);
       expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
     });
-
     it.each([
       ["no_session", "card_on_file", "E-transfer", "A treatment chart is needed for card checkout."],
       ["chargeable", "no_card", "E-transfer", "This client has no saved card."],
@@ -251,7 +234,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(host.querySelector('[aria-pressed="true"]')?.textContent ?? null).toBe(label);
       expect(host.textContent).toContain(reason);
     });
-
     it("ignores a read that answers after the dialog was closed and reopened", async () => {
       const pending: Array<(v: unknown) => void> = [];
       loadState.mockImplementation(() => new Promise(r => { pending.push(r); }));
@@ -264,7 +246,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(button("Stripe").disabled).toBe(true);
     });
   });
-
   describe("eligibility changes while the dialog stays open", () => {
     const uncharted = { paymentState: "no_session", cardOnFile: "card_on_file" };
     const charted = { paymentState: "chargeable", cardOnFile: "card_on_file" };
@@ -278,7 +259,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       await click("Checkout");
       expect(button("Stripe").disabled).toBe(true);
     }
-
     it("re-reads on an interval and enables and preselects Stripe without reopening", async () => {
       await openUncharted();
       loadState.mockResolvedValue(charted);
@@ -289,7 +269,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       await click("Finish visit and review card charge");
       expect(checkout()?.getAttribute("data-method")).toBe("stripe");
     });
-
     it("re-reads when the window regains focus", async () => {
       await openUncharted();
       const reads = loadState.mock.calls.length;
@@ -298,14 +277,12 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(loadState.mock.calls.length).toBe(reads + 1);
       expect(button("Stripe").disabled).toBe(false);
     });
-
     it("re-reads when the tab becomes visible", async () => {
       await openUncharted();
       const reads = loadState.mock.calls.length;
       await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
       expect(loadState.mock.calls.length).toBe(reads + 1);
     });
-
     it("stops re-reading once Stripe is eligible", async () => {
       await openUncharted();
       loadState.mockResolvedValue(charted);
@@ -315,7 +292,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       await act(async () => { window.dispatchEvent(new Event("focus")); });
       expect(loadState.mock.calls.length).toBe(reads);
     });
-
     it("stops re-reading when the dialog is cancelled", async () => {
       await openUncharted();
       await click("Cancel");
@@ -324,7 +300,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       await act(async () => { window.dispatchEvent(new Event("focus")); });
       expect(loadState.mock.calls.length).toBe(reads);
     });
-
     it("keeps the current state when a re-read fails", async () => {
       await openUncharted();
       loadState.mockRejectedValue(new Error("offline"));
@@ -332,7 +307,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(button("Stripe").disabled).toBe(true);
       expect(host.textContent).toContain("A treatment chart is needed for card checkout.");
     });
-
     it("never overrides a method the owner chose, and passes that choice to the payment review", async () => {
       await openUncharted();
       await click("Cash");
@@ -341,7 +315,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(button("Stripe").disabled).toBe(false);
       expect(button("Cash").getAttribute("aria-pressed")).toBe("true");
     });
-
     it("announces, in a status region, that Stripe is now available when an unchosen default flips", async () => {
       await openUncharted();
       expect(host.textContent).not.toContain("Stripe is now available for this visit.");
@@ -350,7 +323,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       const notice = [...host.querySelectorAll('[role="status"]')].find(n => n.textContent === "Stripe is now available for this visit.");
       expect(notice).toBeTruthy();
     });
-
     it("does not announce when the owner already chose a method", async () => {
       await openUncharted();
       await click("Cash");
@@ -358,7 +330,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       await tick(5000);
       expect(host.textContent).not.toContain("Stripe is now available for this visit.");
     });
-
     it("stops re-reading once the visit is completed elsewhere and the page refreshes", async () => {
       await openUncharted();
       const reads = loadState.mock.calls.length;
@@ -367,7 +338,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       await act(async () => { window.dispatchEvent(new Event("focus")); });
       expect(loadState.mock.calls.length).toBe(reads);
     });
-
     it("keeps at most one read in flight after a fast cancel and reopen with the old read still pending", async () => {
       vi.useFakeTimers();
       const pendingReads: Array<(v: unknown) => void> = [];
@@ -382,7 +352,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       await act(async () => { window.dispatchEvent(new Event("focus")); });
       expect(pendingReads.length).toBe(2);
     });
-
     it("falls back when a Stripe choice becomes unavailable on a re-read", async () => {
       vi.useFakeTimers();
       loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "unavailable" });
@@ -395,7 +364,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
     });
   });
-
   it.each(["paid", "processing", "free", "unavailable", "settled_waived"] as const)(
     "keeps completion accessible without new tenders for a %s visit", async state => {
       complete.mockResolvedValue({ok: true});
@@ -407,7 +375,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(checkout()).toBeNull();
     },
   );
-
   it("keeps future appointments disabled and reserves this entry for the dashboard", async () => {
     await render("confirmed", new Date(Date.now() + 60_000).toISOString());
     expect(button("Checkout").disabled).toBe(true);

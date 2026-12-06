@@ -10,10 +10,8 @@ import {
 } from "./helpers/harness";
 import { mergeMemoryBlockRows } from "@/lib/search/treatment-memory-merge";
 import { blockAreasLabel } from "@/lib/sessions/block-areas";
-
 const MEMORY_CAP = 4;
 const CHILD_CANDIDATE_CAP = MEMORY_CAP * 5;
-
 const BLOCK_SELECT = `
   select b.id, b.session_id, b.primary_area, b.side, b.created_at
     from public.session_blocks b
@@ -25,7 +23,6 @@ const BLOCK_SELECT = `
      and b.id = any($2::uuid[])
    order by b.created_at desc
    limit ${MEMORY_CAP}`;
-
 const CHILD_MATCH = `
   select a.session_block_id
     from public.session_block_areas a
@@ -33,7 +30,6 @@ const CHILD_MATCH = `
      and a.area ilike $2
    order by a.created_at desc
    limit ${CHILD_CANDIDATE_CAP}`;
-
 const DIRECT_MATCH = `
   select b.id, b.session_id, b.primary_area, b.side, b.created_at
     from public.session_blocks b
@@ -45,7 +41,6 @@ const DIRECT_MATCH = `
      and (b.primary_area ilike $2 or b.block_name ilike $2)
    order by b.created_at desc
    limit ${MEMORY_CAP}`;
-
 type BlockRow = {
   id: string;
   session_id: string;
@@ -53,16 +48,13 @@ type BlockRow = {
   side: string | null;
   created_at: string;
 };
-
 let a: SeededStudio;
 let b: SeededStudio;
-
 let multiAreaBlockId: string;
 let multiAreaSessionId: string;
 let bothPathsBlockId: string;
 let deletedBlockId: string;
 let foreignBlockId: string;
-
 async function seedBlock(
   studio: SeededStudio,
   opts: {
@@ -115,11 +107,9 @@ async function seedBlock(
   }
   return { blockId, sessionId };
 }
-
 beforeAll(async () => {
   a = await seedStudio("gs-child-a");
   b = await seedStudio("gs-child-b");
-
   const multi = await seedBlock(a, {
     primaryArea: "Cheek",
     areas: [
@@ -130,7 +120,6 @@ beforeAll(async () => {
   });
   multiAreaBlockId = multi.blockId;
   multiAreaSessionId = multi.sessionId;
-
   bothPathsBlockId = (
     await seedBlock(a, {
       primaryArea: "Sideburn",
@@ -138,7 +127,6 @@ beforeAll(async () => {
       createdAt: "2026-04-01T00:00:00Z",
     })
   ).blockId;
-
   deletedBlockId = (
     await seedBlock(a, {
       primaryArea: "Jaw",
@@ -147,7 +135,6 @@ beforeAll(async () => {
       deleted: true,
     })
   ).blockId;
-
   foreignBlockId = (
     await seedBlock(b, {
       primaryArea: "Sideburn",
@@ -156,11 +143,9 @@ beforeAll(async () => {
     })
   ).blockId;
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 async function searchMemory(
   studio: SeededStudio,
   query: string,
@@ -183,7 +168,6 @@ async function searchMemory(
     );
   });
 }
-
 async function areaLabel(studio: SeededStudio, blockId: string): Promise<string | null> {
   return asUser(studio.userId, async (q) => {
     const rows = await q(
@@ -202,7 +186,6 @@ async function areaLabel(studio: SeededStudio, blockId: string): Promise<string 
     );
   });
 }
-
 describe("positive controls — the queries themselves work", () => {
   it("practitioner A can read her own structured areas at all", async () => {
     await asUser(a.userId, async (q) => {
@@ -217,7 +200,6 @@ describe("positive controls — the queries themselves work", () => {
       ]);
     });
   });
-
   it("the block's LEGACY primary_area really is Cheek, not Sideburn", async () => {
     await asUser(a.userId, async (q) => {
       const rows = await q(
@@ -227,7 +209,6 @@ describe("positive controls — the queries themselves work", () => {
       expect((rows.rows[0] as { primary_area: string }).primary_area).toBe("Cheek");
     });
   });
-
   it("the DIRECT path alone does NOT find it — this is the defect", async () => {
     await asUser(a.userId, async (q) => {
       const direct = await q(DIRECT_MATCH, [a.studioId, "%Sideburn%"]);
@@ -236,26 +217,22 @@ describe("positive controls — the queries themselves work", () => {
     });
   });
 });
-
 describe("searching a SECONDARY structured area finds the treatment", () => {
   it("finds the active Studio A multi-area block", async () => {
     const rows = await searchMemory(a, "Sideburn");
     expect(rows.map((r) => r.id)).toContain(multiAreaBlockId);
   });
-
   it("the full label carries BOTH Cheek and Sideburn", async () => {
     const label = await areaLabel(a, multiAreaBlockId);
     expect(label).toBe("Left Cheek · Right Sideburn");
     expect(label).toContain("Cheek");
     expect(label).toContain("Sideburn");
   });
-
   it("the result points at the correct client session", async () => {
     const rows = await searchMemory(a, "Sideburn");
     const hit = rows.find((r) => r.id === multiAreaBlockId);
     expect(hit?.session_id).toBe(multiAreaSessionId);
   });
-
   it("is case-insensitive", async () => {
     for (const q of ["sideburn", "SIDEBURN", "SideBurn"]) {
       const rows = await searchMemory(a, q);
@@ -263,19 +240,16 @@ describe("searching a SECONDARY structured area finds the treatment", () => {
     }
   });
 });
-
 describe("tenant isolation and parent integrity hold under real RLS", () => {
   it("Studio B's Sideburn treatment is absent from Studio A's results", async () => {
     const rows = await searchMemory(a, "Sideburn");
     expect(rows.map((r) => r.id)).not.toContain(foreignBlockId);
   });
-
   it("...and Studio B genuinely HAS one (so absence is filtering, not emptiness)", async () => {
     const rows = await searchMemory(b, "Sideburn");
     expect(rows.map((r) => r.id)).toContain(foreignBlockId);
     expect(rows.map((r) => r.id)).not.toContain(multiAreaBlockId);
   });
-
   it("a foreign child area row is not even readable by practitioner A", async () => {
     await asUser(a.userId, async (q) => {
       const rows = await q(
@@ -285,7 +259,6 @@ describe("tenant isolation and parent integrity hold under real RLS", () => {
       expect(rows.rowCount).toBe(0);
     });
   });
-
   it("a soft-deleted parent never surfaces, though its child area still matches", async () => {
     await asUser(a.userId, async (q) => {
       const child = await q(
@@ -299,14 +272,12 @@ describe("tenant isolation and parent integrity hold under real RLS", () => {
     expect(rows.map((r) => r.id)).not.toContain(deletedBlockId);
   });
 });
-
 describe("inactive parent sessions are not searchable", () => {
   let deletedSessionDirect: string;
   let deletedSessionChild: string;
   let voidSessionDirect: string;
   let voidSessionChild: string;
   let activeControl: string;
-
   beforeAll(async () => {
     activeControl = (
       await seedBlock(a, {
@@ -348,7 +319,6 @@ describe("inactive parent sessions are not searchable", () => {
       })
     ).blockId;
   });
-
   it("POSITIVE CONTROL: the blocks really exist and their own rows are live", async () => {
     for (const id of [deletedSessionDirect, deletedSessionChild, voidSessionDirect, voidSessionChild]) {
       const r = await adminQuery(
@@ -364,27 +334,22 @@ describe("inactive parent sessions are not searchable", () => {
       expect(inactive, `${id} parent session must be inactive`).toBe(true);
     }
   });
-
   it("a soft-deleted session's DIRECT match is absent", async () => {
     const rows = await searchMemory(a, "Sideburn");
     expect(rows.map((r) => r.id)).not.toContain(deletedSessionDirect);
   });
-
   it("a soft-deleted session's CHILD-AREA match is absent", async () => {
     const rows = await searchMemory(a, "Sideburn");
     expect(rows.map((r) => r.id)).not.toContain(deletedSessionChild);
   });
-
   it("a VOID session's DIRECT match is absent", async () => {
     const rows = await searchMemory(a, "Sideburn");
     expect(rows.map((r) => r.id)).not.toContain(voidSessionDirect);
   });
-
   it("a VOID session's CHILD-AREA match is absent", async () => {
     const rows = await searchMemory(a, "Sideburn");
     expect(rows.map((r) => r.id)).not.toContain(voidSessionChild);
   });
-
   it("the newer inactive rows do NOT consume the cap — active rows survive", async () => {
     const rows = await searchMemory(a, "Sideburn");
     const ids = rows.map((r) => r.id);
@@ -394,7 +359,6 @@ describe("inactive parent sessions are not searchable", () => {
     expect(ids).toContain(multiAreaBlockId);
     expect(rows.length).toBeLessThanOrEqual(MEMORY_CAP);
   });
-
   it("every returned row's parent session is active, and its href target exists", async () => {
     const rows = await searchMemory(a, "Sideburn");
     for (const r of rows) {
@@ -411,7 +375,6 @@ describe("inactive parent sessions are not searchable", () => {
     }
   });
 });
-
 describe("deduplication and caps", () => {
   it("a block matched by BOTH the parent column and a child area is ONE result", async () => {
     const rows = await searchMemory(a, "Sideburn");
@@ -426,12 +389,10 @@ describe("deduplication and caps", () => {
       ).toContain(bothPathsBlockId);
     });
   });
-
   it("every returned block id is unique", async () => {
     const rows = await searchMemory(a, "Sideburn");
     expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
   });
-
   it("respects MEMORY_CAP even when many blocks match through child areas", async () => {
     const extra = await seedStudio("gs-child-cap");
     for (let i = 0; i < 9; i++) {

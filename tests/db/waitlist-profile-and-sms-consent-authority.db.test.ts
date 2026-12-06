@@ -2,9 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool, seedStudio } from "./helpers/harness";
 import { TREATMENT_AREA_IDS } from "@/lib/waitlist/treatment-area-catalog";
 import { prospectMayReceiveSms } from "@/lib/waitlist/prospect-sms-consent";
-
 afterAll(closePool);
-
 async function joinWithProfile(
   studioId: string,
   over: Partial<{
@@ -27,7 +25,6 @@ async function joinWithProfile(
   );
   return r.rows[0] as { result: string; entry_id: string | null };
 }
-
 const entryRow = async (id: string) =>
   (
     await adminQuery(
@@ -39,14 +36,12 @@ const entryRow = async (id: string) =>
       [id],
     )
   ).rows[0];
-
 describe("a new prospect joins with a full profile", () => {
   it("stores every answer, and stores the mobile as a CANDIDATE", async () => {
     const s = await seedStudio("w04b-join");
     const out = await joinWithProfile(s.studioId);
     expect(out.result).toBe("created");
     const row = await entryRow(out.entry_id!);
-
     expect(row.first_name).toBe("Ada");
     expect(row.last_name).toBe("Lovelace");
     expect(row.name).toBe("Ada Lovelace");
@@ -55,7 +50,6 @@ describe("a new prospect joins with a full profile", () => {
     expect(row.sms_consent_source).toBe("public_form");
     expect(row.sms_consent_text_version).toBe("waitlist_sms_operational_v1");
     expect(row.sms_consent_at).not.toBeNull();
-
     expect(row.mobile_verified_at).toBeNull();
     expect(
       prospectMayReceiveSms({
@@ -75,7 +69,6 @@ describe("a new prospect joins with a full profile", () => {
     ).rejects.toThrow(/may not be replaced or cleared/);
     expect((await entryRow(out.entry_id!)).phone).toBe("647-555-1234");
   });
-
   it("writes availability to 0193's table, not to a second column", async () => {
     const s = await seedStudio("w04b-pref");
     const out = await joinWithProfile(s.studioId, { preference: "both" });
@@ -89,7 +82,6 @@ describe("a new prospect joins with a full profile", () => {
     expect(p.rows[0].recorded_by_practitioner_id).toBeNull();
     expect(p.rows[0].confirmed_at.getTime()).toBe(p.rows[0].stated_at.getTime());
   });
-
   it("records a DECLINE as three NULLs, never a timestamped false", async () => {
     const s = await seedStudio("w04b-decline");
     const out = await joinWithProfile(s.studioId, { consent: false });
@@ -100,7 +92,6 @@ describe("a new prospect joins with a full profile", () => {
     expect(row.status).toBe("waiting");
     expect(row.first_name).toBe("Ada");
   });
-
   it("stamps the consent instant from the DATABASE clock", async () => {
     const s = await seedStudio("w04b-clock");
     const before = (await adminQuery(`select clock_timestamp() as t`)).rows[0].t;
@@ -110,14 +101,12 @@ describe("a new prospect joins with a full profile", () => {
     expect(row.sms_consent_at.getTime()).toBeGreaterThanOrEqual(before.getTime());
     expect(row.sms_consent_at.getTime()).toBeLessThanOrEqual(after.getTime());
   });
-
   it("REFUSES an unknown treatment area rather than silently narrowing", async () => {
     const s = await seedStudio("w04b-area");
     const bad = await joinWithProfile(s.studioId, { areas: ["chin", "not_an_area"] });
     expect(bad.result).toBe("invalid_input");
     expect(bad.entry_id).toBeNull();
   });
-
   it("accepts every catalog id and stores them catalog-ordered", async () => {
     const s = await seedStudio("w04b-allareas");
     const shuffled = [...TREATMENT_AREA_IDS].reverse();
@@ -126,13 +115,11 @@ describe("a new prospect joins with a full profile", () => {
     const row = await entryRow(out.entry_id!);
     expect(row.treatment_area_ids).toEqual([...TREATMENT_AREA_IDS]);
   });
-
   it("refuses a mobile under the digit floor, and an empty area list", async () => {
     const s = await seedStudio("w04b-bounds");
     expect((await joinWithProfile(s.studioId, { mobile: "12345" })).result).toBe("invalid_input");
     expect((await joinWithProfile(s.studioId, { areas: [] })).result).toBe("invalid_input");
   });
-
   it("accepts a maximal 60/60 name — the 121-character budget", async () => {
     const s = await seedStudio("w04b-name");
     const out = await joinWithProfile(s.studioId, {
@@ -141,13 +128,11 @@ describe("a new prospect joins with a full profile", () => {
     });
     expect(out.result, "60 + separator + 60 = 121").toBe("created");
   });
-
   it("a duplicate submission WRITES NOTHING — no profile-overwrite oracle", async () => {
     const s = await seedStudio("w04b-dupe");
     const email = `dupe-${Math.random().toString(16).slice(2)}@example.com`;
     const first = await joinWithProfile(s.studioId, { email });
     const before = await entryRow(first.entry_id!);
-
     const again = await joinWithProfile(s.studioId, {
       email,
       first: "Mallory",
@@ -159,7 +144,6 @@ describe("a new prospect joins with a full profile", () => {
     });
     expect(again.result).toBe("already_waiting");
     expect(again.entry_id).toBe(first.entry_id);
-
     const after = await entryRow(first.entry_id!);
     expect(after.first_name).toBe(before.first_name);
     expect(after.phone).toBe(before.phone);
@@ -168,12 +152,10 @@ describe("a new prospect joins with a full profile", () => {
     expect(after.updated_at.getTime()).toBe(before.updated_at.getTime());
   });
 });
-
 describe("the guard refuses what no command may do", () => {
   const raises = async (sql: string, params: unknown[]) => {
     await expect(adminQuery(sql, params)).rejects.toThrow();
   };
-
   it("joined_at is immutable — completing a profile never moves a queue place", async () => {
     const s = await seedStudio("w04b-joinedat");
     const out = await joinWithProfile(s.studioId);
@@ -183,7 +165,6 @@ describe("the guard refuses what no command may do", () => {
       [out.entry_id],
     );
   });
-
   it("a stored mobile may not be replaced or cleared", async () => {
     const s = await seedStudio("w04b-mobile");
     const out = await joinWithProfile(s.studioId);
@@ -196,7 +177,6 @@ describe("the guard refuses what no command may do", () => {
       [out.entry_id],
     );
   });
-
   it("a bare direct UPDATE without the matching row permit is rejected", async () => {
     const s = await seedStudio("w04b-verify");
     const out = await joinWithProfile(s.studioId);
@@ -205,7 +185,6 @@ describe("the guard refuses what no command may do", () => {
       [out.entry_id],
     );
   });
-
   it("an opt-out is terminal", async () => {
     const s = await seedStudio("w04b-optout");
     const out = await joinWithProfile(s.studioId);
@@ -228,7 +207,6 @@ describe("the guard refuses what no command may do", () => {
       }),
     ).toBe(false);
   });
-
   it("name and email stay immutable", async () => {
     const s = await seedStudio("w04b-identity");
     const out = await joinWithProfile(s.studioId);
@@ -238,7 +216,6 @@ describe("the guard refuses what no command may do", () => {
     );
   });
 });
-
 describe("legacy rows are preserved, and stay honestly incomplete", () => {
   it("a legacy-shaped row still inserts and reads as incomplete", async () => {
     const s = await seedStudio("w04b-legacy");
@@ -255,7 +232,6 @@ describe("legacy rows are preserved, and stay honestly incomplete", () => {
     expect(row.sms_consent_at).toBeNull();
     expect(row.mobile_verified_at).toBeNull();
   });
-
   it("a junk phone survives the migration — the digit floor is not on the column", async () => {
     const s = await seedStudio("w04b-junk");
     for (const junk of ["n/a", "ask", "555"]) {
@@ -268,7 +244,6 @@ describe("legacy rows are preserved, and stay honestly incomplete", () => {
     }
   });
 });
-
 describe("prospect suppression: the two halves the STOP path will need", () => {
   it("the read returns the candidate shape and nothing else about the person", async () => {
     const s = await seedStudio("w04b-supread");
@@ -279,7 +254,6 @@ describe("prospect suppression: the two halves the STOP path will need", () => {
       ["id", "phone", "sms_opted_out_at", "studio_id"],
     );
   });
-
   it("the read does not filter by lifecycle — a STOP is about a phone", async () => {
     const s = await seedStudio("w04b-suplife");
     const out = await joinWithProfile(s.studioId);
@@ -295,12 +269,10 @@ describe("prospect suppression: the two halves the STOP path will need", () => {
     );
     expect(r.rows.length, "a removed entry is still suppressible").toBe(1);
   });
-
   it("the stamp writes both limbs, and is idempotent", async () => {
     const s = await seedStudio("w04b-supstamp");
     const out = await joinWithProfile(s.studioId);
     const at = new Date().toISOString();
-
     const first = await adminQuery(
       `select * from public.suppress_waitlist_prospects($1, $2)`,
       [[out.entry_id], at],
@@ -309,7 +281,6 @@ describe("prospect suppression: the two halves the STOP path will need", () => {
     const row = await entryRow(out.entry_id!);
     expect(row.sms_opted_out_at).not.toBeNull();
     expect(row.sms_opt_out_source).toBe("twilio_stop");
-
     const second = await adminQuery(
       `select * from public.suppress_waitlist_prospects($1, $2)`,
       [[out.entry_id], new Date(Date.now() + 60_000).toISOString()],
@@ -318,7 +289,6 @@ describe("prospect suppression: the two halves the STOP path will need", () => {
     const again = await entryRow(out.entry_id!);
     expect(again.sms_opted_out_at.getTime()).toBe(row.sms_opted_out_at.getTime());
   });
-
   it("a null instant stamps nothing rather than writing a half record", async () => {
     const s = await seedStudio("w04b-supnull");
     const out = await joinWithProfile(s.studioId);
@@ -330,7 +300,6 @@ describe("prospect suppression: the two halves the STOP path will need", () => {
     expect((await entryRow(out.entry_id!)).sms_opted_out_at).toBeNull();
   });
 });
-
 async function legacyEntry(
   studioId: string,
   over: Partial<{ name: string; email: string; phone: string | null }> = {},
@@ -347,7 +316,6 @@ async function legacyEntry(
   );
   return r.rows[0].id as string;
 }
-
 async function issueGrant(studioId: string, entryId: string, actorUserId: string) {
   const r = await adminQuery(
     `select * from public.issue_waitlist_preference_grant($1, $2, $3, $4)`,
@@ -357,7 +325,6 @@ async function issueGrant(studioId: string, entryId: string, actorUserId: string
   expect(row.result, "grant issued").toBe("issued");
   return row.raw_token!;
 }
-
 async function complete(
   token: string,
   over: Partial<{
@@ -379,7 +346,6 @@ async function complete(
   );
   return r.rows[0].result as string;
 }
-
 const prefRow = async (entryId: string) =>
   (
     await adminQuery(
@@ -388,7 +354,6 @@ const prefRow = async (entryId: string) =>
       [entryId],
     )
   ).rows[0];
-
 const grantRow = async (entryId: string) =>
   (
     await adminQuery(
@@ -397,16 +362,12 @@ const grantRow = async (entryId: string) =>
       [entryId],
     )
   ).rows[0];
-
 describe("a legacy prospect completes their profile through a grant", () => {
-
   it("writes the whole profile, creates the preference row, and spends the grant", async () => {
     const s = await seedStudio("w04b-complete");
     const entry = await legacyEntry(s.studioId);
     const token = await issueGrant(s.studioId, entry, s.userId);
-
     expect(await complete(token, { consent: true })).toBe("accepted");
-
     const row = await entryRow(entry);
     expect(row.first_name).toBe("Ada");
     expect(row.last_name).toBe("Lovelace");
@@ -416,31 +377,25 @@ describe("a legacy prospect completes their profile through a grant", () => {
     expect(row.mobile_verified_at).toBeNull();
     expect(row.sms_consent_at).not.toBeNull();
     expect(row.sms_consent_source).toBe("prospect_link");
-
     const pref = await prefRow(entry);
     expect(pref.preference).toBe("weekdays");
     expect(pref.source).toBe("prospect_link");
     expect(pref.recorded_by_practitioner_id).toBeNull();
-
     expect((await grantRow(entry)).redeemed_at).not.toBeNull();
   });
-
   it("REGRESSION: a spent grant writes nothing, even when a preference row exists", async () => {
     const s = await seedStudio("w04b-spent");
     const out = await joinWithProfile(s.studioId, { mobile: "647-555-0001", consent: false });
     const entry = out.entry_id!;
     const token = await issueGrant(s.studioId, entry, s.userId);
-
     expect(await complete(token, { mobile: null })).toBe("accepted");
     const afterFirst = await entryRow(entry);
     expect((await grantRow(entry)).redeemed_at).not.toBeNull();
-
     expect(await complete(token, { first: "Mallory", last: "Doe", mobile: null })).toBe("refused");
     const afterReplay = await entryRow(entry);
     expect(afterReplay.first_name).toBe("Ada");
     expect(afterReplay.updated_at).toEqual(afterFirst.updated_at);
   });
-
   it("an identical second tap is accepted and writes NOTHING", async () => {
     const s = await seedStudio("w04b-replay");
     const entry = await legacyEntry(s.studioId);
@@ -448,14 +403,12 @@ describe("a legacy prospect completes their profile through a grant", () => {
     expect(await complete(token, { consent: true })).toBe("accepted");
     const before = await entryRow(entry);
     const beforePref = await prefRow(entry);
-
     expect(await complete(token, { consent: true })).toBe("accepted");
     const after = await entryRow(entry);
     expect(after.updated_at).toEqual(before.updated_at);
     expect(after.sms_consent_at).toEqual(before.sms_consent_at);
     expect((await prefRow(entry)).confirmed_at).toEqual(beforePref.confirmed_at);
   });
-
   it("an EXPIRED grant writes nothing", async () => {
     const s = await seedStudio("w04b-expired");
     const entry = await legacyEntry(s.studioId);
@@ -472,7 +425,6 @@ describe("a legacy prospect completes their profile through a grant", () => {
     expect(row.first_name).toBeNull();
     expect(row.phone).toBeNull();
   });
-
   it("a REVOKED grant writes nothing", async () => {
     const s = await seedStudio("w04b-revoked");
     const entry = await legacyEntry(s.studioId);
@@ -485,7 +437,6 @@ describe("a legacy prospect completes their profile through a grant", () => {
     expect(await complete(token)).toBe("refused");
     expect((await entryRow(entry)).first_name).toBeNull();
   });
-
   it("a live grant on a REMOVED entry writes nothing", async () => {
     const s = await seedStudio("w04b-removed");
     const entry = await legacyEntry(s.studioId);
@@ -499,11 +450,9 @@ describe("a legacy prospect completes their profile through a grant", () => {
     expect(await complete(token)).toBe("refused");
     expect((await entryRow(entry)).first_name).toBeNull();
   });
-
   it("an unknown token is refused", async () => {
     expect(await complete("not-a-real-token")).toBe("refused");
   });
-
   it("a candidate offered against a stored mobile is refused outright", async () => {
     const s = await seedStudio("w04b-replace");
     const out = await joinWithProfile(s.studioId, { mobile: "647-555-4004" });
@@ -511,21 +460,17 @@ describe("a legacy prospect completes their profile through a grant", () => {
     expect(await complete(token, { mobile: "647-555-9999" })).toBe("refused");
     expect((await entryRow(out.entry_id!)).phone).toBe("647-555-4004");
   });
-
   it("a submission that cannot complete the profile is refused and LEAVES THE GRANT LIVE", async () => {
     const s = await seedStudio("w04b-nomobile");
     const entry = await legacyEntry(s.studioId, { phone: null });
     const token = await issueGrant(s.studioId, entry, s.userId);
-
     expect(await complete(token, { mobile: null })).toBe("invalid_submission");
     expect((await entryRow(entry)).first_name).toBeNull();
     expect((await grantRow(entry)).redeemed_at).toBeNull();
-
     expect(await complete(token, { mobile: "647-555-3003" })).toBe("accepted");
     expect((await entryRow(entry)).phone).toBe("647-555-3003");
   });
 });
-
 describe("completion may only ever ADD consent, never move or erase it", () => {
   it("an unticked box does not erase a consent the join already recorded", async () => {
     const s = await seedStudio("w04b-consent-keep");
@@ -533,43 +478,34 @@ describe("completion may only ever ADD consent, never move or erase it", () => {
     const entry = out.entry_id!;
     const before = await entryRow(entry);
     expect(before.sms_consent_at).not.toBeNull();
-
     const token = await issueGrant(s.studioId, entry, s.userId);
     expect(await complete(token, { consent: false, mobile: null })).toBe("accepted");
-
     const after = await entryRow(entry);
     expect(after.sms_consent_at).toEqual(before.sms_consent_at);
     expect(after.sms_consent_source).toBe(before.sms_consent_source);
     expect(after.sms_consent_text_version).toBe(before.sms_consent_text_version);
   });
-
   it("a ticked box does not RE-STAMP a consent already held", async () => {
     const s = await seedStudio("w04b-consent-restamp");
     const out = await joinWithProfile(s.studioId, { consent: true, mobile: "647-555-2003" });
     const entry = out.entry_id!;
     const before = await entryRow(entry);
-
     const token = await issueGrant(s.studioId, entry, s.userId);
     expect(await complete(token, { consent: true, mobile: null })).toBe("accepted");
-
     const after = await entryRow(entry);
     expect(after.sms_consent_at).toEqual(before.sms_consent_at);
     expect(after.sms_consent_source).toBe("public_form");
   });
-
   it("a replay that newly ticks the box is NOT reported accepted without writing", async () => {
     const s = await seedStudio("w04b-consent-replay");
     const entry = await legacyEntry(s.studioId);
     const token = await issueGrant(s.studioId, entry, s.userId);
-
     expect(await complete(token, { consent: false })).toBe("accepted");
     expect((await entryRow(entry)).sms_consent_at).toBeNull();
-
     expect(await complete(token, { consent: true })).toBe("refused");
     expect((await entryRow(entry)).sms_consent_at).toBeNull();
   });
 });
-
 describe("a NULL treatment area is refused, never silently dropped", () => {
   it("the join command refuses", async () => {
     const s = await seedStudio("w04b-nullarea-join");
@@ -578,7 +514,6 @@ describe("a NULL treatment area is refused, never silently dropped", () => {
     });
     expect(out.result).toBe("invalid_input");
   });
-
   it("the completion command refuses, and writes nothing", async () => {
     const s = await seedStudio("w04b-nullarea-complete");
     const entry = await legacyEntry(s.studioId);
@@ -587,7 +522,6 @@ describe("a NULL treatment area is refused, never silently dropped", () => {
     expect((await entryRow(entry)).treatment_area_ids).toBeNull();
   });
 });
-
 describe("an already-active prospect is told so, in every active state", () => {
   for (const status of ["claimed", "invited"] as const) {
     it(`a second submission from a ${status} prospect is answered already_waiting`, async () => {
@@ -595,7 +529,6 @@ describe("an already-active prospect is told so, in every active state", () => {
       const email = `dup-${status}-${Math.random().toString(16).slice(2)}@example.com`;
       const first = await joinWithProfile(s.studioId, { email });
       expect(first.result).toBe("created");
-
       await adminQuery(
         `update public.new_client_waitlist_entries
             set status = 'claimed', claimed_at = now(), claimed_by_practitioner_id = $2
@@ -609,28 +542,23 @@ describe("an already-active prospect is told so, in every active state", () => {
           [first.entry_id],
         );
       }
-
       const second = await joinWithProfile(s.studioId, { email, first: "Mallory" });
       expect(second.result).toBe("already_waiting");
       expect(second.entry_id).toBe(first.entry_id);
-
       const rows = await adminQuery(
         `select id from public.new_client_waitlist_entries
           where studio_id = $1 and email_normalized = $2`,
         [s.studioId, email],
       );
       expect(rows.rows.length, "exactly one entry for this address").toBe(1);
-
       const prefs = await adminQuery(
         `select entry_id from public.new_client_waitlist_entry_preferences where entry_id = $1`,
         [first.entry_id],
       );
       expect(prefs.rows.length).toBe(1);
-
       expect((await entryRow(first.entry_id!)).first_name).toBe("Ada");
     });
   }
-
   it("a still-waiting prospect is found by the read-back as before", async () => {
     const s = await seedStudio("w04b-dup-waiting");
     const email = `dup-waiting-${Math.random().toString(16).slice(2)}@example.com`;
@@ -639,7 +567,6 @@ describe("an already-active prospect is told so, in every active state", () => {
     expect(second.result).toBe("already_waiting");
     expect(second.entry_id).toBe(first.entry_id);
   });
-
   it("a REMOVED prospect may join again — removal is not an active state", async () => {
     const s = await seedStudio("w04b-dup-removed");
     const email = `dup-removed-${Math.random().toString(16).slice(2)}@example.com`;
@@ -655,7 +582,6 @@ describe("an already-active prospect is told so, in every active state", () => {
     expect(second.entry_id).not.toBe(first.entry_id);
   });
 });
-
 describe("no browser-reachable role gains anything", () => {
   it("anon and authenticated hold no DML on the entries table", async () => {
     for (const role of ["anon", "authenticated"] as const) {
@@ -668,7 +594,6 @@ describe("no browser-reachable role gains anything", () => {
       }
     }
   });
-
   it("service_role holds NO privilege on the table at all — only EXECUTE on commands", async () => {
     for (const priv of ["SELECT", "INSERT", "UPDATE", "DELETE"] as const) {
       const r = await adminQuery(
@@ -678,7 +603,6 @@ describe("no browser-reachable role gains anything", () => {
       expect(r.rows[0].ok, `service_role ${priv}`).toBe(false);
     }
   });
-
   it("a browser role cannot execute any of the four commands", async () => {
     const sigs = [
       "public.join_new_client_waitlist_with_profile(uuid, text, text, text, text, text[], text, boolean)",
@@ -696,7 +620,6 @@ describe("no browser-reachable role gains anything", () => {
       }
     }
   });
-
   it("an authenticated session still cannot write a profile column", async () => {
     const s = await seedStudio("w04b-priv");
     const out = await joinWithProfile(s.studioId);

@@ -1,12 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-
 const CLAIM_TOKEN = "2026-08-10T15:04:05.123+00:00";
 const APPT = "aaaaaaaa-1111-2222-3333-444444444444";
 const STUDIO = "bbbbbbbb-1111-2222-3333-444444444444";
 const PRACTITIONER = "cccccccc-1111-2222-3333-444444444444";
-
 type RpcCall = { fn: string; args: Record<string, unknown> };
-
 const state: {
   events: string[];
   rpc: RpcCall[];
@@ -28,7 +25,6 @@ const state: {
   row: null,
   allowDirectDml: false,
 };
-
 function appointmentRow(over: Record<string, unknown> = {}) {
   return {
     id: APPT,
@@ -57,14 +53,12 @@ function appointmentRow(over: Record<string, unknown> = {}) {
     ...over,
   };
 }
-
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
     practitioner: { id: PRACTITIONER, role: "owner", active: true },
     studio: { id: STUDIO, name: "Studio", timezone: "America/Toronto" },
   }),
 }));
-
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": "203.0.113.9" }),
 }));
@@ -73,7 +67,6 @@ vi.mock("@/lib/rate-limit/public", () => ({
   limitTokenRoute: async () => ({ allowed: true }),
   RATE_LIMIT_MESSAGE: "rate limited",
 }));
-
 vi.mock("@/lib/email/send-appointment", async (orig) => {
   const actual = (await orig()) as Record<string, unknown>;
   return {
@@ -85,7 +78,6 @@ vi.mock("@/lib/email/send-appointment", async (orig) => {
     },
   };
 });
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
@@ -128,20 +120,16 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 import { sendPostcareEmailAction } from "@/app/(app)/calendar/actions";
 import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL } from "../../lib/email/practitioner-name-leak-helpers";
-
 function fd(over: Record<string, string> = {}): FormData {
   const f = new FormData();
   f.set("appointment_id", APPT);
   for (const [k, v] of Object.entries(over)) f.set(k, v);
   return f;
 }
-
 const claims = () => state.rpc.filter((c) => c.fn === "claim_postcare_send");
 const settles = () => state.rpc.filter((c) => c.fn === "settle_postcare_send");
-
 beforeEach(() => {
   state.events = [];
   state.rpc = [];
@@ -154,11 +142,9 @@ beforeEach(() => {
   state.allowDirectDml = false;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
-
 describe("B8 manual — the governed happy path", () => {
   it("B — claim, provider, settle, in that order, exactly once each", async () => {
     const res = await sendPostcareEmailAction(fd());
-
     expect(res.ok, JSON.stringify(res)).toBe(true);
     expect(state.events).toEqual(["claim", "provider", "settle"]);
     expect(state.rpc.map((c) => c.fn)).toEqual([
@@ -174,14 +160,12 @@ describe("B8 manual — the governed happy path", () => {
       p_is_resend: false,
     });
   });
-
   it("RECIPIENT — the email goes to the appointment's own client, and a retry after a failed send goes to that client's CURRENT address", async () => {
     state.providerResult = { ok: false, retryable: true, error: "provider down" };
     const first = await sendPostcareEmailAction(fd());
     expect(first.ok).toBe(false);
     expect(state.provider).toHaveLength(1);
     expect(state.provider[0]).toMatchObject({ clientEmail: "c@example.com", appointmentId: APPT });
-
     state.row = { ...appointmentRow(), client: { id: "client-1", name: "Client", email: "corrected@example.com" } } as typeof state.row;
     state.providerResult = { ok: true };
     const second = await sendPostcareEmailAction(fd());
@@ -192,21 +176,18 @@ describe("B8 manual — the governed happy path", () => {
     for (const c of claims()) expect(c.args).toMatchObject({ p_appointment_id: APPT, p_studio_id: STUDIO });
     expect(state.provider.map((p) => p.clientEmail)).toEqual(["c@example.com", "corrected@example.com"]);
   });
-
   it("TOKEN IDENTITY — settle receives the claim's value with strict equality", async () => {
     await sendPostcareEmailAction(fd());
     expect(settles()[0].args.p_claimed_at).toBe(CLAIM_TOKEN);
     expect(typeof settles()[0].args.p_claimed_at).toBe("string");
     expect(settles()[0].args.p_success).toBe(true);
   });
-
   it("G — a resend claims with p_is_resend true", async () => {
     state.row = appointmentRow({ postcare_email_sent_at: "2026-08-01T10:00:00.000Z" });
     await sendPostcareEmailAction(fd({ is_resend: "true" }));
     expect(claims()[0].args.p_is_resend).toBe(true);
   });
 });
-
 describe("B8 manual — refusals never reach the provider", () => {
   it.each([
     ["A already_claimed", "already_claimed"],
@@ -215,16 +196,13 @@ describe("B8 manual — refusals never reach the provider", () => {
     ["already_sent", "already_sent"],
   ])("%s — provider and settle are never called", async (_label, result) => {
     state.claim = { data: [{ result, claimed_at: null }], error: null };
-
     const res = await sendPostcareEmailAction(fd());
-
     expect(res.ok).toBe(false);
     expect(state.events, "a refusal ends after the claim").toEqual(["claim"]);
     expect(state.provider, "provider must not run on a refusal").toHaveLength(0);
     expect(settles(), "nothing to settle").toHaveLength(0);
     expect(state.directDml).toEqual([]);
   });
-
   it("J2 — the not-completed copy tells the practitioner what to do", async () => {
     state.claim = { data: [{ result: "not_completed", claimed_at: null }], error: null };
     const res = await sendPostcareEmailAction(fd());
@@ -232,13 +210,10 @@ describe("B8 manual — refusals never reach the provider", () => {
     if (res.ok === false) expect(res.error).toMatch(/once the appointment is completed/i);
   });
 });
-
 describe("B8 manual — provider failure settles honestly", () => {
   it.each([true, false])("C — retryable=%s is forwarded exactly", async (retryable) => {
     state.providerResult = { ok: false, retryable, error: "smtp said no: user@host" };
-
     const res = await sendPostcareEmailAction(fd());
-
     expect(res.ok).toBe(false);
     expect(settles()).toHaveLength(1);
     expect(settles()[0].args).toMatchObject({
@@ -252,16 +227,13 @@ describe("B8 manual — provider failure settles honestly", () => {
     expect(serialized).not.toMatch(/smtp said no|user@host/);
   });
 });
-
 describe("B8 manual — provider truth is not persisted truth", () => {
   it.each([
     ["D settle RPC error", { data: null, error: { code: "57014", message: "canceled" } }],
     ["E stale_claim", { data: [{ result: "stale_claim" }], error: null }],
   ])("%s — never ordinary success", async (_label, settle) => {
     state.settle = settle as never;
-
     const res = await sendPostcareEmailAction(fd());
-
     expect(res.ok).toBe(false);
     if (res.ok === false) {
       expect(res.code).toBe("provider_sent_status_unrecorded");
@@ -273,20 +245,16 @@ describe("B8 manual — provider truth is not persisted truth", () => {
     expect(settles()).toHaveLength(1);
     expect(state.directDml).toEqual([]);
   });
-
   it("F — provider failure whose settlement also fails fabricates nothing", async () => {
     state.providerResult = { ok: false, retryable: true, error: "boom" };
     state.settle = { data: null, error: { code: "57014" } };
-
     const res = await sendPostcareEmailAction(fd());
-
     expect(res.ok).toBe(false);
     expect(settles()).toHaveLength(1);
     expect(state.directDml).toEqual([]);
     expect(state.provider).toHaveLength(1);
   });
 });
-
 describe("B8 manual — eligibility gates run BEFORE any claim", () => {
   it("H — a consultation without treatment attestation never claims", async () => {
     state.row = appointmentRow({
@@ -298,7 +266,6 @@ describe("B8 manual — eligibility gates run BEFORE any claim", () => {
     expect(claims()).toHaveLength(0);
     expect(state.provider).toHaveLength(0);
   });
-
   it("H — the same consultation WITH attestation proceeds", async () => {
     state.row = appointmentRow({
       service: { id: "svc-1", name: "Consultation", modality: "consultation" },
@@ -309,7 +276,6 @@ describe("B8 manual — eligibility gates run BEFORE any claim", () => {
     expect(res.ok).toBe(true);
     expect(claims()).toHaveLength(1);
   });
-
   it("I — a client with no email never claims", async () => {
     state.row = appointmentRow({
       client: { id: "client-1", name: "Client", email: null },
@@ -320,7 +286,6 @@ describe("B8 manual — eligibility gates run BEFORE any claim", () => {
     expect(claims()).toHaveLength(0);
     expect(state.provider).toHaveLength(0);
   });
-
   it("J — unconfigured postcare never claims", async () => {
     const row = appointmentRow();
     (row.studio as Record<string, unknown>).postcare_aftercare_text = "   ";
@@ -332,7 +297,6 @@ describe("B8 manual — eligibility gates run BEFORE any claim", () => {
     expect(state.provider).toHaveLength(0);
   });
 });
-
 describe("B8 deployment skew — STATE A: new app, old (0176) database", () => {
   it("a missing command fails closed and attempts NO direct-DML fallback", async () => {
     state.allowDirectDml = true;
@@ -343,9 +307,7 @@ describe("B8 deployment skew — STATE A: new app, old (0176) database", () => {
         message: "Could not find the function public.claim_postcare_send in the schema cache",
       },
     };
-
     const res = await sendPostcareEmailAction(fd());
-
     expect(res.ok).toBe(false);
     expect(state.provider, "no email during the skew window").toHaveLength(0);
     expect(settles()).toHaveLength(0);
@@ -359,7 +321,6 @@ describe("B8 deployment skew — STATE A: new app, old (0176) database", () => {
     }
   });
 });
-
 describe("HON-48 manual postcare: the client email never names the practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
     state.row = appointmentRow({ practitioner: { id: PRACTITIONER, display_name: displayName } });
@@ -369,7 +330,6 @@ describe("HON-48 manual postcare: the client email never names the practitioner 
     expect(state.provider[0].practitionerName).toBe(CLIENT_FALLBACK);
     expect(JSON.stringify(state.provider[0]).toLowerCase()).not.toContain(PRACTITIONER_EMAIL);
   });
-
   it("a set display name is still used", async () => {
     await sendPostcareEmailAction(fd());
     expect(state.provider[0].practitionerName).toBe("Prac");

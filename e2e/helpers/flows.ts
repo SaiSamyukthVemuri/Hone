@@ -3,7 +3,6 @@ import type { E2eSeed } from "./seed";
 import { listMessageIds, waitForMagicLink } from "./mail";
 import { E2E_APP_ORIGIN } from "./local-env";
 import { followMagicLinkWebkit, installWebkitLocalhostFix, isWebKit } from "./webkit-localhost";
-
 export async function bookAppointment(page: Page, s: E2eSeed, date?: string): Promise<void> {
   await page.goto(`/book/${s.slug}`);
   await expect(page.getByText(s.studioName).first()).toBeVisible();
@@ -34,7 +33,6 @@ export async function bookAppointment(page: Page, s: E2eSeed, date?: string): Pr
   ).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(s.clientEmail).first()).toBeVisible();
 }
-
 export async function loginByMagicLink(page: Page, email: string): Promise<void> {
   const webkit = isWebKit(page);
   if (webkit) await installWebkitLocalhostFix(page.context());
@@ -48,7 +46,6 @@ export async function loginByMagicLink(page: Page, email: string): Promise<void>
   else await page.goto(link);
   await page.waitForURL(/dashboard/, { timeout: 30_000 });
 }
-
 export async function loginAsOwner(page: Page, s: E2eSeed): Promise<void> {
   await loginByMagicLink(page, s.ownerEmail);
 }

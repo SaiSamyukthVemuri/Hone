@@ -9,13 +9,10 @@ import { loadFinderClients, loadStatementDirectory } from "@/lib/finance/stateme
 import { readAppointmentsKeyset, readMoneyForAppointments } from "@/lib/finance/statement-money-read";
 import { localDateString } from "@/lib/booking/tz";
 import { yearMonthOf } from "@/lib/finance/statement-period";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-
 const API = process.env.E2E_SUPABASE_URL ?? "http://127.0.0.1:54321";
 const LOCAL_JWT_SECRET = process.env.HONE_LOCAL_JWT_SECRET ?? "super-secret-jwt-token-with-at-least-32-characters-long";
-
 function jwt(claims: Record<string, unknown>): string {
   const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const head = b64({ alg: "HS256", typ: "JWT" });
@@ -30,7 +27,6 @@ function restAs(userId: string): SupabaseClient {
     global: { headers: { Authorization: `Bearer ${jwt({ role: "authenticated", sub: userId })}` } },
   });
 }
-
 const created: string[] = [];
 let a: PaymentScenario;
 let b: PaymentScenario;
@@ -39,19 +35,16 @@ let tz: string;
 let currentMonth: string;
 const BULK = 501;
 const NOW = new Date();
-
 beforeAll(async () => {
   a = await seedEligibleQuickCheckoutScenario({ label: "stmtread-a" });
   b = await seedEligibleQuickCheckoutScenario({ label: "stmtread-b" });
   created.push(a.studioId, b.studioId);
   member = await seedMember({ studioId: a.studioId, userId: a.practitionerUserId, practitionerId: a.practitionerId, clientId: a.clientId }, "stmtread-member");
-
   const rec = await asUser(a.practitionerUserId, async (q) => {
     const r = await q(`select * from public.record_appointment_settlement($1,$2,$3,$4,$5,$6)`, [a.studioId, a.appointmentId, "paid_cash", 4500, null, true]);
     return r.rows[0] as { result: string };
   });
   expect(rec.result).toBe("recorded");
-
   await adminQuery(
     `insert into public.appointments (studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, status)
      select $1, $2, $3, ts, ts + interval '30 minutes', 30, 'completed'
@@ -62,14 +55,11 @@ beforeAll(async () => {
   tz = (s.rows[0] as { timezone: string }).timezone;
   currentMonth = yearMonthOf(localDateString(new Date((s.rows[0] as { starts_at: string }).starts_at), tz));
 }, 120_000);
-
 afterAll(async () => {
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
   await closePool();
 }, 300_000);
-
 const studioA = () => ({ id: a.studioId, timezone: tz });
-
 describe("the client statement read through the real REST layer", () => {
   it("reads the whole history across TWO keyset pages with the real `or(...)` filter, each visit once", async () => {
     const r = await loadClientStatementRead({ role: "owner" }, studioA(), "cad", a.clientId, NOW, restAs(a.practitionerUserId));
@@ -98,7 +88,6 @@ describe("the client statement read through the real REST layer", () => {
     expect(await loadClientStatementRead({ role: "practitioner" }, studioA(), "cad", a.clientId, NOW, restAs(member.userId))).toEqual({ access: "refused" });
   });
 });
-
 describe("the Clients tab and finder reads through the real REST layer", () => {
   it("the 501-visit month lists the client with every visit counted and no payment record flagged", async () => {
     const r = await loadStatementDirectory({ role: "owner" }, studioA(), "cad", "2026-03", NOW, restAs(a.practitionerUserId));
@@ -129,7 +118,6 @@ describe("the Clients tab and finder reads through the real REST layer", () => {
     await expect(loadFinderClients({ role: "practitioner" }, { id: a.studioId }, restAs(member.userId))).resolves.toEqual({ access: "refused" });
   });
 });
-
 describe("the owner gate is load-bearing: a non-owner's database session reads NO money, and no error says so", () => {
   it("the same money read as a non-owner member returns zero rows for a visit that has a settlement", async () => {
     const ownerRows = await readMoneyForAppointments(restAs(a.practitionerUserId), a.studioId, [a.appointmentId]);
@@ -138,7 +126,6 @@ describe("the owner gate is load-bearing: a non-owner's database session reads N
     expect(memberRows).toMatchObject({ ok: true, settlementRows: [], cardRows: [], legacyFeeRows: [] });
   });
 });
-
 describe("the studio-local month across daylight-saving changes", () => {
   let dst: string;
   beforeAll(async () => {
@@ -171,7 +158,6 @@ describe("the studio-local month across daylight-saving changes", () => {
     expect(await countFor("2026-12")).toBe(1);
   });
 });
-
 describe("the caps fail closed against the real REST layer", () => {
   let capClient: string;
   beforeAll(async () => {
@@ -202,7 +188,6 @@ describe("the caps fail closed against the real REST layer", () => {
     expect(r).toEqual({ access: "granted", ok: false, reason: "read_failed" });
   }, 120_000);
 });
-
 describe("a non-owner is refused, not shown an empty page", () => {
   it("every loader returns the refusal for a practitioner role, and the member's own session would have read nothing anyway", async () => {
     const m = restAs(member.userId);
@@ -211,7 +196,6 @@ describe("a non-owner is refused, not shown an empty page", () => {
     expect(await loadFinderClients({ role: "practitioner" }, { id: a.studioId }, m)).toEqual({ access: "refused" });
   });
 });
-
 describe("the keyset page boundary falls INSIDE a run of identical start times", () => {
   it("no appointment is skipped or repeated when four share one start and the 500-row page ends between them", async () => {
     const c = await adminQuery(`insert into public.clients (studio_id, name) values ($1, 'Tie Client') returning id`, [a.studioId]);

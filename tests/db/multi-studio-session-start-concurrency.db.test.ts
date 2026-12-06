@@ -8,15 +8,12 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 const COALESCE_MINUTES = 90;
 const CALL = "select * from public.start_session($1,$2,$3,$4,$5)";
-
 let A: SeededStudio;
 let B: SeededStudio;
 let sharedUser: string;
 let practInB: string;
-
 beforeAll(async () => {
   A = await seedStudio("conc-a");
   B = await seedStudio("conc-b");
@@ -29,11 +26,9 @@ beforeAll(async () => {
     [practInB, B.studioId, sharedUser, `conc-${practInB.slice(0, 8)}@harness.local`],
   );
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 async function withTwoUserClients<T>(
   userId: string,
   fn: (ca: Client, cb: Client) => Promise<T>,
@@ -56,7 +51,6 @@ async function withTwoUserClients<T>(
     await cb.end();
   }
 }
-
 async function liveSessionCount(clientId: string): Promise<number> {
   const r = await adminQuery(
     `select count(*)::int n from public.sessions where client_id=$1 and deleted_at is null`,
@@ -64,11 +58,9 @@ async function liveSessionCount(clientId: string): Promise<number> {
   );
   return (r.rows[0] as { n: number }).n;
 }
-
 async function purge(clientId: string): Promise<void> {
   await adminQuery(`delete from public.sessions where client_id=$1`, [clientId]);
 }
-
 describe("start_session — overlapping first taps (empty coalesce window)", () => {
   it("two RACING starts for one visit produce exactly ONE session, no deadlock", async () => {
     await purge(B.clientId);
@@ -79,7 +71,6 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
       ]);
       return { settled: results, count: await liveSessionCount(B.clientId) };
     });
-
     for (const r of settled) {
       if (r.status === "rejected") {
         expect((r.reason as { code?: string }).code).not.toBe("40P01");
@@ -87,7 +78,6 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
       }
     }
     expect(count).toBe(1);
-
     const ids = (settled as PromiseFulfilledResult<{ rows: { session_id: string }[] }>[]).map(
       (r) => r.value.rows[0].session_id,
     );
@@ -97,7 +87,6 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
     ).map((r) => r.value.rows[0].reused);
     expect(reused.filter(Boolean)).toHaveLength(1);
   });
-
   it("racing starts in DIFFERENT studios do not block each other or merge", async () => {
     await purge(A.clientId);
     await purge(B.clientId);
@@ -118,7 +107,6 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
     expect(settled.every((r) => r.status === "fulfilled")).toBe(true);
     expect(aCount).toBe(1);
     expect(bCount).toBe(1);
-
     const rows = await adminQuery(
       `select studio_id, practitioner_id, client_id from public.sessions
         where client_id = any($1) and deleted_at is null`,
@@ -134,7 +122,6 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
     expect(byClient.get(B.clientId)!.studio_id).toBe(B.studioId);
     expect(byClient.get(B.clientId)!.practitioner_id).toBe(practInB);
   });
-
   it("racing starts of DIFFERENT modalities stay distinct", async () => {
     await purge(B.clientId);
     const { settled, count } = await withTwoUserClients(sharedUser, async (ca, cb) => {
@@ -147,7 +134,6 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
     expect(settled.every((r) => r.status === "fulfilled")).toBe(true);
     expect(count).toBe(2);
   });
-
   it("the LEGACY four-argument signature is serialized too", async () => {
     await purge(B.clientId);
     const LEGACY = "select * from public.start_session($1,$2,$3,$4)";
@@ -167,7 +153,6 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
     expect(count).toBe(1);
   });
 });
-
 describe("0241 — appointment identity under the existing coalesce lock", () => {
   let slot = 1000;
   async function appointment() {
@@ -181,7 +166,6 @@ describe("0241 — appointment identity under the existing coalesce lock", () =>
   }
   const args = (appointmentId: string | null) => [B.clientId, "electrolysis", appointmentId, COALESCE_MINUTES, B.studioId];
   const links = () => adminQuery(`select id,appointment_id from public.sessions where client_id=$1 and deleted_at is null order by id`, [B.clientId]);
-
   it("A then B produce distinct charts and neither appointment link is overwritten", async () => {
     await purge(B.clientId);
     const a = await appointment();
@@ -198,7 +182,6 @@ describe("0241 — appointment identity under the existing coalesce lock", () =>
       expect(await liveSessionCount(B.clientId)).toBe(2);
     });
   });
-
   it("two overlapping same-B starts create one B chart and reuse its identity", async () => {
     await purge(B.clientId);
     const b = await appointment();
@@ -209,7 +192,6 @@ describe("0241 — appointment identity under the existing coalesce lock", () =>
       expect((await links()).rows).toEqual([{ id: first.rows[0].session_id, appointment_id: b }]);
     });
   });
-
   it("promotes an eligible NULL chart once for concurrent B requests", async () => {
     await purge(B.clientId);
     const b = await appointment();
@@ -220,7 +202,6 @@ describe("0241 — appointment identity under the existing coalesce lock", () =>
       expect((await links()).rows).toEqual([{ id: unlinked, appointment_id: b }]);
     });
   });
-
   it("prefers an eligible exact B chart over a newer NULL chart", async () => {
     await purge(B.clientId);
     const b = await appointment();
@@ -239,7 +220,6 @@ describe("0241 — appointment identity under the existing coalesce lock", () =>
       expect(await liveSessionCount(B.clientId)).toBe(2);
     });
   });
-
   it("preserves no-appointment recent-chart reuse without relinking A", async () => {
     await purge(B.clientId);
     const a = await appointment();
@@ -249,7 +229,6 @@ describe("0241 — appointment identity under the existing coalesce lock", () =>
       expect((await links()).rows).toEqual([{ id: exact, appointment_id: a }]);
     });
   });
-
   it("keeps the original coalesce window even for an exact appointment", async () => {
     await purge(B.clientId);
     const b = await appointment();

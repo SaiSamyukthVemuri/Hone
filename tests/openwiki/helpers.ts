@@ -3,17 +3,13 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
 export const REPO_ROOT = path.resolve(__dirname, "../..");
-
 const tmpDirs: string[] = [];
-
 export function makeTmp(label: string): string {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), `hone-${label}-`)));
   tmpDirs.push(dir);
   return dir;
 }
-
 export function cleanupTmp(): void {
   for (const dir of tmpDirs.splice(0)) {
     for (let attempt = 0; ; attempt++) {
@@ -28,11 +24,8 @@ export function cleanupTmp(): void {
     }
   }
 }
-
 export const ISOLATED_GIT_CONFIG = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n\tautoDetach = false\n";
-
 let isolated: { dir: string; global: string; prev: Record<string, string | undefined> } | undefined;
-
 export function isolateGitConfig(): void {
   if (isolated) return;
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "hone-gitconfig-")));
@@ -46,7 +39,6 @@ export function isolateGitConfig(): void {
   process.env.GIT_CONFIG_GLOBAL = global;
   process.env.GIT_CONFIG_NOSYSTEM = "1";
 }
-
 export function restoreGitConfig(): void {
   if (!isolated) return;
   for (const [key, value] of Object.entries(isolated.prev)) {
@@ -56,34 +48,28 @@ export function restoreGitConfig(): void {
   rmSync(isolated.dir, { recursive: true, force: true });
   isolated = undefined;
 }
-
 const AUTHOR = {
   GIT_AUTHOR_NAME: "Fixture Author",
   GIT_AUTHOR_EMAIL: "fixture@example.com",
   GIT_COMMITTER_NAME: "Fixture Author",
   GIT_COMMITTER_EMAIL: "fixture@example.com",
 };
-
 export function git(cwd: string, args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...AUTHOR } }).replace(/\n$/u, "");
 }
-
 export function write(root: string, file: string, content: string): void {
   const full = path.join(root, file);
   mkdirSync(path.dirname(full), { recursive: true });
   writeFileSync(full, content);
 }
-
 export function read(root: string, file: string): string {
   return readFileSync(path.join(root, file), "utf8");
 }
-
 export function writePrivate(file: string, content: string): string {
   writeFileSync(file, content);
   chmodSync(file, 0o600);
   return file;
 }
-
 export const AGENTS_AUTHORED = [
   "<!-- OPENWIKI:START -->",
   "",
@@ -94,7 +80,6 @@ export const AGENTS_AUTHORED = [
   "<!-- OPENWIKI:END -->",
   "",
 ].join("\n");
-
 export const AGENTS_TEMPLATE_REWRITE = [
   "<!-- OPENWIKI:START -->",
   "",
@@ -105,9 +90,7 @@ export const AGENTS_TEMPLATE_REWRITE = [
   "<!-- OPENWIKI:END -->",
   "",
 ].join("\n");
-
 export const CLAUDE_WITH_BLOCK = "# Rules\n\n<!-- OPENWIKI:START -->\n\n## OpenWiki\n\n@AGENTS.md\n\n<!-- OPENWIKI:END -->\n";
-
 export const OPENWIKI_SCAFFOLD_WORKFLOW = [
   "name: OpenWiki Update",
   "on:",
@@ -125,17 +108,13 @@ export const OPENWIKI_SCAFFOLD_WORKFLOW = [
   "          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}",
   "",
 ].join("\n");
-
 export const PRODUCTION_RANGE_EVIDENCE_VERSION =
   "repo-lines-v1:sha256:c2bd16f9232fcbd0cf8855aea4ef30d7a3947eab36dba2288f0a94c53cd1c4b0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlNWRmZjJhOThmYTVhMDE3ZTE3NjhiOGVmNGZmZDg0ZjM4YTM0YjdmMDJhMWFjYTk3YzU4MGFjM2EwN2E2MTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdjMzIyZjk1Y2M4ZjkzMTY2YWU4ZWFjMjE2MDMwNjQ4OGUzZDUzNTk0MWQ1YTgyMzlmNWRmNDRhOTc5NTNkNWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwMWYyZWMxNzU5M2MxMDU0ZWI0NjM2N2Q4NDUzZWYyNGExNzNjZTk2YjcxMTdkOTFmOWE2OGQ0NGZlZjhiMDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiOWVmNWZmOGI4MjRmNGE4YzA3MjAzMDM0ZTA0NDYwZTNjYmU1YjM3N2QyMTgzYzMwMjUzOWQyNTY3YWZkMTQifQ";
 export const PRODUCTION_FILE_EVIDENCE_VERSION = "repo-file-v1:sha256:39f54fced2e1b323ed3022b3ea3576e98496d6d30063a273533931d2122db1a0";
-
 export function pageVersion(root: string, page: string): string {
   return `sha256:${createHash("sha256").update(readFileSync(path.join(root, page))).digest("hex")}`;
 }
-
 const sidecarOf = (page: string) => `openwiki/.claims/${page.slice("openwiki/".length, -".md".length)}.json`;
-
 export function stampProvenance(root: string, livePages: string[], deletedPages: string[] = []): void {
   const manifestFile = "openwiki/.page-manifest.json";
   const manifest = JSON.parse(read(root, manifestFile));
@@ -155,7 +134,6 @@ export function stampProvenance(root: string, livePages: string[], deletedPages:
   }
   write(root, manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
 }
-
 export type Fixture = {
   root: string;
   origin: string;
@@ -165,7 +143,6 @@ export type Fixture = {
   commit(files: Record<string, string | null>, message: string): string;
   push(ref?: string): void;
 };
-
 export function createFixture(): Fixture {
   const root = makeTmp("wiki-fixture");
   const origin = path.join(root, "origin.git");
@@ -173,7 +150,6 @@ export function createFixture(): Fixture {
   execFileSync("git", ["init", "--quiet", "--bare", "--initial-branch=main", origin]);
   execFileSync("git", ["init", "--quiet", "--initial-branch=main", work]);
   git(work, ["remote", "add", "origin", origin]);
-
   const commit = (files: Record<string, string | null>, message: string): string => {
     for (const [file, content] of Object.entries(files)) {
       if (content === null) rmSync(path.join(work, file), { force: true });
@@ -186,7 +162,6 @@ export function createFixture(): Fixture {
   const push = (ref = "main"): void => {
     git(work, ["push", "--quiet", "--force", "origin", `HEAD:refs/heads/${ref}`]);
   };
-
   commit(
     {
       ".openwikiignore": read(REPO_ROOT, ".openwikiignore"),

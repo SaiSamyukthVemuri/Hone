@@ -1,9 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { loginByMagicLink } from "./helpers/flows";
 import { seedClientInStudio, seedE2eMember, seedE2eStudio, setStudioCapacityEnabled, sql } from "./helpers/seed";
-
 test.describe.configure({ mode: "serial" });
-
 async function appt(studioId: string, clientId: string, practitionerId: string | null, createdBy: string | null, offsetDays: number, hourUtc: number): Promise<string> {
   const starts = new Date(Date.now() + offsetDays * 86_400_000);
   starts.setUTCHours(hourUtc, 0, 0, 0);
@@ -16,12 +14,10 @@ async function appt(studioId: string, clientId: string, practitionerId: string |
   );
   return rows[0]!.id;
 }
-
 const snapshot = async (studioId: string) => ({
   appts: await sql(`select to_jsonb(a) as j from public.appointments a where studio_id = $1 order by id`, [studioId]),
   audit: (await sql<{ n: string }>(`select count(*)::text as n from public.appointment_audit where studio_id = $1`, [studioId]))[0]!.n,
 });
-
 for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", width: 390, height: 844 }]) {
   test(`owner reaches and reads the review page by navigation at ${vp.name}; a non-owner cannot`, async ({ browser }) => {
     test.setTimeout(300_000);
@@ -30,7 +26,6 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
     const m = await seedE2eMember(s);
     const cli = await seedClientInStudio(s.studioId, `REV${vp.name}`);
     const ownerId = (await sql<{ id: string }>(`select id from public.practitioners where studio_id = $1 and role = 'owner' limit 1`, [s.studioId]))[0]!.id;
-
     const upcoming = await appt(s.studioId, cli.clientId, null, null, 4, 10);
     const passedNoTreatment = await appt(s.studioId, cli.clientId, null, null, -3, 10);
     const treated = await appt(s.studioId, cli.clientId, ownerId, m.practitionerId, -2, 11);
@@ -41,13 +36,11 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       [s.studioId, cli.clientId, m.practitionerId, treated, startedAt],
     );
     const before = await snapshot(s.studioId);
-
     const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
     const mctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
     try {
       const page: Page = await ctx.newPage();
       await loginByMagicLink(page, s.ownerEmail);
-
       await page.goto("/calendar?view=week");
       const link = page.getByTestId("calendar-review-assignments");
       await expect(link).toBeVisible({ timeout: 30_000 });
@@ -55,7 +48,6 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       await link.click();
       await expect(page).toHaveURL(/\/calendar\/check-practitioner/, { timeout: 30_000 });
       await expect(page.getByRole("heading", { name: "Review practitioner assignments" })).toBeVisible();
-
       const up = page.getByTestId("check-section-upcoming");
       const dp = page.getByTestId("check-section-date_passed");
       const tr = page.getByTestId("check-section-treatment_recorded");
@@ -81,17 +73,14 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       await expect(page.getByTestId("check-practitioner-summary")).toContainText("1 can be reassigned now");
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow).toBeLessThanOrEqual(1);
-
       await tr.getByTestId("check-practitioner-open").click();
       await expect(page).toHaveURL(new RegExp(`/calendar/${treated}`), { timeout: 30_000 });
-
       await page.goto("/settings/team");
       const tlink = page.getByTestId("team-review-assignments");
       await expect(tlink).toBeVisible({ timeout: 30_000 });
       await tlink.click();
       await expect(page).toHaveURL(/\/calendar\/check-practitioner/, { timeout: 30_000 });
       await expect(page.getByTestId("check-section-upcoming")).toBeVisible();
-
       const mp = await mctx.newPage();
       await loginByMagicLink(mp, m.email);
       await mp.goto("/calendar?view=week");
@@ -100,7 +89,6 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       await expect(mp.getByTestId("team-review-assignments")).toHaveCount(0);
       expect((await mp.goto("/calendar/check-practitioner"))?.status()).toBe(404);
       await expect(mp.getByTestId("check-practitioner-item")).toHaveCount(0);
-
       const after = await snapshot(s.studioId);
       expect(after).toEqual(before);
     } finally {

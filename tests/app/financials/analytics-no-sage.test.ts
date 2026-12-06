@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
 const ROOTS = ["app/(app)/financials/analytics", "lib/business-analytics"];
 const files = (dir: string): string[] =>
   readdirSync(dir).flatMap((n) => {

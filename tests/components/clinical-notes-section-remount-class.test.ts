@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
@@ -8,7 +7,6 @@ const { act } = await import("react");
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 const { ClinicalNotesSection } = await import("@/components/clinical-notes-section");
 const { endIdentity, acquireEntry, publishSaved, subscribeSaved } = await import("@/lib/note-drafts/draft-registry");
-
 const C = "33333333-3333-4333-8333-333333333333";
 const N1 = "77777777-7777-4777-8777-777777777777";
 const N2 = "88888888-8888-4888-8888-888888888888";
@@ -23,9 +21,7 @@ const section = (notes: unknown[]) => ({ kind: "consultation" as const, label: "
 const noop = async () => ({ ok: false as const, code: "error" as const, error: "x" });
 const KEY = { clientId: C, kind: "consultation" as const, target: N1 };
 const stored = { key: KEY, fields: { body: "OLDER TEXT" }, revision: 2, savedAt: "t", generation: G1 };
-
 afterEach(() => endIdentity());
-
 const click = async (el: Element | undefined | null) => { await act(async () => { (el as HTMLElement).click(); }); };
 const button = (host: HTMLElement, text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const panelDiscard = (host: HTMLElement) => [...host.querySelectorAll('[data-testid="note-draft-orphan"] button')].find((x) => x.textContent?.trim() === "Discard draft") as HTMLButtonElement;
@@ -36,7 +32,6 @@ async function render(props: Record<string, unknown>) {
   await act(async () => root.render(createElement(ClinicalNotesSection, props as never)));
   return { host, root };
 }
-
 describe("the older-note panel's Discard is an operation of the key's registry entry", () => {
   it("Kyal: while it is out, an editor for that key mounted by a tab switch is read-only; it unlocks when the Discard ends", async () => {
     let answer!: (r: { ok: boolean }) => void;
@@ -57,7 +52,6 @@ describe("the older-note panel's Discard is an operation of the key's registry e
     await act(async () => two.root.unmount());
   });
 });
-
 describe("the older-note panel discards the entry's CURRENT generation", () => {
   it("K00U: another tab ended G1 and this tab went on as a new lifecycle G2; the panel's Discard names G2, not the page-load G1", async () => {
     const discard = vi.fn<(...a: unknown[]) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
@@ -77,7 +71,6 @@ describe("the older-note panel discards the entry's CURRENT generation", () => {
     await act(async () => root.unmount());
   });
 });
-
 describe("a Save that finishes after the card was remounted reaches the replacement card", () => {
   it("K00T: the replacement shows the saved note and closes its editor, so no editor keeps the submitted text under a fresh generation", async () => {
     let answer!: (r: unknown) => void;
@@ -98,7 +91,6 @@ describe("a Save that finishes after the card was remounted reaches the replacem
     await act(async () => two.root.unmount());
   });
 });
-
 describe("the saved-note bus (Insurance P3s)", () => {
   const props = () => ({ clientId: C, sections: [section(NOTES)], addAction: noop, reviseAction: noop, drafts: [] as never, draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G1 })) as never, discard: (async () => ({ ok: true })) as never } });
   const saved = (clientId: string, kind: string, target: string, body: string) => ({ key: { clientId, kind, target } as never, note: { ...note(NEW, "2026-11-20T00:00:00Z"), body, client_id: clientId, kind }, authorName: "P" });

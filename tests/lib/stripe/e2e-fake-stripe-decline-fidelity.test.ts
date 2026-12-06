@@ -1,16 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Stripe from "stripe";
-
 vi.mock("server-only", () => ({}));
-
 const RUN = "decline-fidelity-run-1";
 const ACCOUNT = "acct_test_decline";
 const SECRET = "whsec_test_decline_fidelity";
 const KEY = "hone:no_show_fee:decline-fidelity:v1";
-
 const ledger = await import("@/lib/stripe/e2e-fake-ledger");
 const fakeMod = await import("@/lib/stripe/e2e-fake-stripe");
-
 const saved: Record<string, string | undefined> = {};
 beforeAll(() => {
   for (const k of ["HONE_E2E_FAKE_STRIPE", "HONE_E2E_RUN_ID", "VERCEL", "VERCEL_ENV", "PORT", "HONE_E2E_APP_ORIGIN"]) saved[k] = process.env[k];
@@ -34,7 +30,6 @@ beforeEach(() => {
   ledger.resetFakeStripeLedger(RUN);
   ledger.setFakeStripeBehavior(RUN, KEY, "decline");
 });
-
 const client = () =>
   fakeMod.createFakeStripe() as unknown as { paymentIntents: { create: (p: unknown, o: unknown) => Promise<unknown> } };
 const declinedCreate = () =>
@@ -50,7 +45,6 @@ const caught = async (): Promise<InstanceType<typeof Stripe.errors.StripeCardErr
   }
   throw new Error("a decline must throw");
 };
-
 describe("a declined create throws a card error carrying the PaymentIntent", () => {
   it("is a StripeCardError (what the executor's isDefinitiveChargeRefusal branch tests) with code, 402 and the intent", async () => {
     const err = await caught();
@@ -76,7 +70,6 @@ describe("a declined create throws a card error carrying the PaymentIntent", () 
     expect(await declinedCreate()).toMatchObject({ status: "succeeded", amount: 5000 });
   });
 });
-
 describe("the signed payment_intent.payment_failed event", () => {
   it("verifies with the real constructEvent, names the connected account, and carries the declined intent", async () => {
     const err = (await caught()) as unknown as { payment_intent: { id: string } };

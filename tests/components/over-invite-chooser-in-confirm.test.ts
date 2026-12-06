@@ -5,11 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { OverInviteConfirm } from "@/components/waitlist/over-invite-confirm";
 import { RecipientChooser } from "@/components/waitlist/recipient-chooser";
 import { buildOverInvitePreview } from "@/lib/waitlist/over-invite-preview";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const PEOPLE = Array.from({ length: 8 }, (_, i) => ({ entryId: `e${i + 1}`, name: `Person ${i + 1}`, email: `person${i + 1}@example.test` }));
-
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 let posted: FormData[] = [];
@@ -20,7 +17,6 @@ afterEach(() => {
   host = null;
   posted = [];
 });
-
 function mount() {
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -48,7 +44,6 @@ const type = (el: HTMLInputElement, value: string) =>
 const submit = (h: HTMLElement) => act(() => void (h.querySelector("form") as HTMLFormElement).requestSubmit());
 const confirmBox = (h: HTMLElement) => h.querySelector('input[name="confirmed"]') as HTMLInputElement;
 const ids = (fd: FormData) => fd.getAll("entryId").map(String);
-
 describe("the chooser inside the over-invite confirmation", () => {
   it("posts every selected id exactly once, including ids from pages that are not on screen", () => {
     const h = mount();
@@ -64,7 +59,6 @@ describe("the chooser inside the over-invite confirmation", () => {
     expect(posted[0].get("confirmed")).toBe("on");
     expect(posted[0].get("batchKey")).toBe("k1");
   });
-
   it("a search that hides selected people does not drop them from the post", () => {
     const h = mount();
     click(button(h, "Select this page"));
@@ -74,7 +68,6 @@ describe("the chooser inside the over-invite confirmation", () => {
     submit(h);
     expect(ids(posted[0]).sort()).toEqual(["e1", "e2", "e3", "e7"]);
   });
-
   it("clearing a page removes exactly that page's ids and no others", () => {
     const h = mount();
     click(button(h, "Select all 8 listed"));
@@ -83,7 +76,6 @@ describe("the chooser inside the over-invite confirmation", () => {
     submit(h);
     expect(ids(posted[0]).sort()).toEqual(["e4", "e5", "e6", "e7", "e8"]);
   });
-
   it("browsing alone posts no ids, and the confirmation renders no entryId input of its own", () => {
     const h = mount();
     type(h.querySelector('input[type="search"]') as HTMLInputElement, "Person");
@@ -93,7 +85,6 @@ describe("the chooser inside the over-invite confirmation", () => {
     submit(h);
     expect(ids(posted[0])).toEqual([]);
   });
-
   it("Enter in the search box does not submit the form", () => {
     const h = mount();
     const search = h.querySelector('input[type="search"]') as HTMLInputElement;

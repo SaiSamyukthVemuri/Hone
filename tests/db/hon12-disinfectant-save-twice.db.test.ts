@@ -1,16 +1,13 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
-
 afterAll(async () => {
   await closePool();
 });
-
 let A: SeededStudio;
 let B: SeededStudio;
 const overdueIds = async (studioId: string) =>
   (await adminQuery(`select id from public.record_keeping_disinfectants where studio_id = $1 and date_discarded is null and discard_due_date is not null order by discard_due_date`, [studioId])).rows.map((r) => String(r.id));
-
 describe("HON-12: saving the replacement twice", () => {
   it("one row, one date, selection empties, other studio unchanged", async () => {
     A = await seedStudio("hon12-a");

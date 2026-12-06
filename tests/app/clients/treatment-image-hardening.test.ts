@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { join } from "node:path";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -14,12 +13,10 @@ function grep(pattern: string, paths: string): string {
     .toString()
     .trim();
 }
-
 const ACTIONS =
   read("app/(app)/clients/[id]/images/actions.ts") + "\n" + read("app/(app)/clients/[id]/images/sign-treatment-image.ts");
 const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
 const LIB = read("lib/images/treatment-images.ts");
-
 describe("signer validates the path before signing", () => {
   it("the signed-URL action calls validateTreatmentImagePath and selects client_id", () => {
     expect(ACTIONS).toMatch(/validateTreatmentImagePath/);
@@ -36,7 +33,6 @@ describe("signer validates the path before signing", () => {
     expect(LIB).toMatch(/wrong_bucket/);
   });
 });
-
 describe("upload orphan-cleanup is surfaced", () => {
   it("a failed cleanup after a failed metadata insert raises a critical alert", () => {
     expect(ACTIONS).toMatch(/treatment_image_orphan_cleanup_failed/);
@@ -46,7 +42,6 @@ describe("upload orphan-cleanup is surfaced", () => {
     expect(ACTIONS).toMatch(/buildTreatmentImagePath/);
   });
 });
-
 describe("no public exposure / no raw path / practitioner-only (unchanged)", () => {
   it("no getPublicUrl / publicUrl anywhere in app/lib", () => {
     expect(grep("getPublicUrl", "app lib components")).toBe("");

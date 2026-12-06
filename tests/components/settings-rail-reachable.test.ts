@@ -8,7 +8,6 @@ import {
   resolveSettingsNavWithReachable,
   type SettingsNavEntry,
 } from "@/lib/settings/nav";
-
 const studio = {} as never;
 const entries: SettingsNavEntry[] = [
   { id: "team", group: "studio", label: "Team", href: "/settings/team", roles: ["owner"], order: 30 },
@@ -31,7 +30,6 @@ const entries: SettingsNavEntry[] = [
     order: 100,
   },
 ];
-
 describe("reachable entries (Photos, 0ab9ce743: /settings/waitlist had no current item)", () => {
   it("an owner gets the hidden flat entry as reachable, never in the rail", async () => {
     const { items, reachable } = await resolveSettingsNavWithReachable(entries, { role: "owner", studio });
@@ -62,7 +60,6 @@ describe("reachable entries (Photos, 0ab9ce743: /settings/waitlist had no curren
     expect(currentSettingsRailId(items, "/settings/payments/setup")).toBe("payments-setup");
   });
 });
-
 describe("Email notifications toggles are named (Photos, 0ab9ce743: 2 unlabelled)", () => {
   it("every toggle button carries its label as its accessible name", () => {
     const src = readFileSync(
@@ -72,7 +69,6 @@ describe("Email notifications toggles are named (Photos, 0ab9ce743: 2 unlabelled
     expect(src).toMatch(/aria-label=\{t\.label\}\s+aria-pressed=\{displayOn\}/);
   });
 });
-
 describe("Email notifications toggles, rendered", () => {
   it("every toggle button has its visible label as its accessible name", async () => {
     const { vi } = await import("vitest");

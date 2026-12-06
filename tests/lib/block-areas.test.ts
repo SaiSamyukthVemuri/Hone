@@ -8,7 +8,6 @@ import {
   lateralityToLegacySide,
   type BlockArea,
 } from "@/lib/sessions/block-areas";
-
 describe("read contract: structured rows win, else legacy fallback", () => {
   it("uses structured child rows when present", () => {
     const rows: BlockArea[] = [
@@ -29,7 +28,6 @@ describe("read contract: structured rows win, else legacy fallback", () => {
     expect(resolveBlockAreas([], { primary_area: null, side: null })).toEqual([]);
   });
 });
-
 describe("legacy side <-> laterality mapping", () => {
   it("maps legacy side to laterality", () => {
     expect(legacySideToLaterality("left")).toBe("left");
@@ -43,7 +41,6 @@ describe("legacy side <-> laterality mapping", () => {
     expect(lateralityToLegacySide("bilateral")).toBe("bilateral");
   });
 });
-
 describe("combined labels", () => {
   it("formats per-area laterality labels in the canonical prefix format", () => {
     expect(formatAreaLabel({ area: "cheek", laterality: "left" })).toBe("Left cheek");
@@ -53,7 +50,6 @@ describe("combined labels", () => {
     expect(formatAreaLabel({ area: "Neck", laterality: "not_applicable" })).toBe("Neck");
   });
 });
-
 describe("blockAreasLabel — the single display contract for every surface", () => {
   it("joins multiple structured areas, preserving order and per-area laterality", () => {
     expect(
@@ -101,7 +97,6 @@ describe("blockAreasLabel — the single display contract for every surface", ()
     expect(blockAreasLabel([], { primary_area: "  ", side: null })).toBeNull();
   });
 });
-
 describe("write-side legacy projection (never misrepresents mixed sides)", () => {
   it("keeps primary_area = first area; side = shared side when all match", () => {
     expect(

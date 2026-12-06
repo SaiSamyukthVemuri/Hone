@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-
 const src = readFileSync("components/legal-identity-form.tsx", "utf8");
-
 describe("LegalIdentityForm unsaved-change guard", () => {
   it("tracks the stored value and compares every field against it", () => {
     expect(src).toMatch(/const \[saved, setSaved\] = useState\(initial\)/);

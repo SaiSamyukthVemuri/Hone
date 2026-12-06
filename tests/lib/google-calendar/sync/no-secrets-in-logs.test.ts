@@ -3,9 +3,7 @@ import { createGoogleRestClient } from "@/lib/google-calendar/sync/google-rest-c
 import { createAccessTokenCache } from "@/lib/google-calendar/sync/access-token-cache";
 import { createTokenManager, type ConnectionStore, type TokenCrypto } from "@/lib/google-calendar/sync/token-manager";
 import type { GoogleRestClient } from "@/lib/google-calendar/sync/google-rest-client";
-
 const SECRETS = ["super-secret-refresh", "rotated-secret", "access-token-xyz", "client-secret-value"];
-
 function mockResponse(status: number, bodyText: string): Response {
   return {
     status,
@@ -13,12 +11,10 @@ function mockResponse(status: number, bodyText: string): Response {
     text: async () => bodyText,
   } as unknown as Response;
 }
-
 describe("no secrets in logs", () => {
   const captured: string[] = [];
   const methods = ["log", "info", "warn", "error", "debug", "trace"] as const;
   const originals: Record<string, unknown> = {};
-
   beforeEach(() => {
     captured.length = 0;
     process.env.GOOGLE_OAUTH_CLIENT_ID = "cid";
@@ -33,12 +29,10 @@ describe("no secrets in logs", () => {
   afterEach(() => {
     for (const m of methods) console[m] = originals[m] as typeof console.log;
   });
-
   function assertNoSecrets() {
     const blob = captured.join("\n");
     for (const s of SECRETS) expect(blob.includes(s)).toBe(false);
   }
-
   it("a successful refresh with rotation logs nothing sensitive", async () => {
     const client = createGoogleRestClient({
       fetchImpl: (async () =>
@@ -70,7 +64,6 @@ describe("no secrets in logs", () => {
     expect(r.ok).toBe(true);
     assertNoSecrets();
   });
-
   it("an invalid_grant refresh logs nothing sensitive", async () => {
     const client = createGoogleRestClient({
       fetchImpl: (async () => mockResponse(400, JSON.stringify({ error: "invalid_grant" }))) as unknown as typeof fetch,

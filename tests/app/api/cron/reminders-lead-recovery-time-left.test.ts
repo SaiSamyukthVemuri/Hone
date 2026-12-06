@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeLeadAlertDb, fakeResendFetch } from "../../../lib/platform-leads/helpers/fake-transports";
-
 const h = vi.hoisted(() => ({
   alerts: [] as Array<{ event: string; signal: AbortSignal | null }>,
   adminCalls: 0,
@@ -8,7 +7,6 @@ const h = vi.hoisted(() => ({
   db: null as null | { client: unknown },
   transport: null as unknown,
 }));
-
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
@@ -41,11 +39,9 @@ vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   after: () => undefined,
 }));
-
 import { Resend } from "resend";
 import { GET } from "@/app/api/cron/appointment-reminders/route";
 import { REMINDER_TRIGGER_LEAD_ALERT_BUDGET_MS as BUDGET } from "@/lib/platform-leads/alert-delivery";
-
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse("2026-10-13T12:00:00Z") });
   h.alerts.length = 0;
@@ -61,7 +57,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-
 const call = async (stalls: string[] = []) => {
   const db = fakeLeadAlertDb();
   db.add("a1");
@@ -75,7 +70,6 @@ const call = async (stalls: string[] = []) => {
   await pending;
   return { res: res!, spent: Date.now() - started, db };
 };
-
 describe("recovery only uses what is left of the invocation", () => {
   it("a reminders run that already took 48 s skips recovery: no second database client, and the reminders' answer is unchanged", async () => {
     h.remindersTakeMs = 48_000;
@@ -85,14 +79,12 @@ describe("recovery only uses what is left of the invocation", () => {
     expect(h.adminCalls).toBe(1);
     expect(db.calls).toEqual([]);
   });
-
   it("a fast reminders run still gets recovery", async () => {
     h.remindersTakeMs = 1_000;
     const { res } = await call();
     expect(await res.json()).toMatchObject({ lead_alerts: { ran: true } });
     expect(h.adminCalls).toBe(2);
   });
-
   it("a reminders run that took 45 s leaves 4 s: recovery runs, with its budget cut to fit, so the whole invocation stays under 50 s", async () => {
     h.remindersTakeMs = 45_000;
     const { res, spent } = await call(["claim_platform_lead_alert"]);
@@ -101,7 +93,6 @@ describe("recovery only uses what is left of the invocation", () => {
     expect(spent).toBeLessThanOrEqual(50_000);
     expect(spent).toBeGreaterThan(45_000);
   });
-
   it("the uncut budget is unchanged when plenty of time is left", async () => {
     h.remindersTakeMs = 0;
     const { spent } = await call(["claim_platform_lead_alert"]);

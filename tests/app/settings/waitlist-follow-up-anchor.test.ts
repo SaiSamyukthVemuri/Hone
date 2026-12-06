@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { returnToDestination } from "@/lib/auth/return-to";
-
 const h = vi.hoisted(() => ({ practitioner: vi.fn(), attention: vi.fn() }));
-
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", async (orig) => ({ ...(await orig<Record<string, unknown>>()), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/supabase/queries", async (orig) => ({ ...(await orig<Record<string, unknown>>()), requirePractitionerWithStudio: h.practitioner }));
@@ -11,7 +9,6 @@ vi.mock("next/headers", async (orig) => ({ ...(await orig<Record<string, unknown
 vi.mock("next/navigation", async (orig) => ({ ...(await orig<Record<string, unknown>>()), redirect: vi.fn(), notFound: vi.fn() }));
 vi.mock("@/lib/waitlist/needs-attention", async (orig) => ({ ...(await orig<Record<string, unknown>>()), loadNeedsAttention: h.attention }));
 vi.mock("@/lib/waitlist/declined-attention", () => ({ loadDeclinedAttention: async () => ({ kind: "ok", total: 0, shown: [], ids: new Set() }) }));
-
 function emptyClient(): unknown {
   const query = emptyQuery();
   return { from: () => query, rpc: () => query, auth: { admin: {} } };
@@ -26,20 +23,16 @@ function emptyQuery(): unknown {
 }
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => emptyClient() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => emptyClient() }));
-
 import WaitlistSettingsPage from "@/app/(app)/settings/waitlist/page";
-
 const studio = { id: "11111111-1111-4111-8111-111111111111", timezone: "UTC", slug: "synthetic" };
 async function render(role: "owner" | "practitioner"): Promise<string> {
   h.practitioner.mockResolvedValue({ practitioner: { id: "p1", role, user_id: "u1" }, studio });
   return renderToStaticMarkup(await WaitlistSettingsPage({ searchParams: Promise.resolve({}) }));
 }
-
 beforeEach(() => {
   vi.clearAllMocks();
   h.attention.mockResolvedValue({ kind: "ok", total: 1, shown: [{ id: "e1", name: "Synthetic Person" }] });
 });
-
 describe("the follow-up anchor", () => {
   it("the allowlisted destination names the id", () => {
     expect(returnToDestination("waitlist_followup")).toBe("/waitlist#follow-up");

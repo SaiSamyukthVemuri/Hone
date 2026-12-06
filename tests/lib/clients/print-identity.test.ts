@@ -2,9 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { clinicalPacketName } from "@/lib/clients/identity";
 import { readPrintIdentities } from "@/lib/clients/print-identity";
-
 type Opts = { hasPreferredColumn?: boolean; failClients?: boolean; failLegal?: boolean; legalTableMissing?: boolean; legalMissingOtherTable?: boolean };
-
 function fake(opts: Opts = {}) {
   const preferred: Record<string, string | null> = { c1: "Maggie", c2: null };
   const legal: Record<string, { g: string | null; f: string | null }> = { c1: { g: "Margaret", f: "Okafor" } };
@@ -46,7 +44,6 @@ function fake(opts: Opts = {}) {
   };
   return { supabase, selects };
 }
-
 describe("readPrintIdentities", () => {
   it("before 0258 (no legal table) is ok with no legal names: no 'could not load' notice", async () => {
     const { supabase } = fake({ legalTableMissing: true, hasPreferredColumn: false });
@@ -54,12 +51,10 @@ describe("readPrintIdentities", () => {
     expect(res.ok).toBe(true);
     expect(res.byClient.get("c1")).toEqual({ preferred_name: null, legal_name: null });
   });
-
   it("negative control: a missing DIFFERENT table is still unavailable", async () => {
     const { supabase } = fake({ legalMissingOtherTable: true });
     expect((await readPrintIdentities(supabase, ["c1"])).ok).toBe(false);
   });
-
   it("returns the preferred and the legal name per client, ok", async () => {
     const { supabase } = fake();
     const res = await readPrintIdentities(supabase, ["c1", "c2", "c1", ""]);
@@ -67,7 +62,6 @@ describe("readPrintIdentities", () => {
     expect(res.byClient.get("c1")).toEqual({ preferred_name: "Maggie", legal_name: "Margaret Okafor" });
     expect(res.byClient.get("c2")).toEqual({ preferred_name: null, legal_name: null });
   });
-
   it("before 0258 the preferred read falls back; a missing legal table is reported not ok", async () => {
     const { supabase } = fake({ hasPreferredColumn: false });
     const res = await readPrintIdentities(supabase, ["c1"]);
@@ -75,21 +69,18 @@ describe("readPrintIdentities", () => {
     expect(res.byClient.get("c1")?.legal_name).toBe("Margaret Okafor");
     expect(res.ok).toBe(true);
   });
-
   it.each<[string, Opts]>([["clients read", { failClients: true }], ["legal read", { failLegal: true }]])("a failed %s is ok:false, never a claimed name", async (_l, opts) => {
     const { supabase } = fake(opts);
     const res = await readPrintIdentities(supabase, ["c1"]);
     expect(res.ok).toBe(false);
     if (opts.failLegal) expect(res.byClient.get("c1")?.legal_name).toBeNull();
   });
-
   it("an empty list reads nothing", async () => {
     const { supabase, selects } = fake();
     expect(await readPrintIdentities(supabase, [])).toEqual({ ok: true, byClient: new Map() });
     expect(selects).toHaveLength(0);
   });
 });
-
 describe("the printed name (Q2)", () => {
   it("legal with the preferred in parentheses; stored name when neither is held", () => {
     expect(clinicalPacketName({ name: "Stored c1", preferred_name: "Maggie", legal_name: "Margaret Okafor" })).toBe("Margaret Okafor (Maggie)");
@@ -97,7 +88,6 @@ describe("the printed name (Q2)", () => {
     expect(clinicalPacketName({ name: "Stored c3", preferred_name: "Cee" })).toBe("Stored c3 (Cee)");
   });
 });
-
 describe("the records print page", () => {
   const page = readFileSync("app/(app)/records/print/page.tsx", "utf8");
   it("prints the clinical packet name and says so when legal names could not be loaded", () => {

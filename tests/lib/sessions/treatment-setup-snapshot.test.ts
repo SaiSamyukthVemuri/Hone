@@ -6,7 +6,6 @@ import {
   type SetupSourceBlock,
   type SetupSourceEntry,
 } from "@/lib/sessions/treatment-setup-snapshot";
-
 const block = (over: Partial<SetupSourceBlock> = {}): SetupSourceBlock => ({
   mode: "thermo",
   apilus_modality: "OmniBlend",
@@ -15,10 +14,8 @@ const block = (over: Partial<SetupSourceBlock> = {}): SetupSourceBlock => ({
   probe_key: "ballet-f3",
   ...over,
 });
-
 const blockWithMinutes = (minutes: number | null = 37) =>
   ({ ...block(), minutes_performed: minutes }) as SetupSourceBlock;
-
 const entry = (over: Partial<SetupSourceEntry> = {}): SetupSourceEntry => ({
   created_at: "2026-01-01T00:00:00Z",
   deleted_at: null,
@@ -32,7 +29,6 @@ const entry = (over: Partial<SetupSourceEntry> = {}): SetupSourceEntry => ({
   pulse_delay_seconds: 0.4,
   ...over,
 });
-
 describe("firstLiveEntry — canonical earliest non-deleted", () => {
   it("returns the earliest non-deleted entry by created_at", () => {
     const e = firstLiveEntry([
@@ -55,7 +51,6 @@ describe("firstLiveEntry — canonical earliest non-deleted", () => {
     expect(firstLiveEntry([entry({ deleted_at: "2026-02-01T00:00:00Z" })])).toBeNull();
   });
 });
-
 describe("thermolysis source", () => {
   const p = buildTreatmentSetupDraftPatch(block({ mode: "thermo" }), entry({ mode: "thermo" }));
   it("copies block setup + thermolysis readings + pulse + probe + freq", () => {
@@ -75,7 +70,6 @@ describe("thermolysis source", () => {
     expect(p.unitsOfLye).toBe("");
   });
 });
-
 describe("galvanic source", () => {
   const p = buildTreatmentSetupDraftPatch(block({ mode: "galv" }), entry({ mode: "galv" }));
   it("copies mA, galvanic duration, units of lye, pulse (reusable galvanic setup)", () => {
@@ -100,7 +94,6 @@ describe("galvanic source", () => {
     expect(p.energyLevel).toBe("");
   });
 });
-
 describe("blend source", () => {
   const p = buildTreatmentSetupDraftPatch(block({ mode: "blend" }), entry({ mode: "blend" }));
   it("copies BOTH reading groups + apilus/energy", () => {
@@ -112,7 +105,6 @@ describe("blend source", () => {
     expect(p.energyLevel).toBe("42");
   });
 });
-
 describe("single-pulse setup must not carry pulse delay", () => {
   it("clears pulseDelay when pulse_count is 1", () => {
     const p = buildTreatmentSetupDraftPatch(block(), entry({ pulse_count: 1, pulse_delay_seconds: 0.4 }));
@@ -124,7 +116,6 @@ describe("single-pulse setup must not carry pulse delay", () => {
     expect(p.pulseDelay).toBe("0.4");
   });
 });
-
 describe("minutes performed is never part of the reusable setup patch", () => {
   it("the patch has NO minutes property, even from a source with minutes", () => {
     const p = buildTreatmentSetupDraftPatch(blockWithMinutes(37), entry());
@@ -132,14 +123,12 @@ describe("minutes performed is never part of the reusable setup patch", () => {
     expect(Object.keys(p)).not.toContain("minutes");
     expect((p as Record<string, unknown>).minutes).toBeUndefined();
   });
-
   it("BLOCK_SETUP_FIELDS excludes minutes_performed", () => {
     expect(BLOCK_SETUP_FIELDS).not.toContain("minutes_performed");
     expect(BLOCK_SETUP_FIELDS).toContain("machine_frequency");
     expect(BLOCK_SETUP_FIELDS).toContain("probe_key");
     expect(BLOCK_SETUP_FIELDS).toContain("mode");
   });
-
   it("source minutes cannot enter the patch by ANY key spelling", () => {
     const p = buildTreatmentSetupDraftPatch(blockWithMinutes(37), entry());
     const serialized = JSON.stringify(p);
@@ -147,7 +136,6 @@ describe("minutes performed is never part of the reusable setup patch", () => {
     expect(serialized).not.toContain("minutes");
     expect(serialized).not.toContain("minutes_performed");
   });
-
   it("applying the patch LEAVES destination minutes exactly as typed", () => {
     const destinationDraft = { minutes: "12", machineFrequency: "", probeKey: "" };
     const p = buildTreatmentSetupDraftPatch(blockWithMinutes(37), entry());
@@ -155,7 +143,6 @@ describe("minutes performed is never part of the reusable setup patch", () => {
     expect(applied.minutes).toBe("12");
     expect(applied.machineFrequency).toBe("13.56 MHz");
   });
-
   it("a fresh blank destination stays blank — the patch never writes a value", () => {
     const freshDraft = { minutes: "" };
     const applied = {
@@ -164,14 +151,12 @@ describe("minutes performed is never part of the reusable setup patch", () => {
     };
     expect(applied.minutes).toBe("");
   });
-
   it("a source with NULL minutes behaves identically (no key either way)", () => {
     const p = buildTreatmentSetupDraftPatch(blockWithMinutes(null), entry());
     expect("minutes" in p).toBe(false);
     expect({ ...{ minutes: "12" }, ...p }.minutes).toBe("12");
   });
 });
-
 describe("the reusable patch key set is EXACT", () => {
   const EXPECTED_PATCH_KEYS = [
     "apilusModality",
@@ -190,7 +175,6 @@ describe("the reusable patch key set is EXACT", () => {
     "thermolysisIntensityPercent",
     "unitsOfLye",
   ];
-
   for (const mode of ["thermo", "galv", "blend"] as const) {
     it(`${mode} source produces exactly the reusable setup keys`, () => {
       const p = buildTreatmentSetupDraftPatch(
@@ -202,7 +186,6 @@ describe("the reusable patch key set is EXACT", () => {
     });
   }
 });
-
 describe("outcome fields are structurally absent from the patch", () => {
   it("the patch object contains only reusable setup keys — no outcome keys", () => {
     const p = buildTreatmentSetupDraftPatch(blockWithMinutes(37), entry());
@@ -229,7 +212,6 @@ describe("outcome fields are structurally absent from the patch", () => {
     }
   });
 });
-
 describe("copied probe lot + inventory link", () => {
   const src = (over: Record<string, unknown> = {}) => ({
     ...block(),
@@ -238,7 +220,6 @@ describe("copied probe lot + inventory link", () => {
     probe_inventory_item_id: "item-1",
     ...over,
   });
-
   it("REPLACES a lot already present on the destination draft — it does not preserve it", () => {
     const destination = {
       probeLotNumber: "DESTINATION-TYPED-BY-HAND",
@@ -255,12 +236,10 @@ describe("copied probe lot + inventory link", () => {
     expect(applied.probeLotConfirmed).toBe(false);
     expect(applied.minutes).toBe("12");
   });
-
   it("the probe itself copies alongside its lot", () => {
     const p = buildTreatmentSetupDraftPatch(src(), entry(), new Set(["item-1"]));
     expect(p.probeKey).toBe("sterex-gold-two-piece-f3-short");
   });
-
   it("an EXPIRED / ARCHIVED / RECLASSIFIED link is dropped, lot text survives", () => {
     for (const linkable of [new Set<string>(), new Set(["expired-item"]), new Set(["other-probe-item"])]) {
       const p = buildTreatmentSetupDraftPatch(src(), entry(), linkable);
@@ -269,14 +248,12 @@ describe("copied probe lot + inventory link", () => {
       expect(p.probeLotConfirmed).toBe(false);
     }
   });
-
   it("a copied lot is NEVER confirmed, under every linkability outcome", () => {
     for (const linkable of [undefined, new Set<string>(), new Set(["item-1"])]) {
       const p = buildTreatmentSetupDraftPatch(src(), entry(), linkable as never);
       expect(p.probeLotConfirmed).toBe(false);
     }
   });
-
   it("copying the lot does not disturb destination areas or outcomes", () => {
     const destination = {
       areas: [{ area: "Chin", laterality: "left" }],
@@ -295,31 +272,26 @@ describe("copied probe lot + inventory link", () => {
     expect(applied.comments).toBe("went well");
     expect(applied.toleranceRating).toBe("5");
   });
-
   it("copies the lot number EXACTLY (trimmed) and never marks it confirmed", () => {
     const p = buildTreatmentSetupDraftPatch(src(), entry(), new Set(["item-1"]));
     expect(p.probeLotNumber).toBe("460941");
     expect(p.probeLotConfirmed).toBe(false);
   });
-
   it("keeps the inventory link when the item is still linkable for the copied probe", () => {
     const p = buildTreatmentSetupDraftPatch(src(), entry(), new Set(["item-1"]));
     expect(p.probeInventoryItemId).toBe("item-1");
   });
-
   it("drops ONLY the link — never the lot text — when the item is no longer linkable", () => {
     const p = buildTreatmentSetupDraftPatch(src(), entry(), new Set(["other-item"]));
     expect(p.probeInventoryItemId).toBeNull();
     expect(p.probeLotNumber).toBe("460941");
     expect(p.probeLotConfirmed).toBe(false);
   });
-
   it("drops the link when the caller cannot check inventory (safe default)", () => {
     const p = buildTreatmentSetupDraftPatch(src(), entry());
     expect(p.probeInventoryItemId).toBeNull();
     expect(p.probeLotNumber).toBe("460941");
   });
-
   it("a source with no lot copies an empty lot and no link", () => {
     const p = buildTreatmentSetupDraftPatch(
       src({ probe_lot_number: null, probe_inventory_item_id: null }),
@@ -329,7 +301,6 @@ describe("copied probe lot + inventory link", () => {
     expect(p.probeLotNumber).toBe("");
     expect(p.probeInventoryItemId).toBeNull();
   });
-
   it("a manual (unlinked) source lot copies as text with no link, even when inventory is empty", () => {
     const p = buildTreatmentSetupDraftPatch(
       src({ probe_inventory_item_id: null }),

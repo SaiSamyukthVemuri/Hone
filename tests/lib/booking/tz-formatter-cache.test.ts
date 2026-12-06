@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { localDateString, localTimeString } from "@/lib/booking/tz";
-
 const fresh = {
   date: (d: Date, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d),
   time: (d: Date, tz: string) => {
@@ -10,7 +9,6 @@ const fresh = {
 };
 const ZONES = ["America/Toronto", "UTC", "Pacific/Kiritimati", "Asia/Kolkata", "Europe/London"];
 const INSTANTS = ["2026-03-08T06:59:59Z", "2026-03-08T07:00:00Z", "2026-11-01T05:59:59Z", "2026-11-01T06:00:00Z", "2026-12-31T23:59:59Z", "2027-01-01T00:00:00Z", "2026-06-15T04:00:00Z"];
-
 describe("per-zone formatters give the same text as a new formatter each time", () => {
   it("dates and times, across zones, daylight-saving edges and midnight, called repeatedly and in mixed order", () => {
     for (let round = 0; round < 3; round++)

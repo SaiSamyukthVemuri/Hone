@@ -1,8 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the oracle classifies arbitrary, untyped GraphQL answers on purpose */
-
 import { permuteKeys } from "./deep";
 import type { Rng } from "./prng";
-
 export const NINE = [
   "prNumber",
   "state",
@@ -14,7 +12,6 @@ export const NINE = [
   "baseRepoId",
   "baseSha",
 ] as const;
-
 export const GQL_FIELDS = [
   "number",
   "state",
@@ -26,12 +23,10 @@ export const GQL_FIELDS = [
   "baseRepository",
   "baseRef",
 ] as const;
-
 type Reason = "malformed" | "read_failed";
 export type Verdict =
   | { valid: true; key: Record<(typeof NINE)[number], unknown> }
   | { valid: false; reasons: Reason[]; why: string[] };
-
 const HEX40 = /^[0-9a-f]{40}$/;
 const isPosInt = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v > 0;
 const isNonEmptyString = (v: unknown) => typeof v === "string" && v.length > 0;
@@ -41,7 +36,6 @@ const exact = (o: unknown, keys: readonly string[]) =>
   isObj(o) &&
   Object.keys(o).length === keys.length &&
   keys.every((k) => Object.prototype.hasOwnProperty.call(o, k));
-
 export function oracleKey(raw: any, expectedNumber: number): Verdict {
   const either = (why: string): Verdict => ({ valid: false, reasons: ["malformed", "read_failed"], why: [why] });
   if (!isObj(raw)) return either("answer is not an object");
@@ -52,7 +46,6 @@ export function oracleKey(raw: any, expectedNumber: number): Verdict {
   if (!exact(data.repository, ["pullRequest"])) return either("repository is not exactly { pullRequest }");
   const pr = data.repository.pullRequest;
   if (pr === null) return either("pullRequest is null");
-
   const why: string[] = [];
   let allowReadFailed = false;
   if (!exact(pr, GQL_FIELDS)) why.push("pullRequest does not carry exactly the nine requested fields");
@@ -105,7 +98,6 @@ export function oracleKey(raw: any, expectedNumber: number): Verdict {
     },
   };
 }
-
 const VALID_NUMBERS = [1, 7, 623, 776, 800, 809, 810, 99999];
 const BAD_NUMBERS: unknown[] = [0, -810, 810.5, "810", null, true, Number.NaN, Number.POSITIVE_INFINITY, [810], {}];
 const BAD_STATES: unknown[] = ["open", "Open", "OPEN ", " CLOSED", "DRAFT", "", null, 1, true];
@@ -115,7 +107,6 @@ const BAD_REFS: unknown[] = ["", null, 5, ["feat"], {}];
 const VALID_IDS = [1, 1240764106, 2 ** 31];
 const BAD_IDS: unknown[] = [0, -1, 1.5, "1240764106", null, true];
 const EXTRA_FIELDS = ["title", "baseRefOid", "id", "url", "mergeable"];
-
 function sha(r: Rng): string {
   return "a" + r.hex(39);
 }
@@ -123,13 +114,11 @@ function badSha(r: Rng): unknown {
   const h = sha(r);
   return r.pick<unknown>([h.toUpperCase(), h.slice(1), h + "0", "g" + h.slice(1), " " + h.slice(1), "", null, 123, h + h.slice(0, 24)]);
 }
-
 export interface Generated {
   raw: unknown;
   expectedNumber: number;
   note: string[];
 }
-
 export function genRaw(r: Rng): Generated {
   const note: string[] = [];
   const bad = (p: number, field: string) => {
@@ -225,7 +214,6 @@ export function genRaw(r: Rng): Generated {
   if (expectedNumber !== number) note.push("expectedNumber differs");
   return { raw, expectedNumber, note };
 }
-
 export function rawKey(v: {
   number: number;
   state: "OPEN" | "CLOSED" | "MERGED";

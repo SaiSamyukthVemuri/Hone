@@ -1,16 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
-
 const bulk = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock("@/lib/booking/public-slot-range", () => ({ loadPublicSlotsByDate: bulk.load }));
-
 const WAITLISTED_SLUG = "e2e-waitlist-p0";
 const OPEN_SLUG = "e2e-open-studio";
-
 const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 const slotEngineCalls: Array<{ date: string }> = [];
-
 const ORIGINAL = {
   id: "11111111-1111-4111-8111-111111111111",
   studio_id: "22222222-2222-4222-8222-222222222222",
@@ -22,7 +18,6 @@ const ORIGINAL = {
   duration_minutes: 45,
   cancellation_token_hash: "a".repeat(64),
 };
-
 type ServiceShape = {
   id: string;
   name: string;
@@ -30,7 +25,6 @@ type ServiceShape = {
   modality: string | null;
   price_cents: number | null;
 };
-
 const FREE_CONSULT: ServiceShape = {
   id: ORIGINAL.service_id,
   name: "New Client Consultation",
@@ -38,16 +32,13 @@ const FREE_CONSULT: ServiceShape = {
   modality: "consultation",
   price_cents: 0,
 };
-
 const PAID_CONSULT: ServiceShape = { ...FREE_CONSULT, price_cents: 5_000 };
-
 const FREE_TREATMENT: ServiceShape = {
   ...FREE_CONSULT,
   name: "Complimentary Patch Test",
   modality: "electrolysis",
   price_cents: 0,
 };
-
 const scenario = {
   tokenResolves: true,
   status: "confirmed" as string,
@@ -59,7 +50,6 @@ const scenario = {
   emptySlots: false,
   flags: {} as Record<string, boolean>,
 };
-
 function appointmentRow() {
   return {
     ...ORIGINAL,
@@ -81,7 +71,6 @@ function appointmentRow() {
     },
   };
 }
-
 function makeQuery(table: string) {
   const chain = {
     select() {
@@ -137,7 +126,6 @@ function makeQuery(table: string) {
   };
   return chain;
 }
-
 const admin = {
   from(table: string) {
     return makeQuery(table);
@@ -169,7 +157,6 @@ const admin = {
     };
   },
 };
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => admin,
 }));
@@ -206,7 +193,6 @@ vi.mock("@/lib/email/send-appointment", () => ({
 vi.mock("@/lib/sms/send-appointment", () => ({
   sendBookingConfirmationSmsToClient: async () => undefined,
 }));
-
 vi.mock("@/lib/booking/slots", async () => {
   const actual =
     await vi.importActual<typeof import("@/lib/booking/slots")>(
@@ -233,7 +219,6 @@ vi.mock("@/lib/booking/slots", async () => {
     },
   };
 });
-
 vi.mock("next/link", async () => {
   const react = await import("react");
   return {
@@ -248,7 +233,6 @@ vi.mock("@/app/reschedule/[token]/RescheduleForm", async () => {
       react.createElement("div", null, "SENTINEL-RESCHEDULE-FORM"),
   };
 });
-
 const {
   fetchAppointmentForRescheduleAction,
   fetchRescheduleSlotsAction,
@@ -261,10 +245,8 @@ const {
   FREE_CONSULT_WAITLIST_ONLY_CODE,
   FREE_CONSULT_WAITLIST_ONLY_HEADLINE,
 } = await import("@/lib/booking/free-consult-reschedule-policy");
-
 const GENERIC = "This reschedule link can't be used right now.";
 const TOKEN = "raw-url-token";
-
 function submitForm(): FormData {
   const fd = new FormData();
   fd.set("token", TOKEN);
@@ -272,7 +254,6 @@ function submitForm(): FormData {
   fd.set("acknowledged_policy", "true");
   return fd;
 }
-
 function decode(html: string): string {
   return html
     .replace(/&#x27;/g, "'")
@@ -281,12 +262,10 @@ function decode(html: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&");
 }
-
 async function renderPage(token = TOKEN): Promise<string> {
   const element = await ReschedulePage({ params: Promise.resolve({ token }) });
   return decode(renderToStaticMarkup(element));
 }
-
 beforeEach(() => {
   bulk.load.mockReset();
   bulk.load.mockImplementation(async (_admin: unknown, _ctx: unknown, dates: string[]) => ({
@@ -308,9 +287,7 @@ beforeEach(() => {
   scenario.service = PAID_CONSULT;
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
 });
-
 const TODAY_PLUS_2 = () => new Date(Date.now() + 172_800_000).toISOString().slice(0, 10);
-
 describe("DEFAULT: no policy columns (today's rows) keeps rescheduling exactly as before", () => {
   it("page renders the picker, slots load, and submit reaches the command", async () => {
     expect(await renderPage()).toContain("SENTINEL-RESCHEDULE-FORM");
@@ -319,14 +296,12 @@ describe("DEFAULT: no policy columns (today's rows) keeps rescheduling exactly a
     await rescheduleAppointmentViaTokenAction(submitForm());
     expect(rpcCalls.map((c) => c.fn)).toContain("reschedule_appointment_v2");
   });
-
   it("explicit client_reschedule_enabled = true behaves the same", async () => {
     scenario.flags = { client_reschedule_enabled: true };
     expect(await renderPage()).toContain("SENTINEL-RESCHEDULE-FORM");
     await rescheduleAppointmentViaTokenAction(submitForm());
     expect(rpcCalls.map((c) => c.fn)).toContain("reschedule_appointment_v2");
   });
-
   it("turning OTHER flags off does not touch rescheduling", async () => {
     scenario.flags = { client_cancellation_enabled: false, client_portal_enabled: false };
     expect(await renderPage()).toContain("SENTINEL-RESCHEDULE-FORM");
@@ -334,12 +309,10 @@ describe("DEFAULT: no policy columns (today's rows) keeps rescheduling exactly a
     expect(rpcCalls.map((c) => c.fn)).toContain("reschedule_appointment_v2");
   });
 });
-
 describe("client_reschedule_enabled = false: every entry point refuses, understandably", () => {
   beforeEach(() => {
     scenario.flags = { client_reschedule_enabled: false };
   });
-
   it("the page explains, says the booking stands, and offers no picker", async () => {
     const html = await renderPage();
     expect(html).not.toContain("SENTINEL-RESCHEDULE-FORM");
@@ -349,28 +322,24 @@ describe("client_reschedule_enabled = false: every entry point refuses, understa
     expect(slotEngineCalls).toEqual([]);
     expect(rpcCalls).toEqual([]);
   });
-
   it("the summary fetch carries the bounded code and no summary", async () => {
     const r = await fetchAppointmentForRescheduleAction(TOKEN);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("reschedule_disabled");
     expect("summary" in r).toBe(false);
   });
-
   it("the slot fetch refuses without running the slot engine", async () => {
     const r = await fetchRescheduleSlotsAction({ token: TOKEN, date: TODAY_PLUS_2() });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("reschedule_disabled");
     expect(slotEngineCalls).toEqual([]);
   });
-
   it("next-available refuses without scanning", async () => {
     const r = await fetchNextAvailableDateForRescheduleAction({ token: TOKEN, fromDate: TODAY_PLUS_2() });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("reschedule_disabled");
     expect(bulk.load).not.toHaveBeenCalled();
   });
-
   it("a forged direct submit refuses and never reaches the command", async () => {
     const r = await rescheduleAppointmentViaTokenAction(submitForm());
     expect(r.ok).toBe(false);
@@ -381,13 +350,11 @@ describe("client_reschedule_enabled = false: every entry point refuses, understa
     expect(rpcCalls).toEqual([]);
     expect(slotEngineCalls).toEqual([]);
   });
-
   it("an unknown token still gets the generic collapse, never the policy", async () => {
     scenario.tokenResolves = false;
     const r = await fetchAppointmentForRescheduleAction(TOKEN);
     expect(r).toEqual({ ok: false, error: GENERIC });
   });
-
   it("a PAST appointment still gets the generic collapse, never the policy", async () => {
     scenario.startsAt = new Date(Date.now() - 86_400_000).toISOString();
     const r = await rescheduleAppointmentViaTokenAction(submitForm());
@@ -395,7 +362,6 @@ describe("client_reschedule_enabled = false: every entry point refuses, understa
     if (!r.ok) expect(r.code).toBeUndefined();
   });
 });
-
 describe("the command's own refusal (0234) maps to the same understandable copy", () => {
   it("reschedule_disabled from the command is not collapsed to the generic error", async () => {
     const original = admin.rpc;
@@ -415,7 +381,6 @@ describe("the command's own refusal (0234) maps to the same understandable copy"
     }
   });
 });
-
 describe("an unreadable studio policy fails CLOSED", () => {
   it("refuses with the generic copy and mutates nothing", async () => {
     const originalFrom = admin.from;

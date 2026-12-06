@@ -2,19 +2,16 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => "/financials/statements/c1", useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: Record<string, unknown>) => createElement("a", { href: String(href), ...rest }, children as never),
   useLinkStatus: () => ({ pending: false }),
 }));
-
 import { ClientStatementView } from "@/app/(app)/financials/statements/client-statement-view";
 import { StatementPrintView } from "@/app/(app)/financials/statements/statement-print-view";
 import { StatementsTabs } from "@/app/(app)/financials/statements/statements-chrome";
 import { buildStatementDocument } from "@/lib/finance/statement-document";
 import { formatClock12h, formatStatementMoney, splitCurrency } from "@/lib/finance/statement-money";
-
 const fmt = (c: number) => formatStatementMoney(c, "cad");
 const visit = (id: string, day: string, time: string, over = {}) => ({
   appointmentId: id, clientId: "c1", startsAt: `${day}T${time}:00Z`, localDate: day, localTime: time, serviceName: "Service A", scheduledMinutes: 60,
@@ -32,7 +29,6 @@ const docFor = (visits: unknown[], scope: unknown = { kind: "month", month: "202
 const props = (d: ReturnType<typeof docFor>, over = {}) => ({ document: d, month: "2026-11" as const, monthLabel: "November 2026", maxMonth: "2026-11" as const, view: "month" as const, notice: null, offDocumentWithMoney: 0, format: fmt, ...over });
 const html = (d: ReturnType<typeof docFor>, over = {}) => renderToStaticMarkup(createElement(ClientStatementView, props(d, over) as never));
 const three = () => docFor([visit("a1", "2026-11-03", "09:00"), visit("a2", "2026-11-10", "13:30"), visit("a3", "2026-11-17", "11:00", { lines: [{ kind: "collected_e_transfer", cents: 6000, source: "settlement" }] })]);
-
 describe("helpers", () => {
   it("formatClock12h: midnight, noon, morning, afternoon; anything else unchanged", () => {
     expect(formatClock12h("00:05")).toBe("12:05 AM");
@@ -48,7 +44,6 @@ describe("helpers", () => {
     expect(splitCurrency("Fee not recorded")).toEqual({ amount: "Fee not recorded", unit: null });
   });
 });
-
 describe("chrome and actions", () => {
   it("breadcrumb, the title 'Client statement', the tabs and Find a client beside them; Print is the primary action, Export CSV the plain one", () => {
     const tabs = renderToStaticMarkup(createElement(StatementsTabs, { active: "clients", month: "2026-11" }));
@@ -67,7 +62,6 @@ describe("chrome and actions", () => {
     expect(html(three())).toContain("Back to Clients (November 2026)");
   });
 });
-
 describe("the visits and the card", () => {
   it("rows are LATEST FIRST on screen, the date over a 12-hour time", () => {
     const out = html(three());
@@ -111,7 +105,6 @@ describe("the visits and the card", () => {
     expect(html(b)).toBe(html(a));
   });
 });
-
 describe("the toolbar and the visits header", () => {
   it("the period toggle reads 'Full history | One month', in that order", () => {
     const out = html(three());
@@ -142,7 +135,6 @@ describe("the toolbar and the visits header", () => {
     expect(out).toContain('href="/financials/statements/c1/print?month=2026-11"');
   });
 });
-
 describe("a visit row's expander keeps the fee, its basis, and every detail", () => {
   it("Duration, Practitioner, Fee with its basis ('Agreed fee' / 'Charged') and Payment are inside the row's own expander, not in the grid", () => {
     const out = html(three());
@@ -162,7 +154,6 @@ describe("a visit row's expander keeps the fee, its basis, and every detail", ()
     expect(out.slice(out.indexOf('aria-labelledby="cs-visits"'))).not.toMatch(/>\$0\.00</);
   });
 });
-
 describe("the print page and the CSV keep the document's own order and 24-hour times", () => {
   it("DELIBERATE CHANGE: the print page now lists visits LATEST FIRST with 12-hour times (it was oldest first, 24-hour); the document's own order is untouched", () => {
     const doc = three();
@@ -173,7 +164,6 @@ describe("the print page and the CSV keep the document's own order and 24-hour t
     expect(doc.visits.map((v) => v.appointmentId)).toEqual(before);
   });
 });
-
 describe("the display order is a COPY, and the page loads the finder only after the owner gate", () => {
   it("rendering leaves the document's own visits array in its original order and identity", () => {
     const doc = three();
@@ -200,7 +190,6 @@ describe("the display order is a COPY, and the page loads the finder only after 
     expect(src.match(/loadOwnerClientStatement\(/g), "exactly one call of the statement read").toHaveLength(1);
   });
 });
-
 describe("the print paper follows the approved hierarchy and keeps what must stay", () => {
   const paper = (d = three(), over = {}) => renderToStaticMarkup(createElement(StatementPrintView as never, { document: d, offDocumentWithMoney: 0, backHref: "/x", format: fmt, timezone: "America/Toronto", currency: "cad", monthLabel: "November 2026", ...over }));
   it("title 'Client statement', then the client, the month, 'N visits · Toronto time · CAD', and 'Collected $X, Refunded and Net' with the currency only in the header line", () => {
@@ -270,7 +259,6 @@ describe("the print paper follows the approved hierarchy and keeps what must sta
     expect(csv).not.toMatch(/latestFirst|formatClock12h/);
   });
 });
-
 describe("Collected / Refunded / Net on the statement and its print paper", () => {
   const split = () => docFor([visit("s1", "2026-11-17", "11:00", {
     feeCandidates: [{ source: "settlement_quote", cents: 22500 }],

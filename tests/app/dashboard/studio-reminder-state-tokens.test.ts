@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { buildNeedsAttention } from "@/lib/dashboard/needs-attention-model";
 import { applyDismissals, studioIdentity } from "@/lib/dashboard/needs-attention-visibility";
 import { buildDashboardTodo, type BuildDashboardTodoInput, type DashboardTodoItem } from "@/lib/dashboard/todo-model";
-
 const EMPTY_ASSISTANT = { items: [], hasItems: false, totalFound: 0, allItems: [], allTotal: 0 } as never;
 const metrics = (recordsMissingDetails = 0) => ({ reviewedSessions: 40, incompleteRecords: 0, missingProbeLots: 0, aftercareNotMarked: 0, recordsMissingDetails });
 const STUDIO = { isOwner: true, intakesAwaitingReviewCount: 0, activeServicesCount: 3, paymentStatus: { hasAccount: true, onboardingCompleted: true, payoutsEnabled: true } };
-
 function todoItems(over: { studio?: Partial<typeof STUDIO>; paymentStatus?: Partial<typeof STUDIO.paymentStatus>; recordsMissingDetails?: number; supplies?: unknown[] } = {}): DashboardTodoItem[] {
   const studio = { ...STUDIO, ...over.studio, paymentStatus: { ...STUDIO.paymentStatus, ...over.paymentStatus } };
   const input = {
@@ -28,7 +26,6 @@ const dismissal = (item: DashboardTodoItem) => {
   expect(id, `${item.kind} must be dismissable`).not.toBeNull();
   return [{ itemKey: id!.itemKey, instanceToken: id!.instanceToken }];
 };
-
 describe("every dismissable studio reminder carries a state-derived token, never the constant", () => {
   it("no studio reminder's token is the constant 1", () => {
     const items = todoItems({
@@ -44,7 +41,6 @@ describe("every dismissable studio reminder carries a state-derived token, never
     }
   });
 });
-
 describe("a dismissed setup reminder returns when the missing step changes", () => {
   const at = (paymentStatus: Record<string, boolean>) => find(todoItems({ paymentStatus }), "payment_setup")!;
   const noAccount = at({ hasAccount: false });
@@ -64,7 +60,6 @@ describe("a dismissed setup reminder returns when the missing step changes", () 
     expect(shownKinds([noAccount], dismissal(payouts))).toEqual(["payment_setup"]);
   });
 });
-
 describe("other studio reminders return when their state changes", () => {
   it("no services: hidden while none, and a different reminder shows when it is a different state", () => {
     const none = find(todoItems({ studio: { activeServicesCount: 0 } }), "no_services")!;
@@ -92,7 +87,6 @@ describe("other studio reminders return when their state changes", () => {
     expect(studioIdentity(supply("s2", "2026-12-01"))!.itemKey).not.toBe(stored[0].itemKey);
   });
 });
-
 describe("a studio reminder that reports no state is not dismissable (never hidden on a guess)", () => {
   it("identity is null, and a stored dismissal with any token never hides it", () => {
     const noState = { ...find(todoItems({ paymentStatus: { hasAccount: false } }), "payment_setup")!, state: undefined } as DashboardTodoItem;

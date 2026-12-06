@@ -2,10 +2,8 @@ import { afterAll, beforeEach, afterEach, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
-
 let B: SynthStudio;
 const P = (i: number) => B.practitioners[i].practitionerId;
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -20,7 +18,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const save = (scope: string | null, days: unknown[]) =>
   adminQuery(`select public.save_weekly_availability($1,$2,$3::jsonb) r`, [
     B.studioId,
@@ -35,7 +32,6 @@ const rowsFor = (scope: string | null) =>
       where studio_id=$1 and practitioner_id is not distinct from $2 order by day_of_week`,
     [B.studioId, scope],
   ).then((r) => r.rows as { d: number; o: string; c: string }[]);
-
 describe("0149 — atomic full-week availability save", () => {
   it("writes all seven studio-wide days in one call", async () => {
     expect(await save(null, week("09:00", "17:00"))).toBe("ok");
@@ -43,7 +39,6 @@ describe("0149 — atomic full-week availability save", () => {
     expect(rows).toHaveLength(7);
     expect(rows.every((r) => r.o === "09:00:00" && r.c === "17:00:00")).toBe(true);
   });
-
   it("is ATOMIC: a bad day rolls the WHOLE week back, leaving the prior week intact", async () => {
     expect(await save(null, week("09:00", "17:00"))).toBe("ok");
     const bad = week("10:00", "16:00").map((d) =>
@@ -53,7 +48,6 @@ describe("0149 — atomic full-week availability save", () => {
     const rows = await rowsFor(null);
     expect(rows.every((r) => r.o === "09:00:00" && r.c === "17:00:00")).toBe(true);
   });
-
   it("practitioner scope writes that practitioner's rows; an invalid scope is rejected", async () => {
     expect(await save(P(1), week("10:00", "14:00"))).toBe("ok");
     const rows = await rowsFor(P(1));
@@ -63,14 +57,12 @@ describe("0149 — atomic full-week availability save", () => {
     expect(await save(P(2), week("10:00", "14:00"))).toBe("invalid_practitioner");
     expect(await rowsFor(P(2))).toHaveLength(0);
   });
-
   it("unknown studio → studio_not_found", async () => {
     const r = await adminQuery(
       `select public.save_weekly_availability('00000000-0000-0000-0000-000000000000', null, '[]'::jsonb) r`,
     );
     expect(r.rows[0].r).toBe("studio_not_found");
   });
-
   it("takes the studios-row lock: a concurrent holder blocks the save until it commits (no deadlock)", async () => {
     const c1 = new Client({ connectionString: resolveLocalDbUrl() });
     await c1.connect();
@@ -90,7 +82,6 @@ describe("0149 — atomic full-week availability save", () => {
       await c1.end();
     }
   });
-
   it("Legacy (capacity OFF) studio-wide save still writes the rows (byte-for-byte behaviour)", async () => {
     await adminQuery(
       `update public.studios set practitioner_capacity_booking_enabled=false,

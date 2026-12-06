@@ -9,17 +9,13 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { resolveStartSessionShape, type StartSessionShape } from "./helpers/start-session-shape";
-
 const COALESCE_MINUTES = 90;
 const CALL5 = "select * from public.start_session($1,$2,$3,$4,$5)";
 const CALL4 = "select * from public.start_session($1,$2,$3,$4)";
-
 type Start = { session_id: string; reused: boolean };
-
 let S: SeededStudio;
 let user: Client;
 let shape: StartSessionShape;
-
 async function detectShape(): Promise<StartSessionShape> {
   const src = await adminQuery(
     `select p.prosrc from pg_proc p
@@ -32,7 +28,6 @@ async function detectShape(): Promise<StartSessionShape> {
     migrationsRecorded: (hist.rows as Array<{ version: string }>).map((r) => r.version),
   });
 }
-
 beforeAll(async () => {
   shape = await detectShape();
   S = await seedStudio("cln002-char");
@@ -44,12 +39,10 @@ beforeAll(async () => {
     JSON.stringify({ sub: S.userId, role: "authenticated" }),
   ]);
 });
-
 afterAll(async () => {
   await user?.end();
   await closePool();
 });
-
 let slot = 0;
 async function appointment(): Promise<string> {
   const id = randomUUID();
@@ -62,14 +55,12 @@ async function appointment(): Promise<string> {
   );
   return id;
 }
-
 async function start(appointmentId: string | null, call: string = CALL5): Promise<Start> {
   const args: unknown[] = [S.clientId, "electrolysis", appointmentId, COALESCE_MINUTES];
   if (call === CALL5) args.push(S.studioId);
   const r = await user.query(call, args);
   return r.rows[0] as Start;
 }
-
 async function links(): Promise<Array<{ id: string; appointment_id: string | null }>> {
   const r = await adminQuery(
     `select id, appointment_id from public.sessions
@@ -78,11 +69,9 @@ async function links(): Promise<Array<{ id: string; appointment_id: string | nul
   );
   return r.rows as Array<{ id: string; appointment_id: string | null }>;
 }
-
 async function purge(): Promise<void> {
   await adminQuery(`delete from public.sessions where client_id=$1`, [S.clientId]);
 }
-
 describe("CLN-002 baseline: start_session behaviour that holds before and after 0241", () => {
   it("a start for A creates one chart linked to A", async () => {
     await purge();
@@ -91,7 +80,6 @@ describe("CLN-002 baseline: start_session behaviour that holds before and after 
     expect(first.reused).toBe(false);
     expect(await links()).toEqual([{ id: first.session_id, appointment_id: a }]);
   });
-
   it("a second start for A inside the window reuses A's chart and keeps its link", async () => {
     await purge();
     const a = await appointment();
@@ -100,7 +88,6 @@ describe("CLN-002 baseline: start_session behaviour that holds before and after 
     expect(again).toEqual({ session_id: first.session_id, reused: true });
     expect(await links()).toEqual([{ id: first.session_id, appointment_id: a }]);
   });
-
   it("a start with no appointment reuses the recent chart without relinking it", async () => {
     await purge();
     const a = await appointment();
@@ -108,7 +95,6 @@ describe("CLN-002 baseline: start_session behaviour that holds before and after 
     expect(await start(null)).toEqual({ session_id: first.session_id, reused: true });
     expect(await links()).toEqual([{ id: first.session_id, appointment_id: a }]);
   });
-
   it("outside the coalesce window a start for B creates B's own chart", async () => {
     await purge();
     const a = await appointment();
@@ -124,13 +110,11 @@ describe("CLN-002 baseline: start_session behaviour that holds before and after 
     ]);
   });
 });
-
 describe("CLN-002 start_session shape", () => {
   it("resolves to exactly one shape from the database (never guessed)", () => {
     expect(["0181", "0241"]).toContain(shape);
   });
 });
-
 describe("CLN-002 contract for the start_session this database runs", () => {
   for (const [label, call] of [["five-argument", CALL5], ["legacy four-argument", CALL4]] as const) {
     async function targetContract(): Promise<void> {
@@ -146,7 +130,6 @@ describe("CLN-002 contract for the start_session this database runs", () => {
         { id: second.session_id, appointment_id: b },
       ]);
     }
-
     it(`${label}: a start for B inside A's window follows the contract of the detected shape`, async () => {
       if (shape === "0241") {
         await targetContract();
@@ -162,7 +145,6 @@ describe("CLN-002 contract for the start_session this database runs", () => {
       await expect(targetContract()).rejects.toThrow();
     });
   }
-
   it("a start for B inside the window never takes a chart linked to a different appointment (both chains)", async () => {
     await purge();
     const a = await appointment();

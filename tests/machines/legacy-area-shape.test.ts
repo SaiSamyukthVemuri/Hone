@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LEGACY_KEPT_TITLE, buildLegacyCarry, legacyCarriedRows, normalizeLegacyArea, legacyPassRows } from "@/lib/machines/legacy-area-shape";
-
 const flat = (g: { rows: { label: string; value: string }[] }[]) => g.flatMap((x) => x.rows.map((r) => `${r.label}=${r.value}`));
-
 describe("legacy area shapes", () => {
   it("areas only in primary_area + side (no area rows) are carried, exactly as areaTitle shows them", () => {
     const s = normalizeLegacyArea({ primary_area: "Chin", side: "left", structured_areas: [] }, []);
@@ -59,7 +57,6 @@ describe("legacy area shapes", () => {
     }
   });
 });
-
 describe("finish panel: carried list is the TWIN's actual values; legacy-only values go to history (HON-8)", () => {
   const legacy = { primary_area: "Chin", side: "left", probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "L1", minutes_performed: 12, tolerance_rating: 3, reaction_type: "redness", reaction_notes: "mild" } as never;
   const legacyPass = [{ id: "p1", deleted_at: null, hairs_treated: 40, comments: "legacy note" }] as never;

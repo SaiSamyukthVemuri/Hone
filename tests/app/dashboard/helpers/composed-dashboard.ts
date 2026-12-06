@@ -1,20 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const PAGE_PATH = "app/(app)/dashboard/page.tsx";
 const STACK_PATH = "app/(app)/dashboard/secondary-stack.tsx";
-
 const BOUNDARY_OPEN_RE =
   /<Suspense\b(?:(?!<Suspense)[\s\S])*?fallback=\{<SecondaryStackSkeleton \/>\}[\s\S]*?>/;
 const BOUNDARY_CLOSE = "</Suspense>";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 export const DASHBOARD_PAGE_SRC = read(PAGE_PATH);
 export const SECONDARY_STACK_SRC = read(STACK_PATH);
-
 export function composedDashboardSource(): string {
   const src = DASHBOARD_PAGE_SRC;
   const match = BOUNDARY_OPEN_RE.exec(src);
@@ -37,5 +32,4 @@ export function composedDashboardSource(): string {
     src.slice(close + BOUNDARY_CLOSE.length)
   );
 }
-
 export const COMPOSED_DASHBOARD = composedDashboardSource();

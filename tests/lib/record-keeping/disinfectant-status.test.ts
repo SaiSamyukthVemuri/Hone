@@ -5,9 +5,7 @@ import {
   disinfectantStatusLabel,
   isDisinfectantAlert,
 } from "@/lib/record-keeping/disinfectant-status";
-
 const TODAY = "2026-06-29";
-
 describe("disinfectantDueStatus", () => {
   it("an actually-discarded batch is 'replaced' (no alert, even with a due date)", () => {
     expect(
@@ -17,13 +15,11 @@ describe("disinfectantDueStatus", () => {
       ),
     ).toBe("replaced");
   });
-
   it("a batch with no discard_due_date is 'none' (legacy rows read safely)", () => {
     expect(
       disinfectantDueStatus({ date_discarded: null, discard_due_date: null }, TODAY),
     ).toBe("none");
   });
-
   it("a past due date (not yet discarded) is 'overdue'", () => {
     expect(
       disinfectantDueStatus(
@@ -32,7 +28,6 @@ describe("disinfectantDueStatus", () => {
       ),
     ).toBe("overdue");
   });
-
   it("a due date of today is 'due_today'", () => {
     expect(
       disinfectantDueStatus(
@@ -41,7 +36,6 @@ describe("disinfectantDueStatus", () => {
       ),
     ).toBe("due_today");
   });
-
   it("a due date within the next 7 days is 'due_soon'", () => {
     expect(
       disinfectantDueStatus(
@@ -50,7 +44,6 @@ describe("disinfectantDueStatus", () => {
       ),
     ).toBe("due_soon");
   });
-
   it("a due date beyond the due-soon window is 'scheduled' (no alert)", () => {
     expect(
       disinfectantDueStatus(
@@ -59,7 +52,6 @@ describe("disinfectantDueStatus", () => {
       ),
     ).toBe("scheduled");
   });
-
   it("malformed dates collapse to 'none' (never throws)", () => {
     expect(
       disinfectantDueStatus(
@@ -69,7 +61,6 @@ describe("disinfectantDueStatus", () => {
     ).toBe("none");
   });
 });
-
 describe("isDisinfectantAlert / labels", () => {
   it("only overdue/due_today/due_soon are alerts", () => {
     expect(isDisinfectantAlert("overdue")).toBe(true);
@@ -87,7 +78,6 @@ describe("isDisinfectantAlert / labels", () => {
     expect(disinfectantStatusLabel("scheduled")).toBe("");
   });
 });
-
 describe("daysBetween", () => {
   it("counts whole days, sign-aware", () => {
     expect(daysBetween("2026-06-29", "2026-07-06")).toBe(7);

@@ -1,10 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- scripted readers return raw, untyped keys on purpose */
-
 import { NINE } from "./key-oracle";
 import type { Rng } from "./prng";
-
 export const modelEq = (a: any, b: any) => NINE.every((f) => Object.is(a?.[f], b?.[f]));
-
 export type KeyStep = { kind: "key"; key: any } | { kind: "fail"; reason: "read_failed" | "malformed" } | { kind: "throw" };
 export type BodyStep = { kind: "body"; value: unknown } | { kind: "fail"; reason: string } | { kind: "throw" };
 export interface PassPlan {
@@ -12,13 +9,10 @@ export interface PassPlan {
   body?: BodyStep;
   k1?: KeyStep;
 }
-
 export type Expected =
   | { ok: true; key: any; body: unknown; pass: number }
   | { ok: false; reason: string; pass: number; failedAt: "k0" | "body" | "k1" | "moved" };
-
 const stepReason = (s: KeyStep | BodyStep) => (s.kind === "throw" ? "read_failed" : (s as any).reason);
-
 export function modelCollect(passes: PassPlan[]): Expected {
   for (let i = 0; i < 2; i++) {
     const p = passes[i];
@@ -36,7 +30,6 @@ export function modelCollect(passes: PassPlan[]): Expected {
   }
   return { ok: false, reason: "pr_key_moved", pass: 1, failedAt: "moved" };
 }
-
 export function modelConfirm(
   first: { key: any; body: unknown },
   p: PassPlan,
@@ -56,9 +49,7 @@ export function modelConfirm(
   if (open && !same(first.body, body)) return { ok: false, reason: "unstable_snapshot" };
   return { ok: true };
 }
-
 export class OverRead extends Error {}
-
 export function scripted(passes: PassPlan[]) {
   const keySteps: KeyStep[] = passes.flatMap((p) => [p.k0, ...(p.k1 ? [p.k1] : [])]);
   const bodySteps: BodyStep[] = passes.flatMap((p) => (p.body ? [p.body] : []));
@@ -84,7 +75,6 @@ export function scripted(passes: PassPlan[]) {
   };
   return { readKey, readBody, log };
 }
-
 export function plannedReads(passes: PassPlan[], decided: Expected) {
   let keyCalls = 0;
   let bodyCalls = 0;
@@ -104,9 +94,7 @@ export function plannedReads(passes: PassPlan[], decided: Expected) {
   }
   return { keyCallsMin: keyCalls, keyCallsMax: keyCalls + slack, bodyCalls };
 }
-
 const BODY_FAIL_REASONS = ["review_evidence_too_large", "external_contexts_too_large", "malformed", "read_failed"];
-
 export function genPlan(r: Rng, pool: any[][], opts: { confirming?: boolean } = {}): PassPlan[] {
   const pickKey = () => r.pick(r.pick(pool));
   const failStep = (): KeyStep => (r.bool(0.3) ? { kind: "throw" } : { kind: "fail", reason: r.pick(["read_failed", "malformed"] as const) });

@@ -1,5 +1,4 @@
 import { world800 } from "./fake-gh.mjs";
-
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const pr = (w) => w["pr-key"].data.repository.pullRequest;
 const reviewPr = (w) => w["review-evidence"].data.repository.pullRequest;
@@ -8,11 +7,9 @@ const OPERATOR = { __typename: "User", login: "SaiSamyukthVemuri", databaseId: 2
 const CODEX_BOT = { __typename: "Bot", login: "chatgpt-codex-connector", databaseId: 199175422 };
 export const HEAD = "fe62f51f0fd95fc97d2e21eef71d179e2e701358";
 export const PROD_TIP = "6cdd830b0bcc5e3532016bc612bd0298db3533fb";
-
 function fixCount(conn) {
   conn.totalCount = conn.nodes.length;
 }
-
 export const edits = {
   ready: (w) => (pr(w).isDraft = false),
   merged: (w) => (pr(w).state = "MERGED"),
@@ -67,7 +64,6 @@ export const edits = {
     w.compare.merge_base_commit.sha = sha;
   },
 };
-
 export function world(...steps) {
   const w = clone(world800());
   for (const s of steps) {
@@ -76,7 +72,6 @@ export function world(...steps) {
   }
   return w;
 }
-
 export const WORLDS = [
   { name: "recorded #800 (draft)", steps: [], decision: "DRAFT_HOLD" },
   { name: "ready, production unprotected", steps: ["ready"], decision: "UNKNOWN", reason: "base_history_unverified" },
@@ -110,7 +105,6 @@ export const WORLDS = [
   { name: "draft and behind and failing", steps: [["behind", 3], ["runConclusion", "failure"], ["vercelState", "FAILURE"]], decision: "DRAFT_HOLD" },
   { name: "PR based on a feature branch", steps: ["ready", "featureBase"], decision: "UNKNOWN", reason: "base_ref" },
 ];
-
 export const FAILING_WORLDS = [
   {
     name: "PR key read fails",

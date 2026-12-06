@@ -6,18 +6,15 @@ import path from "node:path";
 import { activeProfiles } from "@/lib/machines/profile-contract";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { matchNavEntries } from "@/lib/search/navigation-registry";
-
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { MachineRegisterForm, registrationProblem } = await import(
   "@/components/machines/machine-register-form"
 );
-
 const MODELS = [{ profileId: "model-a", label: "Maker Alpha" }];
 const noop = async () => ({ ok: true });
 const read = (rel: string) =>
   readFileSync(path.join(process.cwd(), rel), "utf8");
-
 describe("the registration form", () => {
   it("offers the listed reviewed models and a name field", () => {
     const html = renderToStaticMarkup(
@@ -27,7 +24,6 @@ describe("the registration form", () => {
     expect(html).toContain("Name for this unit");
     expect(html).toContain('data-testid="machine-register-submit"');
   });
-
   it("with no reviewed model, says so and renders no form", () => {
     const html = renderToStaticMarkup(
       createElement(MachineRegisterForm, { models: [], register: noop }),
@@ -35,7 +31,6 @@ describe("the registration form", () => {
     expect(html).toContain('data-testid="machine-register-none"');
     expect(html).not.toContain("machine-register-form");
   });
-
   it("refuses a model that is not in the list, and a bad name", () => {
     expect(registrationProblem("other", "Room 1", MODELS)).toMatch(/listed models/);
     expect(registrationProblem("model-a", "   ", MODELS)).toMatch(/name/);
@@ -43,32 +38,26 @@ describe("the registration form", () => {
     expect(registrationProblem("model-a", " Room 1 ", MODELS)).toBeNull();
   });
 });
-
 describe("the owner route stays reviewed-only and owner-only", () => {
   const page = read("app/(app)/settings/machines/page.tsx");
-
   it("lists only ACTIVE profiles from the server's catalogue", () => {
     expect(page).toMatch(/activeProfiles\(catalogue\)/);
     expect(page).toMatch(/catalogueForRuntime\(\)/);
   });
-
   it("refuses a non-owner before reading or rendering anything", () => {
     const gate = page.indexOf('practitioner.role !== "owner"');
     expect(gate).toBeGreaterThan(-1);
     expect(gate).toBeLessThan(page.indexOf("listStudioMachines("));
     expect(gate).toBeLessThan(page.indexOf("<MachineRegisterForm"));
   });
-
   it("registers through the existing action, which re-checks the model and the contract", () => {
     expect(page).toMatch(/registerMachineAction\(\{\s*profileId: input\.profileId,\s*displayName: input\.displayName,?\s*\}\)/);
     expect(page).not.toMatch(/register_studio_machine|\.rpc\(/);
   });
-
   it("the tab is an owner-only entry in the settings nav registry", () => {
     const registry = read("lib/settings/nav-registry.ts");
     expect(registry).toMatch(/href: "\/settings\/machines", roles: OWNER/);
   });
-
   it("CONTROL: with the shipped catalogue the list is whatever is active, never inactive", () => {
     const active = new Set(activeProfiles(MACHINE_CATALOGUE).map((p) => `${p.profileId}@${p.version}`));
     for (const p of MACHINE_CATALOGUE) {
@@ -76,36 +65,29 @@ describe("the owner route stays reviewed-only and owner-only", () => {
     }
   });
 });
-
 describe("Global Search finds the Machines page for an owner only", () => {
   const owner = { isOwner: true, googleCalendarEnabled: false };
   const staff = { isOwner: false, googleCalendarEnabled: false };
   const hrefs = (q: string, ctx: typeof owner) =>
     matchNavEntries(q, ctx).map((m) => m.entry.href);
-
   it("an owner typing 'register a machine' reaches /settings/machines", () => {
     expect(hrefs("register a machine", owner)).toContain("/settings/machines");
   });
-
   it("a practitioner does not get the owner-only page", () => {
     expect(hrefs("register a machine", staff)).not.toContain("/settings/machines");
   });
 });
-
 describe("R5: one shared owner-input wording", () => {
   const squash = (t: string) => t.replace(/\s+/g, " ");
-
   it("carries the screen-photo and review caveats", () => {
     expect(OWNER_INPUT_REQUEST).toContain("a photo of the screen with no client on screen");
     expect(OWNER_INPUT_REQUEST).toContain("Never include client details");
     expect(OWNER_INPUT_REQUEST).toContain("Sending this starts a review; it does not add the model.");
     expect(OWNER_INPUT_REQUEST).toContain("Today only models that have passed their evidence review can be registered.");
   });
-
   it("the Machines page renders the constant, not its own copy", () => {
     expect(read("app/(app)/settings/machines/page.tsx")).toMatch(/\{OWNER_INPUT_REQUEST\}/);
   });
-
   it("the charting panel renders the constant, not its own copy", () => {
     const panel = read("components/machines/machine-first-setup-panel.tsx");
     expect(panel).toMatch(/from "@\/lib\/machines\/owner-input-copy"/);
@@ -114,7 +96,6 @@ describe("R5: one shared owner-input wording", () => {
     expect(squash(panel)).not.toContain("with no client on screen");
   });
 });
-
 describe("R3: a non-owner gets the refusal and nothing else", () => {
   it("renders only the refusal, reads no machines and registers nothing", async () => {
     vi.resetModules();
@@ -144,7 +125,6 @@ describe("R3: a non-owner gets the refusal and nothing else", () => {
     vi.doUnmock("@/lib/supabase/queries");
   });
 });
-
 describe("owner page state: reviewed-active models without a published contract are not offered", () => {
   const load = async (published: string[] | null) => {
     vi.resetModules();
@@ -165,7 +145,6 @@ describe("owner page state: reviewed-active models without a published contract 
     return renderToStaticMarkup(await Page());
   };
   const SENIOR_MODES = ["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"];
-
   it("nothing published: the honest 'not available yet' message, no Apilus option", async () => {
     const html = await load([]);
     expect(html).toContain("machine-register-none");

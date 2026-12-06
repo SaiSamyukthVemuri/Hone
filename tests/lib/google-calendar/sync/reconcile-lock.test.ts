@@ -6,7 +6,6 @@ import {
   createReconcileLock,
   type LockRedis,
 } from "@/lib/google-calendar/sync/reconcile-lock";
-
 function okRedis(over: Partial<LockRedis> = {}): LockRedis {
   return {
     get: vi.fn(async () => null),
@@ -15,7 +14,6 @@ function okRedis(over: Partial<LockRedis> = {}): LockRedis {
     ...over,
   };
 }
-
 describe("acquire", () => {
   it("SET NX OK -> acquired with the injected token", async () => {
     const redis = okRedis();
@@ -24,23 +22,19 @@ describe("acquire", () => {
     expect(r).toEqual({ ok: true, token: "tok-1" });
     expect(redis.set).toHaveBeenCalledWith("gcal_reconcile:lock:studio-1", "tok-1", { nx: true, ex: 90 });
   });
-
   it("SET returns null (already held) -> reason 'held'", async () => {
     const lock = createReconcileLock(okRedis({ set: vi.fn(async () => null) }));
     expect(await lock.acquire("s")).toEqual({ ok: false, reason: "held" });
   });
-
   it("no backend configured -> FAIL-CLOSED ('unavailable'), not free-to-proceed", async () => {
     const lock = createReconcileLock(null);
     expect(await lock.acquire("s")).toEqual({ ok: false, reason: "unavailable" });
   });
-
   it("backend throws on acquire -> FAIL-CLOSED ('unavailable')", async () => {
     const lock = createReconcileLock(okRedis({ set: vi.fn(async () => { throw new Error("boom"); }) }));
     expect(await lock.acquire("s")).toEqual({ ok: false, reason: "unavailable" });
   });
 });
-
 describe("release (compare-token DELETE)", () => {
   it("evals the compare-and-delete with the exact key + token", async () => {
     const redis = okRedis();
@@ -52,18 +46,15 @@ describe("release (compare-token DELETE)", () => {
     expect(call[1]).toEqual(["gcal_reconcile:lock:studio-9"]);
     expect(call[2]).toEqual(["tok-x"]);
   });
-
   it("swallows a release error (TTL still expires the lease)", async () => {
     const lock = createReconcileLock(okRedis({ eval: vi.fn(async () => { throw new Error("x"); }) }));
     await expect(lock.release("s", "t")).resolves.toBeUndefined();
   });
-
   it("no backend -> no-op", async () => {
     const lock = createReconcileLock(null);
     await expect(lock.release("s", "t")).resolves.toBeUndefined();
   });
 });
-
 describe("renew (compare-token PEXPIRE)", () => {
   it("returns true when still owned (pexpire -> 1)", async () => {
     const redis = okRedis({ eval: vi.fn(async () => 1) });
@@ -73,32 +64,27 @@ describe("renew (compare-token PEXPIRE)", () => {
     expect(call[0]).toContain("pexpire");
     expect(call[2]).toEqual(["t", 100000]);
   });
-
   it("returns false when ownership lost (pexpire -> 0)", async () => {
     const lock = createReconcileLock(okRedis({ eval: vi.fn(async () => 0) }));
     expect(await lock.renew!("s", "t")).toBe(false);
   });
-
   it("no backend or throw -> false (caller stops paging, fail-closed)", async () => {
     expect(await createReconcileLock(null).renew!("s", "t")).toBe(false);
     const lock = createReconcileLock(okRedis({ eval: vi.fn(async () => { throw new Error("x"); }) }));
     expect(await lock.renew!("s", "t")).toBe(false);
   });
 });
-
 describe("coordinator — global lock + durable studio cursor", () => {
   it("acquire: OK -> token; already held -> 'held'; no backend -> 'unavailable'", async () => {
     expect(await createReconcileCoordinator(okRedis(), { newToken: () => "ct" }).acquire()).toEqual({ ok: true, token: "ct" });
     expect(await createReconcileCoordinator(okRedis({ set: vi.fn(async () => null) })).acquire()).toEqual({ ok: false, reason: "held" });
     expect(await createReconcileCoordinator(null).acquire()).toEqual({ ok: false, reason: "unavailable" });
   });
-
   it("readCursor: plain read of the durable cursor; fail on I/O error", async () => {
     expect(await createReconcileCoordinator(okRedis({ get: async () => "studio-9" })).readCursor()).toEqual({ ok: true, cursor: "studio-9" });
     expect(await createReconcileCoordinator(okRedis({ get: async () => null })).readCursor()).toEqual({ ok: true, cursor: null });
     expect(await createReconcileCoordinator(okRedis({ get: async () => { throw new Error("x"); } })).readCursor()).toEqual({ ok: false });
   });
-
   it("writeCursor: token-guarded SET; true when owned (eval->1); clears when null", async () => {
     const redis = okRedis();
     const coord = createReconcileCoordinator(redis);
@@ -111,7 +97,6 @@ describe("coordinator — global lock + durable studio cursor", () => {
     expect(clearCall[0]).toContain("del");
     expect(await createReconcileCoordinator(okRedis({ eval: vi.fn(async () => 0) })).writeCursor("stale", "x")).toBe(false);
   });
-
   it("a SECOND coordinator can use the separate dead-alert lock + cursor namespace", async () => {
     const redis = okRedis();
     const dead = createReconcileCoordinator(redis, { lockKey: RECONCILE_DEAD_ALERT_LOCK_KEY, cursorKey: RECONCILE_DEAD_ALERT_CURSOR_KEY, newToken: () => "dt" });

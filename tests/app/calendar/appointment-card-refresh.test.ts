@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { timeRangeLabel } from "@/app/(app)/calendar/calendar-format";
 import { serviceCardClasses } from "@/lib/calendar/service-colors";
-
 const root = path.resolve(__dirname, "../../../");
 const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 const codeOnly = (src: string) =>
@@ -11,10 +10,8 @@ const codeOnly = (src: string) =>
     .split("\n")
     .filter((l) => !/^\s*\/\//.test(l))
     .join("\n");
-
 const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
 const COLORS = read("lib/calendar/service-colors.ts");
-
 describe("timeRangeLabel", () => {
   it("formats a clean 24h range, leading zero stripped, en dash", () => {
     expect(timeRangeLabel("09:00", "10:00")).toBe("9:00–10:00");
@@ -26,46 +23,38 @@ describe("timeRangeLabel", () => {
     expect(timeRangeLabel("09:00", undefined)).toBe("9:00");
   });
 });
-
 describe("appointment card renders a time range + hierarchy", () => {
   it("computes and renders a visible time range", () => {
     expect(DAYCOL).toMatch(/const timeRange = timeRangeLabel\(dispStart, dispEnd\)/);
     expect(DAYCOL).toMatch(/\{timeRange\}/);
     expect(DAYCOL).toMatch(/a\.ends_at\s*\n?\s*\?\s*formatTimeForStudio\(new Date\(a\.ends_at\), tz, timeFormat\)/);
   });
-
   it("keeps the client name prominent (bold, its own line in the tall card)", () => {
     const tall = DAYCOL.slice(DAYCOL.indexOf("{twoLine ? ("), DAYCOL.indexOf("// Short block:"));
     expect(tall).toContain('<span className="truncate">{clientName}</span>');
     expect(tall.indexOf("{clientName}")).toBeLessThan(tall.indexOf("{timeRange}"));
   });
-
   it("shows service/modality on its OWN line (not mushed with time)", () => {
     expect(DAYCOL).toMatch(/serviceName && \(\s*\n?\s*<div className="truncate text-\[10px\] opacity-70">\s*\n?\s*\{serviceName\}/);
   });
-
   it("mutes terminal card saturation while preserving text contrast; the card opens the in-context preview", () => {
     expect(DAYCOL).toMatch(/terminal \? "saturate-75" : ""/);
     expect(DAYCOL).toMatch(/onClick=\{\(\) => setPreview\(a\)\}/);
   });
 });
-
 describe("stronger-but-calm fills + accent", () => {
   it("the APPOINTMENT card uses a clearer left accent (border-l-4)", () => {
     expect(DAYCOL).toMatch(/border-l-4 \$\{appointmentCardClasses\(/);
   });
-
   it("palette is deepened off the ultra-pale -50 default", () => {
     expect(COLORS).not.toMatch(/bg-(amber|emerald|teal|sky|indigo|violet)-50\b/);
     expect(COLORS).toMatch(/bg-amber-100/);
     expect(COLORS).toMatch(/border-l-amber-500/);
   });
-
   it("STILL excludes the rose/red family (allergy/EpiPen reservation holds)", () => {
     expect(COLORS).not.toMatch(/\brose-/);
     expect(COLORS).not.toMatch(/bg-red-/);
   });
-
   it("service color remains deterministic + stable (hash unchanged)", () => {
     const a = serviceCardClasses("svc-abc", "Electrolysis");
     const b = serviceCardClasses("svc-abc", "Electrolysis");
@@ -74,7 +63,6 @@ describe("stronger-but-calm fills + accent", () => {
     expect(serviceCardClasses(null, null)).toMatch(/^bg-neutral-100 /);
   });
 });
-
 describe("scope guard: render-only", () => {
   it("does not touch booking-slot logic, queries, or migrations", () => {
     const code = codeOnly(DAYCOL) + "\n" + codeOnly(COLORS);
@@ -82,7 +70,6 @@ describe("scope guard: render-only", () => {
     expect(code).not.toMatch(/\.from\("|\.select\(|supabase/);
     expect(code).not.toMatch(/alter table|create table |add column/i);
   });
-
   it("does not copy Fresha branding/assets", () => {
     expect(codeOnly(DAYCOL)).not.toMatch(/fresha/i);
     expect(codeOnly(COLORS)).not.toMatch(/fresha/i);

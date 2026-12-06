@@ -1,20 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 describe("0180 — the webhook route depends on the ordered card command", () => {
   const ROUTE = readFileSync(
     join(__dirname, "..", "..", "app/api/stripe/webhook/route.ts"),
     "utf8",
   );
-
   it("THE TRIPWIRE: the app calls the new command unconditionally, so the DB must go first", () => {
     expect(ROUTE).toMatch(/admin\.rpc\(\s*\n?\s*"save_client_card_on_file_ordered"/);
     expect(ROUTE).not.toMatch(/if\s*\([^)]*save_client_card_on_file/);
     expect(ROUTE).not.toMatch(/\.update\(\{ status: "removed"/);
     expect(ROUTE).not.toMatch(/\.from\("client_payment_methods"\)\s*\n\s*\.insert\(\{/);
   });
-
   it("an RPC-absent failure must NOT be able to look like success", () => {
     const handler = ROUTE.slice(ROUTE.indexOf("async function handleSetupIntentSucceeded"));
     const saveBlock = handler.slice(handler.indexOf("if (saveErr) {"));

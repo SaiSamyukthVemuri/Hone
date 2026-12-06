@@ -2,7 +2,6 @@ import { afterAll, beforeEach, afterEach, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
@@ -12,7 +11,6 @@ const DATE = "2031-09-15";
 const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay();
 const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -39,7 +37,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const validate = (
   target: string,
   start: string,
@@ -51,7 +48,6 @@ const validate = (
     `select public.validate_appointment_availability($1,$2,$3,$4::timestamptz,$5::timestamptz,null,$6) v`,
     [B.studioId, target, service, start, end, outside],
   ).then((r) => r.rows[0].v as string);
-
 type BookOpts = { override?: number | null; outside?: boolean };
 const book = (actor: string, target: string, start: string, opts: BookOpts = {}) =>
   adminQuery(
@@ -61,7 +57,6 @@ const book = (actor: string, target: string, start: string, opts: BookOpts = {})
       opts.override ?? null, opts.outside ?? false,
     ],
   ).then((r) => r.rows[0] as { result: string; appointment_id: string | null; ends_at: string | null });
-
 const overrideOpen = (target: string | null, open: string, close: string, isOpen = true) =>
   adminQuery(
     `insert into public.studio_availability_overrides
@@ -69,7 +64,6 @@ const overrideOpen = (target: string | null, open: string, close: string, isOpen
      values (gen_random_uuid(),$1,$2,$3,$4,$5,$6)`,
     [B.studioId, target, DATE, isOpen, isOpen ? open : null, isOpen ? close : null],
   );
-
 describe("0146 validator — working hours, blockouts, membership, eligibility", () => {
   it("within the window → ok", async () => {
     expect(await validate(P(1), T("10:00"), T("10:30"))).toBe("ok");
@@ -119,7 +113,6 @@ describe("0146 validator — working hours, blockouts, membership, eligibility",
     expect(await validate(P(1), T("03:00"), T("03:30"))).toBe("ok");
   });
 });
-
 describe("0146 v2 command — authoritative duration + owner-only overrides", () => {
   it("normal booking derives duration from the service row (30 min)", async () => {
     const r = await book(member(), member(), T("10:00"));

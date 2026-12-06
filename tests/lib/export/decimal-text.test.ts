@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { padDecimalText } from "@/lib/export/decimal-text";
-
 describe("padDecimalText: exact decimal text for the export", () => {
   it.each([
     ["1.85", 2, "1.85"],
@@ -16,14 +15,12 @@ describe("padDecimalText: exact decimal text for the export", () => {
   ])("%s at %i decimals is %s", (v, d, out) => {
     expect(padDecimalText(v, d)).toBe(out);
   });
-
   it("keeps null as null and leaves non-decimal text alone", () => {
     expect(padDecimalText(null, 2)).toBeNull();
     expect(padDecimalText(undefined, 2)).toBeNull();
     expect(padDecimalText("NaN", 2)).toBe("NaN");
     expect(padDecimalText("1.5", null)).toBe("1.5");
   });
-
   it("returns non-plain-text input unchanged, never String(Number(v))", () => {
     for (const v of ["1e5", "1E-3", "NaN", "Infinity", "-Infinity", "0x10", "1,5", "1.", ".5", "", "  "]) {
       expect(padDecimalText(v, 2), v).toBe(v);

@@ -3,7 +3,6 @@ import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { countVersion, isRepoMax } from "../migrations/helpers/migration-state";
-
 const root = join(__dirname, "..", "..");
 const STAFF = "app/(app)/clients/[id]/portal-messages-actions.ts";
 const PORTAL = "app/portal/portal-message-actions.ts";
@@ -13,7 +12,6 @@ const exported = (f: string) =>
     .split(/\nexport async function /)
     .slice(1)
     .map((b) => ({ name: b.slice(0, b.indexOf("(")), body: b }));
-
 describe("portal message writers: actor and tenant come from the session, never from the request", () => {
   it("the only application writers of the two tables are the staff and portal action files", () => {
     const files = execSync(`grep -rlE 'from\\("client_portal_message(s|_replies)"\\)' app lib || true`, { cwd: root, encoding: "utf8" })
@@ -22,14 +20,12 @@ describe("portal message writers: actor and tenant come from the session, never 
       .filter((f) => /from\("client_portal_message(s|_replies)"\)[\s\S]{0,80}?\.(insert|update|upsert|delete)\(/.test(read(f)));
     expect(files.sort()).toEqual([STAFF, PORTAL].sort());
   });
-
   it("neither file writes through a user-scoped client, so the member write policies have no application caller", () => {
     for (const f of [STAFF, PORTAL]) {
       expect(read(f), f).not.toMatch(/\bcreateClient\(/);
       expect(read(f), f).toContain("createAdminClient(");
     }
   });
-
   it("every staff action resolves an ACTIVE practitioner and their studio before the service-role client, and scopes by that studio", () => {
     const actions = exported(STAFF);
     expect(actions.map((a) => a.name).sort()).toEqual(["archivePortalMessageAction", "createPortalMessageAction", "markPortalReplySeenAction"]);
@@ -47,7 +43,6 @@ describe("portal message writers: actor and tenant come from the session, never 
     expect(create).toContain("created_by_practitioner_id: practitioner.id");
     expect(create).toMatch(/\.from\("clients"\)[\s\S]{0,200}\.eq\("studio_id", studio\.id\)/);
   });
-
   it("every portal action resolves the portal session before the service-role client, and scopes by its studio and client", () => {
     const actions = exported(PORTAL);
     expect(actions.map((a) => a.name).sort()).toEqual(["createPortalMessageReplyAction", "markPortalMessageReviewedAction"]);
@@ -63,7 +58,6 @@ describe("portal message writers: actor and tenant come from the session, never 
     expect(reply).toMatch(/studio_id: session\.studioId,\s+client_id: session\.clientId/);
   });
 });
-
 describe("0341: the two portal message tables only, policies and write grants only", () => {
   const NAME = "0341_portal_message_member_write_policies";
   const strip = (sql: string) => sql.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");
@@ -76,12 +70,10 @@ describe("0341: the two portal message tables only, policies and write grants on
     ["client_portal_message_replies_studio_member_update", "client_portal_message_replies"],
   ] as const;
   const tablesNamed = (sql: string) => [...new Set([...sql.matchAll(/\bon (?:table )?public\.([a-z_]+)/g)].map((m) => m[1]))].sort();
-
   it("consumes exactly one migration number", () => {
     expect(countVersion("0341")).toBe(1);
     expect(isRepoMax("0341")).toBe(false);
   });
-
   it("opens its own transaction, drops exactly the three member write policies and creates nothing", () => {
     expect(E.trim()).toMatch(/^begin;\s*set local lock_timeout = '5s';/);
     expect(E.trim().endsWith("commit;")).toBe(true);
@@ -93,13 +85,11 @@ describe("0341: the two portal message tables only, policies and write grants on
     expect(E).not.toMatch(/drop policy if exists "[a-z_]*select"/);
     expect(tablesNamed(E)).toEqual([...TABLES].sort());
   });
-
   it("revokes INSERT and UPDATE only, from anon and authenticated only", () => {
     expect(E.match(/revoke [^;]+;/g) ?? []).toEqual(
       TABLES.map((t) => `revoke insert, update on table public.${t} from anon, authenticated;`),
     );
   });
-
   it("the rollback grants back exactly what was revoked and restores the three 0055 policy definitions", () => {
     expect(DOWN.match(/grant [^;]+;/g) ?? []).toEqual(
       TABLES.map((t) => `grant insert, update on table public.${t} to anon, authenticated;`),

@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-
 const MIGRATIONS_DIR = path.resolve(__dirname, "../../supabase/migrations");
 const FILE = "0115_entry_hard_delete_hardening.sql";
 const SQL = readFileSync(path.join(MIGRATIONS_DIR, FILE), "utf8");
 const SQL_CODE = SQL.replace(/--.*$/gm, "");
-
 describe("0115 — number", () => {
   it("0115 exists; the repo-max tripwire now lives in the 0116 test", () => {
     const maxNum = Math.max(
@@ -19,7 +17,6 @@ describe("0115 — number", () => {
     expect(FILE).toMatch(/^0115_/);
   });
 });
-
 describe("0115 — entry hard-delete hardening", () => {
   it("drops the authenticated DELETE policy on BOTH pass tables", () => {
     expect(SQL).toMatch(
@@ -29,7 +26,6 @@ describe("0115 — entry hard-delete hardening", () => {
       /drop policy if exists "laser_entries: members delete" on public\.laser_entries;/,
     );
   });
-
   it("revokes DELETE + TRUNCATE from anon and authenticated on BOTH tables", () => {
     expect(SQL).toMatch(
       /revoke truncate, delete on public\.electrolysis_entries from anon, authenticated;/,
@@ -38,11 +34,9 @@ describe("0115 — entry hard-delete hardening", () => {
       /revoke truncate, delete on public\.laser_entries from anon, authenticated;/,
     );
   });
-
   it("does NOT touch service_role (maintenance path preserved)", () => {
     expect(SQL_CODE).not.toMatch(/service_role/i);
   });
-
   it("makes NO other RLS/schema/data change (hardening only, not weakening)", () => {
     expect(SQL_CODE).not.toMatch(/create policy/i);
     expect(SQL_CODE).not.toMatch(/\bgrant\b/i);
@@ -53,7 +47,6 @@ describe("0115 — entry hard-delete hardening", () => {
     expect(SQL_CODE).not.toMatch(/^\s*delete\s+from/im);
     expect(SQL_CODE).not.toMatch(/^\s*insert\s+into/im);
   });
-
   it("is idempotent (drop-if-exists; revoke is inherently idempotent)", () => {
     const drops = SQL_CODE.match(/drop policy/gi) ?? [];
     const guarded = SQL_CODE.match(/drop policy if exists/gi) ?? [];

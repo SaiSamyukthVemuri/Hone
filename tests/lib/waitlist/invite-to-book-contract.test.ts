@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 import { WAITLIST_ENTRY_STATUSES } from "@/lib/waitlist/admission-model";
 import {
   draftToInviteInput,
@@ -37,15 +36,11 @@ import {
   type AdmitServerRefusal,
   type InviteToBookFailure,
 } from "@/lib/waitlist/invite-to-book-contract";
-
 const ROOT = process.cwd();
-
 const MIGRATIONS = ["0188_new_client_waitlist_invitations", "0189_waitlist_invitation_wall_clock_expiry", "0190_waitlist_invitation_ttl_anchor"].map(
   (name) => readFileSync(join(ROOT, `supabase/migrations/${name}.sql`), "utf8"),
 );
-
 const ALL_SQL = MIGRATIONS.join("\n");
-
 function functionBody(name: string): string {
   let found = "";
   for (const sql of MIGRATIONS) {
@@ -57,7 +52,6 @@ function functionBody(name: string): string {
   if (!found) throw new Error(`no definition found for ${name}`);
   return found;
 }
-
 function resultCodes(name: string): string[] {
   const body = functionBody(name);
   return [
@@ -65,7 +59,6 @@ function resultCodes(name: string): string[] {
     ...[...body.matchAll(/'([a-z_]+)'::text/g)].map((m) => m[1]),
   ];
 }
-
 const COMMANDS = [
   "new_client_waitlist_resolve_owner",
   "claim_new_client_waitlist_entry",
@@ -75,7 +68,6 @@ const COMMANDS = [
   "expire_new_client_waitlist_invitation",
   "remove_new_client_waitlist_entry",
 ] as const;
-
 const SUCCESS_CODES = new Set([
   "ok",
   "owner",
@@ -86,7 +78,6 @@ const SUCCESS_CODES = new Set([
   "expired",
   "removed",
 ]);
-
 function legalEdges(): Array<[string, string]> {
   const guard = ALL_SQL.slice(
     ALL_SQL.indexOf("v_legal := (old.status, new.status) in ("),
@@ -94,7 +85,6 @@ function legalEdges(): Array<[string, string]> {
   const list = guard.slice(0, guard.indexOf(");"));
   return [...list.matchAll(/\(\s*'(\w+)'\s*,\s*'(\w+)'\s*\)/g)].map((m) => [m[1], m[2]]);
 }
-
 function hops(from: string, to: string): number {
   const edges = legalEdges();
   const seen = new Set<string>();
@@ -117,7 +107,6 @@ function hops(from: string, to: string): number {
   }
   return Number.POSITIVE_INFINITY;
 }
-
 describe("the transition table this contract is built on", () => {
   it("reads as the twelve edges 0188 declares", () => {
     const edges = legalEdges();
@@ -128,7 +117,6 @@ describe("the transition table this contract is built on", () => {
     }
   });
 });
-
 describe("every failure the adapter may report is one a command can produce", () => {
   it("covers each shipped refusal code", () => {
     const refusals = new Set<string>();
@@ -138,7 +126,6 @@ describe("every failure the adapter may report is one a command can produce", ()
       for (const code of codes) if (!SUCCESS_CODES.has(code)) refusals.add(code);
     }
     expect(refusals.size).toBeGreaterThan(8);
-
     const declared = new Set<string>(INVITE_TO_BOOK_FAILURES);
     const missing = [...refusals].filter((c) => !declared.has(c)).sort();
     expect(
@@ -146,7 +133,6 @@ describe("every failure the adapter may report is one a command can produce", ()
       "a shipped command can refuse with a code the adapter contract cannot carry",
     ).toEqual([]);
   });
-
   it("adds only codes no SHIPPED command can produce, and says why each exists", () => {
     const produced = new Set(COMMANDS.flatMap((c) => resultCodes(c)));
     const invented = INVITE_TO_BOOK_FAILURES.filter((c) => !produced.has(c)).sort();
@@ -165,37 +151,31 @@ describe("every failure the adapter may report is one a command can produce", ()
       "unknown_studio",
     ]);
   });
-
   it("never reports a success code as a failure", () => {
     for (const code of INVITE_TO_BOOK_FAILURES as ReadonlyArray<string>) {
       expect(SUCCESS_CODES.has(code), `"${code}" is a success code`).toBe(false);
     }
   });
 });
-
 describe("which adapter methods MUST be atomic, derived from the edge list", () => {
   it("invite-to-book is compound from `waiting` and single-hop from `claimed`", () => {
     expect(functionBody("issue_new_client_waitlist_invitation")).toContain("not_claimed");
     expect(hops("waiting", "invited")).toBe(2);
     expect(hops("claimed", "invited")).toBe(1);
   });
-
   it("returning an invited person to the queue is compound, because the edge does not exist", () => {
     expect(legalEdges()).not.toContainEqual(["invited", "waiting"]);
     expect(hops("invited", "waiting")).toBe(2);
     expect(hops("expired", "waiting")).toBe(1);
     expect(hops("released", "waiting")).toBe(1);
   });
-
   it("resending is the longest compound of them all", () => {
     expect(hops("invited", "invited")).toBe(4);
   });
-
   it("cancelling is a single hop, and is the only way to end a live invitation", () => {
     expect(hops("invited", "released")).toBe(1);
     expect(functionBody("expire_new_client_waitlist_invitation")).toContain("not_expired");
   });
-
   it("leaves converted and removed with no way back", () => {
     for (const terminal of ["converted", "removed"] as const) {
       const out = legalEdges().filter(([from]) => from === terminal);
@@ -203,7 +183,6 @@ describe("which adapter methods MUST be atomic, derived from the edge list", () 
     }
   });
 });
-
 describe("resend cannot re-deliver the existing link, and the schema is why", () => {
   it("stores only the token's digest", () => {
     const table = ALL_SQL.slice(
@@ -215,7 +194,6 @@ describe("resend cannot re-deliver the existing link, and the schema is why", ()
     expect(RESEND_MINTS_A_NEW_LINK).toMatch(/new booking link/i);
     expect(RESEND_MINTS_A_NEW_LINK).toMatch(/stops working/i);
   });
-
   it("mints the token in the issuing statement and returns it once", () => {
     const issue = functionBody("issue_new_client_waitlist_invitation");
     expect(issue).toContain("gen_random_bytes");
@@ -223,7 +201,6 @@ describe("resend cannot re-deliver the existing link, and the schema is why", ()
     expect(issue).toMatch(/values[\s\S]*v_hash/);
   });
 });
-
 describe("the expiry bound the composer offers is the command's own", () => {
   it("refuses out of range rather than clamping", () => {
     const issue = functionBody("issue_new_client_waitlist_invitation");
@@ -231,18 +208,15 @@ describe("the expiry bound the composer offers is the command's own", () => {
     expect(issue).toMatch(/v_ttl\s*<\s*1\s*or\s*v_ttl\s*>\s*168/);
   });
 });
-
 describe("nothing here can be mistaken for a working adapter", () => {
   it("binds no adapter", () => {
     expect(NO_ADAPTER_BOUND).toBeNull();
   });
-
   it("explains an unwired control by naming that control", () => {
     const reason = adapterMissingReason("Return to waitlist");
     expect(reason).toContain("Return to waitlist");
     expect(reason.toLowerCase()).not.toContain("sending is not available");
   });
-
   it("keeps the failure list exhaustive at the type level", () => {
     const exhaustive: Record<InviteToBookFailure, true> = Object.fromEntries(
       INVITE_TO_BOOK_FAILURES.map((c) => [c, true]),
@@ -250,10 +224,8 @@ describe("nothing here can be mistaken for a working adapter", () => {
     expect(Object.keys(exhaustive).sort()).toEqual([...INVITE_TO_BOOK_FAILURES].sort());
   });
 });
-
 const WIRE_INSTANT_SHAPE =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-]\d{2}:?\d{2})$/;
-
 describe("the admission vocabulary this component was REVIEWED against", () => {
   const EXPECTED_ADMIT_RESULTS = {
     success: "admitted",
@@ -277,7 +249,6 @@ describe("the admission vocabulary this component was REVIEWED against", () => {
     ],
     fromOwnerReview0325: ["pending_owner_review"],
   } as const;
-
   const expectedRefusals = [
     ...new Set<string>([
       ...EXPECTED_ADMIT_RESULTS.own,
@@ -287,63 +258,51 @@ describe("the admission vocabulary this component was REVIEWED against", () => {
       ...EXPECTED_ADMIT_RESULTS.fromOwnerReview0325,
     ]),
   ].sort();
-
   it("types every refusal known at the reviewed #685 head", () => {
     expect(expectedRefusals.length).toBe(17);
     expect(EXPECTED_ADMIT_RESULTS.own.length).toBeLessThan(expectedRefusals.length);
-
     expect(ADMIT_SERVER_SUCCESS).toBe(EXPECTED_ADMIT_RESULTS.success);
     expect(
       [...ADMIT_SERVER_REFUSALS].sort(),
       "a refusal known at the reviewed #685 head is not represented",
     ).toEqual(expectedRefusals);
-
     expect(ADMIT_SERVER_REFUSALS).toContain("unknown_studio");
     expect(ADMIT_SERVER_REFUSALS).toContain("not_admissible");
   });
-
   it("carries the provenance a reviewer needs to check the snapshot", () => {
     expect(ADMIT_VOCABULARY_REVIEWED_AT).toBe(
       "519cfe6cf7e3281d4c445a35f34653c10b054100",
     );
     expect(ADMIT_VOCABULARY_REVIEWED_AT).toMatch(/^[0-9a-f]{40}$/);
-
     expect(INTEGRATION_EXHAUSTIVENESS_OBLIGATION).toMatch(/assembly time/i);
     expect(INTEGRATION_EXHAUSTIVENESS_OBLIGATION).toMatch(/unmapped current result is RED/i);
-
     expect(INTEGRATION_INPUT_REVALIDATION_OBLIGATION).toMatch(/re-validate/i);
     expect(INTEGRATION_INPUT_REVALIDATION_OBLIGATION).toMatch(/server-side/i);
     expect(INTEGRATION_INPUT_REVALIDATION_OBLIGATION).toMatch(
       /existence, tenancy and eligibility/i,
     );
   });
-
   it("gives every server result a presentation, and none of them success", () => {
     expect(Object.keys(ADMIT_REFUSAL_PRESENTATION).sort()).toEqual(expectedRefusals);
-
     for (const refusal of ADMIT_SERVER_REFUSALS) {
       const shown = ADMIT_REFUSAL_PRESENTATION[refusal];
       expect(
         INVITE_TO_BOOK_FAILURES as ReadonlyArray<string>,
         `${refusal} maps to a code outside the contract`,
       ).toContain(shown);
-
       const outcome = admitResultToOutcome(refusal, "2026-09-12T10:00:00.000Z", "accepted");
       expect(outcome.state, `${refusal} must never read as committed`).not.toBe("committed");
     }
   });
-
   it("types the two refusals integration found missing", () => {
     const unknownStudio: AdmitServerRefusal = "unknown_studio";
     const notAdmissible: AdmitServerRefusal = "not_admissible";
     expect(ADMIT_SERVER_REFUSALS).toContain(unknownStudio);
     expect(ADMIT_SERVER_REFUSALS).toContain(notAdmissible);
   });
-
   it("gives the two refusals integration found a DEFINITE code, not `unavailable`", () => {
     expect(ADMIT_REFUSAL_PRESENTATION.unknown_studio).toBe("unknown_studio");
     expect(ADMIT_REFUSAL_PRESENTATION.not_admissible).toBe("not_admissible");
-
     expect(admitResultToOutcome("unknown_studio", null, "accepted")).toEqual({
       state: "refused",
       code: "unknown_studio",
@@ -352,7 +311,6 @@ describe("the admission vocabulary this component was REVIEWED against", () => {
       state: "refused",
       code: "not_admissible",
     });
-
     for (const refusal of ADMIT_SERVER_REFUSALS) {
       expect(
         ADMIT_REFUSAL_PRESENTATION[refusal],
@@ -360,7 +318,6 @@ describe("the admission vocabulary this component was REVIEWED against", () => {
       ).not.toBe("unavailable");
     }
   });
-
   it("keeps the refusals the composer CAN fix distinguishable", () => {
     for (const scoped of ["invalid_service", "invalid_scope_dates", "invalid_weekdays"] as const) {
       expect(ADMIT_REFUSAL_PRESENTATION[scoped]).toBe("scope_not_supported");
@@ -368,7 +325,6 @@ describe("the admission vocabulary this component was REVIEWED against", () => {
     expect(ADMIT_REFUSAL_PRESENTATION.not_found).toBe("not_found");
     expect(ADMIT_REFUSAL_PRESENTATION.already_invited).toBe("already_invited");
   });
-
   it("fails closed on anything it does not recognise", () => {
     expect(admitResultToOutcome("newly_invented_refusal", null, "accepted")).toEqual({
       state: "indeterminate",
@@ -386,7 +342,6 @@ describe("the admission vocabulary this component was REVIEWED against", () => {
       });
     }
   });
-
   it("never synthesises an expiry for a success it cannot date", () => {
     expect(admitResultToOutcome("admitted", "2026-09-12T10:00:00.000Z", "accepted")).toEqual({
       state: "committed",
@@ -400,7 +355,6 @@ describe("the admission vocabulary this component was REVIEWED against", () => {
       });
     }
   });
-
   const VALID_WIRE_INSTANTS = [
     "2026-09-12T15:00:00.000Z",
     "2026-09-12T15:00:00Z",
@@ -414,7 +368,6 @@ describe("the admission vocabulary this component was REVIEWED against", () => {
     "2026-09-12T00:00:00Z", // and its first
     "2028-02-29T00:00:00Z", // a real leap day
   ] as const;
-
   const MALFORMED_EXPIRIES = [
     "",
     "   ",
@@ -442,7 +395,6 @@ describe("the admission vocabulary this component was REVIEWED against", () => {
     true,
     new Date("2026-09-12T15:00:00Z"), // a Date object, not wire text
   ];
-
   it("accepts every instant spelling this wire carries", () => {
     for (const valid of VALID_WIRE_INSTANTS) {
       expect(isWireInstant(valid), `${valid} must be accepted`).toBe(true);
@@ -453,7 +405,6 @@ describe("the admission vocabulary this component was REVIEWED against", () => {
       });
     }
   });
-
   it("refuses every malformed expiry, and NONE of them can become success", () => {
     for (const junk of MALFORMED_EXPIRIES) {
       expect(isWireInstant(junk), `${String(junk)} must be refused`).toBe(false);
@@ -465,7 +416,6 @@ describe("the admission vocabulary this component was REVIEWED against", () => {
       expect(outcome).toEqual({ state: "indeterminate", code: "unavailable" });
     }
   });
-
   it("each validation layer catches something the others do not", () => {
     expect(Number.isNaN(Date.parse("2026-09-12"))).toBe(false);
     expect(Number.isNaN(Date.parse("2026-09-12T15:00:00"))).toBe(false);
@@ -476,22 +426,18 @@ describe("the admission vocabulary this component was REVIEWED against", () => {
     expect(Number.isNaN(Date.parse("2026-09-12T25:00:00Z"))).toBe(true);
   });
 });
-
 describe("hour 24 is not a time of day this wire accepts", () => {
   it("refuses hour 24 and keeps hour 23 valid", () => {
     expect(isWireInstant("2026-09-12T23:59:59Z")).toBe(true);
     expect(isWireInstant("2026-09-12T24:00:00Z")).toBe(false);
     expect(isWireInstant("2026-09-12T24:00:00+00:00")).toBe(false);
-
     expect(Number.isNaN(Date.parse("2026-09-12T24:00:00Z"))).toBe(false);
     expect(new Date("2026-09-12T24:00:00Z").toISOString()).toBe(
       "2026-09-13T00:00:00.000Z",
     );
-
     expect(isWireInstant("2026-09-12T23:60:00Z")).toBe(false);
     expect(isWireInstant("2026-09-12T23:59:60Z")).toBe(false);
     expect(Number.isNaN(Date.parse("2026-09-12T23:59:60Z"))).toBe(true);
-
     for (const bad of ["2026-09-12T24:00:00Z", "2026-09-12T24:00:00+00:00"]) {
       expect(admitResultToOutcome("admitted", bad, "accepted")).toEqual({
         state: "indeterminate",
@@ -500,10 +446,8 @@ describe("hour 24 is not a time of day this wire accepts", () => {
     }
   });
 });
-
 describe("admission and delivery are two facts, never one", () => {
   const ISO = "2026-09-12T10:00:00.000Z";
-
   it("reports the invitation as existing whatever the email did", () => {
     for (const delivery of INVITATION_DELIVERY_STATES) {
       const outcome = admitResultToOutcome("admitted", ISO, delivery);
@@ -513,7 +457,6 @@ describe("admission and delivery are two facts, never one", () => {
       expect(outcome).toEqual({ state: "committed", expiresAt: ISO, delivery });
     }
   });
-
   it("keeps the three states distinct", () => {
     expect(new Set(INVITATION_DELIVERY_STATES).size).toBe(3);
     const states = INVITATION_DELIVERY_STATES.map(
@@ -522,7 +465,6 @@ describe("admission and delivery are two facts, never one", () => {
     expect(states).toEqual(["accepted", "unknown", "refused"]);
     expect(new Set(states).size).toBe(3);
   });
-
   it("fails closed to `unknown`, never to a claim", () => {
     for (const junk of [undefined, null, "", "sent", "delivered", "ACCEPTED", 0, {}, [], true]) {
       expect(deliveryStateFrom(junk), `${String(junk)} must fail closed`).toBe("unknown");
@@ -530,7 +472,6 @@ describe("admission and delivery are two facts, never one", () => {
       expect(outcome).toEqual({ state: "committed", expiresAt: ISO, delivery: "unknown" });
     }
   });
-
   it("cannot express a success without a delivery state", () => {
     const withDelivery: InvitationOutcome = {
       state: "committed",
@@ -541,7 +482,6 @@ describe("admission and delivery are two facts, never one", () => {
     // @ts-expect-error a committed outcome with no delivery state is not an InvitationOutcome
     const withoutDelivery: InvitationOutcome = { state: "committed", expiresAt: ISO };
     expect(withoutDelivery).toBeDefined();
-
     for (const delivery of [undefined, "accepted", "refused", "nonsense"]) {
       const outcome = admitResultToOutcome("admitted", ISO, delivery);
       expect(outcome.state).toBe("committed");
@@ -552,7 +492,6 @@ describe("admission and delivery are two facts, never one", () => {
       }
     }
   });
-
   it("only `accepted` may imply the email went out", () => {
     expect(Object.keys(INVITATION_DELIVERY_COPY).sort()).toEqual(
       [...INVITATION_DELIVERY_STATES].sort(),
@@ -563,12 +502,10 @@ describe("admission and delivery are two facts, never one", () => {
     }
     expect(INVITATION_DELIVERY_COPY.unknown).toMatch(/could not be confirmed/i);
     expect(INVITATION_DELIVERY_COPY.refused).toMatch(/not accepted/i);
-
     for (const state of INVITATION_DELIVERY_STATES) {
       expect(INVITATION_DELIVERY_COPY[state]).not.toMatch(/resend|try again|retry/i);
     }
   });
-
   it("leaves the admission refusal vocabulary untouched", () => {
     for (const state of INVITATION_DELIVERY_STATES) {
       expect(INVITE_TO_BOOK_FAILURES as ReadonlyArray<string>).not.toContain(state);
@@ -585,10 +522,8 @@ describe("admission and delivery are two facts, never one", () => {
     });
   });
 });
-
 describe("a lost answer is neither a success nor a refusal", () => {
   const ISO = "2026-09-12T10:00:00.000Z";
-
   it("gives transport loss its own state", () => {
     expect(INDETERMINATE_ADMISSION).toEqual({
       state: "indeterminate",
@@ -598,21 +533,17 @@ describe("a lost answer is neither a success nor a refusal", () => {
     expect(INDETERMINATE_ADMISSION.state).not.toBe("committed");
     expect(Object.isFrozen(INDETERMINATE_ADMISSION)).toBe(true);
   });
-
   it("cannot put the indeterminate code in the definite-refusal arm", () => {
     // @ts-expect-error `unavailable` is not a definite refusal
     const notDefinite: DefiniteInviteToBookRefusal = "unavailable";
     expect(notDefinite).toBeDefined();
-
     // @ts-expect-error a refused outcome may not carry the indeterminate code
     const badRefusal: InvitationOutcome = { state: "refused", code: "unavailable" };
     expect(badRefusal).toBeDefined();
-
     // @ts-expect-error a definite code cannot inhabit the indeterminate arm
     const badIndeterminate: InvitationOutcome = { state: "indeterminate", code: "not_found" };
     expect(badIndeterminate).toBeDefined();
   });
-
   it("routes every unreadable server answer to indeterminate, never to refused", () => {
     for (const junk of ["newly_invented_refusal", "", "ok", null, undefined, 42, {}, [], true]) {
       const outcome = admitResultToOutcome(junk, ISO, "accepted");
@@ -623,7 +554,6 @@ describe("a lost answer is neither a success nor a refusal", () => {
       expect(outcome.state).not.toBe("refused");
     }
   });
-
   it("keeps every authoritative refusal DEFINITE", () => {
     for (const refusal of ADMIT_SERVER_REFUSALS) {
       const outcome = admitResultToOutcome(refusal, ISO, "accepted");
@@ -634,7 +564,6 @@ describe("a lost answer is neither a success nor a refusal", () => {
       }
     }
   });
-
   it("commits regardless of what the email did", () => {
     for (const delivery of INVITATION_DELIVERY_STATES) {
       expect(admitResultToOutcome("admitted", ISO, delivery)).toEqual({
@@ -648,7 +577,6 @@ describe("a lost answer is neither a success nor a refusal", () => {
     );
     expect(new Set(shapes).size).toBe(3);
   });
-
   it("an undatable success is indeterminate, not refused", () => {
     expect(admitResultToOutcome("admitted", "not-a-date", "accepted")).toEqual(
       INDETERMINATE_ADMISSION,
@@ -657,7 +585,6 @@ describe("a lost answer is neither a success nor a refusal", () => {
       INDETERMINATE_ADMISSION,
     );
   });
-
   it("never tells the practitioner it failed, or to just try again", () => {
     expect(INDETERMINATE_ADMISSION_COPY).not.toMatch(/\bfailed\b/i);
     expect(INDETERMINATE_ADMISSION_COPY).not.toMatch(/send again|resend/i);
@@ -668,9 +595,7 @@ describe("a lost answer is neither a success nor a refusal", () => {
     expect(again === -1 || check < again).toBe(true);
   });
 });
-
 describe("the validated scope requires a service the draft may still lack", () => {
-
   it("accepts a concrete service", () => {
     const scope: BookingScope = {
       serviceId: "svc-1",
@@ -680,12 +605,10 @@ describe("the validated scope requires a service the draft may still lack", () =
     const input: InviteToBookInput = { entryId: "e1", scope };
     expect(input.scope.serviceId).toBe("svc-1");
   });
-
   it("REJECTS a null service at the type level", () => {
     // @ts-expect-error a validated scope may not carry an unchosen service
     const scope: BookingScope = { serviceId: null, windowDays: 7, allowedWeekdays: null };
     expect(scope).toBeDefined();
-
     const input: InviteToBookInput = {
       entryId: "e1",
       scope: {
@@ -697,14 +620,12 @@ describe("the validated scope requires a service the draft may still lack", () =
     };
     expect(input).toBeDefined();
   });
-
   it("still allows an INCOMPLETE draft to exist", () => {
     const incomplete: InviteDraft = { ...emptyDraft(), serviceId: null };
     expect(incomplete.serviceId).toBeNull();
     expect(draftToInviteInput("e1", incomplete)).toBeNull();
     expect(validateDraft(incomplete).ok).toBe(false);
   });
-
   it("produces exactly the chosen service, with no default or empty string", () => {
     const chosen = draftToInviteInput(
       "e1",
@@ -713,7 +634,6 @@ describe("the validated scope requires a service the draft may still lack", () =
     );
     expect(chosen?.scope.serviceId).toBe("svc-2");
     expect(chosen?.scope.serviceId).not.toBe("");
-
     expect(
       draftToInviteInput("e1", { ...emptyDraft(), serviceId: "svc-gone" }, {
         serviceIds: ["svc-1"],
@@ -721,9 +641,7 @@ describe("the validated scope requires a service the draft may still lack", () =
     ).toBeNull();
   });
 });
-
 describe("a blank identifier is not a chosen service", () => {
-
   const BLANK_IDENTIFIERS = [
     null,
     "",
@@ -738,7 +656,6 @@ describe("a blank identifier is not a chosen service", () => {
     " \u00a0\t ", // mixed
     "\u3000", // ideographic space
   ];
-
   it("refuses every blank or whitespace-only identifier", () => {
     for (const blank of BLANK_IDENTIFIERS) {
       const draft = { ...emptyDraft(), serviceId: blank as string | null };
@@ -748,7 +665,6 @@ describe("a blank identifier is not a chosen service", () => {
       expect(draftToInviteInput("e1", draft), `${JSON.stringify(blank)}`).toBeNull();
     }
   });
-
   it("fails closed on a malformed non-string, without throwing", () => {
     for (const malformed of [42, 0, true, false, {}, [], undefined, Symbol("s"), () => "svc-1"]) {
       const draft = { ...emptyDraft(), serviceId: malformed as unknown as string };
@@ -757,21 +673,18 @@ describe("a blank identifier is not a chosen service", () => {
       expect(draftToInviteInput("e1", draft)).toBeNull();
     }
   });
-
   it("passes a real identifier through UNCHANGED", () => {
     for (const id of ["svc-1", "a", "svc with spaces inside", " svc-1 ", "\u200bsvc"]) {
       const input = draftToInviteInput("e1", { ...emptyDraft(), serviceId: id });
       expect(input?.scope.serviceId, `${JSON.stringify(id)} was altered`).toBe(id);
     }
   });
-
   it("still checks membership when a service list IS supplied", () => {
     const stale = { ...emptyDraft(), serviceId: "svc-gone" };
     expect(validateDraft(stale, { serviceIds: ["svc-1", "svc-2"] }).ok).toBe(false);
     expect(draftToInviteInput("e1", stale, { serviceIds: ["svc-1"] })).toBeNull();
     expect(validateDraft(stale, { serviceIds: ["svc-gone"] }).ok).toBe(true);
   });
-
   it("refuses everything when the supplied service list is empty", () => {
     for (const id of ["svc-1", "anything", null]) {
       expect(
@@ -779,7 +692,6 @@ describe("a blank identifier is not a chosen service", () => {
       ).toBe(false);
     }
   });
-
   it("a valid draft still validates, so none of the above is over-broad", () => {
     const valid = { ...emptyDraft(), serviceId: "svc-1" };
     expect(validateDraft(valid).ok).toBe(true);
@@ -787,7 +699,6 @@ describe("a blank identifier is not a chosen service", () => {
     expect(draftToInviteInput("e1", valid)?.scope.serviceId).toBe("svc-1");
   });
 });
-
 describe("0325 — admit refuses while a response is waiting for the owner", () => {
   it("maps pending_owner_review to a definite refusal, not 'try again' and not indeterminate", () => {
     const outcome = admitResultToOutcome("pending_owner_review", null, undefined);
@@ -802,7 +713,6 @@ describe("0325 — admit refuses while a response is waiting for the owner", () 
     expect(notice.message).not.toMatch(/pending_owner_review|try again|answer/i);
   });
 });
-
 describe("the live admit refusals reach the owner with the right meaning (0324 + 0325)", () => {
   it("maps no_capacity, invalid_fit and pending_owner_review to definite refusals with their own outcomes", () => {
     expect(admitResultToOutcome("no_capacity", null, undefined)).toEqual({ state: "refused", code: "no_capacity" });

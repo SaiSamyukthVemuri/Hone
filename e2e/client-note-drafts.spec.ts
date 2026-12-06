@@ -1,16 +1,12 @@
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
-
 import { E2E_NOTE_DRAFTS_STUDIO_ID } from "./helpers/local-env";
 import { seedE2eStudio, seedE2eMember, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
-
 test.describe.configure({ mode: "serial" });
-
 const T = 20_000;
 let seed: E2eSeed;
 let clientId: string;
 let otherClientId: string;
-
 test.beforeAll(async () => {
   const existing = await sql<{ owner_email: string; name: string }>(`select owner_email, name from public.studios where id = $1`, [E2E_NOTE_DRAFTS_STUDIO_ID]);
   if (existing.length === 1) {
@@ -27,20 +23,16 @@ test.beforeAll(async () => {
   clientId = rows[0].id;
   otherClientId = rows[1].id;
 });
-
 const treatment = (id: string) => `/clients/${id}?tab=treatment`;
 const card = (page: Page, heading: string) => page.locator("section", { has: page.getByRole("heading", { name: heading }) });
-
 async function openNoteForm(page: Page, heading: string) {
   const c = card(page, heading);
   await c.getByRole("button", { name: "Add note" }).click();
   return c.locator("textarea[name=body]");
 }
-
 async function login(page: Page) {
   await loginAsOwner(page, seed);
 }
-
 test("each note type keeps the latest text across a section switch and a refresh, without pressing Save", async ({ page }) => {
   test.setTimeout(180_000);
   await login(page);
@@ -56,7 +48,6 @@ test("each note type keeps the latest text across a section switch and a refresh
   const budget = page.locator("#client-budget-notes");
   await budget.fill("budget draft text");
   await expect(page.locator("form", { has: page.locator("#client-budget-notes") }).getByText(/Draft saved \d\d:\d\d/)).toBeVisible({ timeout: T });
-
   await page.goto(`/clients/${clientId}?tab=overview`);
   await page.goto(treatment(clientId));
   await page.reload();
@@ -65,7 +56,6 @@ test("each note type keeps the latest text across a section switch and a refresh
   await expect(page.locator("#client-budget-notes")).toHaveValue("budget draft text", { timeout: T });
   await expect(page.getByText(/Draft restored \(saved \d\d:\d\d\)/).first()).toBeVisible();
 });
-
 test("a budget chip is a draft change: tap, switch away, come back, refresh, and it is still pressed without Save", async ({ page }) => {
   test.setTimeout(120_000);
   await login(page);
@@ -81,7 +71,6 @@ test("a budget chip is a draft change: tap, switch away, come back, refresh, and
   await expect(page.locator("form", { has: page.locator("#client-budget-notes") }).getByRole("button", { name: /^somewhat limited$/i })).toHaveAttribute("aria-pressed", "true", { timeout: T });
   await expect(page.getByText(/Draft restored \(saved \d\d:\d\d\)/).first()).toBeVisible();
 });
-
 test("a failed save keeps the text and says so; Retry saves", async ({ page }) => {
   test.setTimeout(120_000);
   await login(page);
@@ -106,7 +95,6 @@ test("a failed save keeps the text and says so; Retry saves", async ({ page }) =
   await expect(page.getByText(/Draft saved \d\d:\d\d/).first()).toBeVisible({ timeout: T });
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
-
 test("a lost response is retried without a false conflict", async ({ page }) => {
   test.setTimeout(120_000);
   await login(page);
@@ -127,7 +115,6 @@ test("a lost response is retried without a false conflict", async ({ page }) => 
   await expect(page.getByText("Another window changed this draft.")).toHaveCount(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
-
 test("switching clients never lands text in the other client", async ({ page }) => {
   test.setTimeout(120_000);
   await login(page);
@@ -143,7 +130,6 @@ test("switching clients never lands text in the other client", async ({ page }) 
   const mine = await sql<{ n: string }>(`select count(*)::text as n from public.client_note_drafts where client_id = $1 and kind = 'consultation'`, [clientId]);
   expect(Number(mine[0].n)).toBeGreaterThanOrEqual(1);
 });
-
 test("two tabs: the second tab's older draft conflicts instead of overwriting; Keep mine then saves", async ({ browser }) => {
   test.setTimeout(150_000);
   const ctx: BrowserContext = await browser.newContext();
@@ -165,7 +151,6 @@ test("two tabs: the second tab's older draft conflicts instead of overwriting; K
   await expect(b.getByText(/Draft saved \d\d:\d\d/).first()).toBeVisible({ timeout: T });
   await ctx.close();
 });
-
 test("saving the real note clears the draft: nothing is restored afterwards and no draft text remains", async ({ page }) => {
   test.setTimeout(120_000);
   await login(page);
@@ -186,11 +171,9 @@ test("saving the real note clears the draft: nothing is restored afterwards and 
   await page.reload();
   await expect(card(page, "Consultation notes").getByText(/Draft restored/)).toHaveCount(0);
 });
-
 const goTab = (page: Page, label: string) =>
   page.getByRole("navigation", { name: "Client profile sections" }).getByText(label, { exact: true }).first().dispatchEvent("click");
 const isSave = (route: { request(): { postData(): string | null } }) => (route.request().postData() ?? "").includes("expectedRevision");
-
 test("P1: text typed while saves fail survives switching section and back, with the failure shown; it saves when the network returns", async ({ page }) => {
   test.setTimeout(150_000);
   await login(page);
@@ -218,7 +201,6 @@ test("P1: text typed while saves fail survives switching section and back, with 
   expect(rows.map((r) => r.body)).toContain(text);
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
-
 test("P1: Discard while an autosave is in flight leaves NO draft behind", async ({ page }) => {
   test.setTimeout(120_000);
   await login(page);
@@ -239,7 +221,6 @@ test("P1: Discard while an autosave is in flight leaves NO draft behind", async 
   expect(live[0].n).toBe("0");
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
-
 test("P2: a Discard that fails keeps the editor and says so", async ({ page }) => {
   test.setTimeout(120_000);
   await login(page);
@@ -256,7 +237,6 @@ test("P2: a Discard that fails keeps the editor and says so", async ({ page }) =
   await expect(c.locator("textarea[name=body]")).toHaveValue(text);
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
-
 test("P2: Discard on the budget card does not start an autosave of the reset", async ({ page }) => {
   test.setTimeout(120_000);
   await login(page);
@@ -270,7 +250,6 @@ test("P2: Discard on the budget card does not start an autosave of the reset", a
   const live = await sql<{ n: string }>(`select count(*)::text as n from public.client_note_drafts where client_id = $1 and kind = 'budget' and fields is not null`, [clientId]);
   expect(live[0].n).toBe("0");
 });
-
 test("P2: Cancel then Add note reopens with the LATEST draft", async ({ page }) => {
   test.setTimeout(120_000);
   await login(page);
@@ -287,7 +266,6 @@ test("P2: Cancel then Add note reopens with the LATEST draft", async ({ page }) 
   await c.getByRole("button", { name: "Add note" }).click();
   await expect(c.locator("textarea[name=body]")).toHaveValue(second, { timeout: T });
 });
-
 test("P2: a revision whose note was revised elsewhere becomes read-only with Discard only; Discard asks first", async ({ page }) => {
   test.setTimeout(150_000);
   const tag = Math.random().toString(36).slice(2, 8);
@@ -319,20 +297,17 @@ test("P2: a revision whose note was revised elsewhere becomes read-only with Dis
   const rows = await sql<{ target: string }>(`select target from public.client_note_drafts where client_id = $1 and kind = 'consultation' and fields->>'body' = $2`, [reviseClientId, `${text} more`]);
   expect(rows).toEqual([]);
 });
-
 async function softSignOut(page: Page) {
   const trigger = page.getByRole("button", { name: /^Open (account|navigation) menu$/ }).first();
   await trigger.click();
   await page.getByRole("button", { name: "Sign out" }).first().click();
   await page.waitForURL(/\/login/, { timeout: T });
 }
-
 async function freshClient(): Promise<string> {
   const tag = Math.random().toString(36).slice(2, 8);
   const r = await sql<{ id: string }>(`insert into public.clients (id, studio_id, name, email) values (gen_random_uuid(), $1, $2, $3) returning id`, [seed.studioId, `Synthetic Identity ${tag}`, `identity-${tag}@harness.local`]);
   return r[0].id;
 }
-
 async function typeUnsentWhileSavesFail(page: Page, hold: { failing: boolean; attempts: number }, clientId: string) {
   page.on("request", (r) => {
     if (r.method() === "POST" && (r.postData() ?? "").includes("expectedRevision")) hold.attempts += 1;
@@ -352,7 +327,6 @@ async function typeUnsentWhileSavesFail(page: Page, hold: { failing: boolean; at
   await box.fill("PRACTITIONER A UNSENT CLINICAL TEXT");
   await expect(page.getByText("Couldn't save the draft. Your text is still here.").first()).toBeVisible({ timeout: T });
 }
-
 test("sign-out with an unsent draft: no background retry fires after the soft sign-out, and the next sign-in finds none of A's text", async ({ page }) => {
   test.setTimeout(240_000);
   const member = await seedE2eMember(seed);
@@ -376,7 +350,6 @@ test("sign-out with an unsent draft: no background retry fires after the soft si
   const stored = await sql<{ n: string }>(`select count(*)::text as n from public.client_note_drafts where client_id = $1 and fields is not null`, [clientId]);
   expect(stored[0].n).toBe("0");
 });
-
 test("second tab signs A out and B in while tab 1 still holds A's unsent text: tab 1's retry stores nothing", async ({ browser }) => {
   test.setTimeout(240_000);
   const member = await seedE2eMember(seed);

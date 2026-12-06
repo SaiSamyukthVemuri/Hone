@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: nav.push, replace: vi.fn(), refresh: vi.fn() }), usePathname: () => "/financials/statements", useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", async () => {
@@ -12,7 +11,6 @@ vi.mock("next/link", async () => {
     useLinkStatus: () => ({ pending: false }),
   };
 });
-
 const { createElement } = await import("react");
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -22,11 +20,9 @@ const { ClientsView } = await import("@/app/(app)/financials/statements/clients-
 const { ClientStatementView } = await import("@/app/(app)/financials/statements/client-statement-view");
 const { buildStatementDocument } = await import("@/lib/finance/statement-document");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
 const fmt = (c: number) => `$${(c / 100).toFixed(2)}`;
-
 const clients = [
   { id: "c-ada-1", displayName: "Ada Lovelace", archived: false },
   { id: "c-ada-2", displayName: "Ada Lovelace", archived: false },
@@ -41,7 +37,6 @@ afterEach(() => {
   }
   nav.push.mockClear();
 });
-
 function mountFinder(over: Partial<Parameters<typeof ClientFinder>[0]> = {}) {
   const el = document.createElement("div");
   document.body.appendChild(el);
@@ -76,7 +71,6 @@ function press(input: HTMLInputElement, key: string) {
   });
 }
 const optionTexts = (el: HTMLElement) => [...el.querySelectorAll("[role=option]")].map((o) => o.textContent ?? "");
-
 describe("Find a client (mounted)", () => {
   it("is a labelled combobox that matches partial names, in any order", () => {
     const el = mountFinder();
@@ -176,7 +170,6 @@ describe("Find a client (mounted)", () => {
     expect(optionTexts(el)).toEqual([]);
   });
 });
-
 const rows = (over = {}) => ({ clientId: "c-ada-1", name: "Ada Lovelace", visitCount: 2, paidCents: 5000, awaitingCount: 1, unconfirmedFeeCount: 0, ...over });
 const reconciliation = { clientsSpendCents: 5000, offDocumentCollectedCents: 0, studioCollectedCents: 5000, offDocumentWithMoney: 0, reconciled: true };
 const dirOk = (over: { rows?: ReturnType<typeof rows>[]; reconciliation?: typeof reconciliation } = {}) => {
@@ -196,7 +189,6 @@ const viewProps = (over = {}) => ({
   ...over,
 });
 const html = (el: unknown) => renderToStaticMarkup(el as never);
-
 describe("the Clients tab", () => {
   it("shows name, visit count, total paid and payment status per client, links each name to that client's month, and carries the month in every link", () => {
     const out = html(createElement(ClientsView, viewProps()));
@@ -262,7 +254,6 @@ describe("the Clients tab", () => {
     expect(html(createElement(ClientsView, viewProps({ finder: { state: "too_many" } })))).toMatch(/more clients than Find a client can search/);
   });
 });
-
 const visit = (over = {}) => ({
   appointmentId: "a1",
   clientId: "c-ada-1",
@@ -293,7 +284,6 @@ const docFor = (visits: unknown[], scope: { kind: "full_history" } | { kind: "mo
   return r.document;
 };
 const stmtProps = (document: ReturnType<typeof docFor>, over = {}) => ({ document, month: "2026-11" as const, monthLabel: "November 2026", maxMonth: "2026-11" as const, view: "month" as const, notice: null, offDocumentWithMoney: 0, format: fmt, ...over });
-
 describe("a client's statement", () => {
   it("shows date, local time, service, duration, practitioner, payment status, methods and amounts for each visit", () => {
     const out = html(createElement(ClientStatementView, stmtProps(docFor([visit()]))));
@@ -358,7 +348,6 @@ describe("a client's statement", () => {
     expect(visibleText).not.toMatch(/c-ada-1|a1\b|@|\+\d{6,}/);
   });
 });
-
 describe("what reaches the browser, and where a last visit date may go", () => {
   const strip = (x: string) => x.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   it("the finder's prop type carries ONLY an id, the shown name and the archived flag", () => {
@@ -408,7 +397,6 @@ describe("what reaches the browser, and where a last visit date may go", () => {
     expect(finder).not.toMatch(/href=\{[^}]*lastVisit/);
   });
 });
-
 describe("read-only, owner-gated, no new write surface", () => {
   const files = [
     "app/(app)/financials/statements/page.tsx",

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { buildConsentReviewModel } from "@/lib/intake/consent-review-model";
 import type { IntakeConsentFormView } from "@/lib/intake/consent-forms";
 import type { PortalPhotoConsentView } from "@/lib/consent/queries";
-
 const TREATMENT: IntakeConsentFormView = {
   templateId: "tmpl-treatment",
   formType: "treatment_consent",
@@ -13,7 +12,6 @@ const TREATMENT: IntakeConsentFormView = {
   responseLabelSnapshot: null,
   respondedAtIso: "2026-08-09T15:56:00.000Z",
 };
-
 function photoIntake(
   over: Partial<IntakeConsentFormView> = {},
 ): IntakeConsentFormView {
@@ -29,7 +27,6 @@ function photoIntake(
     ...over,
   };
 }
-
 function portalPhoto(
   over: Partial<PortalPhotoConsentView> = {},
 ): PortalPhotoConsentView {
@@ -55,7 +52,6 @@ function portalPhoto(
     ...over,
   } as PortalPhotoConsentView;
 }
-
 describe("consent review model — the partition", () => {
   it("treatment consent is CURRENT and never history: the intake still owns it", () => {
     const m = buildConsentReviewModel({
@@ -66,7 +62,6 @@ describe("consent review model — the partition", () => {
     expect(m.currentIntakeForms[0].formType).toBe("treatment_consent");
     expect(m.history).toHaveLength(0);
   });
-
   it("an intake PHOTO answer is history and never current, even when it says Accepted", () => {
     const m = buildConsentReviewModel({
       intakeForms: [TREATMENT, photoIntake({ response: "accepted" })],
@@ -79,7 +74,6 @@ describe("consent review model — the partition", () => {
     expect(m.history[0].form.formType).toBe("photo_consent");
     expect(m.history[0].form.response).toBe("accepted");
   });
-
   it("the current photo answer is the PORTAL one — Chloe's 3:56 Accept / 3:57 Deny case", () => {
     const m = buildConsentReviewModel({
       intakeForms: [photoIntake({ response: "accepted" })],
@@ -91,7 +85,6 @@ describe("consent review model — the partition", () => {
     expect(m.history[0].form.respondedAtIso).toBe("2026-08-09T15:56:00.000Z");
   });
 });
-
 describe("consent review model — supersession is PROVEN, never assumed", () => {
   it("same template_id + a demonstrably newer portal answer = superseded", () => {
     const m = buildConsentReviewModel({
@@ -100,7 +93,6 @@ describe("consent review model — supersession is PROVEN, never assumed", () =>
     });
     expect(m.history[0].provenance).toBe("superseded_by_portal");
   });
-
   it("a DIFFERENT template_id never supersedes — that would be a fabricated claim", () => {
     const m = buildConsentReviewModel({
       intakeForms: [photoIntake({ templateId: "tmpl-legacy-photo" })],
@@ -108,7 +100,6 @@ describe("consent review model — supersession is PROVEN, never assumed", () =>
     });
     expect(m.history[0].provenance).toBe("no_longer_collected");
   });
-
   it("a live portal form with NO answer does not supersede anything", () => {
     const m = buildConsentReviewModel({
       intakeForms: [photoIntake()],
@@ -116,7 +107,6 @@ describe("consent review model — supersession is PROVEN, never assumed", () =>
     });
     expect(m.history[0].provenance).toBe("no_longer_collected");
   });
-
   it("when the intake record has no timestamp, order is NOT provable — weaker claim", () => {
     const m = buildConsentReviewModel({
       intakeForms: [photoIntake({ respondedAtIso: null })],
@@ -124,7 +114,6 @@ describe("consent review model — supersession is PROVEN, never assumed", () =>
     });
     expect(m.history[0].provenance).toBe("also_answered_in_portal");
   });
-
   it("a portal answer OLDER than the intake answer is not 'newer' and must not say so", () => {
     const older = portalPhoto();
     (older.record as { signed_at: string }).signed_at =
@@ -136,7 +125,6 @@ describe("consent review model — supersession is PROVEN, never assumed", () =>
     expect(m.history[0].provenance).toBe("also_answered_in_portal");
   });
 });
-
 describe("consent review model — multiple live photo templates (#545, preserved)", () => {
   it("two live templates stay two independent current answers", () => {
     const a = portalPhoto({ templateId: "tmpl-doc", state: "denied" });
@@ -151,7 +139,6 @@ describe("consent review model — multiple live photo templates (#545, preserve
       "granted",
     ]);
   });
-
   it("history attaches to the template it actually answered, not to whichever came first", () => {
     const doc = portalPhoto({ templateId: "tmpl-doc", state: "denied" });
     const mkt = portalPhoto({ templateId: "tmpl-mkt", state: "granted" });
@@ -164,7 +151,6 @@ describe("consent review model — multiple live photo templates (#545, preserve
     expect(m.history[0].provenance).toBe("superseded_by_portal");
   });
 });
-
 describe("consent review model — nothing is ever destroyed", () => {
   it("every stored intake form appears exactly once, in exactly one section", () => {
     const forms = [
@@ -182,7 +168,6 @@ describe("consent review model — nothing is ever destroyed", () => {
       "denied",
     ]);
   });
-
   it("no live photo form at all: history survives and no portal requirement is invented", () => {
     const m = buildConsentReviewModel({
       intakeForms: [photoIntake()],

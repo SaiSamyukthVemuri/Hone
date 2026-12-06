@@ -10,20 +10,17 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let s: SeededStudio;
 let member: { userId: string; practitionerId: string };
 let foreign: SeededStudio;
 let imageId: string;
 let sessionRefs: { sessionId: string; blockId: string };
-
 beforeAll(async () => {
   s = await seedStudio("timg");
   member = await seedMember(s, "timg-member");
   foreign = await seedStudio("timg-foreign");
   sessionRefs = await seedSession(s);
   imageId = randomUUID();
-
   await adminQuery(
     `insert into public.treatment_images
        (id, studio_id, client_id, session_id, session_block_id,
@@ -42,11 +39,9 @@ beforeAll(async () => {
     ],
   );
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("read access", () => {
   it("same-studio members can read the studio's images", async () => {
     const owner = await userQuery(
@@ -62,7 +57,6 @@ describe("read access", () => {
     );
     expect(mem.rowCount).toBeGreaterThanOrEqual(1);
   });
-
   it("cross-studio reads are blocked (by studio_id and by row id)", async () => {
     await asUser(foreign.userId, async (q) => {
       const byStudio = await q(
@@ -78,7 +72,6 @@ describe("read access", () => {
     });
   });
 });
-
 describe("write access", () => {
   it("a member can create image metadata for their own studio (via the 0168 command)", async () => {
     const id = randomUUID();
@@ -99,7 +92,6 @@ describe("write access", () => {
     );
     expect(res.rows[0].create_treatment_image_metadata).toBe(id);
   });
-
   it("cross-studio insert is blocked (privilege after 0169; the command refuses it too)", async () => {
     await expect(
       userQuery(foreign.userId,
@@ -124,7 +116,6 @@ describe("write access", () => {
     ).rejects.toThrow();
   });
 });
-
 describe("correction posture: soft-delete only", () => {
   it("a member can soft-delete their studio's image (via the 0168 command)", async () => {
     const res = await userQuery(
@@ -134,7 +125,6 @@ describe("correction posture: soft-delete only", () => {
     );
     expect(res.rows[0].archive_treatment_image).toBe(imageId);
   });
-
   it("no authenticated user can hard-delete or truncate", async () => {
     await expect(
       userQuery(s.userId, "delete from public.treatment_images where id = $1", [

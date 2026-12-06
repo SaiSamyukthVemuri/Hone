@@ -1,15 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AREAS } from "@/lib/constants";
-
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { LogElectrolysisEntryForm } = await import("@/components/log-electrolysis-entry-form");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const mounts: HTMLElement[] = [];
 afterEach(() => { mounts.splice(0).forEach((m) => m.remove()); });
-
 type Act = (fd: FormData) => Promise<{ ok: true } | { ok: false; error: string; code?: string } | void>;
 function mount(action: Act) {
   const host = document.createElement("div");
@@ -39,7 +36,6 @@ async function fillAndSubmit(h: HTMLElement) {
   return area;
 }
 const submitForm = async (h: HTMLElement) => { await act(async () => { h.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await tick(); };
-
 describe("legacy electrolysis entry form: a possibly-saved entry cannot be added twice", () => {
   it("an unverified result locks Add, shows the sentence and keeps what was typed", async () => {
     const action = vi.fn<Act>().mockResolvedValue({ ok: false, code: "unverified", error: "The entry may have saved. Reload the session before adding it again." });
@@ -52,7 +48,6 @@ describe("legacy electrolysis entry form: a possibly-saved entry cannot be added
     await submitForm(h);
     expect(action, "the handler itself refuses a second submit").toHaveBeenCalledTimes(1);
   });
-
   it("a thrown or lost answer locks Add too (the request may have reached the server)", async () => {
     const action = vi.fn<Act>().mockRejectedValue(new Error("network down"));
     const h = mount(action);
@@ -63,7 +58,6 @@ describe("legacy electrolysis entry form: a possibly-saved entry cannot be added
     await submitForm(h);
     expect(action, "no second call after a throw").toHaveBeenCalledTimes(1);
   });
-
   it("control: an ordinary refusal does NOT lock Add (nothing was written, so a retry is safe)", async () => {
     const action = vi.fn<Act>().mockResolvedValue({ ok: false, error: "Choose an area." });
     const h = mount(action);

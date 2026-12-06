@@ -7,22 +7,16 @@ import {
   expectPostgresSameInstant,
   waitUntilBlocked,
 } from "./helpers/waitlist-concurrency";
-
 const INV_T = "public.new_client_waitlist_invitations";
 const EN_T = "public.new_client_waitlist_entries";
-
 const MIN_TTL_HOURS = 1;
-
 const AGE_MS = 2500;
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 async function conn(): Promise<Client> {
   const c = new Client({ connectionString: resolveLocalDbUrl() });
   await c.connect();
   return c;
 }
-
 async function seedClaimed(label: string) {
   const studioId = randomUUID();
   const userId = randomUUID();
@@ -54,7 +48,6 @@ async function seedClaimed(label: string) {
   ]);
   return { studioId, userId, entryId };
 }
-
 async function windowOf(entryId: string, txStartText: string, ttlHours: number) {
   const r = await adminQuery(
     `select (extract(epoch from (i.expires_at - i.issued_at)) * 1e6)::bigint            as window_us,
@@ -78,7 +71,6 @@ async function windowOf(entryId: string, txStartText: string, ttlHours: number) 
     issued_after_tx_start: boolean;
   };
 }
-
 async function expectOneCanonicalInstant(entryId: string) {
   await expectPostgresSameInstant(
     {
@@ -97,11 +89,9 @@ async function expectOneCanonicalInstant(entryId: string) {
     "expires_at is not exactly the issuance instant plus the requested TTL",
   );
 }
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("A — an OLD transaction still gets the full window it asked for", () => {
   it("loses none of the TTL to the transaction's own age", async () => {
     const f = await seedClaimed("ttl-old");
@@ -110,14 +100,12 @@ describe("A — an OLD transaction still gets the full window it asked for", () 
       await c.query("begin");
       const txStart = await readStoredInstantOn(c, "transaction_timestamp()");
       await sleep(AGE_MS);
-
       const r = await c.query(
         `select result from public.issue_new_client_waitlist_invitation($1,$2,$3,$4)`,
         [f.studioId, f.entryId, f.userId, MIN_TTL_HOURS],
       );
       expect(r.rows[0].result).toBe("invited");
       await c.query("commit");
-
       const w = await windowOf(f.entryId, txStart, MIN_TTL_HOURS);
       expect(
         Number(w.tx_age_us),
@@ -135,7 +123,6 @@ describe("A — an OLD transaction still gets the full window it asked for", () 
     }
   });
 });
-
 describe("B — a transaction that PARKS on the entry mutex keeps its full window", () => {
   it("charges the lock wait to nobody", async () => {
     const f = await seedClaimed("ttl-lock");
@@ -144,11 +131,9 @@ describe("B — a transaction that PARKS on the entry mutex keeps its full windo
     try {
       await holder.query("begin");
       await holder.query(`select 1 from ${EN_T} where id = $1 for update`, [f.entryId]);
-
       await c.query("begin");
       const txStart = await readStoredInstantOn(c, "transaction_timestamp()");
       const pid = (await c.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
-
       const pending = c.query(
         `select result from public.issue_new_client_waitlist_invitation($1,$2,$3,$4)`,
         [f.studioId, f.entryId, f.userId, MIN_TTL_HOURS],
@@ -157,13 +142,10 @@ describe("B — a transaction that PARKS on the entry mutex keeps its full windo
         await waitUntilBlocked(pid),
         "issue never blocked on the entry mutex — this case tests nothing",
       ).not.toBeNull();
-
       await sleep(AGE_MS);
       await holder.query("rollback");
-
       expect((await pending).rows[0].result).toBe("invited");
       await c.query("commit");
-
       const w = await windowOf(f.entryId, txStart, MIN_TTL_HOURS);
       expect(
         Number(w.tx_age_us),
@@ -180,10 +162,8 @@ describe("B — a transaction that PARKS on the entry mutex keeps its full windo
     }
   });
 });
-
 describe("C — NEGATIVE CONTROL: the pre-0190 computation loses exactly the age", () => {
   const OLD_FN = "zz_ttl_old_shape";
-
   it("the old `now() + ttl` shape shortens the window by the transaction's age", async () => {
     await adminQuery(`
       create or replace function public.${OLD_FN}(p_ttl integer)
@@ -210,7 +190,6 @@ describe("C — NEGATIVE CONTROL: the pre-0190 computation loses exactly the age
           )
         ).rows[0] as Record<string, string | boolean>;
         await c.query("rollback");
-
         expect(
           old.anchored_to_tx_start,
           "the control no longer anchors to transaction start — it is vacuous",
@@ -227,7 +206,6 @@ describe("C — NEGATIVE CONTROL: the pre-0190 computation loses exactly the age
     }
   });
 });
-
 describe("D — the token is usable inside its window and refused past it", () => {
   it("redeems immediately after issuance", async () => {
     const f = await seedClaimed("ttl-live");
@@ -245,7 +223,6 @@ describe("D — the token is usable inside its window and refused past it", () =
       ).rows[0].result,
     ).toBe("redeemed");
   });
-
   it("refuses once the SERVER's wall clock has truly passed expires_at", async () => {
     const f = await seedClaimed("ttl-past");
     const r = await adminQuery(
@@ -253,7 +230,6 @@ describe("D — the token is usable inside its window and refused past it", () =
       [f.studioId, f.entryId, f.userId, MIN_TTL_HOURS],
     );
     const token = r.rows[0].raw_token as string;
-
     await adminQuery(
       `alter table ${INV_T} disable trigger new_client_waitlist_invitations_append_only`,
     );
@@ -279,7 +255,6 @@ describe("D — the token is usable inside its window and refused past it", () =
       ).rows[0].past,
       "the wall clock has not actually passed the deadline",
     ).toBe(true);
-
     expect(
       (
         await adminQuery(`select result from public.redeem_new_client_waitlist_invitation($1)`, [
@@ -294,7 +269,6 @@ describe("D — the token is usable inside its window and refused past it", () =
     ).toBeNull();
   });
 });
-
 describe("E — what 0190 did NOT change", () => {
   it("still refuses a second invitation, and one-live-per-entry still holds structurally", async () => {
     const f = await seedClaimed("ttl-one-live");
@@ -314,7 +288,6 @@ describe("E — what 0190 did NOT change", () => {
         )
       ).rows[0].result,
     ).toBe("not_claimed");
-
     await expect(
       adminQuery(
         `insert into ${INV_T} (studio_id, entry_id, token_hash, issued_at, expires_at, issued_by_practitioner_id)
@@ -326,7 +299,6 @@ describe("E — what 0190 did NOT change", () => {
       "a second live invitation was stored",
     ).rejects.toThrow(/one_live_per_entry/);
   });
-
   it("still refuses a TTL outside 1..168 hours, and never silently clamps", async () => {
     const f = await seedClaimed("ttl-range");
     for (const bad of [0, 169]) {
@@ -347,7 +319,6 @@ describe("E — what 0190 did NOT change", () => {
       "a refused TTL still wrote an invitation",
     ).toBe(0);
   });
-
   it("keeps issued_at <= invited_at — now as exact equality", async () => {
     const f = await seedClaimed("ttl-order");
     await adminQuery(`select public.issue_new_client_waitlist_invitation($1,$2,$3,$4)`, [
@@ -365,7 +336,6 @@ describe("E — what 0190 did NOT change", () => {
       "invited_at precedes the issuance it followed",
     );
   });
-
   it("the timestamp trigger still refuses an issue time the transaction has not reached", async () => {
     const f = await seedClaimed("ttl-future");
     await adminQuery(
@@ -388,7 +358,6 @@ describe("E — what 0190 did NOT change", () => {
     ).toBe(true);
   });
 });
-
 async function readStoredInstantOn(c: Client, expr: string): Promise<string> {
   const r = await c.query(
     `select to_char(${expr}, 'YYYY-MM-DD"T"HH24:MI:SS.USOF') as t`,

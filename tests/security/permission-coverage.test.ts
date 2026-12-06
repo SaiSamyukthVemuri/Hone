@@ -6,7 +6,6 @@ import { dirname, join } from "node:path";
 import { OBSERVED_KEY_CONTEXT } from "@/lib/permissions/observe-permission";
 import { NOT_STAFF_CLASSES, censusPaths, censusRpcs, decisionOf, notStaffClass, type PathEntry } from "./permission-census";
 import { DYNAMIC_RPC_FILES, FINDINGS, PATH_DECISIONS, RPC_NAMES } from "./permission-coverage.registry";
-
 const ROOT = process.cwd();
 let entries: PathEntry[] = [];
 let rpcs: Array<{ name: string; file: string }> = [];
@@ -14,13 +13,11 @@ beforeAll(() => {
   entries = censusPaths(ROOT);
   rpcs = censusRpcs(ROOT);
 }, 120_000);
-
 const registered = (): Map<string, string> => {
   const m = new Map<string, string>();
   for (const [file, byName] of Object.entries(PATH_DECISIONS)) for (const [name, d] of Object.entries(byName)) m.set(`${file}#${name}`, d);
   return m;
 };
-
 describe("the census finds the real tree (it is not vacuous)", () => {
   it("sees the known counts and entries", () => {
     expect(entries.filter((e) => e.kind === "action").length).toBeGreaterThanOrEqual(250);
@@ -37,7 +34,6 @@ describe("the census finds the real tree (it is not vacuous)", () => {
       "app/api/clients/[clientId]/images/[imageId]/signed-url/route.ts#GET",
     ]) expect(ids.has(known), known).toBe(true);
   });
-
   it("sees the known gates on known entries", () => {
     const d = (id: string) => decisionOf(entries.find((e) => e.id === id)!);
     expect(d("app/(app)/calendar/actions.ts#bookAppointmentForClientAction")).toContain("observed(appt.book)");
@@ -49,34 +45,28 @@ describe("the census finds the real tree (it is not vacuous)", () => {
     expect(d("app/api/stripe/webhook/route.ts#POST")).toMatch(/^not_staff\(webhook\)/);
     expect(d("app/api/clients/[clientId]/images/[imageId]/signed-url/route.ts#GET")).toBe("staff");
   });
-
   it("finds database commands, including a literal-only set and the files with a computed name", () => {
     expect(new Set(rpcs.map((r) => r.name)).size).toBeGreaterThanOrEqual(150);
     expect(rpcs.some((r) => r.name === "update_own_practitioner_profile")).toBe(true);
   });
 });
-
 describe("every path has an explicit decision, and it equals what the code does", () => {
   it("has no undecided path", () => {
     const reg = registered();
     expect(entries.map((e) => e.id).filter((id) => !reg.has(id)).sort(), "add each to permission-coverage.registry.ts with the gate it really has").toEqual([]);
   });
-
   it("has no stale decision", () => {
     const live = new Set(entries.map((e) => e.id));
     expect([...registered().keys()].filter((id) => !live.has(id)).sort(), "remove the entry, the path is gone").toEqual([]);
   });
-
   it("matches the gate each entry has today", () => {
     const reg = registered();
     const drift = entries.filter((e) => reg.has(e.id) && reg.get(e.id) !== decisionOf(e)).map((e) => `${e.id}: recorded ${reg.get(e.id)}, code now ${decisionOf(e)}`);
     expect(drift, "a gate changed. If that is intended, record the new decision and say why in the PR").toEqual([]);
   });
-
   it("leaves nothing unresolved", () => {
     expect([...registered().entries()].filter(([, d]) => d.startsWith("unresolved")).map(([id]) => id)).toEqual([]);
   });
-
   it("uses only known classes for by-design non-staff paths, each matching its path", () => {
     for (const e of entries) {
       const d = registered().get(e.id) ?? "";
@@ -86,7 +76,6 @@ describe("every path has an explicit decision, and it equals what the code does"
       expect(notStaffClass(e.file), e.id).toBe(m[1]);
     }
   });
-
   it("names, for an observed entry, only keys the observer can ask", () => {
     for (const [id, d] of registered()) {
       const m = /^observed\(([^)]*)\)/.exec(d);
@@ -95,20 +84,17 @@ describe("every path has an explicit decision, and it equals what the code does"
     }
   });
 });
-
 describe("database commands the app calls by name", () => {
   it("lists every one, and none that is gone", () => {
     const live = [...new Set(rpcs.filter((r) => r.name !== "<dynamic>").map((r) => r.name))].sort();
     expect(live.filter((n) => !RPC_NAMES.includes(n)), "add each new command to RPC_NAMES").toEqual([]);
     expect(RPC_NAMES.filter((n) => !live.includes(n)), "remove a command the app no longer calls").toEqual([]);
   });
-
   it("knows every call site whose command name is computed", () => {
     const live = [...new Set(rpcs.filter((r) => r.name === "<dynamic>").map((r) => r.file))].sort();
     expect(live).toEqual([...DYNAMIC_RPC_FILES].sort());
   });
 });
-
 describe("the findings name entries that exist", () => {
   it("every entry a finding cites is in the registry", () => {
     const reg = registered();
@@ -116,7 +102,6 @@ describe("the findings name entries that exist", () => {
     expect(FINDINGS.length).toBeGreaterThanOrEqual(2);
   });
 });
-
 describe("a receptionist cannot pass the staff helper (what 'staff' rests on)", () => {
   it("resolves identity from practitioner rows only, and no app code reads receptionist rows", () => {
     const q = readFileSync(join(ROOT, "lib/supabase/queries.ts"), "utf8");
@@ -140,7 +125,6 @@ describe("a receptionist cannot pass the staff helper (what 'staff' rests on)", 
     expect(actions).toMatch(/await supabase\s*\.from\("studio_receptionists"\)/);
   });
 });
-
 describe("the `desk` not-staff class names ONE file, so a new desk action is undecided until someone decides it", () => {
   it("matches the reviewed desk action and nothing else under lib/desk", () => {
     expect(notStaffClass("lib/desk/choose-actions.ts")).toBe("desk");
@@ -148,7 +132,6 @@ describe("the `desk` not-staff class names ONE file, so a new desk action is und
       expect(notStaffClass(f), f).toBeNull();
     }
   });
-
   it("NEGATIVE CONTROL: a new server action under lib/desk is reported as unresolved, never as a decided desk path", () => {
     const dir = mkdtempSync(join(tmpdir(), "permission-census-desk-"));
     try {
@@ -164,7 +147,6 @@ describe("the `desk` not-staff class names ONE file, so a new desk action is und
     }
   });
 });
-
 describe("the census claims only what is there (fixtures)", () => {
   const dir = mkdtempSync(join(tmpdir(), "permission-census-"));
   const put = (rel: string, text: string) => {
@@ -218,7 +200,6 @@ describe("the census claims only what is there (fixtures)", () => {
     byName = new Map(censusPaths(dir).map((e) => [e.id.replace(/^app\//, "").replace(/^\(app\)\/x\//, ""), e]));
   }, 60_000);
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
-
   const d = (n: string) => decisionOf(byName.get(n)!);
   it("finds exports of every form, and only server-action and route-method exports", () => {
     expect([...byName.keys()].sort()).toEqual(

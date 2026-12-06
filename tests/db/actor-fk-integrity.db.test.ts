@@ -1,11 +1,9 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedMember, seedStudio } from "./helpers/harness";
-
 afterAll(async () => {
   await closePool();
 });
-
 async function codeOf(fn: () => Promise<unknown>): Promise<string> {
   try {
     await fn();
@@ -14,7 +12,6 @@ async function codeOf(fn: () => Promise<unknown>): Promise<string> {
     return (e as { code?: string }).code ?? "UNKNOWN";
   }
 }
-
 describe("0179 — durable ACTOR attribution is same-studio", () => {
   it("rejects a cross-studio actor on clients.created_by", async () => {
     const a = await seedStudio("fk-clients-a");
@@ -27,7 +24,6 @@ describe("0179 — durable ACTOR attribution is same-studio", () => {
     );
     expect(code).toBe("23503");
   });
-
   it("accepts a same-studio actor on clients.created_by", async () => {
     const a = await seedStudio("fk-clients-ok");
     const code = await codeOf(() =>
@@ -38,7 +34,6 @@ describe("0179 — durable ACTOR attribution is same-studio", () => {
     );
     expect(code).toBe("NO_ERROR");
   });
-
   it("still accepts a NULL actor — nullable truth is preserved", async () => {
     const a = await seedStudio("fk-clients-null");
     const code = await codeOf(() =>
@@ -49,7 +44,6 @@ describe("0179 — durable ACTOR attribution is same-studio", () => {
     );
     expect(code).toBe("NO_ERROR");
   });
-
   it("rejects a cross-studio author on client_clinical_notes.practitioner_id", async () => {
     const a = await seedStudio("fk-ccn-a");
     const b = await seedStudio("fk-ccn-b");
@@ -63,7 +57,6 @@ describe("0179 — durable ACTOR attribution is same-studio", () => {
     );
     expect(code).toBe("23503");
   });
-
   it("rejects a cross-studio actor on the portal access log", async () => {
     const a = await seedStudio("fk-portal-a");
     const b = await seedStudio("fk-portal-b");
@@ -78,7 +71,6 @@ describe("0179 — durable ACTOR attribution is same-studio", () => {
     expect(code).toBe("23503");
   });
 });
-
 describe("0179 — durable actor attribution survives a practitioner delete", () => {
   it("RESTRICTs deleting a practitioner who authored a clinical note, and the note survives", async () => {
     const a = await seedStudio("fk-del-a");
@@ -90,12 +82,10 @@ describe("0179 — durable actor attribution survives a practitioner delete", ()
        values ($1,$2,$3,$4,'consultation','durable clinical note')`,
       [noteId, a.studioId, a.clientId, author.practitionerId],
     );
-
     const code = await codeOf(() =>
       adminQuery(`delete from public.practitioners where id = $1`, [author.practitionerId]),
     );
     expect(code).toBe("23503");
-
     const rows = await adminQuery(
       `select practitioner_id from public.client_clinical_notes where id = $1`,
       [noteId],
@@ -103,7 +93,6 @@ describe("0179 — durable actor attribution survives a practitioner delete", ()
     expect(rows.rowCount).toBe(1);
     expect(rows.rows[0].practitioner_id).toBe(author.practitionerId);
   });
-
   it("NEGATIVE CONTROL: the same practitioner deletes once the actor row is gone", async () => {
     const a = await seedStudio("fk-del-nc");
     const author = await seedMember(a, "fk-del-nc-author");
@@ -119,7 +108,6 @@ describe("0179 — durable actor attribution survives a practitioner delete", ()
         adminQuery(`delete from public.practitioners where id = $1`, [author.practitionerId]),
       ),
     ).toBe("23503");
-
     await adminQuery(`delete from public.client_clinical_notes where id = $1`, [noteId]);
     expect(
       await codeOf(() =>
@@ -128,7 +116,6 @@ describe("0179 — durable actor attribution survives a practitioner delete", ()
     ).toBe("NO_ERROR");
   });
 });
-
 describe("0179 — NON-actor relationships are behaviourally unchanged", () => {
   it("record_keeping_disinfectants.operator_practitioner_id still accepts a cross-studio value", async () => {
     const a = await seedStudio("fk-op-a");
@@ -143,7 +130,6 @@ describe("0179 — NON-actor relationships are behaviourally unchanged", () => {
     );
     expect(code).toBe("NO_ERROR");
   });
-
   it("sessions.practitioner_id (ASSIGNEE) still accepts a cross-studio value", async () => {
     const a = await seedStudio("fk-sess-a");
     const b = await seedStudio("fk-sess-b");
@@ -156,7 +142,6 @@ describe("0179 — NON-actor relationships are behaviourally unchanged", () => {
     );
     expect(code).toBe("NO_ERROR");
   });
-
   it("electrolysis_entries.deleted_by (Class C) is untouched — no local studio lineage", async () => {
     const a = await seedStudio("fk-elec-a");
     const b = await seedStudio("fk-elec-b");
@@ -176,7 +161,6 @@ describe("0179 — NON-actor relationships are behaviourally unchanged", () => {
     expect(code).toBe("NO_ERROR");
   });
 });
-
 const OWNED_0179 = [
   "audit_logs_actor_same_studio_fk",
   "rk_audit_events_actor_same_studio_fk",
@@ -218,13 +202,11 @@ const OWNED_0179 = [
   "studio_recurring_break_rules_created_by_same_studio_fk",
   "client_personal_notes_updated_by_same_studio_fk",
 ];
-
 describe("0179 — a successful apply means 39/39 VALIDATED", () => {
   it("owns exactly 39 named constraints", () => {
     expect(OWNED_0179).toHaveLength(39);
     expect(new Set(OWNED_0179).size).toBe(39);
   });
-
   it("all 39 exist, are composite (col, studio_id) -> practitioners, and are VALIDATED", async () => {
     const res = await adminQuery(
       `select con.conname,
@@ -240,29 +222,24 @@ describe("0179 — a successful apply means 39/39 VALIDATED", () => {
         order by con.conname`,
       [OWNED_0179],
     );
-
     const found = res.rows.map((r: { conname: string }) => r.conname);
     const missing = OWNED_0179.filter((c) => !found.includes(c));
     expect(missing).toEqual([]);
     expect(res.rowCount).toBe(39);
-
     const notValidated = res.rows
       .filter((r: { convalidated: boolean }) => !r.convalidated)
       .map((r: { conname: string }) => r.conname);
     expect(notValidated).toEqual([]);
-
     for (const r of res.rows) {
       expect(r.arity).toBe(2);
       expect(r.parent).toBe("practitioners");
     }
   });
-
   it("carries the CANONICAL clinical-notes name — no 0179 candidate survives", async () => {
     const candidates = await adminQuery(
       `select conname from pg_constraint where conname like '%\\_0179'`,
     );
     expect(candidates.rows.map((r: { conname: string }) => r.conname)).toEqual([]);
-
     const canonical = await adminQuery(
       `select con.convalidated, con.confdeltype, array_length(con.conkey, 1) as arity
          from pg_constraint con
@@ -273,7 +250,6 @@ describe("0179 — a successful apply means 39/39 VALIDATED", () => {
     expect(canonical.rows[0].arity).toBe(2);
     expect(canonical.rows[0].confdeltype).toBe("r");
   });
-
   it("retains no superseded simple FK on any table 0179 upgraded", async () => {
     const res = await adminQuery(`
       select con.conname
@@ -292,7 +268,6 @@ describe("0179 — a successful apply means 39/39 VALIDATED", () => {
     ]]);
     expect(res.rows.map((r: { conname: string }) => r.conname)).toEqual([]);
   });
-
   it("no practitioner FK anywhere in the schema is left NOT VALID", async () => {
     const res = await adminQuery(`
       select con.conname
@@ -308,7 +283,6 @@ describe("0179 — a successful apply means 39/39 VALIDATED", () => {
     expect(res.rows.map((r: { conname: string }) => r.conname)).toEqual([]);
   });
 });
-
 describe("0179 — catalog shape", () => {
   it("leaves exactly the expected eleven simple practitioner FKs", async () => {
     const res = await adminQuery(`
@@ -336,7 +310,6 @@ describe("0179 — catalog shape", () => {
       "studio_calendar_reservations.practitioner_id",
     ]);
   });
-
   it("no practitioner FK anywhere is ON DELETE CASCADE onto durable clinical evidence", async () => {
     const res = await adminQuery(`
       select ct.relname as tbl
@@ -361,7 +334,6 @@ describe("0179 — catalog shape", () => {
       ]).toContain(t);
     }
   });
-
   it("auth.users provenance is untouched — still four columns, still auth.users", async () => {
     const res = await adminQuery(`
       select ct.relname || '.' ||
@@ -381,7 +353,6 @@ describe("0179 — catalog shape", () => {
       "imported_treatment_memories.voided_by",
     ]);
   });
-
   it("the 0178 practitioner identity boundary is still SELECT-only for every runtime role", async () => {
     const res = await adminQuery(`
       select r.rolname,

@@ -2,12 +2,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readdirSync, statSync } from "node:fs";
-
 const ROOTS = ["app", "lib", "components"] as const;
 const REPO = join(__dirname, "..", "..");
-
 const ASSIGNMENT_FK = "appointments_practitioner_same_studio_fk";
-
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     if (entry === "node_modules" || entry === ".next") continue;
@@ -17,11 +14,8 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-
 const FILES = ROOTS.flatMap((r) => walk(join(REPO, r)));
-
 type Embed = { file: string; select: string };
-
 function appointmentSelects(): Embed[] {
   const found: Embed[] = [];
   for (const file of FILES) {
@@ -37,14 +31,11 @@ function appointmentSelects(): Embed[] {
   }
   return found;
 }
-
 describe("PostgREST: appointments -> practitioners embeds must name their FK", () => {
   const embeds = appointmentSelects();
-
   it("finds the embeds at all (the guard is not vacuous)", () => {
     expect(embeds.length).toBeGreaterThanOrEqual(8);
   });
-
   it("every one names appointments_practitioner_same_studio_fk", () => {
     const offenders = embeds.filter(
       (e) => !e.select.includes(`practitioners!${ASSIGNMENT_FK}`),
@@ -56,7 +47,6 @@ describe("PostgREST: appointments -> practitioners embeds must name their FK", (
         `practitioners!${ASSIGNMENT_FK}(...)`,
     ).toEqual([]);
   });
-
   it("the named FK is the ASSIGNMENT one, not an attribution column", () => {
     for (const e of embeds) {
       for (const wrong of [

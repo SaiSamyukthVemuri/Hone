@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const code = (rel: string) =>
   read(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
-
 const ACTIONS = "app/(app)/settings/services/actions.ts";
 const COLORS = "lib/calendar/service-colors.ts";
-
 describe("service calendar color — settings server contract", () => {
   const src = code(ACTIONS);
   it("validates the color against the allowlist (isServiceColorKey), rejecting invalid/rose/red", () => {
@@ -32,7 +29,6 @@ describe("service calendar color — settings server contract", () => {
     expect(src).not.toMatch(/duration.*color|color.*duration/i);
   });
 });
-
 describe("service calendar color — canonical mapping is the authority", () => {
   it("the color module never emits rose/red and hashing is no longer the view authority", () => {
     const m = read(COLORS);

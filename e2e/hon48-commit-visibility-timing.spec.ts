@@ -3,21 +3,16 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { openDrawerForColumn, prepareBooking, closeTeam, setupFiveUserTeam, DRAWER, type Team, type User } from "./hon48-support/five-user-team";
 import { seedE2eClient } from "./helpers/seed";
 import { clientNameOf } from "./hon48-support/five-user-team";
-
 test.skip(process.env.HON48_TIMING_E2E !== "1", "opt-in HON-48 timing rig; set HON48_TIMING_E2E=1");
 test.describe.configure({ mode: "serial" });
 test.setTimeout(600_000);
-
 const ROUNDS = Number(process.env.HON48_TIMING_ROUNDS ?? 20);
 const OTHER_ROUNDS = Number(process.env.HON48_TIMING_OTHER_ROUNDS ?? 1);
 const OTHER_CAP_MS = 130_000;
-
 let t: Team;
 test.beforeAll(async ({ browser }) => { t = await setupFiveUserTeam(browser, 3); });
 test.afterAll(async () => { await closeTeam(t); });
-
 const colSel = (u: User) => `[data-testid="team-day-column"][data-practitioner-id="${u.practitionerId}"]`;
-
 async function armSeen(page: Page, selector: string, name: string, needDrawerGone = false) {
   await page.evaluate(([sel, n, needDrawerGone]) => {
     const w = window as unknown as { __seen?: Promise<number> };
@@ -36,14 +31,11 @@ async function armSeen(page: Page, selector: string, name: string, needDrawerGon
   }, [selector, name, needDrawerGone] as [string, string, boolean]);
 }
 const readSeen = (page: Page) => page.evaluate(() => (window as unknown as { __seen: Promise<number> }).__seen);
-
 const pct = (xs: number[], p: number) => {
   const s = [...xs].sort((a, b) => a - b);
   return s[Math.min(s.length - 1, Math.ceil((p / 100) * s.length) - 1)];
 };
-
 const result: Record<string, unknown> & { diagnostics?: unknown[] } = {};
-
 test("ACTING: the committing user sees their booking in their own column, N rounds", async () => {
   const samples: number[] = [];
   for (let r = 0; r < ROUNDS; r++) {
@@ -68,7 +60,6 @@ test("ACTING: the committing user sees their booking in their own column, N roun
   console.log("HON48_TIMING_ACTING " + JSON.stringify(result.acting));
   expect(pct(samples, 95), `acting-session commit-to-visible p95 (samples ${samples.join(",")})`).toBeLessThan(2000);
 });
-
 test("OTHER: a watching user sees a colleague's committed booking: measured, not asserted", async () => {
   const actor = t.users[1];
   const actorPage = t.contexts[1].page;

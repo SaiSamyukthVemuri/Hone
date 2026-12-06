@@ -7,17 +7,14 @@ import {
   isDeliberateE2eFaultEvent,
 } from "@/lib/observability/sentry-e2e-fault";
 import { E2E_ROUTE_FAULT_CANARY } from "@/lib/reliability/e2e-route-fault";
-
 const REDACTED = "[Redacted]";
 const HARNESS_MESSAGE = `Failed to load fault fixture: ${E2E_ROUTE_FAULT_CANARY}`;
-
 const HARNESS_ON = { HONE_E2E_ROUTE_FAULT: "1" } as unknown as NodeJS.ProcessEnv;
 const HARNESS_OFF = {} as unknown as NodeJS.ProcessEnv;
 const DEPLOYED = {
   HONE_E2E_ROUTE_FAULT: "1",
   VERCEL: "1",
 } as unknown as NodeJS.ProcessEnv;
-
 function errorEvent(parts: {
   value?: string;
   message?: string;
@@ -34,17 +31,14 @@ function errorEvent(parts: {
   if (parts.url !== undefined) e.request = { url: parts.url };
   return e as unknown as ErrorEvent;
 }
-
 function codeOf(src: string): string {
   return src
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
-
 afterEach(() => {
   vi.unstubAllEnvs();
 });
-
 describe("DROPPED: the deliberate harness fault, canary AND positive context", () => {
   it("drops the server throw", () => {
     const event = errorEvent({
@@ -53,19 +47,16 @@ describe("DROPPED: the deliberate harness fault, canary AND positive context", (
     });
     expect(isDeliberateE2eFaultEvent(event, HARNESS_ON)).toBe(true);
   });
-
   it("drops it with no route information at all", () => {
     expect(
       isDeliberateE2eFaultEvent(errorEvent({ value: HARNESS_MESSAGE }), HARNESS_ON),
     ).toBe(true);
   });
-
   it("drops a message-only event carrying the canary", () => {
     expect(
       isDeliberateE2eFaultEvent(errorEvent({ message: HARNESS_MESSAGE }), HARNESS_ON),
     ).toBe(true);
   });
-
   it("the beforeSend hook returns null for it", () => {
     vi.stubEnv("HONE_E2E_ROUTE_FAULT", "1");
     vi.stubEnv("VERCEL", "");
@@ -75,40 +66,33 @@ describe("DROPPED: the deliberate harness fault, canary AND positive context", (
     ).toBeNull();
   });
 });
-
 describe("KEPT: an attacker-controlled canary in a real production error", () => {
   const forged = errorEvent({
     value: `Invalid YYYY-MM-DD date string: ${E2E_ROUTE_FAULT_CANARY}`,
     transaction: "/calendar",
     url: `https://hone.care/calendar?view=month&month=${encodeURIComponent(E2E_ROUTE_FAULT_CANARY)}`,
   });
-
   it("is KEPT in production, where the harness is not active", () => {
     expect(isDeliberateE2eFaultEvent(forged, HARNESS_OFF)).toBe(false);
   });
-
   it("is KEPT even when the marker is requested in a DEPLOYED runtime", () => {
     expect(isDeliberateE2eFaultEvent(forged, DEPLOYED)).toBe(false);
   });
-
   it("the beforeSend hook keeps and scrubs it", () => {
     const kept = beforeSendWithE2eFaultSuppression(forged);
     expect(kept).not.toBeNull();
   });
-
   it("marker-only suppression is forbidden: canary + harness OFF => KEPT", () => {
     expect(
       isDeliberateE2eFaultEvent(errorEvent({ value: HARNESS_MESSAGE }), HARNESS_OFF),
     ).toBe(false);
   });
 });
-
 describe("KEPT: an unexpected error on or in the harness", () => {
   const onHarness = {
     transaction: "/e2e-fault/[case]",
     url: "http://localhost:3141/e2e-fault/server-throw",
   };
-
   const cases: Array<[string, Parameters<typeof errorEvent>[0]]> = [
     ["unexpected TypeError on /e2e-fault/ok", {
       value: "Cannot read properties of undefined (reading 'token')",
@@ -128,7 +112,6 @@ describe("KEPT: an unexpected error on or in the harness", () => {
       value: "`cookies()` was called outside a request scope.", ...onHarness,
     }],
   ];
-
   for (const [label, parts] of cases) {
     it(`route-only suppression is forbidden: ${label} => KEPT even with the harness ON`, () => {
       const event = errorEvent(parts);
@@ -137,17 +120,14 @@ describe("KEPT: an unexpected error on or in the harness", () => {
     });
   }
 });
-
 describe("KEPT: the deployment-guard sentinel always wins", () => {
   const guard =
     "HONE_E2E_ROUTE_FAULT must never be set in a deployed environment (VERCEL).";
-
   it("is kept in a deployed runtime", () => {
     expect(
       isDeliberateE2eFaultEvent(errorEvent({ value: guard }), DEPLOYED),
     ).toBe(false);
   });
-
   it("is kept even with the harness ON and the canary present beside it", () => {
     const event = errorEvent({
       value: `${guard} ${E2E_ROUTE_FAULT_CANARY}`,
@@ -155,7 +135,6 @@ describe("KEPT: the deployment-guard sentinel always wins", () => {
     });
     expect(isDeliberateE2eFaultEvent(event, HARNESS_ON)).toBe(false);
   });
-
   it("the beforeSend hook keeps it", () => {
     vi.stubEnv("HONE_E2E_ROUTE_FAULT", "1");
     expect(
@@ -163,7 +142,6 @@ describe("KEPT: the deployment-guard sentinel always wins", () => {
     ).not.toBeNull();
   });
 });
-
 describe("KEPT: ordinary error classes, in both environments", () => {
   const classes: Array<[string, string, string | undefined]> = [
     ["generic relation clients", 'relation "clients" does not exist', undefined],
@@ -174,7 +152,6 @@ describe("KEPT: ordinary error classes, in both environments", () => {
     ["Failed Server Action", "Failed Server Action", undefined],
     ["a 500", "Request failed with status code 500", undefined],
   ];
-
   for (const [label, value, type] of classes) {
     it(`keeps: ${label}`, () => {
       const event = errorEvent({ value, type, transaction: "/dashboard" });
@@ -182,7 +159,6 @@ describe("KEPT: ordinary error classes, in both environments", () => {
       expect(isDeliberateE2eFaultEvent(event, HARNESS_OFF), label).toBe(false);
     });
   }
-
   it("keeps the harness message with the canary removed (non-vacuity)", () => {
     const withoutCanary = HARNESS_MESSAGE.replace(E2E_ROUTE_FAULT_CANARY, "");
     expect(withoutCanary).not.toContain(E2E_ROUTE_FAULT_CANARY);
@@ -191,7 +167,6 @@ describe("KEPT: ordinary error classes, in both environments", () => {
     ).toBe(false);
   });
 });
-
 describe("fail open whenever harness identity cannot be established", () => {
   for (const [label, env] of [
     ["no marker at all", {}],
@@ -212,7 +187,6 @@ describe("fail open whenever harness identity cannot be established", () => {
     });
   }
 });
-
 describe("kept events still run the privacy scrub", () => {
   it("redacts an email in a kept event", () => {
     const kept = beforeSendWithE2eFaultSuppression(
@@ -222,7 +196,6 @@ describe("kept events still run the privacy scrub", () => {
       `Failed to load client ${REDACTED}`,
     );
   });
-
   it("scrubbing is not reimplemented here", () => {
     const code = codeOf(
       readFileSync(
@@ -235,7 +208,6 @@ describe("kept events still run the privacy scrub", () => {
     expect(code).not.toContain("deepScrub");
   });
 });
-
 describe("the canary never reaches the public client bundle", () => {
   it("the isomorphic scrub module carries no harness identity", () => {
     const src = codeOf(
@@ -248,7 +220,6 @@ describe("the canary never reaches the public client bundle", () => {
     expect(src).not.toContain("e2e-fault");
     expect(src).not.toContain("E2E_ROUTE_FAULT");
   });
-
   it("the suppression module is server-only", () => {
     const src = readFileSync(
       path.join(process.cwd(), "lib/observability/sentry-e2e-fault.ts"),
@@ -256,7 +227,6 @@ describe("the canary never reaches the public client bundle", () => {
     );
     expect(src.startsWith('import "server-only";')).toBe(true);
   });
-
   it("the client config does not import the suppression module", () => {
     const src = codeOf(
       readFileSync(path.join(process.cwd(), "instrumentation-client.ts"), "utf8"),
@@ -264,7 +234,6 @@ describe("the canary never reaches the public client bundle", () => {
     expect(src).not.toContain("sentry-e2e-fault");
     expect(src).not.toContain("HONE-LEAK-CANARY");
   });
-
   it("no NEXT_PUBLIC bypass is introduced anywhere in this change", () => {
     for (const rel of [
       "lib/observability/sentry-e2e-fault.ts",
@@ -277,11 +246,9 @@ describe("the canary never reaches the public client bundle", () => {
     }
   });
 });
-
 describe("per-runtime beforeSend wiring", () => {
   const read = (rel: string) =>
     readFileSync(path.join(process.cwd(), rel), "utf8");
-
   it("sentry.server.config.ts wires the suppressing hook, scrub still authoritative", () => {
     const src = codeOf(read("sentry.server.config.ts"));
     expect(src).toContain("beforeSend: beforeSendWithE2eFaultSuppression");
@@ -290,7 +257,6 @@ describe("per-runtime beforeSend wiring", () => {
     expect(src).toContain("beforeSendTransaction: scrubTransactionEvent");
     expect(src).toContain("beforeBreadcrumb: scrubBreadcrumb");
   });
-
   for (const file of ["instrumentation-client.ts", "sentry.edge.config.ts"]) {
     it(`${file} wires scrubErrorEvent directly and fails open`, () => {
       const src = codeOf(read(file));
@@ -300,7 +266,6 @@ describe("per-runtime beforeSend wiring", () => {
     });
   }
 });
-
 describe("logentry.message is an EXPLICIT part of marker matching", () => {
   it("drops a synthetic fault whose canary arrives only in logentry.message", () => {
     const event = {
@@ -308,14 +273,12 @@ describe("logentry.message is an EXPLICIT part of marker matching", () => {
     } as unknown as ErrorEvent;
     expect(isDeliberateE2eFaultEvent(event, HARNESS_ON)).toBe(true);
   });
-
   it("but logentry alone cannot suppress in production (context still required)", () => {
     const event = {
       logentry: { message: HARNESS_MESSAGE },
     } as unknown as ErrorEvent;
     expect(isDeliberateE2eFaultEvent(event, HARNESS_OFF)).toBe(false);
   });
-
   it("a non-string logentry.message is ignored without throwing", () => {
     const event = {
       logentry: { message: { nested: HARNESS_MESSAGE } },
@@ -323,7 +286,6 @@ describe("logentry.message is an EXPLICIT part of marker matching", () => {
     expect(isDeliberateE2eFaultEvent(event, HARNESS_ON)).toBe(false);
   });
 });
-
 describe("harness context comes from the SERVER ENV, never from the request", () => {
   const adversarial: Array<[string, Record<string, unknown>]> = [
     ["tags", { tags: { HONE_E2E_ROUTE_FAULT: "1" } }],
@@ -336,7 +298,6 @@ describe("harness context comes from the SERVER ENV, never from the request", ()
     ["user", { user: { id: "HONE_E2E_ROUTE_FAULT=1" } }],
     ["transaction", { transaction: "/e2e-fault/[case]?HONE_E2E_ROUTE_FAULT=1" }],
   ];
-
   for (const [label, extra] of adversarial) {
     it(`${label} cannot enable suppression`, () => {
       const event = {
@@ -346,7 +307,6 @@ describe("harness context comes from the SERVER ENV, never from the request", ()
       expect(isDeliberateE2eFaultEvent(event, HARNESS_OFF), label).toBe(false);
     });
   }
-
   it("the gate variable is server-only, never NEXT_PUBLIC_", () => {
     const raw = readFileSync(
       path.join(process.cwd(), "lib/reliability/e2e-route-fault.ts"),
@@ -357,7 +317,6 @@ describe("harness context comes from the SERVER ENV, never from the request", ()
     expect(guard).not.toContain("NEXT_PUBLIC_HONE_E2E_ROUTE_FAULT");
     expect(raw.startsWith('import "server-only";')).toBe(true);
   });
-
   it("the harness's own activation invariant is REUSED, not re-derived", () => {
     const code = codeOf(
       readFileSync(
@@ -371,18 +330,15 @@ describe("harness context comes from the SERVER ENV, never from the request", ()
     expect(code).not.toContain("KUBERNETES");
   });
 });
-
 describe("the client bundle cannot reach server-only state through shared imports", () => {
   const read = (rel: string) =>
     readFileSync(path.join(process.cwd(), rel), "utf8");
-
   it("the module the client DOES import pulls in no harness module", () => {
     const scrub = codeOf(read("lib/observability/sentry-scrub.ts"));
     expect(scrub).not.toContain("e2e-route-fault");
     expect(scrub).not.toContain("sentry-e2e-fault");
     expect(scrub).not.toContain("server-only");
   });
-
   it("the client's own import list names no harness module", () => {
     const client = read("instrumentation-client.ts");
     const imports = client.match(/from\s+"[^"]+"/g) ?? [];
@@ -394,12 +350,10 @@ describe("the client bundle cannot reach server-only state through shared import
     }
   });
 });
-
 describe("the predicate is pure and total", () => {
   it("handles an empty event", () => {
     expect(isDeliberateE2eFaultEvent({} as unknown as ErrorEvent, HARNESS_ON)).toBe(false);
   });
-
   it("does not mutate the event when deciding", () => {
     const event = errorEvent({ value: HARNESS_MESSAGE });
     const before = JSON.stringify(event);

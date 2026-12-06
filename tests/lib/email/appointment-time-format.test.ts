@@ -9,11 +9,9 @@ import {
   build24hReminderEmail,
 } from "@/lib/email/templates/reminders";
 import { buildPostcareEmail } from "@/lib/email/templates/postcare";
-
 const TZ = "America/Toronto";
 const STARTS_AT = new Date("2026-06-09T15:00:00Z");
 const ENDS_AT = new Date("2026-06-09T16:00:00Z");
-
 function baseConfirmationFixture() {
   return {
     clientName: "Sarah Wong",
@@ -34,31 +32,26 @@ function baseConfirmationFixture() {
     bookingReference: "K3M9QX",
   };
 }
-
 describe("client confirmation email renders time range with AM/PM and ' to '", () => {
   it("html body contains '11:00 AM to 12:00 PM'", () => {
     const out = buildClientConfirmationEmail(baseConfirmationFixture());
     expect(out.html).toContain("11:00 AM to 12:00 PM");
   });
-
   it("text body contains '11:00 AM to 12:00 PM'", () => {
     const out = buildClientConfirmationEmail(baseConfirmationFixture());
     expect(out.text).toContain("11:00 AM to 12:00 PM");
   });
-
   it("does NOT regress to bare 24h like '11:00 to 12:00'", () => {
     const out = buildClientConfirmationEmail(baseConfirmationFixture());
     expect(out.html).not.toMatch(/\b11:00 to 12:00\b/);
     expect(out.text).not.toMatch(/\b11:00 to 12:00\b/);
   });
-
   it("does NOT regress to the prior en-dash '11:00 – 12:00'", () => {
     const out = buildClientConfirmationEmail(baseConfirmationFixture());
     expect(out.html).not.toMatch(/11:00 . 12:00/u);
     expect(out.text).not.toMatch(/11:00 . 12:00/u);
   });
 });
-
 describe("practitioner notification email also renders with AM/PM", () => {
   it("html + text both contain '11:00 AM to 12:00 PM'", () => {
     const out = buildPractitionerNotificationEmail({
@@ -80,7 +73,6 @@ describe("practitioner notification email also renders with AM/PM", () => {
     expect(out.text).toContain("11:00 AM to 12:00 PM");
   });
 });
-
 describe("cancellation email renders the start time with AM/PM", () => {
   it("html includes '11:00 AM' (single time, not a range)", () => {
     const out = buildCancellationEmail({
@@ -103,7 +95,6 @@ describe("cancellation email renders the start time with AM/PM", () => {
     expect(out.text).not.toMatch(/11:00(?! ?(AM|PM))/);
   });
 });
-
 describe("24h reminder subject + body render with AM/PM", () => {
   it("body carries '11:00 AM'; the subject carries no time (#828 subject rule)", () => {
     const out = build24hReminderEmail({
@@ -126,7 +117,6 @@ describe("24h reminder subject + body render with AM/PM", () => {
     expect(out.html).toContain("11:00 AM to 12:00 PM");
     expect(out.text).toContain("11:00 AM to 12:00 PM");
   });
-
   it("does NOT regress to bare 24h '11:00 to 12:00' in body", () => {
     const out = build24hReminderEmail({
       bookingReference: "K3M9QX",
@@ -148,7 +138,6 @@ describe("24h reminder subject + body render with AM/PM", () => {
     expect(out.text).not.toMatch(/\b11:00 to 12:00\b/);
   });
 });
-
 describe("2h reminder subject + body render with AM/PM", () => {
   it("body carries '11:00 AM'; the subject carries no time (#828 subject rule)", () => {
     const out = build2hReminderEmail({
@@ -172,7 +161,6 @@ describe("2h reminder subject + body render with AM/PM", () => {
     expect(out.text).toContain("11:00 AM to 12:00 PM");
   });
 });
-
 describe("postcare email greeting renders the appointment time with AM/PM", () => {
   it("html and text bodies include '11:00 AM'", () => {
     const out = buildPostcareEmail({

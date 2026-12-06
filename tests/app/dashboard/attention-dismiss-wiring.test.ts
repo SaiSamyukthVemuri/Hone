@@ -1,7 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const role = vi.hoisted(() => ({ value: "owner" }));
 const rpc = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<{ data: unknown; error: unknown }> => ({ data: { ok: true, changed: true }, error: null })));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -11,17 +10,14 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({ rpc
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), redirect: vi.fn() }));
 vi.mock("next/link", () => ({ default: (p: { href: string; children?: unknown }) => createElement("a", { href: p.href }, p.children as never), useLinkStatus: () => ({ pending: false }) }));
-
 const { dismissAttentionAction, restoreAttentionAction } = await import("@/app/(app)/dashboard/attention-actions");
 const { NeedsAttentionPanel } = await import("@/app/(app)/dashboard/needs-attention-panel");
 const { buildNeedsAttention } = await import("@/lib/dashboard/needs-attention-model");
-
 beforeEach(() => {
   vi.stubEnv("HONE_DASHBOARD_DISMISSALS_ENABLED", "true");
   role.value = "owner";
   rpc.mockClear();
 });
-
 describe("dismiss and restore actions are owner-only on the server", () => {
   it("refuse a non-owner before the database is called", async () => {
     role.value = "practitioner";
@@ -49,7 +45,6 @@ describe("dismiss and restore actions are owner-only on the server", () => {
     expect(await restoreAttentionAction("x:1")).toEqual({ ok: false, code: "unavailable" });
   });
 });
-
 describe("the panel", () => {
   const model = buildNeedsAttention({
     assistant: { items: [], hasItems: false, totalFound: 0, allItems: [], allTotal: 0 } as never,

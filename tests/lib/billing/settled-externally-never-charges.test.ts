@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 class Tripwire extends Error {}
-
 const h = vi.hoisted(() => ({
   claimResult: "settled_externally" as string,
   bypassRepair: false,
@@ -10,7 +8,6 @@ const h = vi.hoisted(() => ({
   stripeCalls: [] as string[],
   rows: {} as Record<string, unknown>,
 }));
-
 function stripeTripwire(): never {
   throw new Tripwire("Stripe was contacted on an externally-settled visit");
 }
@@ -40,7 +37,6 @@ const fakeStripe = {
     },
   },
 };
-
 vi.mock("@/lib/stripe/server", () => ({
   inferStripeLivemode: () => false,
   getStripe: () => fakeStripe,
@@ -68,7 +64,6 @@ vi.mock("@/lib/consent/current-card-authorization", () => ({
     signedAt: "2026-08-01T00:00:00.000Z",
   }),
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -157,16 +152,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { runSessionPaymentCharge } = await import(
   "@/lib/billing/session-payment-charge"
 );
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const APPOINTMENT = "66666666-6666-4666-8666-666666666666";
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
 const PRACTITIONER = "44444444-4444-4444-8444-444444444444";
-
 const HEALTHY_ATTEMPT = {
   id: ATTEMPT,
   studio_id: STUDIO,
@@ -187,7 +179,6 @@ const HEALTHY_ATTEMPT = {
   stripe_idempotency_key: null,
   updated_at: "2026-08-01T00:00:00.000Z",
 };
-
 beforeEach(() => {
   h.claimResult = "settled_externally";
   h.bypassRepair = false;
@@ -220,7 +211,6 @@ beforeEach(() => {
     },
   };
 });
-
 describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
   it("PROOF 1 — the claim really did return settled_externally", async () => {
     await runSessionPaymentCharge({
@@ -230,7 +220,6 @@ describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
     });
     expect(h.rpcs).toContain("claim_session_payment_charge_attempt");
   });
-
   it("PROOF 2 — Stripe was called ZERO times", async () => {
     await runSessionPaymentCharge({
       attemptId: ATTEMPT,
@@ -240,7 +229,6 @@ describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
     expect(h.stripeCalls).toEqual([]);
     expect(h.stripeCalls).toHaveLength(0);
   });
-
   it("PROOF 3 — no success / failure / manual-review path ran", async () => {
     await runSessionPaymentCharge({
       attemptId: ATTEMPT,
@@ -249,7 +237,6 @@ describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
     });
     expect(h.stmts.filter((s) => s.op !== "select")).toEqual([]);
   });
-
   it("PROOF 4 — the caller is told safely, deterministically, and specifically", async () => {
     const res = await runSessionPaymentCharge({
       attemptId: ATTEMPT,
@@ -266,7 +253,6 @@ describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
     expect(res.message).toMatch(/no card charge was made/i);
     expect(res.message).not.toMatch(/settled_externally|PGRST|supabase|57014/i);
   });
-
   it("NEGATIVE CONTROL — bypassing the new branch turns the Stripe spy red", async () => {
     h.bypassRepair = true;
     const res = await runSessionPaymentCharge({
@@ -274,14 +260,11 @@ describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
       studioId: STUDIO,
       practitionerId: PRACTITIONER,
     });
-
     expect(h.stripeCalls).toContain("paymentIntents.create");
-
     expect(res.ok).toBe(false);
     if (res.ok) throw new Error("unreachable");
     expect(res.outcome).toBe("needs_manual_review");
   });
-
   it("CONTROL — a successful claim still reaches Stripe, so nothing was over-blocked", async () => {
     h.claimResult = "claimed";
     await runSessionPaymentCharge({
@@ -292,7 +275,6 @@ describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
     expect(h.stripeCalls).toContain("paymentIntents.create");
   });
 });
-
 describe("no other consumer of the claim result can fall through", () => {
   it("runSessionPaymentCharge is the ONLY runtime caller of the claim RPC", async () => {
     const { readFileSync, readdirSync, statSync } = await import("node:fs");

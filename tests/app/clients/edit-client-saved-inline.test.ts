@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 type Row = {
   id: string; studio_id: string; name: string; phone: string | null; sms_phone: string | null;
   date_of_birth: string | null; archived_at: string | null; email?: string | null; allergies?: string | null; normalized_email?: string | null;
 };
-
 const db = vi.hoisted(() => ({
   rows: [] as Row[],
   updates: [] as Record<string, unknown>[],
@@ -15,7 +13,6 @@ const db = vi.hoisted(() => ({
   rpcNoRow: false,
   rpcId: null as string | null,
 }));
-
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => { throw new Error(`NEXT_REDIRECT:${to}`); },
 }));
@@ -75,9 +72,7 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 import { updateClientAction } from "@/app/(app)/clients/[id]/actions";
-
 const BOB: Row = {
   id: "client-bob", studio_id: "studio-A", name: "Bob Lee", phone: "778-555-0100", sms_phone: "+17785550100",
   date_of_birth: "1980-03-04", archived_at: null, email: "bob@example.com", normalized_email: "bob@example.com", allergies: "none",
@@ -86,10 +81,8 @@ const JANE: Row = {
   id: "client-jane", studio_id: "studio-A", name: "Jane Smith", phone: "(604) 555-0199", sms_phone: "+16045550199",
   date_of_birth: "1990-01-02", archived_at: null, email: "jane@example.com", normalized_email: "jane@example.com", allergies: null,
 };
-
 const BASE = { name: "Bob Lee", preferred_name: null, pronouns: null, date_of_birth: "1980-03-04", phone: "778-555-0100", email: "bob@example.com", address: null,
   fitzpatrick_type: null, allergies: "none", emergency_contact_name: null, emergency_contact_phone: null };
-
 type Outcome = { result: unknown; redirected: string | null };
 async function run(fields: Record<string, string>, inline: boolean, baseline: unknown = BASE): Promise<Outcome> {
   const fd = new FormData();
@@ -105,11 +98,9 @@ async function run(fields: Record<string, string>, inline: boolean, baseline: un
     return { result: undefined, redirected: m[1] };
   }
 }
-
 beforeEach(() => {
   db.rows = [JANE, BOB]; db.updates = []; db.failMatcher = false; db.failStored = false; db.selects = []; db.role = "owner"; db.rpcNoRow = false; db.rpcId = null; revalidated.length = 0;
 });
-
 describe("HON-109: the flag changes nothing about a refusal", () => {
   const cases: Array<[string, () => void, Record<string, string>, unknown?]> = [
     ["a stale form (no baseline)", () => undefined, { allergies: "latex" }, null],
@@ -136,7 +127,6 @@ describe("HON-109: the flag changes nothing about a refusal", () => {
     });
   }
 });
-
 describe("HON-109: a SAVED edit", () => {
   it("without the flag still ends in redirect() to the profile (the fallback for any other caller)", async () => {
     const out = await run({ allergies: "latex" }, false);

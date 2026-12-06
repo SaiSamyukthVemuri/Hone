@@ -2,18 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import { createReconcileContinuationStore, type ContinuationRedis } from "@/lib/google-calendar/sync/reconcile-continuation";
 import { reconcileLockKey } from "@/lib/google-calendar/sync/reconcile-lock";
 import type { ReconcileContinuation } from "@/lib/google-calendar/sync/reconcile";
-
 const CONT: ReconcileContinuation = {
   snapshotStartedAtIso: "2026-07-14T12:00:00.000Z",
   activationStartedAtIso: "2026-07-14T12:00:00.000Z",
   pass: "appointments",
   cursor: "appt-42",
 };
-
 function okRedis(over: Partial<ContinuationRedis> = {}): ContinuationRedis {
   return { get: vi.fn(async () => null), eval: vi.fn(async () => 1), ...over };
 }
-
 describe("read (fail-closed vs absent)", () => {
   it("no backend -> {ok:false}", async () => {
     expect(await createReconcileContinuationStore(null).read("s")).toEqual({ ok: false });
@@ -28,7 +25,6 @@ describe("read (fail-closed vs absent)", () => {
     expect(await createReconcileContinuationStore(okRedis({ get: async () => { throw new Error("x"); } })).read("s")).toEqual({ ok: false });
   });
 });
-
 describe("write — token-atomic, no arbitrary expiry", () => {
   it("evals a compare-token SET guarded by the per-studio LOCK key; true when owned (eval->1)", async () => {
     const redis = okRedis();
@@ -48,7 +44,6 @@ describe("write — token-atomic, no arbitrary expiry", () => {
     expect(await createReconcileContinuationStore(okRedis({ eval: async () => { throw new Error("x"); } })).write("s", "t", CONT)).toBe(false);
   });
 });
-
 describe("clear — token-atomic", () => {
   it("evals a compare-token DEL; true when owned (eval->1), false when not (eval->0)", async () => {
     const redis = okRedis();

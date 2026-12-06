@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { settlementCoverage } from "@/lib/billing/settlement-coverage";
-
 describe("settlementCoverage", () => {
   it("full: collected equals or exceeds the quote", () => {
     expect(settlementCoverage("paid_cash", 10000, 10000)).toEqual({ kind: "full" });

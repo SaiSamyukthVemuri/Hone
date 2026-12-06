@@ -1,15 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const rpc = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<{ data: unknown; error: unknown }> => ({ data: { ok: true, changed: true }, error: null })));
 const scheduled = vi.hoisted(() => ({ fns: [] as Array<() => Promise<void>> }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({ after: (fn: () => Promise<void>) => void scheduled.fns.push(fn) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({ rpc })) }));
 const { loadMyDismissals, restoreResolvedDismissals } = await import("@/lib/dashboard/attention-dismissal-store");
-
 beforeEach(() => { rpc.mockClear(); scheduled.fns.length = 0; });
 const runScheduled = async () => { for (const f of scheduled.fns) await f(); };
-
 describe("restoreResolvedDismissals", () => {
   it("carries the observed event_seq of each key into the restore", async () => {
     await restoreResolvedDismissals("s1", ["payment_setup:studio", "supply_expiry:a1"], [
@@ -34,7 +31,6 @@ describe("restoreResolvedDismissals", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 });
-
 describe("loadMyDismissals carries the event identity", () => {
   it("reads event_seq from the list command and ignores a non-integer one", async () => {
     rpc.mockResolvedValueOnce({ data: { ok: true, capped: false, rows: [

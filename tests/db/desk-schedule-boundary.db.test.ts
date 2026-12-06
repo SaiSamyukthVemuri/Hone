@@ -2,17 +2,14 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 import { closeOlderContactCommands, reopenOlderContactCommands } from "./helpers/older-contact-commands";
-
 const STORED_M = `Mango Fixture ${randomUUID().slice(0, 8)}`;
 const STORED_A = `Aardvark Fixture ${randomUUID().slice(0, 8)}`;
 const STORED_Z = `Zebra Fixture ${randomUUID().slice(0, 8)}`;
-
 let third = "";
 let second = "";
 let studio: SeededStudio;
 let other: SeededStudio;
 const who: Record<"receptionist" | "otherReceptionist" | "inactiveReceptionist" | "practitioner" | "owner" | "stranger", string> = {} as never;
-
 async function user(label: string): Promise<string> {
   const id = randomUUID();
   await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [id, `${label}-${id.slice(0, 8)}@harness.local`]);
@@ -24,7 +21,6 @@ async function receptionist(studioId: string, userId: string, active: boolean) {
     [studioId, userId, active, active ? null : new Date().toISOString()],
   );
 }
-
 const CALLS: Record<string, { sql: string; params: () => unknown[] }> = {
   directory: { sql: `select * from public.receptionist_client_directory($1::uuid, null, null, 'name', 0, 25)`, params: () => [studio.studioId] },
   schedule: {
@@ -33,7 +29,6 @@ const CALLS: Record<string, { sql: string; params: () => unknown[] }> = {
   },
   timezone: { sql: `select * from public.receptionist_studio_timezone($1::uuid)`, params: () => [studio.studioId] },
 };
-
 type Outcome = { rows: unknown[] } | { code: string };
 const callAs = async (userId: string | "anon", name: string): Promise<Outcome> => {
   const c = CALLS[name];
@@ -43,7 +38,6 @@ const callAs = async (userId: string | "anon", name: string): Promise<Outcome> =
     (e: { code?: string }) => ({ code: e.code ?? "unknown" }),
   );
 };
-
 beforeAll(async () => {
   await reopenOlderContactCommands();
   studio = await seedStudio("desk-a");
@@ -75,7 +69,6 @@ afterAll(async () => {
   await closeOlderContactCommands();
   await closePool();
 });
-
 describe("part 1: who may call the three desk functions directly", () => {
   it("this studio's active receptionist is answered by all three", async () => {
     for (const name of Object.keys(CALLS)) {
@@ -85,7 +78,6 @@ describe("part 1: who may call the three desk functions directly", () => {
     const sched = await callAs(who.receptionist, "schedule");
     expect("rows" in sched && sched.rows.length).toBe(1);
   });
-
   const refused: Array<[string, () => string | "anon"]> = [
     ["another studio's receptionist", () => who.otherReceptionist],
     ["an inactive receptionist of this studio", () => who.inactiveReceptionist],
@@ -102,7 +94,6 @@ describe("part 1: who may call the three desk functions directly", () => {
     }
   });
 });
-
 describe("part 2: the name rule (0380): the database shows a receptionist the preferred name, else the regular name", () => {
   it("the directory shows each client's regular name (none has a preferred name here), never the fixed words", async () => {
     const r = await callAs(who.receptionist, "directory");
@@ -113,7 +104,6 @@ describe("part 2: the name rule (0380): the database shows a receptionist the pr
     expect(rows.length).toBeGreaterThanOrEqual(3);
     expect(rows.every((x) => x.display_name !== "Name on file" && x.name_on_file === false)).toBe(true);
   });
-
   it("the schedule shows the client's regular name, flagged as having a name", async () => {
     const r = await callAs(who.receptionist, "schedule");
     const rows = ("rows" in r ? r.rows : []) as Array<{ display_name?: string; name_on_file?: boolean }>;
@@ -121,7 +111,6 @@ describe("part 2: the name rule (0380): the database shows a receptionist the pr
     expect(rows[0].display_name).toBe(STORED_Z);
     expect(rows[0].name_on_file).toBe(false);
   });
-
   it("the directory's default order is by the displayed name, then id: not the insert order and not the id order (non-vacuity)", async () => {
     const r = await callAs(who.receptionist, "directory");
     const rows = ("rows" in r ? r.rows : []) as Array<{ client_id: string }>;

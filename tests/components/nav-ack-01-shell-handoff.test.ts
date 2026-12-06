@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
-
 const MOBILE_MENU = "app/(app)/MobileMenu.tsx";
 const GLOBAL_SEARCH = "app/(app)/GlobalSearch.tsx";
-
 const codeOnly = (source: string) =>
   source
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
@@ -15,12 +12,10 @@ const codeOnly = (source: string) =>
     .filter((line) => !/^\s*\/\//.test(line))
     .join("\n")
     .replace(/\/\*[\s\S]*?\*\//g, "");
-
 const SURFACES = [
   { name: "MobileMenu", rel: MOBILE_MENU },
   { name: "GlobalSearch", rel: GLOBAL_SEARCH },
 ] as const;
-
 describe("NAV-ACK-01 · the comment stripper itself", () => {
   for (const { name, rel } of SURFACES) {
     it(`${name}: keeps code and drops prose`, () => {
@@ -32,7 +27,6 @@ describe("NAV-ACK-01 · the comment stripper itself", () => {
     });
   }
 });
-
 describe("NAV-ACK-01 · the rejected control-local patch cannot return", () => {
   for (const { name, rel } of SURFACES) {
     it(`${name}: does not use PendingLink / PendingContainerLink / useLinkStatus`, () => {
@@ -43,7 +37,6 @@ describe("NAV-ACK-01 · the rejected control-local patch cannot return", () => {
     });
   }
 });
-
 describe("NAV-ACK-01 · the acknowledgement host outlives the panel", () => {
   for (const { name, rel } of SURFACES) {
     it(`${name}: the mark and the live region render outside the open guard`, () => {
@@ -51,7 +44,6 @@ describe("NAV-ACK-01 · the acknowledgement host outlives the panel", () => {
       expect(code).toMatch(/(?:\{|=)\s*open\s*&&/);
       expect(code).toContain('data-nav-pending="true"');
       expect(code).not.toMatch(/open\s*&&[\s\S]{0,400}data-nav-pending/);
-
       const status = code.search(/<span\s+role="status"/);
       const guard = code.search(/(?:\{|=)\s*open\s*&&/);
       expect(status, `${name}: the live region exists`).toBeGreaterThan(-1);
@@ -61,14 +53,12 @@ describe("NAV-ACK-01 · the acknowledgement host outlives the panel", () => {
         `${name}: role="status" must render OUTSIDE the open guard, or the acknowledgement dies with the panel`,
       ).toBeLessThan(guard);
     });
-
     it(`${name}: role="status" is mounted unconditionally, empty at rest`, () => {
       const code = codeOnly(read(rel));
       expect(code).not.toMatch(/navPending\s*&&\s*\(?\s*<span\s+role="status"/);
       expect(code).toMatch(/<span\s+role="status"\s+className="sr-only">/);
       expect(code).toMatch(/:\s*""/);
     });
-
     it(`${name}: the mark is aria-hidden, so the state is announced once`, () => {
       const code = codeOnly(read(rel));
       const marks = code.split('data-nav-pending="true"').slice(1);
@@ -78,7 +68,6 @@ describe("NAV-ACK-01 · the acknowledgement host outlives the panel", () => {
       }
       expect(code).not.toMatch(/<Spinner[^>]*\blabel=/);
     });
-
     it(`${name}: reduced motion comes from the spinner primitive, not a local animation`, () => {
       const code = codeOnly(read(rel));
       expect(code).toContain("spinnerClasses");
@@ -86,7 +75,6 @@ describe("NAV-ACK-01 · the acknowledgement host outlives the panel", () => {
     });
   }
 });
-
 describe("NAV-ACK-01 · ordinary link semantics survive", () => {
   for (const { name, rel } of SURFACES) {
     it(`${name}: modified and non-primary clicks are handed to the browser`, () => {
@@ -99,7 +87,6 @@ describe("NAV-ACK-01 · ordinary link semantics survive", () => {
       expect(code).toContain("<Link");
       expect(code).toContain("href=");
     });
-
     it(`${name}: duplicate navigation is blocked by a ref, not by the pending flag`, () => {
       const code = codeOnly(read(rel));
       expect(code).toContain("navLockRef");
@@ -107,7 +94,6 @@ describe("NAV-ACK-01 · ordinary link semantics survive", () => {
       expect(code).not.toMatch(/setTimeout\([^)]*navLock/);
       expect(code).toMatch(/if\s*\(!navPending\)\s*navLockRef\.current\s*=\s*false/);
     });
-
     it(`${name}: a same-route activation arms nothing, so it cannot strand`, () => {
       const code = codeOnly(read(rel));
       expect(code).toContain("new URL(href, window.location.href)");
@@ -119,14 +105,12 @@ describe("NAV-ACK-01 · ordinary link semantics survive", () => {
       expect(sameRouteAt).toBeGreaterThan(-1);
       expect(lockAt).toBeGreaterThan(sameRouteAt);
     });
-
     it(`${name}: an anchor on the CURRENT page still navigates, and is not armed`, () => {
       const code = codeOnly(read(rel));
       expect(
         code,
         `${name}: the hash must take part in the no-op decision`,
       ).toContain("target.hash !== window.location.hash");
-
       const body = code.slice(code.indexOf("function navigate"));
       const hashAt = body.indexOf("target.hash !== window.location.hash");
       const lockAt = body.indexOf("navLockRef.current = true");
@@ -145,7 +129,6 @@ describe("NAV-ACK-01 · ordinary link semantics survive", () => {
         `${name}: the hash-only branch must not arm the acknowledgement`,
       ).not.toContain("startNav(");
     });
-
     it(`${name}: focus is moved to a persistent control before the panel unmounts`, () => {
       const code = codeOnly(read(rel));
       expect(code).toMatch(/\.focus\(\)/);
@@ -153,7 +136,6 @@ describe("NAV-ACK-01 · ordinary link semantics survive", () => {
     });
   }
 });
-
 describe("NAV-ACK-01 · scope stays bounded", () => {
   it("adds no dependency", () => {
     const pkg = JSON.parse(read("package.json")) as {
@@ -174,7 +156,6 @@ describe("NAV-ACK-01 · scope stays bounded", () => {
       expect(all).not.toContain(banned);
     }
   });
-
   it("creates no navigation provider or global route-progress surface", () => {
     for (const { rel } of SURFACES) {
       const code = codeOnly(read(rel));
@@ -182,18 +163,15 @@ describe("NAV-ACK-01 · scope stays bounded", () => {
       expect(code).not.toContain("Provider");
     }
   });
-
   it("MobileMenu's Business destinations come from the shared list and no /business hub is revived (#666)", () => {
     const code = codeOnly(read(MOBILE_MENU));
     expect(code).toContain("BUSINESS_MENU_ITEMS");
     expect(code).not.toContain('"/business"');
   });
-
   it("GlobalSearch still closes AND clears its query", () => {
     const code = codeOnly(read(GLOBAL_SEARCH));
     expect(code).toMatch(/const close = \(\) => \{[\s\S]{0,120}setQuery\(""\)/);
   });
-
   it("MobileMenu still closes on every link tap, including the current page's", () => {
     const code = codeOnly(read(MOBILE_MENU));
     expect(code).not.toContain("onClick={close}\n              />");

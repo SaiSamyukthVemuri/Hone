@@ -1,30 +1,24 @@
 import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
 const T = 20_000;
 const COPY = (page: Page) => page.getByRole("button", { name: "Copy booking link" });
 const FIELD = (page: Page) => page.getByLabel("Booking link", { exact: true });
-
 async function openBooking(page: Page) {
   await page.goto("/settings/booking");
   await expect(page.getByRole("heading", { name: "Booking link", exact: true })).toBeVisible({ timeout: T });
   await expect(COPY(page)).toBeVisible({ timeout: T });
 }
-
 async function expectNoHorizontalScroll(page: Page) {
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(over).toBeLessThanOrEqual(1);
 }
-
 test.describe("booking link copy control, iPhone viewport", () => {
   test.beforeEach(async ({ page }) => {
     const seed = await seedE2eStudio();
     await loginAsOwner(page, seed);
   });
-
   test("clipboard allowed: Copied appears after the write and the clipboard holds the link", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await openBooking(page);
@@ -36,7 +30,6 @@ test.describe("booking link copy control, iPhone viewport", () => {
     expect((await COPY(page).boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
     await expectNoHorizontalScroll(page);
   });
-
   test("write rejected: says Couldn't copy, never Copied, and selects the link text", async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new DOMException("denied", "NotAllowedError")) }, configurable: true });
@@ -50,7 +43,6 @@ test.describe("booking link copy control, iPhone viewport", () => {
     expect(sel.n).toBeGreaterThan(0);
     await expectNoHorizontalScroll(page);
   });
-
   test("no clipboard API at all: the same calm message and selection, and no thrown error", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -64,7 +56,6 @@ test.describe("booking link copy control, iPhone viewport", () => {
     expect(await FIELD(page).evaluate((el: HTMLInputElement) => el.selectionEnd! - el.selectionStart!)).toBeGreaterThan(0);
     expect(errors).toEqual([]);
   });
-
   test("keyboard only: Tab reaches the button and Enter copies", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await openBooking(page);

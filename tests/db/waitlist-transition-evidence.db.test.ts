@@ -1,11 +1,9 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool } from "./helpers/harness";
-
 const EN_T = "public.new_client_waitlist_entries";
 const EV_T = "public.new_client_waitlist_entry_events";
 const US = `'YYYY-MM-DD"T"HH24:MI:SS.USOF'`;
-
 type Fixture = {
   studioId: string;
   userId: string;
@@ -14,7 +12,6 @@ type Fixture = {
   entryId: string;
   clientId: string;
 };
-
 async function seed(label: string): Promise<Fixture> {
   const studioId = randomUUID();
   const userId = randomUUID();
@@ -57,28 +54,24 @@ async function seed(label: string): Promise<Fixture> {
   );
   return { studioId, userId, practitionerId, impostorId, entryId: j.rows[0].entry_id as string, clientId };
 }
-
 const claim = (f: Fixture) =>
   adminQuery(`select public.claim_new_client_waitlist_entry($1,$2,$3) as r`, [
     f.studioId,
     f.entryId,
     f.userId,
   ]).then((x) => x.rows[0].r as string);
-
 const issue = (f: Fixture) =>
   adminQuery(`select result from public.issue_new_client_waitlist_invitation($1,$2,$3,72)`, [
     f.studioId,
     f.entryId,
     f.userId,
   ]).then((x) => x.rows[0].result as string);
-
 const release = (f: Fixture) =>
   adminQuery(`select public.release_new_client_waitlist_entry($1,$2,$3) as r`, [
     f.studioId,
     f.entryId,
     f.userId,
   ]).then((x) => x.rows[0].r as string);
-
 async function evidenceOf(entryId: string): Promise<Record<string, string | null>> {
   const r = await adminQuery(
     `select to_char(claimed_at,   ${US}) as claimed_at,
@@ -97,7 +90,6 @@ async function evidenceOf(entryId: string): Promise<Record<string, string | null
   expect(r.rows, "the entry disappeared").toHaveLength(1);
   return r.rows[0] as Record<string, string | null>;
 }
-
 async function expectEvidenceRewriteRefused(
   entryId: string,
   sql: string,
@@ -119,11 +111,9 @@ async function expectEvidenceRewriteRefused(
   }
   expect(await evidenceOf(entryId), "the row changed despite the refusal").toEqual(before);
 }
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("A — claimed -> released may not re-attribute the claim", () => {
   it("refuses the exact statement that used to succeed", async () => {
     const f = await seed("tev-a");
@@ -140,7 +130,6 @@ describe("A — claimed -> released may not re-attribute the claim", () => {
       ["claimed_at", "claimed_by_practitioner_id"],
     );
   });
-
   it("refuses a re-attribution even when the timestamp is left alone", async () => {
     const f = await seed("tev-a2");
     expect(await claim(f)).toBe("claimed");
@@ -154,7 +143,6 @@ describe("A — claimed -> released may not re-attribute the claim", () => {
       ["claimed_by_practitioner_id"],
     );
   });
-
   it("still performs the legitimate release, and the claim survives it", async () => {
     const f = await seed("tev-a3");
     expect(await claim(f)).toBe("claimed");
@@ -179,7 +167,6 @@ describe("A — claimed -> released may not re-attribute the claim", () => {
     );
   });
 });
-
 describe("B — claimed -> invited may not touch the claim either", () => {
   it("refuses backdating the claim while issuing", async () => {
     const f = await seed("tev-b");
@@ -195,7 +182,6 @@ describe("B — claimed -> invited may not touch the claim either", () => {
     );
   });
 });
-
 describe("C — invited -> expired may not rewrite the invitation's own history", () => {
   it("refuses moving invited_at while expiring", async () => {
     const f = await seed("tev-c");
@@ -212,7 +198,6 @@ describe("C — invited -> expired may not rewrite the invitation's own history"
     );
   });
 });
-
 describe("D — a terminal removal may not rewrite the cycle it ends", () => {
   it("refuses re-attributing the release while removing", async () => {
     const f = await seed("tev-d");
@@ -230,7 +215,6 @@ describe("D — a terminal removal may not rewrite the cycle it ends", () => {
     );
   });
 });
-
 describe("E — REQUEUE still clears exactly the cycle it is entitled to clear", () => {
   it("clears the five cycle columns, and the command still succeeds", async () => {
     const f = await seed("tev-e");
@@ -254,7 +238,6 @@ describe("E — REQUEUE still clears exactly the cycle it is entitled to clear",
       expect(after[column], `requeue failed to clear ${column}`).toBeNull();
     }
   });
-
   it("may NOT reach past the cycle into terminal evidence", async () => {
     const f = await seed("tev-e2");
     expect(await claim(f)).toBe("claimed");
@@ -272,7 +255,6 @@ describe("E — REQUEUE still clears exactly the cycle it is entitled to clear",
     );
   });
 });
-
 describe("F — what the repair did NOT change", () => {
   it("still refuses an illegal transition, by its own message", async () => {
     const f = await seed("tev-f");
@@ -284,7 +266,6 @@ describe("F — what the repair did NOT change", () => {
       "a claimed entry was removed without being released",
     ).rejects.toThrow(/illegal lifecycle transition/);
   });
-
   it("still freezes evidence when the status does not change at all", async () => {
     const f = await seed("tev-f2");
     expect(await claim(f)).toBe("claimed");
@@ -295,7 +276,6 @@ describe("F — what the repair did NOT change", () => {
       "evidence moved without a transition",
     ).rejects.toThrow(/evidence changes only in the statement that performs a legal transition/);
   });
-
   it("still holds identity and contact details immutable", async () => {
     const f = await seed("tev-f3");
     await expect(
@@ -307,7 +287,6 @@ describe("F — what the repair did NOT change", () => {
       adminQuery(`update ${EN_T} set email = 'moved@harness.local' where id = $1`, [f.entryId]),
     ).rejects.toThrow(/name and email are immutable/);
   });
-
   it("lets every command drive its own transition end to end", async () => {
     const f = await seed("tev-f4");
     expect(await claim(f)).toBe("claimed");

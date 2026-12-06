@@ -4,9 +4,7 @@ import {
   shouldAutoSendPostcare,
   autoSendPostcareOnComplete,
 } from "@/app/(app)/calendar/postcare-auto-send";
-
 const ACTOR = "11111111-2222-3333-4444-555555555555";
-
 describe("shouldAutoSendPostcare — eligibility gate", () => {
   const base = {
     deliveryMode: "auto_on_complete",
@@ -39,13 +37,10 @@ describe("shouldAutoSendPostcare — eligibility gate", () => {
     expect(shouldAutoSendPostcare({ ...base, aftercareText: "" })).toEqual({ ok: false, reason: "skipped_no_aftercare" });
   });
 });
-
 type RpcCall = { fn: string; args: Record<string, unknown> };
-
 const APPT = "aaaaaaaa-0000-0000-0000-000000000001";
 const STUDIO = "bbbbbbbb-0000-0000-0000-000000000002";
 const CLAIM_TOKEN = "2026-08-10T15:04:05.123+00:00";
-
 function eligibleRow() {
   return {
     id: APPT,
@@ -71,7 +66,6 @@ function eligibleRow() {
     practitioner: { display_name: "Prac" },
   };
 }
-
 function fakeAdmin(opts: {
   row?: Record<string, unknown> | null;
   claim?: { data?: unknown; error?: unknown };
@@ -104,11 +98,9 @@ function fakeAdmin(opts: {
     },
   } as never;
 }
-
 const okSender = () => vi.fn(async () => ({ ok: true as const }));
 const failSender = (retryable: boolean) =>
   vi.fn(async () => ({ ok: false as const, retryable, error: "provider exploded" }));
-
 describe("autoSendPostcareOnComplete — governed claim/settle orchestration", () => {
   it("AUTO-1/AUTO-2 — an ineligible appointment never claims, sends or settles", async () => {
     for (const [label, patch, expected] of [
@@ -120,18 +112,15 @@ describe("autoSendPostcareOnComplete — governed claim/settle orchestration", (
       const row = eligibleRow();
       if (patch) Object.assign(row.studio, patch);
       else row.status = "confirmed";
-
       const out = await autoSendPostcareOnComplete(APPT, STUDIO, ACTOR, {
         admin: fakeAdmin({ row, calls }),
         sendPostcare: send as never,
       });
-
       expect(out, label).toBe(expected);
       expect(calls, `${label}: no RPC`).toHaveLength(0);
       expect(send, `${label}: no provider`).not.toHaveBeenCalled();
     }
   });
-
   it("AUTO-3/AUTO-11/AUTO-12 — claim, provider, settle: sequence, actor and token", async () => {
     const calls: RpcCall[] = [];
     const send = okSender();
@@ -139,18 +128,14 @@ describe("autoSendPostcareOnComplete — governed claim/settle orchestration", (
       admin: fakeAdmin({ calls }),
       sendPostcare: send as never,
     });
-
     expect(out).toBe("sent");
     expect(calls.map((c) => c.fn)).toEqual(["claim_postcare_send", "settle_postcare_send"]);
     expect(send).toHaveBeenCalledTimes(1);
-
     expect(calls[0].args.p_actor_practitioner_id).toBe(ACTOR);
     expect(calls[0].args.p_is_resend).toBe(false);
-
     expect(calls[1].args.p_claimed_at).toBe(CLAIM_TOKEN);
     expect(calls[1].args.p_success).toBe(true);
   });
-
   it("AUTO-4 — a lost claim never reaches the provider", async () => {
     const calls: RpcCall[] = [];
     const send = okSender();
@@ -165,7 +150,6 @@ describe("autoSendPostcareOnComplete — governed claim/settle orchestration", (
     expect(send).not.toHaveBeenCalled();
     expect(calls.map((c) => c.fn)).toEqual(["claim_postcare_send"]);
   });
-
   it("AUTO-5 — a MISSING command (old DB) fails soft and never sends", async () => {
     const calls: RpcCall[] = [];
     const send = okSender();
@@ -179,7 +163,6 @@ describe("autoSendPostcareOnComplete — governed claim/settle orchestration", (
     expect(out).toBe("not_claimed");
     expect(send).not.toHaveBeenCalled();
   });
-
   it("AUTO-6/AUTO-13 — provider failure settled durably reports `failed` and forwards retryable", async () => {
     for (const retryable of [true, false]) {
       const calls: RpcCall[] = [];
@@ -193,7 +176,6 @@ describe("autoSendPostcareOnComplete — governed claim/settle orchestration", (
       expect(calls[1].args.p_claimed_at).toBe(CLAIM_TOKEN);
     }
   });
-
   it("AUTO-7/AUTO-8 — a provider failure that does NOT persist is settle_failed, not failed", async () => {
     for (const settle of [
       { data: null, error: { code: "57014" } },
@@ -207,7 +189,6 @@ describe("autoSendPostcareOnComplete — governed claim/settle orchestration", (
       expect(out).toBe("settle_failed");
     }
   });
-
   it("AUTO-9/AUTO-10 — provider SUCCESS whose settlement does not persist is never `sent`", async () => {
     for (const settle of [
       { data: null, error: { code: "57014" } },
@@ -225,7 +206,6 @@ describe("autoSendPostcareOnComplete — governed claim/settle orchestration", (
       expect(calls.map((c) => c.fn)).toEqual(["claim_postcare_send", "settle_postcare_send"]);
     }
   });
-
   it("AUTO-14 — never throws into appointment completion, whatever the admin does", async () => {
     const exploding = {
       from: () => {
@@ -241,7 +221,6 @@ describe("autoSendPostcareOnComplete — governed claim/settle orchestration", (
     expect(typeof out).toBe("string");
     expect(out).not.toBe("sent");
   });
-
   it("production writes appointments ONLY through the commands", async () => {
     const calls: RpcCall[] = [];
     await autoSendPostcareOnComplete(APPT, STUDIO, ACTOR, {
@@ -251,7 +230,6 @@ describe("autoSendPostcareOnComplete — governed claim/settle orchestration", (
     expect(calls.every((c) => c.fn.endsWith("_postcare_send"))).toBe(true);
   });
 });
-
 describe("HON-48 automatic postcare: the client email never names the practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
     const calls: RpcCall[] = [];
@@ -262,7 +240,6 @@ describe("HON-48 automatic postcare: the client email never names the practition
     expect(args.practitionerName).toBe(CLIENT_FALLBACK);
     expect(JSON.stringify(args).toLowerCase()).not.toContain(PRACTITIONER_EMAIL);
   });
-
   it("a set display name is still used", async () => {
     const calls: RpcCall[] = [];
     const send = okSender();

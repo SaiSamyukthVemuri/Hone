@@ -3,9 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { planContractPublication, publishContracts, type Publication } from "../../lib/machines/contract-publication";
 import { publicationFixture } from "../fixtures/machine-publication";
 import { asRole, closePool, RECORD_GROUP_SQL, seedSession, seedStudio } from "./helpers/harness";
-
 afterAll(closePool);
-
 describe("catalogue publication through the real service_role command", () => {
   it("publishes verified modes, records them, skips pending modes, replays and refuses mutation", async () => {
     const p = publicationFixture(`synthetic:publish-${randomUUID()}`);
@@ -35,7 +33,6 @@ describe("catalogue publication through the real service_role command", () => {
       await q("rollback to savepoint changed_contract");
       expect((await q("select * from public.machine_profile_field_contract where machine_profile_id=$1", [p.profileId])).rows).toEqual(before);
       expect((await q("select * from public.machine_profile_mode_contract where machine_profile_id=$1 and mode_key=$2", [p.profileId, pending.key])).rows).toEqual([]);
-
       await q("reset role");
       await q("set local role authenticated");
       await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: studio.userId, role: "authenticated" })]);

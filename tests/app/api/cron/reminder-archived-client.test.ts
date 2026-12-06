@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
   type ClientRow = {
@@ -60,7 +59,6 @@ const h = vi.hoisted(() => {
     },
     practitioner: null,
   };
-
   function embeddedClient(select: string) {
     const m = /client:clients(?:!inner)?\(([^)]*)\)/.exec(select);
     if (!m) return undefined;
@@ -69,7 +67,6 @@ const h = vi.hoisted(() => {
     for (const c of cols) out[c] = (state.client as Record<string, unknown>)[c];
     return out;
   }
-
   type Filter = [op: string, column: string, value: unknown];
   function query(table: string) {
     const filters: Filter[] = [];
@@ -158,7 +155,6 @@ const h = vi.hoisted(() => {
       Promise.resolve(answer()).then(resolve, reject);
     return b;
   }
-
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args?: Record<string, unknown>) => {
@@ -179,7 +175,6 @@ const h = vi.hoisted(() => {
   };
   return { state, admin, APPT };
 });
-
 vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>();
   return { ...actual, createUpstashReminderScanCoordinator: () => ({
@@ -220,14 +215,11 @@ vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
     },
   };
 });
-
 import { GET } from "@/app/api/cron/appointment-reminders/route";
 import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL } from "../../../lib/email/practitioner-name-leak-helpers";
-
 const ENV_KEYS = ["APPOINTMENT_SIGNING_SECRET", "VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "NEXT_PUBLIC_APP_URL"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-08T17:00:00.000Z"));
@@ -270,13 +262,11 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
 });
-
 async function run() {
   const res = await GET(new Request("https://hone.care/api/cron/appointment-reminders"));
   expect(res.status).toBe(200);
   return (await res.json()) as Record<string, Record<string, number>>;
 }
-
 describe("control: an unarchived client is reminded by email and SMS", () => {
   it("one email and one SMS go out", async () => {
     const body = await run();
@@ -286,7 +276,6 @@ describe("control: an unarchived client is reminded by email and SMS", () => {
     expect(body.sms_reminder_24h).toMatchObject({ succeeded: 1 });
   });
 });
-
 describe("an archived client is not messaged (archived before discovery)", () => {
   it("no email, no SMS, never recorded as sent, no claim left behind", async () => {
     h.state.client.archived_at = "2026-10-01T00:00:00Z";
@@ -299,7 +288,6 @@ describe("an archived client is not messaged (archived before discovery)", () =>
     expect(h.state.rpcs).not.toContain("settle_sms_message");
   });
 });
-
 describe("a client archived AFTER discovery and before send is not messaged", () => {
   it("SMS: archived between discovery and the pre-dispatch refresh", async () => {
     h.state.archiveAfterDiscovery = true;
@@ -307,7 +295,6 @@ describe("a client archived AFTER discovery and before send is not messaged", ()
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.smsSentAt.size).toBe(0);
   });
-
   it("email: archived after the claim is taken; the claim is released as a failure, never a send", async () => {
     h.state.archiveAfterClaim = true;
     await run();
@@ -317,7 +304,6 @@ describe("a client archived AFTER discovery and before send is not messaged", ()
     expect(h.state.emailClaims).toEqual([]);
   });
 });
-
 describe("retry safety", () => {
   it("running the cron again after an archived refusal sends nothing", async () => {
     h.state.client.archived_at = "2026-10-01T00:00:00Z";
@@ -326,14 +312,12 @@ describe("retry safety", () => {
     expect(h.state.emailSends).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
   it("an unarchived client is sent exactly once across two runs", async () => {
     await run();
     await run();
     expect(h.state.emailSends).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
-
   it("a client unarchived after a refusal is sent on the next run (the refusal burned nothing permanent)", async () => {
     h.state.client.archived_at = "2026-10-01T00:00:00Z";
     await run();
@@ -344,33 +328,28 @@ describe("retry safety", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
-
 describe("consent, STOP and suppression are unchanged (archived or not)", () => {
   it("SMS consent never given: no SMS", async () => {
     h.state.client.sms_consent_at = null;
     await run();
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
   it("STOPped client: no SMS", async () => {
     h.state.client.sms_opted_out_at = "2026-09-20T00:00:00Z";
     await run();
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
   it("STOPped client: the email reminder is unaffected (STOP is an SMS channel control)", async () => {
     h.state.client.sms_opted_out_at = "2026-09-20T00:00:00Z";
     await run();
     expect(h.state.emailSends).toEqual(["client@example.test"]);
   });
-
   it("a client with no email gets no email", async () => {
     h.state.client.email = null;
     await run();
     expect(h.state.emailSends).toEqual([]);
   });
 });
-
 describe("archived clients do not crowd out eligible ones in the scan budget (MSG-001 class)", () => {
   it("a page of archived appointments ahead of the window does not consume the candidate budget", async () => {
     h.state.crowd = Array.from({ length: 260 }, (_, i) => ({
@@ -382,7 +361,6 @@ describe("archived clients do not crowd out eligible ones in the scan budget (MS
     expect(h.state.emailSends).toEqual(["client@example.test"]);
     expect(body.reminder_24h).toMatchObject({ succeeded: 1 });
   });
-
   it("control: the same crowd of NON-archived appointments is still bounded by the budget", async () => {
     h.state.crowd = Array.from({ length: 260 }, (_, i) => ({
       id: `00000000-0000-4000-8000-${String(100 + i).padStart(12, "0")}`,
@@ -395,20 +373,17 @@ describe("archived clients do not crowd out eligible ones in the scan budget (MS
     expect(h.state.emailSends).toEqual([]);
   });
 });
-
 describe("HON-48 reminders: a client reminder never names the practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
     (h.APPT as { practitioner: unknown }).practitioner = { display_name: displayName, email: PRACTITIONER_EMAIL };
     await run();
     expect(h.state.reminderPractitionerNames).toEqual([CLIENT_FALLBACK]);
   });
-
   it("a set display name is still used", async () => {
     (h.APPT as { practitioner: unknown }).practitioner = { display_name: "Ana", email: PRACTITIONER_EMAIL };
     await run();
     expect(h.state.reminderPractitionerNames).toEqual(["Ana"]);
   });
-
   it("an appointment with no practitioner names none", async () => {
     await run();
     expect(h.state.reminderPractitionerNames).toEqual([null]);

@@ -1,13 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
 const REPLACEMENT = "99999999-9999-4999-8999-999999999999";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const PI = "pi_old_declined";
 const NEW_PI = "pi_replacement";
-
 type Filter = [string, unknown];
 const h = vi.hoisted(() => ({
   rows: {} as Record<string, Record<string, unknown>>,
@@ -23,7 +21,6 @@ const h = vi.hoisted(() => ({
   creates: 0,
   alerts: [] as Array<{ severity: string; event: string }>,
 }));
-
 const fakeStripe = {
   paymentIntents: {
     create: async () => {
@@ -42,7 +39,6 @@ const fakeStripe = {
     },
   },
 };
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false, getStripe: () => fakeStripe }));
 vi.mock("@/lib/stripe/session-payment-stripe", () => ({ getSessionPaymentStripe: () => fakeStripe }));
@@ -80,9 +76,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { cancelDeclinedSessionIntent, CLEANUP_RETRY_WINDOW_MS } = await import("@/lib/billing/cancel-declined-session-intent");
-
 const ROW = {
   id: ATTEMPT, studio_id: STUDIO, client_id: "c1", charge_reason: "session_payment", status: "failed",
   amount_cents: 22500, currency: "cad", stripe_livemode: false, stripe_account_id: "acct_test",
@@ -99,7 +93,6 @@ const run = (over: Partial<Parameters<typeof cancelDeclinedSessionIntent>[0]> = 
     attemptId: ATTEMPT, studioId: STUDIO, eventPaymentIntentId: PI,
     eventCreatedSeconds: NOW / 1000 - 60, now: () => NOW, ...over,
   });
-
 beforeEach(() => {
   h.rows = { [ATTEMPT]: { ...ROW }, [REPLACEMENT]: { ...REPLACEMENT_ROW } };
   h.readError = null;
@@ -114,11 +107,9 @@ beforeEach(() => {
   h.creates = 0;
   h.alerts = [];
 });
-
 const touchedReplacement = () =>
   h.updates.some((u) => u.filters.some(([c, v]) => c === "id" && v === REPLACEMENT)) ||
   h.cancelIds.includes(NEW_PI) || h.retrieveIds.includes(NEW_PI);
-
 describe("closing the original attempt of a failed, declined session payment", () => {
   it("cancels exactly the stored intent, records canceled from Stripe's answer on THIS row only, leaves status failed", async () => {
     expect(await run()).toEqual({ outcome: "canceled" });
@@ -153,7 +144,6 @@ describe("closing the original attempt of a failed, declined session payment", (
     expect(h.cancelIds).toEqual([]);
   });
 });
-
 describe("verify first: anything unproven cancels nothing", () => {
   const refused = async (reason: string) => {
     const r = await run();
@@ -235,7 +225,6 @@ describe("verify first: anything unproven cancels nothing", () => {
     expect(await run()).toEqual({ outcome: "not_applicable" });
   });
 });
-
 describe("retry only the cancel, bounded, with an alert on final failure", () => {
   it("a failed cancel asks for a retry, writes nothing, never writes failed, never creates", async () => {
     h.cancelError = new Error("network");
@@ -287,7 +276,6 @@ describe("retry only the cancel, bounded, with an alert on final failure", () =>
     expect(h.retrieveIds).toEqual([]);
   });
 });
-
 describe("the reasons survive the alert redactor", () => {
   it("every reason literal passes redactOpsAlertDetails unchanged", async () => {
     const { redactOpsAlertDetails } = await import("@/lib/ops/redact");
@@ -299,7 +287,6 @@ describe("the reasons survive the alert redactor", () => {
     }
   });
 });
-
 describe("source shape: where the cleanup is wired", () => {
   const root = path.join(__dirname, "../../..");
   const read = (p: string) => readFileSync(path.join(root, p), "utf8");

@@ -8,10 +8,8 @@ import {
   loadStudioActivity,
 } from "@/lib/admin/studio-activity";
 import { STAFF_SIGN_IN_CAP, loadStaffSignIns, signInState } from "@/lib/admin/staff-sign-in";
-
 const NOW = Date.parse("2026-11-27T12:00:00Z");
 const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
-
 describe("classifyStudioActivity", () => {
   it("the window is exactly 24 hours", () => expect(STUDIO_ACTIVITY_WINDOW_MS).toBe(86_400_000));
   it("inside the window is active; just outside is inactive with its time", () => {
@@ -28,7 +26,6 @@ describe("classifyStudioActivity", () => {
     expect(classifyStudioActivity(hoursAgo(1), 2, NOW).state).toBe("active");
   });
 });
-
 type Call = { table: string; select: string; eq: [string, unknown][]; order: string; limit: number };
 function activityClient(rows: Record<string, unknown>, fail: string[] = [], throwFor: string[] = []) {
   const calls: Call[] = [];
@@ -53,7 +50,6 @@ function activityClient(rows: Record<string, unknown>, fail: string[] = [], thro
     } as never,
   };
 }
-
 describe("loadStudioActivity", () => {
   it("reads only the fixed list, scoped by studio, one timestamp column each, newest first, one row", async () => {
     const { client, calls } = activityClient({ appointments: hoursAgo(30), sessions: hoursAgo(5) });
@@ -73,7 +69,6 @@ describe("loadStudioActivity", () => {
     expect((await loadStudioActivity(activityClient({}).client, "s", NOW)).state).toBe("inactive");
   });
 });
-
 describe("signInState", () => {
   it("never shows a failed lookup as never or as a time", () => {
     expect(signInState(null, { ok: false })).toEqual({ state: "account_removed" });
@@ -83,7 +78,6 @@ describe("signInState", () => {
     expect(signInState("u", { ok: true, lastSignInAt: hoursAgo(2) })).toEqual({ state: "signed_in", at: hoursAgo(2) });
   });
 });
-
 function staffClient(opts: {
   pracs?: unknown[]; recs?: unknown[]; invites?: unknown[]; inviteErr?: boolean; pracErr?: boolean; users?: Record<string, { last_sign_in_at?: string | null } | "error">;
 }) {
@@ -113,7 +107,6 @@ function staffClient(opts: {
     } as never,
   };
 }
-
 describe("loadStaffSignIns", () => {
   it("name and role only: the membership reads select no email or other personal column, and the report carries none", async () => {
     const { client, selects } = staffClient({
@@ -146,7 +139,6 @@ describe("loadStaffSignIns", () => {
     expect(r.staff).toHaveLength(STAFF_SIGN_IN_CAP);
   });
 });
-
 describe("pending invitations: counted by role only", () => {
   it("a new studio with no accepted staff still shows its pending invitations by role; the read selects the role column alone", async () => {
     const c = staffClient({ invites: [{ role: "owner" }, { role: "receptionist" }, { role: "practitioner" }, { role: "practitioner" }] });
@@ -175,7 +167,6 @@ describe("pending invitations: counted by role only", () => {
     expect(src).toMatch(/\.from\("pending_invitations"\)[\s\S]{0,200}\.select\("role"\)[\s\S]{0,120}\.eq\("status", "pending"\)/);
   });
 });
-
 describe("source pins (operator-only, read-only)", () => {
   const ROOT = path.resolve(__dirname, "../../..");
   const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");

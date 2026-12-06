@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/waitlist/over-invite-run", () => ({ OVER_INVITE_CRON_BUDGET_MS: 40_000, runRounds: async () => ({}) }));
-
 describe("the background route's exports", () => {
   it("exports only GET and maxDuration", async () => {
     const mod = await import("@/app/api/cron/waitlist-invitation-batches/route");

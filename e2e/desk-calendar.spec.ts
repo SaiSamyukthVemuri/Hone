@@ -5,7 +5,6 @@ import {
   getE2eServiceId, getOwnerPractitionerId, seedE2eClient,
   seedE2eMember, seedE2eStudio, sql,
 } from "./helpers/seed";
-
 test("reception sees client names, opens contact details, and books an afternoon visit from the studio calendar", async ({ page }) => {
   const studio = await seedE2eStudio();
   const member = await seedE2eMember(studio);
@@ -32,9 +31,7 @@ test("reception sees client names, opens contact details, and books an afternoon
     )
     select to_char(booked.starts_at at time zone slot.timezone, 'YYYY-MM-DD') as local_day from booked, slot
   `, [studio.studioId, ownerId, clientId, serviceId]);
-
   await signInAsDesk(page, studio);
-
   await page.goto(`/desk?view=month&date=${date}`);
   const visit = page.getByRole("button", { name: /Ari Rowan/ });
   await expect(visit).toBeVisible();
@@ -47,13 +44,11 @@ test("reception sees client names, opens contact details, and books an afternoon
   await expect(details).toContainText(studio.clientEmail);
   await expect(details).toContainText(phone);
   await details.getByRole("button", { name: "Close" }).click();
-
   const owner = page.getByRole("checkbox", { name: /E2E Owner/ });
   await owner.uncheck();
   await expect(visit).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: member.displayName })).toBeChecked();
   await owner.check();
-
   for (const mode of ["Week", "Day", "Month"]) {
     await page.getByRole("link", { name: mode, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`view=${mode.toLowerCase()}`));
@@ -70,7 +65,6 @@ test("reception sees client names, opens contact details, and books an afternoon
   await book.getByRole("textbox", { name: "Find an existing client" }).fill("Vale");
   await book.getByRole("button", { name: "Find client", exact: true }).click();
   await book.getByRole("button", { name: /^Morgan Vale/ }).click();
-
   const writes = () => sql<{ id: string }>(
     "select id from public.appointments where studio_id=$1 and client_id=$2 and practitioner_id=$3 and created_by_receptionist_id is not null",
     [studio.studioId, returningId, member.practitionerId],
@@ -87,11 +81,9 @@ test("reception sees client names, opens contact details, and books an afternoon
   await expect(details).toContainText(returningEmail);
   expect(readResendLedger(mail).filter(message => message.to === returningEmail)).toEqual([]);
 });
-
 test("a late view change replaces the calendar, not an open booking panel or what was typed into it", async ({ page }) => {
   const studio = await seedE2eStudio();
   await signInAsDesk(page, studio);
-
   let heldMonthResponses = 0;
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -99,7 +91,6 @@ test("a late view change replaces the calendar, not an open booking panel or wha
     if (route.request().headers()["rsc"]) { heldMonthResponses += 1; await gate; }
     await route.continue();
   });
-
   await page.goto("/desk?view=week");
   const week = page.getByRole("link", { name: "Week", exact: true });
   const month = page.getByRole("link", { name: "Month", exact: true });
@@ -107,19 +98,16 @@ test("a late view change replaces the calendar, not an open booking panel or wha
   await month.click();
   await expect.poll(() => heldMonthResponses).toBe(1);
   await expect(week, "the Month view has not committed yet").toHaveAttribute("aria-current", "page");
-
   await page.getByRole("button", { name: "Find an opening", exact: true }).first().click();
   const book = page.getByRole("region", { name: "Desk booking" });
   const typedDate = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
   await book.getByRole("combobox", { name: "Time of day", exact: true }).selectOption({ label: "Noon onward" });
   await book.getByLabel("From", { exact: true }).fill(typedDate);
   await expect(book.getByLabel("From", { exact: true })).toHaveValue(typedDate);
-
   release();
   await expect(month).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveURL(/view=month/);
   await expect(week).not.toHaveAttribute("aria-current", "page");
-
   await expect(book.getByRole("heading", { name: "Find an opening" }), "the panel was closed by the late commit").toBeVisible();
   await expect(book.getByRole("combobox", { name: "Time of day", exact: true })).toHaveValue("pm");
   await expect(book.getByLabel("From", { exact: true })).toHaveValue(typedDate);

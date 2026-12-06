@@ -3,19 +3,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: h.rpc }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-
 import { resolveContactChoice, type ContactChoiceInput } from "@/lib/waitlist/decline-contact-phone";
 import { declineWithAnswers, requestWithdrawal } from "@/lib/booking/waitlist-invitation";
 import { ANSWER_PROBLEM_COPY, DECLINE_ANSWER_MAX, NO_TIMES_WORK_LABELS, validateNoTimesWork } from "@/lib/waitlist/decline-responses";
 import { DECLINE_CONFIRMATION, NO_TIMES_WORK_NOTICE, WITHDRAWAL_CONFIRMATION } from "@/lib/waitlist/decline-copy";
 import { waitlistDeclineAnswersEnabled } from "@/lib/waitlist/decline-answers-gate";
 import { NoTimesWorkForm } from "@/app/features/waitlist-invitation/NoTimesWorkForm";
-
 const ROOT = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const ACTIONS = read("app/invitation/[token]/actions.ts");
@@ -25,10 +22,8 @@ const slice = (name: string, next: string) => {
 };
 const answers = slice("noTimesWorkAction", "export async function noLongerNeedAction");
 const withdrawal = slice("noLongerNeedAction", "export async function timesDontWorkAction");
-
 const RAW = "a1".repeat(32);
 beforeEach(() => vi.clearAllMocks());
-
 describe("the notice under the two answer fields is Sam's, word for word", () => {
   it("is pinned exactly", () => {
     expect(NO_TIMES_WORK_NOTICE).toBe(
@@ -41,7 +36,6 @@ describe("the notice under the two answer fields is Sam's, word for word", () =>
     expect(`${NO_TIMES_WORK_NOTICE} ${DECLINE_CONFIRMATION} ${WITHDRAWAL_CONFIRMATION}`).not.toMatch(/all your information|everything/i);
   });
 });
-
 describe("the form, before it is opened", () => {
   const html = renderToStaticMarkup(createElement(NoTimesWorkForm, { pending: false, onSubmit: () => {}, onNoLongerNeed: () => {} }));
   it("offers only the two choices: no question, no field, no notice", () => {
@@ -55,7 +49,6 @@ describe("the form, before it is opened", () => {
     expect(DECLINE_ANSWER_MAX).toBe(1000);
   });
 });
-
 describe("validation follows the frozen contract", () => {
   it("requires both, trimmed", () => {
     expect(validateNoTimesWork({ why: "  ", better: "Tuesdays" })).toEqual({ ok: false, problems: { why: "required" } });
@@ -76,7 +69,6 @@ describe("validation follows the frozen contract", () => {
     for (const p of ["required", "too_long", "invalid_characters"] as const) expect(ANSWER_PROBLEM_COPY[p].length).toBeGreaterThan(0);
   });
 });
-
 describe("the command wrappers", () => {
   const SECRET = RAW;
   it("declined carries the invitation id for the post-commit email, and only then", async () => {
@@ -112,7 +104,6 @@ describe("the command wrappers", () => {
     expect((await requestWithdrawal({ rawToken: SECRET, rawCapability: SECRET })).kind).not.toBe("recorded");
   });
 });
-
 describe("the contact choice on the answers action (validation only, HON-7)", () => {
   it("is optional, checked before the command, and never reaches it", () => {
     expect(answers).toMatch(/contact\?: ContactChoiceInput/);
@@ -140,7 +131,6 @@ describe("the contact choice on the answers action (validation only, HON-7)", ()
     }
   });
 });
-
 describe("the server actions", () => {
   it("are off unless the flag is exactly '1', and off writes nothing", () => {
     expect(read("lib/waitlist/decline-answers-gate.ts")).toMatch(/process\.env\.WAITLIST_DECLINE_ANSWERS === "1"/);
@@ -199,7 +189,6 @@ describe("the server actions", () => {
     expect(DECLINE_CONFIRMATION).toBe("Nothing is booked. You're still on the waitlist in your original place. The studio will contact you to arrange a suitable time.");
   });
 });
-
 describe("the contact check behaves for every shape the browser could send", () => {
   const refused = (sent: unknown) => {
     const plain = typeof sent === "object" && sent !== null && !Array.isArray(sent);

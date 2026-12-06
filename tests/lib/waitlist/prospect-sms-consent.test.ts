@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { selectHoneSuppressionTargets } from "@/lib/sms/suppression";
-
 const VERIFIED = "2026-09-01T00:00:00.000Z";
 import {
   commitPointFromDurableFlag,
@@ -25,7 +24,6 @@ import {
   parsePractitionerSmsConsentInput,
   parseSmsConsentAnswer,
 } from "@/lib/waitlist/prospect-sms-consent";
-
 describe("possession is not consent", () => {
   it("the send decision does not take a phone number at all", () => {
     expect(prospectMayReceiveSms({ sms_consent_at: null, sms_opted_out_at: null, mobile_verified_at: VERIFIED })).toBe(
@@ -39,7 +37,6 @@ describe("possession is not consent", () => {
       }),
     ).toBe(true);
   });
-
   it("opt-out DOMINATES consent", () => {
     expect(
       prospectMayReceiveSms({
@@ -57,13 +54,11 @@ describe("possession is not consent", () => {
     ).toBe(false);
   });
 });
-
 describe("the checkbox is opt-in, and narrowly parsed", () => {
   it("only the two strings a ticked box submits are consent", () => {
     expect(parseSmsOperationalConsent("true")).toBe(true);
     expect(parseSmsOperationalConsent("on")).toBe(true);
   });
-
   it("NEGATIVE CONTROL — every other value is a decline", () => {
     for (const value of [
       null,
@@ -82,7 +77,6 @@ describe("the checkbox is opt-in, and narrowly parsed", () => {
     }
   });
 });
-
 describe("what a decline stores", () => {
   it("writes nulls, never a timestamped false", () => {
     const declined = buildProspectSmsConsentRecord({
@@ -95,7 +89,6 @@ describe("what a decline stores", () => {
     expect(declined.sms_consent_at).toBeNull();
     expect(prospectMayReceiveSms({ ...declined, sms_opted_out_at: null, mobile_verified_at: VERIFIED })).toBe(false);
   });
-
   it("all three limbs are null together", () => {
     const declined = buildProspectSmsConsentRecord({
       consented: false,
@@ -107,7 +100,6 @@ describe("what a decline stores", () => {
     expect(declined.sms_consent_text_version).toBeNull();
   });
 });
-
 describe("what an agreement stores", () => {
   it("records the instant, the source and the WORDING agreed to", () => {
     const agreed = buildProspectSmsConsentRecord({
@@ -122,7 +114,6 @@ describe("what an agreement stores", () => {
       sms_consent_text_version: SMS_OPERATIONAL_CONSENT_TEXT_VERSION,
     });
   });
-
   it("uses the caller's instant — this module reads no clock", () => {
     const a = buildProspectSmsConsentRecord({
       consented: true,
@@ -132,7 +123,6 @@ describe("what an agreement stores", () => {
     });
     expect(a.sms_consent_at).toBe("2020-01-01T00:00:00.000Z");
   });
-
   it("mirrors 0193's source vocabulary", () => {
     expect([...SMS_CONSENT_SOURCES]).toEqual([
       "public_form",
@@ -145,26 +135,21 @@ describe("what an agreement stores", () => {
     }
   });
 });
-
 describe("the wording the person agrees to", () => {
   it("names one purpose and the way out", () => {
     expect(SMS_OPERATIONAL_CONSENT_LABEL).toContain("this waitlist");
     expect(SMS_OPERATIONAL_CONSENT_LABEL).toContain("STOP");
   });
-
   it("promises nothing about marketing", () => {
     expect(SMS_OPERATIONAL_CONSENT_LABEL.toLowerCase()).not.toMatch(
       /marketing|offers|news|promotion/,
     );
   });
-
   it("the version names the wording, so re-wording is a new version", () => {
     expect(SMS_OPERATIONAL_CONSENT_TEXT_VERSION).toBe("waitlist_sms_operational_v1");
   });
 });
-
 describe("the label promises STOP, so the model must be able to honour it", () => {
-
   it("the stored state carries opt-out and verification, not just consent", () => {
     expect(Object.keys(NO_SMS_STATE).sort()).toEqual(
       [
@@ -177,18 +162,15 @@ describe("the label promises STOP, so the model must be able to honour it", () =
       ].sort(),
     );
   });
-
   it("a new entry starts unconsented, un-opted-out AND unverified", () => {
     expect(NO_SMS_STATE.sms_consent_at).toBeNull();
     expect(NO_SMS_STATE.sms_opted_out_at).toBeNull();
     expect(NO_SMS_STATE.mobile_verified_at).toBeNull();
     expect(prospectMayReceiveSms(NO_SMS_STATE)).toBe(false);
   });
-
   it("mirrors clients' opt-out vocabulary, so conversion is a copy not a mapping", () => {
     expect([...SMS_OPT_OUT_SOURCES]).toEqual(["twilio_stop", "practitioner"]);
   });
-
   it("an entry feeds the EXISTING phone-wide selector, unchanged", () => {
     const entry = {
       id: "entry-1",
@@ -202,7 +184,6 @@ describe("the label promises STOP, so the model must be able to honour it", () =
     });
     expect(selection.targets).toEqual([{ id: "entry-1", studio_id: "studio-1" }]);
   });
-
   it("an already opted-out entry is counted, not re-stamped", () => {
     const selection = selectHoneSuppressionTargets({
       candidates: [
@@ -218,7 +199,6 @@ describe("the label promises STOP, so the model must be able to honour it", () =
     expect(selection.targets).toEqual([]);
     expect(selection.alreadyOptedOutCount).toBe(1);
   });
-
   it("NON-VACUITY — a different number selects nothing", () => {
     const selection = selectHoneSuppressionTargets({
       candidates: [
@@ -233,7 +213,6 @@ describe("the label promises STOP, so the model must be able to honour it", () =
     });
     expect(selection.targets).toEqual([]);
   });
-
   it("a prospect with no mobile can never be selected", () => {
     const selection = selectHoneSuppressionTargets({
       candidates: [
@@ -249,9 +228,7 @@ describe("the label promises STOP, so the model must be able to honour it", () =
     expect(selection.targets).toEqual([]);
   });
 });
-
 describe("THE DURABLE CLARIFICATION — consent needs an entry to live on", () => {
-
   it("refuses to build a consent record on the notification path", () => {
     const onNotificationPath = buildProspectSmsConsentRecord({
       consented: true, // they DID tick the box...
@@ -264,7 +241,6 @@ describe("THE DURABLE CLARIFICATION — consent needs an entry to live on", () =
       false,
     );
   });
-
   it("NON-VACUITY — the identical input on the durable path DOES record", () => {
     const onDurablePath = buildProspectSmsConsentRecord({
       consented: true,
@@ -275,17 +251,14 @@ describe("THE DURABLE CLARIFICATION — consent needs an entry to live on", () =
     expect(onDurablePath.sms_consent_at).toBe("2026-09-08T10:00:00.000Z");
     expect(prospectMayReceiveSms({ ...onDurablePath, sms_opted_out_at: null, mobile_verified_at: VERIFIED })).toBe(true);
   });
-
   it("the join experience is only offered where a record exists", () => {
     expect(profileJoinIsSupported("durable_record")).toBe(true);
     expect(profileJoinIsSupported("studio_notification")).toBe(false);
   });
-
   it("the commit point is a READING of the shipped flag, not a new one", () => {
     expect(commitPointFromDurableFlag(true)).toBe("durable_record");
     expect(commitPointFromDurableFlag(false)).toBe("studio_notification");
   });
-
   it("refusing to store is FAIL-CLOSED, not a silent partial record", () => {
     const refused = buildProspectSmsConsentRecord({
       consented: true,
@@ -298,14 +271,12 @@ describe("THE DURABLE CLARIFICATION — consent needs an entry to live on", () =
     expect(refused.sms_consent_text_version).toBeNull();
   });
 });
-
 describe("0208 — the signup answer is explicit, and only two values are answers", () => {
   it("reads exactly `yes` and `no`", () => {
     expect(SMS_CONSENT_ANSWER_FIELD).toBe("sms_consent_answer");
     expect(parseSmsConsentAnswer("yes")).toBe(true);
     expect(parseSmsConsentAnswer("no")).toBe(false);
   });
-
   it("everything else is NOT ANSWERED, never a silent No", () => {
     for (const value of [null, undefined, "", " yes", "YES", "No", "on", "true", "1", "false"]) {
       expect(parseSmsConsentAnswer(value), String(value)).toBeNull();
@@ -313,7 +284,6 @@ describe("0208 — the signup answer is explicit, and only two values are answer
     expect(parseSmsConsentAnswer(new File(["yes"], "yes.txt"))).toBeNull();
   });
 });
-
 describe("0208 — an owner's record of consent given outside Hone", () => {
   const TODAY = "2026-10-09";
   const valid = {
@@ -324,7 +294,6 @@ describe("0208 — an owner's record of consent given outside Hone", () => {
   };
   const parse = (over: Partial<Record<keyof typeof valid, FormDataEntryValue | null>>) =>
     parsePractitionerSmsConsentInput({ ...valid, ...over }, TODAY);
-
   it("ONE scope, the purpose the public sentence names", () => {
     expect(PRACTITIONER_SMS_CONSENT_SCOPES).toEqual(["waitlist_operational"]);
     expect(PRACTITIONER_SMS_CONSENT_SCOPE).toBe("waitlist_operational");
@@ -335,7 +304,6 @@ describe("0208 — an owner's record of consent given outside Hone", () => {
       givenOn: "sms_consent_given_on",
     });
   });
-
   it("an unknown day is recorded as unknown: no date, never today's", () => {
     expect(parse({})).toEqual({
       ok: true,
@@ -349,7 +317,6 @@ describe("0208 — an owner's record of consent given outside Hone", () => {
     const stray = parse({ givenOn: "2026-03-01" });
     expect(stray.ok && stray.value.consentGivenOn).toBeNull();
   });
-
   it("a known day is preserved exactly, including today", () => {
     for (const day of ["2026-03-01", "2000-01-01", TODAY]) {
       const result = parse({ dateKnown: "known", givenOn: day });
@@ -359,7 +326,6 @@ describe("0208 — an owner's record of consent given outside Hone", () => {
       });
     }
   });
-
   it("the attestation must be ticked: nothing else counts", () => {
     for (const attest of [null, "", "on", "true", "YES"]) {
       const result = parse({ attest });
@@ -368,7 +334,6 @@ describe("0208 — an owner's record of consent given outside Hone", () => {
     const missing = parse({ attest: null });
     expect(!missing.ok && missing.message).toMatch(/^Confirm the person agreed to texts about this waitlist/);
   });
-
   it("evidence is 3 to 200 characters on one line, after trimming", () => {
     for (const evidence of [null, "", "  ", "ab", " ab ", "x".repeat(201), "line one\nline two", "tab\there"]) {
       const result = parse({ evidence });
@@ -378,14 +343,12 @@ describe("0208 — an owner's record of consent given outside Hone", () => {
     expect(parse({ evidence: "abc" }).ok).toBe(true);
     expect(parse({ evidence: "x".repeat(200) }).ok).toBe(true);
   });
-
   it("the day question must be answered: no default either way", () => {
     for (const dateKnown of [null, "", "yes", "Known", "on"]) {
       const result = parse({ dateKnown });
       expect(result).toEqual({ ok: false, message: "Say whether you know the day they agreed." });
     }
   });
-
   it("a known day must be a real calendar day, not before 2000, not after the studio's today", () => {
     for (const givenOn of [null, "", "2026-02-30", "2026-13-01", "26-03-01", "2026/03/01", "yesterday"]) {
       expect(parse({ dateKnown: "known", givenOn })).toEqual({
@@ -402,7 +365,6 @@ describe("0208 — an owner's record of consent given outside Hone", () => {
       message: "The day they agreed can't be in the future.",
     });
   });
-
   it("the record never carries a wording version: the owner did not show one", () => {
     const result = parse({});
     expect(result.ok && Object.keys(result.value).sort()).toEqual(

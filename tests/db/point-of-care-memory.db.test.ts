@@ -18,22 +18,18 @@ import {
   type PointOfCareBlock,
 } from "@/lib/sessions/point-of-care-memory";
 import { buildAreaMinutesBreakdown } from "@/lib/treatment-time/area-bucket";
-
 let s: SeededStudio;
 let other: SeededStudio;
 let otherClientId: string;
-
 const CHARTED_AT = "2026-01-01T10:00:00Z";
 const EMPTY_AT = "2026-06-01T10:00:00Z";
 const CURRENT_AT = "2026-07-01T10:00:00Z";
-
 let chartedSessionId: string;
 let emptySessionId: string;
 let currentSessionId: string;
 let foreignSessionId = "";
 let multiAreaBlockId: string;
 let singleAreaBlockId: string;
-
 const BLOCK_SQL = `
   select b.id, b.session_id, b.sort_order, b.block_name, b.primary_area, b.side,
          b.mode, b.apilus_modality, b.energy_level, b.minutes_performed,
@@ -56,13 +52,11 @@ const BLOCK_SQL = `
      and b.session_id = any($2::uuid[])
      and b.deleted_at is null
    order by b.sort_order asc`;
-
 const SESSION_SQL = `
   select id, started_at, modality, record_status, deleted_at, next_session_note
     from public.sessions
    where studio_id = $1 and client_id = $2 and deleted_at is null
    order by started_at desc`;
-
 const ENTRY_SQL = `
   select id, block_id, created_at, deleted_at, mode, hairs_treated,
          observation_chips, thermolysis_intensity_percent,
@@ -70,13 +64,11 @@ const ENTRY_SQL = `
          units_of_lye, pulse_count, pulse_delay_seconds
     from public.electrolysis_entries
    where session_id = any($1::uuid[]) and deleted_at is null`;
-
 type Counted = {
   query: UserQuery;
   count: () => number;
   blockReads: () => number;
 };
-
 function counting(query: UserQuery): Counted {
   let n = 0;
   let blocks = 0;
@@ -90,7 +82,6 @@ function counting(query: UserQuery): Counted {
     blockReads: () => blocks,
   };
 }
-
 async function insertSession(
   studio: SeededStudio,
   clientId: string,
@@ -113,23 +104,19 @@ async function insertSession(
   );
   return id;
 }
-
 beforeAll(async () => {
   s = await seedStudio("poc-memory");
   other = await seedStudio("poc-other-studio");
-
   otherClientId = randomUUID();
   await adminQuery(
     "insert into public.clients (id, studio_id, name) values ($1,$2,$3)",
     [otherClientId, s.studioId, "Other client, same studio"],
   );
-
   chartedSessionId = await insertSession(s, s.clientId, CHARTED_AT);
   await adminQuery(
     "update public.sessions set next_session_note = $2 where id = $1",
     [chartedSessionId, "Start lower on the sideburn"],
   );
-
   multiAreaBlockId = randomUUID();
   await adminQuery(
     `insert into public.session_blocks
@@ -154,7 +141,6 @@ beforeAll(async () => {
      values ($1,'Cheek','left',0), ($1,'Sideburn','right',1)`,
     [multiAreaBlockId],
   );
-
   singleAreaBlockId = randomUUID();
   await adminQuery(
     `insert into public.session_blocks
@@ -168,7 +154,6 @@ beforeAll(async () => {
      values ($1,'Chin','midline',0)`,
     [singleAreaBlockId],
   );
-
   await adminQuery(
     `insert into public.electrolysis_entries
        (session_id, block_id, area, mode, hairs_treated,
@@ -186,11 +171,8 @@ beforeAll(async () => {
      values ($1,$2,$3,'Cheek','blend',9999,1,'2026-01-01T09:00:00Z','2026-01-01T09:30:00Z')`,
     [deletedEntryId, chartedSessionId, multiAreaBlockId],
   );
-
   emptySessionId = await insertSession(s, s.clientId, EMPTY_AT);
-
   currentSessionId = await insertSession(s, s.clientId, CURRENT_AT);
-
   const otherClientSession = await insertSession(s, otherClientId, EMPTY_AT);
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, primary_area, minutes_performed)
@@ -204,11 +186,9 @@ beforeAll(async () => {
     [randomUUID(), other.studioId, foreignSessionId],
   );
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 async function loadMemory(opts: {
   userId: string;
   studioId: string;
@@ -228,7 +208,6 @@ async function loadMemory(opts: {
       deleted_at: r.deleted_at as string | null,
       next_session_note: r.next_session_note as string | null,
     }));
-
     const candidates = chartedSessionCandidates(sessions, {
       before: opts.before,
       excludeSessionId: opts.excludeSessionId,
@@ -242,7 +221,6 @@ async function loadMemory(opts: {
         selected: null,
       };
     }
-
     const blockRows = (
       await c.query(BLOCK_SQL, [
         opts.studioId,
@@ -251,7 +229,6 @@ async function loadMemory(opts: {
     ).rows as Array<
       PointOfCareBlock & { session_id: string; deleted_at?: string | null }
     >;
-
     const bySession = groupBlocksBySession(blockRows);
     const selected = pickNewestChartedSession(sessions, bySession, {
       before: opts.before,
@@ -266,7 +243,6 @@ async function loadMemory(opts: {
         selected: null,
       };
     }
-
     const entries = (await c.query(ENTRY_SQL, [[selected.id]])).rows;
     const byBlock = new Map<string, typeof entries>();
     for (const e of entries) {
@@ -274,11 +250,9 @@ async function loadMemory(opts: {
       list.push(e);
       byBlock.set(e.block_id, list);
     }
-
     const blocks: PointOfCareBlock[] = (bySession.get(selected.id) ?? []).map(
       (b) => ({ ...b, entries: byBlock.get(b.id) ?? [] }),
     );
-
     return {
       selected,
       queries: c.count(),
@@ -301,7 +275,6 @@ async function loadMemory(opts: {
     };
   });
 }
-
 describe("1-2. the newest CHARTED session wins over a newer empty one", () => {
   it("selects the older charted session, not the newer empty row", async () => {
     const r = await loadMemory({
@@ -315,7 +288,6 @@ describe("1-2. the newest CHARTED session wins over a newer empty one", () => {
     expect(r.selected?.id).not.toBe(emptySessionId);
     expect(r.selected?.id).not.toBe(currentSessionId);
   });
-
   it("flags that a newer, uncharted session exists", async () => {
     const r = await loadMemory({
       userId: s.userId,
@@ -328,7 +300,6 @@ describe("1-2. the newest CHARTED session wins over a newer empty one", () => {
     expect(r.selected?.started_at).toBe(new Date(CHARTED_AT).toISOString());
   });
 });
-
 describe("3-4. a multi-area block's duration is credited exactly once", () => {
   it("buckets the combined label and credits 30 minutes ONCE", async () => {
     const r = await loadMemory({
@@ -344,7 +315,6 @@ describe("3-4. a multi-area block's duration is credited exactly once", () => {
     expect(r.breakdown.find((b) => b.area === "Cheek")).toBeUndefined();
     expect(r.breakdown.find((b) => b.area === "Sideburn")).toBeUndefined();
   });
-
   it("does not display those minutes twice — the breakdown sums to the stored total", async () => {
     const r = await loadMemory({
       userId: s.userId,
@@ -364,7 +334,6 @@ describe("3-4. a multi-area block's duration is credited exactly once", () => {
     expect(total).toBe(42);
     expect(total).not.toBe(72);
   });
-
   it("a single-area block still buckets under its bare area", async () => {
     const r = await loadMemory({
       userId: s.userId,
@@ -376,10 +345,8 @@ describe("3-4. a multi-area block's duration is credited exactly once", () => {
     expect(r.breakdown.find((b) => b.area === "Chin")?.minutes).toBe(12);
   });
 });
-
 describe("5-6. the memory view model carries the fields that were missing", () => {
   let memory: NonNullable<Awaited<ReturnType<typeof loadMemory>>["memory"]>;
-
   beforeAll(async () => {
     const r = await loadMemory({
       userId: s.userId,
@@ -390,33 +357,27 @@ describe("5-6. the memory view model carries the fields that were missing", () =
     });
     memory = r.memory!;
   });
-
   it("shows every treated area with laterality, from the real 0128 child rows", () => {
     expect(memory.areas[0].areaLabel).toBe("Left Cheek · Right Sideburn");
     expect(memory.areaHeadline).toBe("Left Cheek · Right Sideburn · Midline Chin");
   });
-
   it("carries machine frequency", () => {
     expect(memory.areas[0].frequency).toBe("13.56 MHz");
     expect(memory.areas[1].frequency).toBe("27.12 MHz");
   });
-
   it("carries the probe and its stored lot snapshot", () => {
     expect(memory.areas[0].probeLine).toBe("Ballet F3 · Lot #LOT-A12 (confirmed)");
   });
-
   it("carries numbing status and its note", () => {
     expect(memory.areas[0].numbing).toEqual({
       label: "Numbing used",
       note: "Emla 30 min before",
     });
   });
-
   it("carries hairs, summed across LIVE passes only", () => {
     expect(memory.areas[0].hairs).toBe(65);
     expect(memory.areas[0].passCount).toBe(2);
   });
-
   it("carries minutes, tolerance, response and caution", () => {
     expect(memory.totalMinutes).toBe(42);
     expect(memory.areas[0].toleranceLine).toBe("3/5 - Moderate discomfort");
@@ -427,19 +388,16 @@ describe("5-6. the memory view model carries the fields that were missing", () =
     ]);
     expect(memory.plan).toBe("Start lower on the sideburn");
   });
-
   it("shows the EXACT stored 3-decimal thermolysis duration read back from numeric", () => {
     const reading = memory.areas[0].readings.find(
       (r) => r.field === "thermolysisDurationSeconds",
     );
     expect(reading?.value).toBe("0.733 seconds");
   });
-
   it("never surfaces the retired galvanic intensity", () => {
     expect(JSON.stringify(memory)).not.toMatch(/galvanic_intensity|galvanicIntensity/i);
   });
 });
-
 describe("7. cross-client and cross-studio rows cannot enter the summary", () => {
   it("another client in the SAME studio never appears", async () => {
     const r = await loadMemory({
@@ -451,7 +409,6 @@ describe("7. cross-client and cross-studio rows cannot enter the summary", () =>
     });
     expect(JSON.stringify(r)).not.toMatch(/FORBIDDEN-OTHER-CLIENT/);
   });
-
   it("another studio never appears, and RLS itself blocks the read", async () => {
     const r = await loadMemory({
       userId: s.userId,
@@ -461,13 +418,11 @@ describe("7. cross-client and cross-studio rows cannot enter the summary", () =>
       excludeSessionId: currentSessionId,
     });
     expect(JSON.stringify(r)).not.toMatch(/FORBIDDEN-OTHER-STUDIO/);
-
     const leak = await asUser(s.userId, (q) =>
       q(BLOCK_SQL, [other.studioId, [foreignSessionId]]),
     );
     expect(leak.rows).toHaveLength(0);
   });
-
   it("the foreign studio's own owner still sees only their studio", async () => {
     const r = await loadMemory({
       userId: other.userId,
@@ -477,7 +432,6 @@ describe("7. cross-client and cross-studio rows cannot enter the summary", () =>
     expect(JSON.stringify(r)).not.toMatch(/Ballet F3|LOT-A12|Sideburn/);
   });
 });
-
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 function deletedPassLeaks(value: unknown, n: number, at = "memory"): string[] {
   if (typeof value === "number") return value >= n ? [`${at} = ${value}`] : [];
@@ -490,16 +444,13 @@ function deletedPassLeaks(value: unknown, n: number, at = "memory"): string[] {
   }
   return [];
 }
-
 describe("8a. the deleted-pass check reads values, not a string full of UUIDs (HON-73)", () => {
   const id = "3f2c9999-1a2b-4c3d-8e4f-0a1b2c3d4e5f";
   const clean = { sessionId: id, totalHairs: 65, areas: [{ key: `${id}:cheek`, hairs: 65, passCount: 2, readings: [{ value: "40" }] }] };
-
   it("the old string check fails on a clean memory whose UUID contains 9999; the value check passes", () => {
     expect(JSON.stringify(clean)).toMatch(/9999/);
     expect(deletedPassLeaks(clean, 9999)).toEqual([]);
   });
-
   it("the value check still catches the deleted pass in a number, a sum or display text", () => {
     expect(deletedPassLeaks({ ...clean, totalHairs: 9999 }, 9999)).toEqual(["memory.totalHairs = 9999"]);
     expect(deletedPassLeaks({ ...clean, totalHairs: 10064 }, 9999)).toEqual(["memory.totalHairs = 10064"]);
@@ -508,7 +459,6 @@ describe("8a. the deleted-pass check reads values, not a string full of UUIDs (H
     ]);
   });
 });
-
 describe("8. soft-deleted blocks and entries are excluded", () => {
   it("a session whose only block is soft-deleted is NOT charted", async () => {
     const isolated = await seedStudio("poc-softdelete");
@@ -526,7 +476,6 @@ describe("8. soft-deleted blocks and entries are excluded", () => {
        values ($1,$2,$3,'Ghost',99, now())`,
       [deletedBlock, isolated.studioId, newer],
     );
-
     const r = await loadMemory({
       userId: isolated.userId,
       studioId: isolated.studioId,
@@ -535,7 +484,6 @@ describe("8. soft-deleted blocks and entries are excluded", () => {
     expect(r.selected?.id).toBe(older);
     expect(JSON.stringify(r)).not.toMatch(/Ghost/);
   });
-
   it("a soft-deleted pass contributes no hairs and no reading", async () => {
     const r = await loadMemory({
       userId: s.userId,
@@ -548,7 +496,6 @@ describe("8. soft-deleted blocks and entries are excluded", () => {
     expect(r.memory?.totalHairs).toBe(65);
     expect(deletedPassLeaks(r.memory, 9999)).toEqual([]);
   });
-
   it("a soft-deleted SESSION never becomes the last treatment", async () => {
     const isolated = await seedStudio("poc-deleted-session");
     const older = await insertSession(isolated, isolated.clientId, CHARTED_AT);
@@ -561,7 +508,6 @@ describe("8. soft-deleted blocks and entries are excluded", () => {
     await adminQuery("update public.sessions set deleted_at = now() where id = $1", [
       newer,
     ]);
-
     const r = await loadMemory({
       userId: isolated.userId,
       studioId: isolated.studioId,
@@ -570,7 +516,6 @@ describe("8. soft-deleted blocks and entries are excluded", () => {
     expect(r.selected?.id).toBe(older);
   });
 });
-
 describe("9. the read is bounded — no N+1 per session, per block or per area", () => {
   it("uses a fixed number of statements regardless of how many blocks or areas exist", async () => {
     const r = await loadMemory({
@@ -584,7 +529,6 @@ describe("9. the read is bounded — no N+1 per session, per block or per area",
     expect(r.memory?.areas).toHaveLength(2);
     expect(r.queries).toBe(3);
   });
-
   it("stays at the same statement count when the history grows", async () => {
     const isolated = await seedStudio("poc-bounded");
     for (let i = 0; i < 8; i += 1) {
@@ -614,7 +558,6 @@ describe("9. the read is bounded — no N+1 per session, per block or per area",
     expect(r.queries).toBe(3);
   });
 });
-
 describe("fail-soft", () => {
   it("a client with no prior charted session yields no memory at all", async () => {
     const isolated = await seedStudio("poc-first-visit");
@@ -629,7 +572,6 @@ describe("fail-soft", () => {
     expect(r.memory).toBeNull();
     expect(r.selected).toBeNull();
   });
-
   it("a laser-only prior treatment still counts as the last treatment", async () => {
     const isolated = await seedStudio("poc-laser");
     const laser = await insertSession(

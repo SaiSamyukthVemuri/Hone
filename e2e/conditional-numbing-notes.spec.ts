@@ -6,10 +6,8 @@ import {
   getSessionBlockCount,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const T = 20_000;
-
 async function noOverflow(page: Page) {
   const [sw, cw] = await page.evaluate(() => [
     document.documentElement.scrollWidth,
@@ -17,26 +15,22 @@ async function noOverflow(page: Page) {
   ]);
   expect(sw, `no horizontal overflow (scrollWidth ${sw} vs clientWidth ${cw})`).toBeLessThanOrEqual(cw);
 }
-
 async function openForm(page: Page, clientId: string, sessionId: string) {
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await expect(page.getByText(/Areas treated with these settings/i)).toBeVisible({ timeout: T });
 }
-
 test("numbing notes: hidden by default, conditional reveal, draft-preserving toggle, exact round-trip, truthful clear @390px", async ({
   page,
 }) => {
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
-
   await test.step("1: field hidden initially (Not recorded default)", async () => {
     await openForm(page, clientId, sessionId);
     await expect(page.getByTestId("numbing-notes")).toHaveCount(0);
     await noOverflow(page);
   });
-
   await test.step("2/3: choose Numbing used → field appears; type multiline", async () => {
     await page.getByRole("button", { name: "Numbing used", exact: true }).click();
     await expect(page.getByTestId("numbing-notes")).toBeVisible();
@@ -44,14 +38,12 @@ test("numbing notes: hidden by default, conditional reveal, draft-preserving tog
     await page.getByTestId("numbing-notes").fill("EMLA cream\napplied to chin");
     await noOverflow(page);
   });
-
   await test.step("4/5: toggle to No numbing hides it; toggle back restores the unsaved draft", async () => {
     await page.getByRole("button", { name: "No numbing used", exact: true }).click();
     await expect(page.getByTestId("numbing-notes")).toHaveCount(0);
     await page.getByRole("button", { name: "Numbing used", exact: true }).click();
     await expect(page.getByTestId("numbing-notes")).toHaveValue("EMLA cream\napplied to chin");
   });
-
   await test.step("6: save as Numbing used → reload preserves status + exact notes", async () => {
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await page.getByTestId("save-treatment-area").click();
@@ -63,7 +55,6 @@ test("numbing notes: hidden by default, conditional reveal, draft-preserving tog
     await expect(page.getByText(/Numbing notes:/i)).toBeVisible({ timeout: T });
     await expect(page.getByText(/EMLA cream/)).toBeVisible();
   });
-
   await test.step("7: an unrelated edit preserves the stored notes", async () => {
     await page.getByTestId(/^edit-area-/).first().click();
     await expect(page.getByTestId("numbing-notes")).toHaveValue(/EMLA cream/, { timeout: T });
@@ -72,7 +63,6 @@ test("numbing notes: hidden by default, conditional reveal, draft-preserving tog
     await expect.poll(async () => (await getSavedBlockSetup(sessionId))?.numbing_notes, { timeout: T })
       .toBe("EMLA cream\napplied to chin");
   });
-
   await test.step("8: switch to No numbing and save → notes cleared to NULL truthfully", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(/^edit-area-/).first().click();
@@ -85,7 +75,6 @@ test("numbing notes: hidden by default, conditional reveal, draft-preserving tog
     await expect(page.getByText(/Numbing notes:/i)).toHaveCount(0);
   });
 });
-
 test("blank/whitespace numbing note saves as NULL (no placeholder) @390px", async ({ page }) => {
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);

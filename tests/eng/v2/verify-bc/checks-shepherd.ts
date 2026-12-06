@@ -9,7 +9,6 @@ import { withHeadlessProcessEnv } from "./support/headless";
 import { makeFakeSpawn, isReadOnlyQuery, routeRest } from "./support/fake-gh.mjs";
 // @ts-expect-error untyped support module
 import { WORLDS, FAILING_WORLDS, world, HEAD, PROD_TIP } from "./support/worlds.mjs";
-
 export const TOKEN = "ghp_VERIFYbcFakeToken0Canary0000000000000";
 export const SHAPED = "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVW";
 export const NOW = "2026-10-07T20:00:00Z";
@@ -22,14 +21,11 @@ const CANARIES = {
   SECRET_CANARY: "do-not-inherit",
   HTTPS_PROXY: "http://127.0.0.1:9",
 };
-
 export type Run = { code: number | undefined; out: string; err: string; log: any[]; receiptsDir: string; threw?: any };
 export type RunCli = (args: any) => any;
-
 export function tmpDir(prefix: string) {
   return tmp(prefix);
 }
-
 export function runIn(runCli: RunCli, argv: string[], w: any, o: { token?: string | null; env?: any; receiptsDir?: string; spawnOpts?: any; params?: any } = {}): Run {
   const log: any[] = [];
   const out: string[] = [];
@@ -56,7 +52,6 @@ export function runIn(runCli: RunCli, argv: string[], w: any, o: { token?: strin
   }
   return { code, out: out.join(""), err: err.join(""), log, receiptsDir, threw };
 }
-
 const MAX = 25;
 function rowResult(row: string, clause: string) {
   const r: any = { row, clause, checked: 0, violations: [] as any[], total: 0 };
@@ -66,7 +61,6 @@ function rowResult(row: string, clause: string) {
   };
   return r;
 }
-
 export function parseOnlyJson(stdout: string): { ok: boolean; value?: any; why?: string } {
   const t = stdout.trim();
   if (!t.startsWith("{") || !t.endsWith("}")) return { ok: false, why: `stdout is not one JSON object: ${JSON.stringify(stdout.slice(0, 80))}` };
@@ -76,7 +70,6 @@ export function parseOnlyJson(stdout: string): { ok: boolean; value?: any; why?:
     return { ok: false, why: `JSON.parse: ${e.message}` };
   }
 }
-
 export const REQUIRED_FIELDS: [string, (r: any) => boolean][] = [
   ["pr (PR number)", (r) => "pr" in r],
   ["headSha (full head SHA)", (r) => "headSha" in r],
@@ -93,13 +86,10 @@ export const REQUIRED_FIELDS: [string, (r: any) => boolean][] = [
   ["nextAction (bounded next action)", (r) => "nextAction" in r],
   ["humanMergeRequired: true", (r) => r.humanMergeRequired === true],
 ];
-
 const exitFor = (decision: string) => (decision === "CANDIDATE_READY_FOR_HUMAN_REVIEW" ? 0 : decision === "UNKNOWN" ? 3 : 4);
 const want = (w: any) => (w.decision === "UNKNOWN" ? `UNKNOWN(${w.reason})` : w.decision);
 const got = (r: any) => (r?.decision === "UNKNOWN" ? `UNKNOWN(${r?.reasonCodes?.[0]})` : String(r?.decision));
-
 export type Scenario = { name: string; w: any; decision: string; reason?: string; expectTip: string | null; expectHead: string | null; expectBaseRef: string | null; collectedHash?: string | null };
-
 export function scenarios(collect?: (w: any) => any): Scenario[] {
   const s: Scenario[] = [];
   for (const w of WORLDS) {
@@ -120,7 +110,6 @@ export function scenarios(collect?: (w: any) => any): Scenario[] {
   for (const f of FAILING_WORLDS) s.push({ name: f.name, w: f.build(), decision: f.decision, reason: f.reason, expectTip: null, expectHead: null, expectBaseRef: null, collectedHash: null });
   return s;
 }
-
 export function checkShepherd(runCli: RunCli, scen: Scenario[]) {
   const R = {
     json: rowResult("C-JSON", "operator/README: --json writes ONLY one JSON document to stdout; diagnostics to stderr"),
@@ -205,7 +194,6 @@ export function checkShepherd(runCli: RunCli, scen: Scenario[]) {
   }
   return Object.values(R);
 }
-
 export function checkText(runCli: RunCli, scen: Scenario[]) {
   const r = rowResult("C-TEXT", "README: `shepherd <pr>` prints the same facts as text; exit codes are the same");
   for (const sc of scen) {
@@ -239,7 +227,6 @@ export function checkText(runCli: RunCli, scen: Scenario[]) {
   }
   return r;
 }
-
 export const USAGE_ARGVS: string[][] = [
   ["shepherd", "--json"],
   ["shepherd", "abc", "--json"],
@@ -267,7 +254,6 @@ export function errorReportViolations(rep: any, kind: "usage" | "internal"): str
   if (kind === "usage" && rep.production?.tip !== null) v.push(`production.tip ${rep.production?.tip} although nothing was read`);
   return v;
 }
-
 export function checkUsage(runCli: RunCli) {
   const r = rowResult("C-USAGE", "README (pass 2): a usage error prints the same report shape in --json mode — every field, UNKNOWN(malformed), blocking {row: usage}, a fixed nextAction, receipt none, error usage; operator: every required field on every path");
   const actions = new Set<string>();
@@ -289,7 +275,6 @@ export function checkUsage(runCli: RunCli) {
   if (actions.size > 1) r.add("nextAction", `${actions.size} different nextActions for usage errors (want one fixed string)`);
   return r;
 }
-
 export function checkUsageExit(runCli: RunCli) {
   const r = rowResult("C-USAGE-EXIT", "README: exit 2 = usage error; in --json mode stdout is still one JSON document; in text mode a usage error goes to stderr (pass 2)");
   for (const argv of [...USAGE_ARGVS, ["shepherd"], ["shepherd", "abc"]]) {
@@ -303,7 +288,6 @@ export function checkUsageExit(runCli: RunCli) {
   }
   return r;
 }
-
 export function checkNoToken(runCli: RunCli) {
   const r = rowResult("C-NOTOKEN", "SPEC-05A §5.1 / CLAUDE.md §4: without HONE_ENG_READ_TOKEN no request; UNKNOWN(read_failed); never the gh session");
   for (const [n, env] of [
@@ -321,7 +305,6 @@ export function checkNoToken(runCli: RunCli) {
   }
   return r;
 }
-
 export function checkTokenEcho(runCli: RunCli) {
   const r = rowResult("C-TOKEN-ECHO", "SPEC-05A §5.1 (pass 2): an echo of the token, or anything token-shaped, is redacted, in a body as in a detail; operator: never in stdout, stderr or a receipt");
   const cases: [string, any, any][] = [
@@ -343,7 +326,6 @@ export function checkTokenEcho(runCli: RunCli) {
   }
   return r;
 }
-
 export function checkReceiptModes(runCli: RunCli) {
   const r = rowResult("C-RECEIPT-MODES", "README: receipt written | failed | disabled; a receipt failure never changes the decision or pollutes stdout");
   const w = world("ready", "protectedRules", "resolveOpenThread");
@@ -381,7 +363,6 @@ export function checkReceiptModes(runCli: RunCli) {
   }
   return r;
 }
-
 function direct(runCli: RunCli, args: any): Run {
   const out: string[] = [];
   const err: string[] = [];
@@ -395,7 +376,6 @@ function direct(runCli: RunCli, args: any): Run {
   }
   return { code, out: out.join(""), err: err.join(""), log: [], receiptsDir, threw };
 }
-
 export function checkInternal(runCli: RunCli) {
   const r = rowResult("C-INTERNAL", "README (pass 2): an internal error (exit 1) prints the same report shape — UNKNOWN(malformed), blocking {row: internal}, receipt none, error internal");
   const hostileEnv = new Proxy(
@@ -431,7 +411,6 @@ export function checkInternal(runCli: RunCli) {
   }
   return r;
 }
-
 export function checkToolVersionNull(runCliHeadless: RunCli, headlessDir: string) {
   const r = rowResult("C-TOOLVERSION", "README (pass 2): toolVersion is null when no HEAD can be established; fields that could not be established are null, never guessed");
   r.checked += 1;
@@ -451,12 +430,10 @@ export function checkToolVersionNull(runCliHeadless: RunCli, headlessDir: string
   }
   return r;
 }
-
 export const TROJAN_BIDI = ["‪", "‫", "‬", "‭", "‮", "⁦", "⁧", "⁨", "⁩"];
 const BIDI_MARKS = ["‎", "‏", "؜"];
 const rawControl = (s: string) => [...s].filter((ch) => (ch.charCodeAt(0) < 0x20 && ch !== "\n" && ch !== "\t") || ch.charCodeAt(0) === 0x7f);
 const cps = (chs: string[]) => [...new Set(chs)].map((ch) => "U+" + ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")).join(" ");
-
 export function checkTextEscape(runCli: RunCli) {
   const r = rowResult("C-TEXT-ESCAPE", "README (pass 2): text mode escapes control and bidirectional-override characters in anything GitHub supplied");
   const nasty = `x${TROJAN_BIDI.join("")}${BIDI_MARKS.join("")}\u001b[2J\u0007\r\u0000y`;
@@ -485,7 +462,6 @@ export function checkTextEscape(runCli: RunCli) {
   }
   return r;
 }
-
 export function checkTimer(runCli: RunCli) {
   const r = rowResult("C-TIMER", "README (pass 2): runShepherdCli `timer` times the requests (milliseconds, Date.now by default)");
   r.checked += 1;
@@ -499,7 +475,6 @@ export function checkTimer(runCli: RunCli) {
   }
   return r;
 }
-
 export function checkClaudeTable() {
   const r = rowResult("C-DOC", "CLAUDE.md §4 (pass 2): the shepherd's action table covers every decision");
   r.checked += 1;
@@ -510,7 +485,6 @@ export function checkClaudeTable() {
   for (const d of ALL_DECISIONS) if (!named.has(d)) r.add(d, "no row in CLAUDE.md §4's table");
   return r;
 }
-
 export function checkLeftover(runCli: RunCli, readReceipts?: (dir: string) => any) {
   const r = rowResult("C-LEFTOVER", "README (final pass): a published receipt whose temporary name cannot be removed is still written; stderr says so; readers report the leftover as an interrupted write");
   r.checked += 1;
@@ -555,7 +529,6 @@ export function checkLeftover(runCli: RunCli, readReceipts?: (dir: string) => an
   }
   return r;
 }
-
 export function checkClaudePolicy() {
   const r = rowResult("C-DOC-POLICY", "SPEC-05A §7 R5-DELETE / CLAUDE.md §4 (operator policy 2026-10-08): agents never edit, delete, conceal, minimize or manipulate a Codex comment or thread; resolving one needs verification on the current head with evidence posted in the thread (standing authorization 2026-11-19); the limitation is stated");
   const md = fs.readFileSync(path.resolve(__dirname, "../../../../CLAUDE.md"), "utf8");
@@ -580,7 +553,6 @@ export function checkClaudePolicy() {
   }
   return r;
 }
-
 export const RESOLVING_A_THREAD =
   "**Resolving a thread** (operator standing authorization, 2026-11-19, superseding the per-thread rule of 2026-10-08). " +
   "The coordinator may resolve a review thread only after verifying, on the PR's current head commit, that the finding " +

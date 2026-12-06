@@ -12,7 +12,6 @@ import {
   type StuckAttemptRow,
   type ReviewAlertRow,
 } from "@/lib/billing/payment-manual-review";
-
 describe("isPaymentManualReviewEvent", () => {
   it("includes the critical payment manual-review events", () => {
     for (const ev of [
@@ -30,7 +29,6 @@ describe("isPaymentManualReviewEvent", () => {
       expect(isPaymentManualReviewEvent(ev), ev).toBe(true);
     }
   });
-
   it("excludes non-payment events and card-on-file setup failures", () => {
     for (const ev of [
       "reminder_scheduler_stale",
@@ -47,7 +45,6 @@ describe("isPaymentManualReviewEvent", () => {
     expect(isPaymentManualReviewEvent(null)).toBe(false);
     expect(isPaymentManualReviewEvent(undefined)).toBe(false);
   });
-
   it("the prefix set is the documented six", () => {
     expect([...PAYMENT_MANUAL_REVIEW_EVENT_PREFIXES]).toEqual([
       "session_payment_",
@@ -58,18 +55,15 @@ describe("isPaymentManualReviewEvent", () => {
       "stripe_webhook_",
     ]);
   });
-
   it("the stuck-pending threshold matches the 60-minute reconcile window", () => {
     expect(STUCK_PENDING_THRESHOLD_MINUTES).toBe(60);
   });
-
   it("the next-step text is conservative (Stripe dashboard, do NOT retry, runbook)", () => {
     expect(MANUAL_REVIEW_NEXT_STEP).toMatch(/Stripe dashboard/i);
     expect(MANUAL_REVIEW_NEXT_STEP).toMatch(/do NOT retry/i);
     expect(MANUAL_REVIEW_NEXT_STEP).toMatch(/runbook|docs\/16/i);
   });
 });
-
 describe("formatAmountLabel", () => {
   it("formats cents to a $ amount + currency", () => {
     expect(formatAmountLabel(5000, "cad")).toBe("$50.00 CAD");
@@ -87,7 +81,6 @@ describe("formatAmountLabel", () => {
     expect(formatAmountLabel(undefined, "cad")).toBeNull();
   });
 });
-
 describe("toStuckAttemptView strips to safe fields only", () => {
   const planted: StuckAttemptRow = {
     id: "attempt-1",
@@ -111,7 +104,6 @@ describe("toStuckAttemptView strips to safe fields only", () => {
     card_fingerprint: "abc123fingerprint",
     stripe_customer_id: "cus_secretCustomer",
   };
-
   it("carries only the safe allowlist fields", () => {
     const v = toStuckAttemptView(planted);
     expect(Object.keys(v).sort()).toEqual(
@@ -133,7 +125,6 @@ describe("toStuckAttemptView strips to safe fields only", () => {
       ].sort(),
     );
   });
-
   it("leaks none of the planted sensitive values", () => {
     const serialized = JSON.stringify(toStuckAttemptView(planted));
     for (const leak of [
@@ -146,7 +137,6 @@ describe("toStuckAttemptView strips to safe fields only", () => {
       expect(serialized, leak).not.toContain(leak);
     }
   });
-
   it("renders the safe fields correctly (amount, mode, studio name)", () => {
     const v = toStuckAttemptView(planted);
     expect(v.amountLabel).toBe("$50.00 CAD");
@@ -155,7 +145,6 @@ describe("toStuckAttemptView strips to safe fields only", () => {
     expect(v.stripePaymentIntentId).toBe("pi_3NabcDEF");
     expect(v.failureCode).toBe("card_declined");
   });
-
   it("renders safely with missing optional fields", () => {
     const v = toStuckAttemptView({
       id: "a",
@@ -178,7 +167,6 @@ describe("toStuckAttemptView strips to safe fields only", () => {
     expect(v.studioName).toBeNull();
   });
 });
-
 describe("selectPaymentReviewAlerts: critical + unresolved + payment-event only", () => {
   const base = {
     created_at: "2026-06-30T10:00:00.000Z",
@@ -196,24 +184,19 @@ describe("selectPaymentReviewAlerts: critical + unresolved + payment-event only"
     { id: "4", severity: "critical", event: "session_payment_needs_manual_review", resolved_at: "2026-06-30T11:00:00.000Z", ...base },
     { id: "5", severity: "critical", event: "reminder_scheduler_missing", resolved_at: null, ...base },
   ];
-
   it("keeps only unresolved critical payment alerts", () => {
     const out = selectPaymentReviewAlerts(rows);
     expect(out.map((a) => a.alertId).sort()).toEqual(["1", "2"]);
   });
-
   it("a warning payment alert does NOT appear", () => {
     expect(selectPaymentReviewAlerts(rows).some((a) => a.alertId === "3")).toBe(false);
   });
-
   it("a resolved critical payment alert does NOT appear", () => {
     expect(selectPaymentReviewAlerts(rows).some((a) => a.alertId === "4")).toBe(false);
   });
-
   it("a non-payment critical alert does NOT appear", () => {
     expect(selectPaymentReviewAlerts(rows).some((a) => a.alertId === "5")).toBe(false);
   });
-
   it("the view carries only safe fields (redacted message, PI id, ids) — no raw payload", () => {
     const v = selectPaymentReviewAlerts(rows)[0];
     expect(Object.keys(v).sort()).toEqual(
@@ -233,7 +216,6 @@ describe("selectPaymentReviewAlerts: critical + unresolved + payment-event only"
     expect(v.message).toContain("[redacted]");
   });
 });
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -243,7 +225,6 @@ const ADMIN_INDEX = read("app/admin/page.tsx");
 const ADMIN_LAYOUT = read("app/admin/layout.tsx");
 const codeOnly = (s: string) =>
   s.split("\n").filter((l) => !/^\s*\/\//.test(l) && !/^\s*\*/.test(l)).join("\n");
-
 describe("manual-review page: admin-only access", () => {
   it("inherits the app/admin layout gate (redirects non-admins) and re-checks isAdmin", () => {
     expect(ADMIN_LAYOUT).toMatch(/isAdmin\(/);
@@ -252,13 +233,11 @@ describe("manual-review page: admin-only access", () => {
     expect(PAGE).toMatch(/auth\.getUser\(\)/);
     expect(PAGE).toMatch(/if \(!user \|\| !isAdmin\(user\.email\)\) notFound\(\)/);
   });
-
   it("is force-dynamic and reads via the service-role admin client", () => {
     expect(PAGE).toMatch(/export const dynamic = "force-dynamic"/);
     expect(PAGE).toMatch(/createAdminClient/);
   });
 });
-
 describe("manual-review page: READ-ONLY (no payment mutation, no Stripe write)", () => {
   const code = codeOnly(PAGE);
   it("never mutates payment_charge_attempts or ops_alerts", () => {
@@ -282,7 +261,6 @@ describe("manual-review page: READ-ONLY (no payment mutation, no Stripe write)",
     expect(PAGE).not.toMatch(/client:\s*clients\(|clients\(name\)|client\.name/);
   });
 });
-
 describe("manual-review page: queue selection mirrors docs/16 §17.7", () => {
   it("section 1 selects payment_charge_attempts stuck in pending_stripe past the window", () => {
     expect(PAGE).toMatch(/\.from\("payment_charge_attempts"\)/);
@@ -300,7 +278,6 @@ describe("manual-review page: queue selection mirrors docs/16 §17.7", () => {
     expect(PAGE).toMatch(/No unresolved critical payment alerts/);
     expect(PAGE).toMatch(/href="\/admin\/ops-alerts"/);
   });
-
   it("surfaces a read failure loudly (never a false 'all clear' empty queue) without leaking the provider error", () => {
     expect(PAGE).toMatch(/error: stuckErr/);
     expect(PAGE).toMatch(/error: alertErr/);
@@ -309,7 +286,6 @@ describe("manual-review page: queue selection mirrors docs/16 §17.7", () => {
     expect(PAGE).not.toMatch(/throw new Error\(`?[^"]*\$\{[^}]*Err[^}]*\}/);
   });
 });
-
 describe("admin index links to the manual-review queue", () => {
   it("has a QuickLink to /admin/payments/manual-review", () => {
     expect(ADMIN_INDEX).toMatch(/href="\/admin\/payments\/manual-review"/);

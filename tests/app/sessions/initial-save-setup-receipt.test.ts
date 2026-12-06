@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const rpc = vi.fn();
 const single = vi.fn();
-
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     rpc: (name: string, args: unknown) => rpc(name, args),
@@ -15,7 +12,6 @@ vi.mock("@/lib/supabase/server", () => ({
     }),
   }),
 }));
-
 vi.mock("@/lib/supabase/writing-identity", () => ({
   resolveWritingIdentity: async () => ({
     ok: true,
@@ -25,12 +21,10 @@ vi.mock("@/lib/supabase/writing-identity", () => ({
     },
   }),
 }));
-
 vi.mock("@/lib/sessions/session-lineage", () => ({
   assertSessionForClient: async () => {},
   SessionLineageError: class SessionLineageError extends Error {},
 }));
-
 vi.mock("@/lib/machines/studio-devices", () => ({
   listStudioDevices: async () => ({
     devices: [
@@ -55,10 +49,8 @@ vi.mock("@/lib/machines/studio-devices", () => ({
     ],
   }),
 }));
-
 const FIELD_KEY = "current";
 const MODE_KEY = "m";
-
 const FIXTURE_PROFILE = {
   profileId: "fixture:receipt",
   version: 1,
@@ -103,24 +95,20 @@ const FIXTURE_PROFILE = {
     },
   ],
 };
-
 vi.mock("@/lib/machines/synthetic-profile", () => ({
   catalogueForRuntime: () => [FIXTURE_PROFILE],
 }));
-
 const { createTreatmentAreaWithEntryAction } = await import(
   "@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions"
 );
 const { INITIAL_SAVE_UNRESOLVED } = await import(
   "@/lib/machines/pending-setup"
 );
-
 const BLOCK_ROW = {
   id: "block-1",
   session_id: "session-1",
   updated_at: "2026-10-18T10:00:00Z",
 };
-
 const input = {
   clientId: "client-1",
   sessionId: "session-1",
@@ -145,18 +133,15 @@ const input = {
     ],
   },
 };
-
 const withReceipt = (setup: unknown) => {
   rpc.mockResolvedValue({ data: { block_id: "block-1", setup }, error: null });
   single.mockResolvedValue({ data: BLOCK_ROW, error: null });
   return createTreatmentAreaWithEntryAction(input);
 };
-
 beforeEach(() => {
   rpc.mockReset();
   single.mockReset();
 });
-
 describe("ANTI-VACUITY: the harness really reaches the response handling", () => {
   it("a VALID receipt is reported as success, so the fixture is not failing early", () => {
     return withReceipt({
@@ -173,7 +158,6 @@ describe("ANTI-VACUITY: the harness really reaches the response handling", () =>
     });
   });
 });
-
 describe("a block without a usable setup receipt is UNRESOLVED", () => {
   const cases: Array<[string, unknown]> = [
     ["null", null],
@@ -185,7 +169,6 @@ describe("a block without a usable setup receipt is UNRESOLVED", () => {
     ["a string instead of an object", "ok"],
     ["counts but no id", { groups: 1, readings: 3, reused: false }],
   ];
-
   for (const [label, setup] of cases) {
     it(`${label} is unresolved, not success`, async () => {
       const out = await withReceipt(setup);
@@ -202,7 +185,6 @@ describe("a block without a usable setup receipt is UNRESOLVED", () => {
     });
   }
 });
-
 describe("and the message is the one the form holds the draft on", () => {
   it("it is the shared unresolved sentence, not a new string", () => {
     return withReceipt(null).then((out) => {
@@ -211,7 +193,6 @@ describe("and the message is the one the form holds the draft on", () => {
     });
   });
 });
-
 it("initial save preserves exact text in the governed atomic payload", async () => {
   const field = FIXTURE_PROFILE.modes[0].fields[0];
   const before = structuredClone(field);
@@ -229,14 +210,12 @@ it("initial save preserves exact text in the governed atomic payload", async () 
     delete (field as typeof field & { valueKind?: string }).valueKind;
   }
 });
-
 describe("0301 not applied yet: the app degrades safely", () => {
   const GOOD = {
     block_id: "block-1",
     setup: { submission_id: "22222222-2222-4222-8222-222222222222", groups: 1, readings: 1, reused: false },
   };
   const missing = { code: "PGRST202", message: "Could not find the function" };
-
   it("a settings save falls back to create_block_with_initial_setup, without the identity argument", async () => {
     rpc.mockImplementation(async (name: string) =>
       name === "create_block_with_initial_setup_and_identity"
@@ -256,7 +235,6 @@ describe("0301 not applied yet: the app degrades safely", () => {
     expect(fallbackArgs).toHaveProperty("p_setup_groups");
     expect(fallbackArgs.p_setup_idempotency_key).toBe(input.initialSetup.idempotencyKey);
   });
-
   it("a keyed bare create falls back to create_block_with_initial_setup carrying p_setup_idempotency_key and no groups", async () => {
     rpc.mockImplementation(async (name: string) =>
       name === "create_block_with_initial_setup_and_identity"
@@ -274,7 +252,6 @@ describe("0301 not applied yet: the app degrades safely", () => {
     expect(fallbackArgs.p_setup_idempotency_key).toBe("bare-retry-key-0001");
     expect(fallbackArgs.p_setup_groups).toEqual([]);
   });
-
   it("42883 (undefined_function) falls back the same way", async () => {
     rpc.mockImplementation(async (name: string) =>
       name === "create_block_with_initial_setup_and_identity"
@@ -285,7 +262,6 @@ describe("0301 not applied yet: the app degrades safely", () => {
     const out = await createTreatmentAreaWithEntryAction(input);
     expect(out.ok).toBe(true);
   });
-
   it("an identity-only save is REFUSED with a visible message and writes nothing", async () => {
     rpc.mockResolvedValue({ data: null, error: missing });
     single.mockResolvedValue({ data: BLOCK_ROW, error: null });
@@ -299,7 +275,6 @@ describe("0301 not applied yet: the app degrades safely", () => {
     expect(out.error).toMatch(/can't save the machine choice yet/i);
     expect(rpc.mock.calls.map((c) => c[0])).toEqual(["create_block_with_initial_setup_and_identity"]);
   });
-
   it("an identity-only save with a mode the unit's model does not offer is REFUSED before any command, with clear copy", async () => {
     rpc.mockResolvedValue({ data: GOOD, error: null });
     single.mockResolvedValue({ data: BLOCK_ROW, error: null });
@@ -314,7 +289,6 @@ describe("0301 not applied yet: the app degrades safely", () => {
     expect(out.error).toMatch(/nothing was saved/i);
     expect(rpc).not.toHaveBeenCalled();
   });
-
   it("a unit retired since: the command answers the repeated key from its receipt and the save recovers", async () => {
     rpc.mockResolvedValue({ data: GOOD, error: null });
     single.mockResolvedValue({ data: BLOCK_ROW, error: null });
@@ -327,7 +301,6 @@ describe("0301 not applied yet: the app degrades safely", () => {
     expect(out.ok).toBe(true);
     expect(rpc.mock.calls.map((c) => c[0])).toEqual(["create_block_with_initial_setup_and_identity"]);
   });
-
   it("NEGATIVE CONTROL: a NEW write to the retired unit is refused by the command, with the clear words", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "23514", message: "That machine is not available in this studio." } });
     single.mockResolvedValue({ data: BLOCK_ROW, error: null });
@@ -338,7 +311,6 @@ describe("0301 not applied yet: the app degrades safely", () => {
     });
     expect(out.ok).toBe(false);
   });
-
   it("CONTROL: the supported unit and mode is sent to the identity command", async () => {
     rpc.mockResolvedValue({ data: GOOD, error: null });
     single.mockResolvedValue({ data: BLOCK_ROW, error: null });
@@ -353,7 +325,6 @@ describe("0301 not applied yet: the app degrades safely", () => {
       expect.objectContaining({ p_studio_machine_id: "dev-1", p_setup_mode_key: MODE_KEY }),
     );
   });
-
   it("NEGATIVE CONTROL: an ordinary refusal does NOT fall back to the older command", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "23514", message: "check violation" } });
     single.mockResolvedValue({ data: BLOCK_ROW, error: null });
@@ -361,7 +332,6 @@ describe("0301 not applied yet: the app degrades safely", () => {
     expect(out.ok).toBe(false);
     expect(rpc.mock.calls.map((c) => c[0])).toEqual(["create_block_with_initial_setup_and_identity"]);
   });
-
   it("WITH 0301 present nothing changes: one call, the identity wrapper", async () => {
     rpc.mockResolvedValue({ data: GOOD, error: null });
     single.mockResolvedValue({ data: BLOCK_ROW, error: null });

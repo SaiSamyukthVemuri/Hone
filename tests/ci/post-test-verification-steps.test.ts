@@ -2,15 +2,12 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-
 const ROOT = path.resolve(__dirname, "../..");
 const CI_PATH = path.join(ROOT, ".github/workflows/ci.yml");
 const CI_BODY = readFileSync(CI_PATH, "utf8");
 const NIGHTLY_BODY = readFileSync(path.join(ROOT, ".github/workflows/nightly.yml"), "utf8");
-
 const nodeRequire = createRequire(path.resolve("package.json"));
 const yaml = nodeRequire("js-yaml") as { load(src: string): unknown };
-
 type Step = {
   name?: string;
   id?: string;
@@ -20,17 +17,14 @@ type Step = {
   with?: Record<string, unknown>;
 };
 type Job = { steps?: Step[] };
-
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
-
 function jobs(body: string): Array<[string, Job]> {
   const doc = yaml.load(body);
   if (!isRecord(doc) || !isRecord(doc.jobs)) return [];
   return Object.entries(doc.jobs).map(([id, j]) => [id, (j ?? {}) as Job]);
 }
-
 function isTestStep(s: Step): boolean {
   const run = s.run ?? "";
   return (
@@ -41,7 +35,6 @@ function isTestStep(s: Step): boolean {
     /\bplaywright test\b/.test(run)
   );
 }
-
 function isVerificationStep(s: Step): boolean {
   const run = s.run ?? "";
   if (!run) return false;
@@ -51,11 +44,9 @@ function isVerificationStep(s: Step): boolean {
     /--check\b/.test(run)
   );
 }
-
 function requiresSuccess(normalized: string): boolean {
   return /(?:^|[^!A-Za-z0-9_])success\(\)/.test(normalized);
 }
-
 function guardConjuncts(cond: string | undefined): string[] | null {
   if (!cond) return null;
   let expression = cond.trim();
@@ -78,7 +69,6 @@ function guardConjuncts(cond: string | undefined): string[] | null {
   }
   return atoms;
 }
-
 function survivesFailure(cond: string | undefined): boolean {
   const atoms = guardConjuncts(cond);
   if (!atoms?.some((a) => a === "!cancelled()" || a === "always()")) return false;
@@ -86,7 +76,6 @@ function survivesFailure(cond: string | undefined): boolean {
     requiresSuccess(a) || ["!failure()", "failure()", "!success()"].includes(a),
   );
 }
-
 function requiresStepSuccess(cond: string | undefined, id: string): boolean {
   const atoms = guardConjuncts(cond) ?? [];
   const comparisons = atoms.filter((a) => a.startsWith(`steps.${id}.`));
@@ -94,12 +83,10 @@ function requiresStepSuccess(cond: string | undefined, id: string): boolean {
     a === `steps.${id}.outcome=='success'` || a === `steps.${id}.conclusion=='success'`,
   );
 }
-
 function referencedStepIds(cond: string | undefined): string[] {
   if (!cond) return [];
   return [...cond.matchAll(/steps\.([A-Za-z0-9_-]+)\./g)].map((m) => m[1]!);
 }
-
 function isEarlierDeclaredStep(job: Job, guarded: Step, id: string): boolean {
   const steps = job.steps ?? [];
   const targets = steps.filter((s) => s.id === id);
@@ -107,7 +94,6 @@ function isEarlierDeclaredStep(job: Job, guarded: Step, id: string): boolean {
   return targets.length === 1 && guardedIndex >= 0 &&
     steps.indexOf(targets[0]!) < guardedIndex;
 }
-
 function gatesOnATestStep(job: Job, cond: string | undefined): boolean {
   const ids = referencedStepIds(cond);
   if (ids.length === 0) return false;
@@ -117,7 +103,6 @@ function gatesOnATestStep(job: Job, cond: string | undefined): boolean {
     return target ? isTestStep(target) : false;
   });
 }
-
 function postVerificationTestSteps(body: string): Array<{
   job: string;
   step: string;
@@ -139,7 +124,6 @@ function postVerificationTestSteps(body: string): Array<{
   }
   return out;
 }
-
 function gatesOnAVerificationStep(job: Job, cond: string | undefined): boolean {
   const steps = job.steps ?? [];
   return referencedStepIds(cond).some((id) => {
@@ -147,7 +131,6 @@ function gatesOnAVerificationStep(job: Job, cond: string | undefined): boolean {
     return target ? isVerificationStep(target) : false;
   });
 }
-
 function postTestVerificationSteps(body: string): Array<{
   job: string;
   step: string;
@@ -169,18 +152,15 @@ function postTestVerificationSteps(body: string): Array<{
   }
   return out;
 }
-
 describe("the instrument works at all", () => {
   it("the YAML parser is present and functioning", () => {
     expect(typeof yaml.load).toBe("function");
     expect(jobs(CI_BODY).length).toBeGreaterThan(5);
   });
-
   it("finds the post-test verification steps it claims to police", () => {
     const found = postTestVerificationSteps(CI_BODY);
     expect(found.length).toBeGreaterThanOrEqual(4);
   });
-
   it("CONTROL: an UNGUARDED post-test check is detected", () => {
     const synthetic = [
       "name: synthetic",
@@ -200,7 +180,6 @@ describe("the instrument works at all", () => {
       { job: "demo", step: "Some later gate", guarded: false },
     ]);
   });
-
   it("CONTROL: `npm test` counts as the test step, not just `npm run test`", () => {
     const npmTest = [
       "name: synthetic",
@@ -219,7 +198,6 @@ describe("the instrument works at all", () => {
       { job: "demo", step: "Later gate", guarded: false },
     ]);
   });
-
   it("CONTROL: the same step WITH the condition reads as guarded", () => {
     const guarded = [
       "name: synthetic",
@@ -240,7 +218,6 @@ describe("the instrument works at all", () => {
     ]);
   });
 });
-
 describe("ci.yml: no verification step is hidden behind an earlier failure", () => {
   it("standalone checks require checkout and npm checks also require Node setup", () => {
     const steps = jobs(CI_BODY).find(([id]) => id === "validate")?.[1].steps ?? [];
@@ -263,7 +240,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
       }
     }
   });
-
   it("CONTROL: failure-only status atoms must not hide checks on success", () => {
     for (const condition of [
       "${{ !cancelled() && failure() }}",
@@ -274,7 +250,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
       expect(survivesFailure(condition), condition).toBe(false);
     }
   });
-
   it("CONTROL: positive cancelled() is outside the routine-check grammar", () => {
     for (const condition of [
       "${{ always() && cancelled() }}",
@@ -284,7 +259,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
       expect(survivesFailure(condition), condition).toBe(false);
     }
   });
-
   it("standalone verification checks do not depend on npm ci", () => {
     const steps = jobs(CI_BODY).find(([id]) => id === "validate")?.[1].steps ?? [];
     for (const command of [
@@ -298,7 +272,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
       expect(referencedStepIds(step?.if), `${command} needs no installed modules`).not.toContain("deps");
     }
   });
-
   it("dependency-needed tests retain their actual prerequisite gates", () => {
     for (const [jobId, command, prerequisite, prerequisiteCommand] of [
       ["validate", "npm test", "deps", "npm ci"],
@@ -311,12 +284,10 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
       expect(steps.find((s) => s.id === prerequisite)?.run).toContain(prerequisiteCommand);
     }
   });
-
   it("CONTROL: negating failure() hides a check after an earlier failure", () => {
     expect(survivesFailure("${{ !cancelled() && !failure() }}")).toBe(false);
     expect(survivesFailure("${{ always() && !failure() }}")).toBe(false);
   });
-
   it("CONTROL: prerequisite success cannot be an OR alternative", () => {
     for (const cond of [
       "${{ !cancelled() && (steps.db_chain.outcome == 'success' || failure()) }}",
@@ -329,14 +300,12 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     expect(requiresStepSuccess('${{ !cancelled() && steps.db_chain.conclusion == "success" }}', "db_chain")).toBe(true);
     expect(requiresStepSuccess("${{ !cancelled() && steps.db_chain.outcome == 'suc cess' }}", "db_chain")).toBe(false);
   });
-
   it("EVERY post-test verification step carries a condition that survives failure", () => {
     const unguarded = postTestVerificationSteps(CI_BODY)
       .filter((s) => !s.guarded)
       .map((s) => `${s.job}: ${s.step}`);
     expect(unguarded).toEqual([]);
   });
-
   it("the drift check in particular is guarded, since it is the step that was unreachable", () => {
     const dbJob = jobs(CI_BODY).find(([id]) => id === "db-integration");
     expect(dbJob, "the db-integration job must exist").toBeTruthy();
@@ -349,7 +318,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     expect(testIdx).toBeGreaterThanOrEqual(0);
     expect(driftIdx).toBeGreaterThan(testIdx);
   });
-
   it("no post-test check is gated on a TEST step's success", () => {
     const offenders: string[] = [];
     for (const [id, job] of jobs(CI_BODY)) {
@@ -363,7 +331,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     }
     expect(offenders).toEqual([]);
   });
-
   it("the drift check requires the migration chain to have applied", () => {
     const dbJob = jobs(CI_BODY).find(([id]) => id === "db-integration")?.[1];
     const steps = dbJob?.steps ?? [];
@@ -387,7 +354,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
       expect(isVerificationStep(s!)).toBe(false);
     }
   });
-
   it("CONTROL: a bare !cancelled() on the drift check is NOT sufficient", () => {
     const bare = [
       "name: synthetic",
@@ -411,13 +377,11 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     expect(survivesFailure(drift?.if)).toBe(true);
     expect(referencedStepIds(drift?.if)).toEqual([]);
   });
-
   it("MIRROR: no TEST is hidden behind a verification's failure", () => {
     const found = postVerificationTestSteps(CI_BODY);
     expect(found.length, "the mirror sweep must find the test steps it polices").toBeGreaterThanOrEqual(2);
     expect(found.filter((s) => !s.guarded).map((s) => `${s.job}: ${s.step}`)).toEqual([]);
   });
-
   it("MIRROR: and no test is gated on a verification's success either", () => {
     const offenders: string[] = [];
     for (const [id, job] of jobs(CI_BODY)) {
@@ -431,7 +395,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     }
     expect(offenders).toEqual([]);
   });
-
   it("CONTROL: an unguarded test after a verification IS detected", () => {
     const synthetic = [
       "name: synthetic",
@@ -450,7 +413,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
       { job: "demo", step: "DB tests", guarded: false },
     ]);
   });
-
   it("CONTROL: a test gated on the preceding CHECK is caught as an offender", () => {
     const sneaky = [
       "name: synthetic",
@@ -472,7 +434,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     expect(survivesFailure(dbTests?.if), "it looks guarded...").toBe(true);
     expect(gatesOnAVerificationStep(job, dbTests?.if), "...but it is not").toBe(true);
   });
-
   it("CONTROL: prerequisite references resolve to one earlier declaration in their own job", () => {
     const job = jobs(CI_BODY).find(([id]) => id === "validate")![1];
     const steps = job.steps!;
@@ -490,7 +451,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     const duplicate = { steps: [...steps, { ...deps }] };
     expect(isEarlierDeclaredStep(duplicate, unit, "deps")).toBe(false);
   });
-
   it("CONTROL: a success atom cannot hide contradictory or non-success comparisons", () => {
     for (const property of ["outcome", "conclusion"]) {
       for (const state of ["failure", "cancelled", "skipped"]) {
@@ -501,7 +461,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     }
     expect(requiresStepSuccess("${{ !cancelled() && steps.db_chain.outcome == 'success' && steps.db_chain.conclusion == 'success' }}", "db_chain")).toBe(true);
   });
-
   it("EVERY gated step requires its prerequisite to have SUCCEEDED", () => {
     const offenders: string[] = [];
     for (const [jobId, job] of jobs(CI_BODY)) {
@@ -521,7 +480,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     }
     expect(offenders).toEqual([]);
   });
-
   it("CONTROL: `success() && !cancelled()` is NOT guarded", () => {
     expect(survivesFailure("${{ success() && !cancelled() }}")).toBe(false);
     expect(survivesFailure("${{ !cancelled() && success() }}")).toBe(false);
@@ -531,7 +489,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     expect(requiresSuccess("!cancelled()&&steps.db_chain.outcome=='success'")).toBe(false);
     expect(requiresSuccess("success()&&!cancelled()")).toBe(true);
   });
-
   it("CONTROL: an INVERTED prerequisite is rejected", () => {
     const inverted = "${{ !cancelled() && steps.db_chain.outcome == 'failure' }}";
     expect(survivesFailure(inverted), "it does survive a test failure...").toBe(true);
@@ -541,7 +498,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
       requiresStepSuccess("${{ !cancelled() && steps.db_chain.outcome == 'success' }}", "db_chain"),
     ).toBe(true);
   });
-
   it("only the browser matrix retains retry diagnostics after a completed successful job", () => {
     const conds: string[] = [];
     let matrixUploads = 0;
@@ -604,7 +560,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     expect(cleanups).toBeGreaterThanOrEqual(3);
   });
 });
-
 describe("the JUnit timing reports", () => {
   it("every CI Playwright config writes JUnit beside list and html, and Vitest writes JUnit only when CI is set", () => {
     for (const f of ["playwright.config.ts", "playwright.google.config.ts", "playwright.mobile.config.ts", "playwright.payment.config.ts"]) {
@@ -618,7 +573,6 @@ describe("the JUnit timing reports", () => {
     }
     expect(readFileSync(path.join(ROOT, ".gitignore"), "utf8")).toContain("/junit-results/");
   });
-
   function reporterOverridesWithoutJunit(body: string): string[] {
     const bad: string[] = [];
     for (const [jobId, job] of jobs(body)) {
@@ -634,12 +588,10 @@ describe("the JUnit timing reports", () => {
     }
     return bad;
   }
-
   it("every --reporter override in ci.yml includes junit and writes it under junit-results/", () => {
     expect(reporterOverridesWithoutJunit(CI_BODY)).toEqual([]);
     expect(CI_BODY, "non-vacuity: the 3G invocation still names a reporter").toMatch(/--reporter=list,json,junit/);
   });
-
   it("CONTROL: an override without junit, or junit without an output file, is rejected", () => {
     const wf = (run: string, env = "") => `jobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - name: s\n        run: ${run}\n${env}`;
     expect(reporterOverridesWithoutJunit(wf("npx playwright test --reporter=list,json"))).toHaveLength(1);
@@ -647,7 +599,6 @@ describe("the JUnit timing reports", () => {
     expect(reporterOverridesWithoutJunit(wf("npx playwright test --reporter=list,junit", "        env:\n          PLAYWRIGHT_JUNIT_OUTPUT_FILE: junit-results/x.xml\n"))).toEqual([]);
     expect(reporterOverridesWithoutJunit(wf("npx playwright test --reporter=list,junit", "        env:\n          PLAYWRIGHT_JUNIT_OUTPUT_FILE: elsewhere/x.xml\n"))).toHaveLength(1);
   });
-
   it("every ci.yml job that runs Playwright is covered by a timing upload", () => {
     const missing: string[] = [];
     for (const [jobId, job] of jobs(CI_BODY)) {
@@ -658,12 +609,10 @@ describe("the JUnit timing reports", () => {
     expect(missing, "a Playwright job without a timing upload").toEqual([]);
   });
 });
-
 describe("the nightly JUnit timing upload", () => {
   type Lane = { lane?: string; needs_browsers?: boolean; timing_artifact?: string };
   type MatrixJob = Job & { strategy?: { matrix?: { include?: Lane[] } } };
   const TIMING = "upload test timing report (junit)";
-
   function nightlyTimingProblems(body: string): string[] {
     const bad: string[] = [];
     const job = jobs(body).find(([id]) => id === "full-matrix")?.[1] as MatrixJob | undefined;
@@ -690,7 +639,6 @@ describe("the nightly JUnit timing upload", () => {
     }
     return bad;
   }
-
   it("every nightly browser lane uploads its JUnit report under its own name, always, in the report-only shape", () => {
     expect(nightlyTimingProblems(NIGHTLY_BODY)).toEqual([]);
     const lanes = ((jobs(NIGHTLY_BODY).find(([id]) => id === "full-matrix")?.[1] as MatrixJob).strategy?.matrix?.include ?? []);
@@ -705,7 +653,6 @@ describe("the nightly JUnit timing upload", () => {
     });
     expect(NIGHTLY_BODY).toMatch(/- name: Upload traces on failure\n\s+if: failure\(\) && matrix\.needs_browsers\n/);
   });
-
   it("CONTROL: a missing, failure-gated, unpinned or unnamed timing upload is rejected", () => {
     const step = "      - name: Upload test timing report (junit)\n        if: always() && matrix.needs_browsers\n";
     expect(NIGHTLY_BODY).toContain(step);

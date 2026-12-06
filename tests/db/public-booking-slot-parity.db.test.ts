@@ -5,14 +5,12 @@ import { adminQuery, closePool } from "./helpers/harness";
 import { getAvailableSlots } from "@/lib/booking/slots";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "../../e2e/helpers/local-env";
 import { randomUUID } from "node:crypto";
-
 const supabase = new PostgrestClient(`${E2E_SUPABASE_URL}/rest/v1`, {
   headers: {
     apikey: E2E_SERVICE_ROLE_KEY,
     Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}`,
   },
 }) as unknown as SupabaseClient;
-
 type Fixture = {
   studioId: string;
   ownerId: string;
@@ -21,7 +19,6 @@ type Fixture = {
   buffer: number;
   duration: number;
 };
-
 async function seed(
   label: string,
   opts: { tz?: string; buffer?: number; duration?: number; open?: string; close?: string } = {},
@@ -34,7 +31,6 @@ async function seed(
   const buffer = opts.buffer ?? 30;
   const duration = opts.duration ?? 60;
   const email = `${label}-${studioId.slice(0, 8)}@harness.local`;
-
   await adminQuery(`insert into auth.users (id, email) values ($1,$2)`, [userId, email]);
   await adminQuery(
     `insert into public.studios (id,name,owner_email,timezone,buffer_minutes,slug,public_booking_horizon_months)
@@ -59,7 +55,6 @@ async function seed(
   );
   return { studioId, ownerId, serviceId, tz, buffer, duration };
 }
-
 async function tsOffered(f: Fixture, dateStr: string): Promise<number[]> {
   const slots = await getAvailableSlots(
     supabase,
@@ -74,7 +69,6 @@ async function tsOffered(f: Fixture, dateStr: string): Promise<number[]> {
   );
   return slots.map((s) => new Date(s.start).getTime()).sort((a, b) => a - b);
 }
-
 async function sqlCandidates(f: Fixture, dateStr: string): Promise<number[]> {
   const r = await adminQuery(
     `select c from public.public_booking_slot_candidates($1,$2::date,$3) c order by c`,
@@ -82,27 +76,21 @@ async function sqlCandidates(f: Fixture, dateStr: string): Promise<number[]> {
   );
   return r.rows.map((row) => new Date(row.c).getTime()).sort((a, b) => a - b);
 }
-
 const fmt = (ms: number[]) => ms.map((m) => new Date(m).toISOString());
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("SQL candidate set == TypeScript offered set", () => {
   let plain: Fixture;
-
   beforeAll(async () => {
     plain = await seed("plain");
   });
-
   it("agrees on an empty, conflict-free day", async () => {
     const d = "2026-06-10";
     const [ts, sql] = [await tsOffered(plain, d), await sqlCandidates(plain, d)];
     expect(sql.length).toBeGreaterThan(0);
     expect(fmt(sql)).toEqual(fmt(ts));
   });
-
   it("agrees around an appointment (source-aware buffered end + backward pack)", async () => {
     const f = await seed("with-appt");
     const day = new Date();
@@ -131,7 +119,6 @@ describe("SQL candidate set == TypeScript offered set", () => {
     expect(fmt(ts)).not.toEqual(fmt(offered));
     expect(fmt(sql)).toEqual(fmt(ts));
   });
-
   it("agrees around a timed block (raw end, no appointment buffer)", async () => {
     const f = await seed("with-block");
     const d = "2026-06-12";
@@ -143,7 +130,6 @@ describe("SQL candidate set == TypeScript offered set", () => {
     const [ts, sql] = [await tsOffered(f, d), await sqlCandidates(f, d)];
     expect(fmt(sql)).toEqual(fmt(ts));
   });
-
   it("agrees on a full-day blockout (both empty)", async () => {
     const f = await seed("blockout");
     const d = "2026-06-13";
@@ -155,7 +141,6 @@ describe("SQL candidate set == TypeScript offered set", () => {
     expect(sql).toEqual([]);
     expect(fmt(sql)).toEqual(fmt(ts));
   });
-
   it("agrees on a closed weekday (both empty)", async () => {
     const f = await seed("closed");
     const d = "2026-06-14";
@@ -168,7 +153,6 @@ describe("SQL candidate set == TypeScript offered set", () => {
     expect(sql).toEqual([]);
     expect(fmt(sql)).toEqual(fmt(ts));
   });
-
   it("agrees on a date override that narrows the window", async () => {
     const f = await seed("override");
     const d = "2026-06-15";
@@ -182,7 +166,6 @@ describe("SQL candidate set == TypeScript offered set", () => {
     expect(fmt(sql)).toEqual(fmt(ts));
   });
 });
-
 describe("DST parity — America/Toronto", () => {
   it("agrees on the spring-forward day", async () => {
     const f = await seed("spring");
@@ -191,7 +174,6 @@ describe("DST parity — America/Toronto", () => {
     expect(sql.length).toBeGreaterThan(0);
     expect(fmt(sql)).toEqual(fmt(ts));
   });
-
   it("agrees on the fall-back day", async () => {
     const f = await seed("fall");
     const d = "2026-11-01";
@@ -199,21 +181,18 @@ describe("DST parity — America/Toronto", () => {
     expect(sql.length).toBeGreaterThan(0);
     expect(fmt(sql)).toEqual(fmt(ts));
   });
-
   it("agrees on a spring-forward day whose window spans the transition", async () => {
     const f = await seed("spring-wide", { open: "00:00", close: "23:59" });
     const d = "2026-03-08";
     const [ts, sql] = [await tsOffered(f, d), await sqlCandidates(f, d)];
     expect(fmt(sql)).toEqual(fmt(ts));
   });
-
   it("agrees on a fall-back day whose window spans the transition", async () => {
     const f = await seed("fall-wide", { open: "00:00", close: "23:59" });
     const d = "2026-11-01";
     const [ts, sql] = [await tsOffered(f, d), await sqlCandidates(f, d)];
     expect(fmt(sql)).toEqual(fmt(ts));
   });
-
   it("the ported local->UTC helper matches the TS conventions on both edges", async () => {
     const r = await adminQuery(
       `select
@@ -231,14 +210,12 @@ describe("DST parity — America/Toronto", () => {
     expect(row.ported_amb).not.toEqual(row.native_amb);
   });
 });
-
 describe("every TS-offered slot is ACCEPTED, every off-grid time REJECTED", () => {
   it("accepts each offered start and rejects the minutes between them", async () => {
     const f = await seed("accept-reject");
     const d = "2026-06-16";
     const offered = await tsOffered(f, d);
     expect(offered.length).toBeGreaterThan(2);
-
     for (const ms of offered) {
       const r = await adminQuery(
         `select public.validate_public_booking_slot($1,$2,$3,$4::timestamptz,
@@ -247,7 +224,6 @@ describe("every TS-offered slot is ACCEPTED, every off-grid time REJECTED", () =
       );
       expect(r.rows[0].v, `offered slot ${new Date(ms).toISOString()} must be accepted`).toBe("ok");
     }
-
     for (let m = 1; m < 60; m += 7) {
       const off = new Date(offered[0] + m * 60_000).toISOString();
       const r = await adminQuery(
@@ -258,7 +234,6 @@ describe("every TS-offered slot is ACCEPTED, every off-grid time REJECTED", () =
       expect(r.rows[0].v, `${off} is off-grid and must be refused`).toBe("not_a_public_slot");
     }
   });
-
   it("rejects sub-minute drift from a legitimate candidate", async () => {
     const f = await seed("drift");
     const d = "2026-06-17";
@@ -271,7 +246,6 @@ describe("every TS-offered slot is ACCEPTED, every off-grid time REJECTED", () =
     );
     expect(r.rows[0].v).toBe("not_a_public_slot");
   });
-
   it("pins the fallback granularity at 60 minutes, matching slots.ts", async () => {
     const f = await seed("granularity");
     const offered = await tsOffered(f, "2026-06-18");
@@ -280,13 +254,11 @@ describe("every TS-offered slot is ACCEPTED, every off-grid time REJECTED", () =
     }
   });
 });
-
 describe("capacity history does not change public candidate membership", () => {
   it("retained practitioner-scoped rows are ignored by both engines", async () => {
     const f = await seed("capacity-history");
     const d = "2026-06-19";
     const before = await sqlCandidates(f, d);
-
     await adminQuery(`update public.studios set practitioner_capacity_enabled=true where id=$1`, [
       f.studioId,
     ]);
@@ -299,13 +271,11 @@ describe("capacity history does not change public candidate membership", () => {
     await adminQuery(`update public.studios set practitioner_capacity_enabled=false where id=$1`, [
       f.studioId,
     ]);
-
     const after = await sqlCandidates(f, d);
     expect(fmt(after)).toEqual(fmt(before));
     expect(fmt(after)).toEqual(fmt(await tsOffered(f, d)));
   });
 });
-
 describe("regressions from adversarial review", () => {
   it("D1: a close_time carrying SECONDS does not admit an off-grid start", async () => {
     const f = await seed("close-seconds", { buffer: 0 });
@@ -339,7 +309,6 @@ describe("regressions from adversarial review", () => {
     );
     expect(r.rows[0].v, "service end 17:00:30 is past the real 17:00 close").not.toBe("ok");
   });
-
   it("D1: an open_time carrying SECONDS does not drop the opening anchor", async () => {
     const f = await seed("open-seconds", { buffer: 0 });
     await adminQuery(
@@ -361,7 +330,6 @@ describe("regressions from adversarial review", () => {
     );
     expect(r.rows[0].v).toBe("ok");
   });
-
   it("the validator never raises, even on a non-positive interval", async () => {
     const f = await seed("never-raises");
     const r = await adminQuery(
@@ -372,9 +340,7 @@ describe("regressions from adversarial review", () => {
     expect(r.rows[0].v).toBe("invalid_time");
   });
 });
-
 describe("precision domain — JavaScript milliseconds, by truncation", () => {
-
   async function sqlCandidateText(f: Fixture, dateStr: string): Promise<string[]> {
     const r = await adminQuery(
       `select to_char(c at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') as t
@@ -383,7 +349,6 @@ describe("precision domain — JavaScript milliseconds, by truncation", () => {
     );
     return r.rows.map((row) => row.t as string);
   }
-
   it("the SQL function itself returns MILLISECOND-normalised values", async () => {
     const f = await seed("us-normalised", { buffer: 30 });
     const day = new Date();
@@ -403,7 +368,6 @@ describe("precision domain — JavaScript milliseconds, by truncation", () => {
       expect(t.slice(-3), `${t} must have zero microsecond remainder`).toBe("000");
     }
   });
-
   it("an APPOINTMENT conflict with microseconds keeps TS and SQL in agreement", async () => {
     const f = await seed("us-appointment", { buffer: 30 });
     const day = new Date();
@@ -432,7 +396,6 @@ describe("precision domain — JavaScript milliseconds, by truncation", () => {
     expect(fmt(sql)).toEqual(fmt(ts));
     for (const t of await sqlCandidateText(f, d)) expect(t.slice(-3)).toBe("000");
   });
-
   it("a TIMED BLOCK with microseconds keeps TS and SQL in agreement", async () => {
     const f = await seed("us-block", { buffer: 30 });
     const day = new Date();
@@ -449,7 +412,6 @@ describe("precision domain — JavaScript milliseconds, by truncation", () => {
     const [ts, sql] = [await tsOffered(f, d), await sqlCandidates(f, d)];
     expect(fmt(sql)).toEqual(fmt(ts));
   });
-
   it("the BACKWARD-packed anchor normalises identically in both engines", async () => {
     const f = await seed("us-backward", { buffer: 30 });
     const day = new Date();
@@ -467,7 +429,6 @@ describe("precision domain — JavaScript milliseconds, by truncation", () => {
     expect(fmt(sql)).toEqual(fmt(ts));
     for (const t of await sqlCandidateText(f, d)) expect(t.slice(-3)).toBe("000");
   });
-
   it("the exact ISO string the loader offers is ACCEPTED by the validator", async () => {
     const f = await seed("us-membership", { buffer: 30 });
     const day = new Date();
@@ -494,9 +455,7 @@ describe("precision domain — JavaScript milliseconds, by truncation", () => {
     }
   });
 });
-
 describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
-
   async function seedPrevEveningAppointment(f: Fixture, dateStr: string) {
     const clientId = randomUUID();
     await adminQuery(
@@ -516,7 +475,6 @@ describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
     );
     return clientId;
   }
-
   async function localOf(f: Fixture, iso: string): Promise<string> {
     const r = await adminQuery(
       `select to_char($1::timestamptz at time zone st.timezone, 'HH24:MI') as t
@@ -525,9 +483,7 @@ describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
     );
     return r.rows[0].t as string;
   }
-
   const DATE = "2027-06-16";
-
   it("1. SQL no longer offers local midnight", async () => {
     const f = await seed("mid-sql", { open: "00:00", close: "08:00", buffer: 30 });
     await seedPrevEveningAppointment(f, DATE);
@@ -541,7 +497,6 @@ describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
       "00:00 is protected until 00:20 — offering it is an offer the authority refuses",
     ).not.toContain("00:00");
   });
-
   it("2. and it still offers the protected end itself", async () => {
     const f = await seed("mid-end", { open: "00:00", close: "08:00", buffer: 30 });
     await seedPrevEveningAppointment(f, DATE);
@@ -551,7 +506,6 @@ describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
     );
     expect(locals, "the earliest legal start was withheld too").toContain("00:20");
   });
-
   it("3. CONTROL — with a ZERO buffer local midnight still stands", async () => {
     const f = await seed("mid-zero", { open: "00:00", close: "08:00", buffer: 0 });
     await seedPrevEveningAppointment(f, DATE);
@@ -561,7 +515,6 @@ describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
     );
     expect(locals).toContain("00:00");
   });
-
   it("4. SET EQUALITY — TS and SQL agree in the midnight scenario", async () => {
     const f = await seed("mid-parity", { open: "00:00", close: "08:00", buffer: 30 });
     await seedPrevEveningAppointment(f, DATE);
@@ -571,7 +524,6 @@ describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
       fmt(sql),
     );
   });
-
   it("5. and the write authority accepts exactly what they now offer", async () => {
     const f = await seed("mid-accept", { open: "00:00", close: "08:00", buffer: 30 });
     await seedPrevEveningAppointment(f, DATE);

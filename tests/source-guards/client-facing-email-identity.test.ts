@@ -1,16 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-
 const ROOT = process.cwd();
-
 const CLIENT_EMAIL_TRANSPORTS = ["sendEmailSafely", "sendWaitlistEmailIdempotent"] as const;
-
 const TRANSPORT_DEFINITIONS: Record<string, string> = {
   sendEmailSafely: "lib/email/send-appointment.ts",
   sendWaitlistEmailIdempotent: "lib/email/new-client-waitlist-send.ts",
 };
-
 const PLATFORM_IDENTITY_CLIENT_CALLERS: ReadonlyArray<{
   file: string;
   to: string;
@@ -44,7 +40,6 @@ const PLATFORM_IDENTITY_CLIENT_CALLERS: ReadonlyArray<{
       "of the hotfix.",
   },
 ];
-
 const HONE_FACING_CALLERS: ReadonlyArray<{ file: string; to: string; why: string }> = [
   {
     file: "lib/email/send-appointment.ts",
@@ -67,7 +62,6 @@ const HONE_FACING_CALLERS: ReadonlyArray<{ file: string; to: string; why: string
     why: "tells a verified studio OWNER that a waitlist response needs attention; the invitee never receives it and is not named in it",
   },
 ];
-
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     if (entry === "node_modules" || entry === ".next" || entry.startsWith(".")) continue;
@@ -77,7 +71,6 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-
 type CallSite = {
   transport: string;
   file: string;
@@ -86,7 +79,6 @@ type CallSite = {
   eventScope: string;
   branded: boolean;
 };
-
 function discoverCallSites(): CallSite[] {
   const files = [...walk(join(ROOT, "lib")), ...walk(join(ROOT, "app"))];
   const sites: CallSite[] = [];
@@ -116,15 +108,12 @@ function discoverCallSites(): CallSite[] {
   }
   return sites;
 }
-
 describe("every caller of the canonical email transport is accounted for", () => {
   const sites = discoverCallSites();
-
   it("discovers call sites at all — the guard is not vacuously green", () => {
     expect(sites.length).toBeGreaterThanOrEqual(10);
     expect(sites.some((s) => s.branded)).toBe(true);
   });
-
   it("every UNBRANDED caller is explicitly declared Hone-facing", () => {
     const unbranded = sites.filter((s) => !s.branded);
     const undeclared = unbranded.filter(
@@ -145,7 +134,6 @@ describe("every caller of the canonical email transport is accounted for", () =>
         "HONE_FACING_CALLERS with its recipient.",
     ).toEqual([]);
   });
-
   it("the platform-identity client allowlist has no stale entries", () => {
     const stale = PLATFORM_IDENTITY_CLIENT_CALLERS.filter(
       (h) =>
@@ -156,7 +144,6 @@ describe("every caller of the canonical email transport is accounted for", () =>
     ).map((h) => `${h.file} -> ${h.to} (${h.eventScope})`);
     expect(stale).toEqual([]);
   });
-
   it("the platform exception names an event scope, so it cannot go file-wide", () => {
     for (const h of PLATFORM_IDENTITY_CLIENT_CALLERS) {
       expect(h.eventScope.trim().length, `${h.file} -> ${h.to}`).toBeGreaterThan(0);
@@ -164,21 +151,18 @@ describe("every caller of the canonical email transport is accounted for", () =>
       expect(h.eventScope).not.toBe("*");
     }
   });
-
   it("every platform-identity client caller names a STRUCTURAL reason", () => {
     for (const h of PLATFORM_IDENTITY_CLIENT_CALLERS) {
       expect(h.why.trim().length, `${h.file} -> ${h.to}`).toBeGreaterThan(80);
       expect(h.why).toMatch(/idempoten|key|digest|snapshot/i);
     }
   });
-
   it("the Hone-facing allowlist has no stale entries", () => {
     const stale = HONE_FACING_CALLERS.filter(
       (h) => !sites.some((s) => s.file === h.file && s.to === h.to),
     );
     expect(stale.map((h) => `${h.file} -> to: ${h.to}`)).toEqual([]);
   });
-
   it("every allowlisted caller documents WHO it writes to", () => {
     for (const h of HONE_FACING_CALLERS) {
       expect(h.why.length, `${h.file} -> ${h.to}`).toBeGreaterThan(0);
@@ -186,11 +170,9 @@ describe("every caller of the canonical email transport is accounted for", () =>
     }
   });
 });
-
 describe("the client-facing families are branded", () => {
   const sites = discoverCallSites();
   const brandedIn = (file: string) => sites.filter((s) => s.file === file && s.branded).length;
-
   const FAMILIES: ReadonlyArray<[string, string]> = [
     ["booking / cancellation / reminders / intake / postcare", "lib/email/send-appointment.ts"],
     ["appointment moved", "lib/email/notify-appointment-moved.ts"],
@@ -199,17 +181,14 @@ describe("the client-facing families are branded", () => {
     ["portal login", "app/portal/login/actions.ts"],
     ["portal message to client", "app/(app)/clients/[id]/portal-messages-actions.ts"],
   ];
-
   for (const [family, file] of FAMILIES) {
     it(`${family} sends with studio identity`, () => {
       expect(brandedIn(file), `${file} has no branded sendEmailSafely caller`).toBeGreaterThan(0);
     });
   }
 });
-
 describe("identity is server-resolved, never client-controlled", () => {
   const sites = discoverCallSites();
-
   it("no call site derives the display name or reply address from request input", () => {
     for (const s of sites.filter((x) => x.branded)) {
       const src = readFileSync(join(ROOT, s.file), "utf8").split("\n");

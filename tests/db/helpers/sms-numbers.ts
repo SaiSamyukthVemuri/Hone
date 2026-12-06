@@ -3,9 +3,7 @@ export function hashedNumberFor(studioId: string, slot: "A" | "B"): string {
   for (const ch of `${studioId}:${slot}`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
   return `+1416556${String(2000 + (h % 7000)).padStart(4, "0")}`;
 }
-
 const SLOTS = 7000;
-
 export function makeNumberAllocator(start: number = Math.floor(Math.random() * SLOTS)) {
   const issued = new Map<string, string>();
   return (studioId: string, slot: "A" | "B"): string => {

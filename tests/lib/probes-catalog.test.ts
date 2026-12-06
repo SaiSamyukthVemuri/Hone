@@ -8,7 +8,6 @@ import {
   type ProbeMaterial,
   type ProbeOption,
 } from "@/lib/probes";
-
 const KEYS_AT_F73BA414: ReadonlyArray<string> = [
   "sterex-stainless-steel-two-piece-f2-short",
   "sterex-stainless-steel-two-piece-f3-regular",
@@ -95,37 +94,31 @@ const KEYS_AT_F73BA414: ReadonlyArray<string> = [
   "pro-tec-stainless-steel-two-piece-k4-na",
   "pro-tec-stainless-steel-two-piece-k5-na",
 ];
-
 const BALLET_MATERIALS_EXPECTED: ReadonlyArray<ProbeMaterial> = [
   "Stainless steel",
   "Gold",
   "Insulated",
 ];
-
 function ballet(): ReadonlyArray<ProbeOption> {
   return PROBE_OPTIONS.filter((o) => o.brand === "Ballet");
 }
-
 describe("the pre-existing catalog is preserved byte-for-byte", () => {
   it("still generates EVERY key that existed at f73ba414", () => {
     const now = new Set(PROBE_OPTIONS.map((o) => o.key));
     const dropped = KEYS_AT_F73BA414.filter((k) => !now.has(k));
     expect(dropped).toEqual([]);
   });
-
   it("resolves every pre-existing key back to a live option", () => {
     for (const key of KEYS_AT_F73BA414) {
       expect(isValidProbeOptionKey(key), key).toBe(true);
       expect(findProbeOptionByKey(key)?.key, key).toBe(key);
     }
   });
-
   it("preserves all 87 options from the three original brands", () => {
     expect(KEYS_AT_F73BA414.length).toBe(84);
     expect(PROBE_OPTIONS.filter(o => o.brand !== "Velona")).toHaveLength(87);
   });
 });
-
 describe("Velona one-piece F-shank catalogue", () => {
   it("offers exactly the four supplier sizes in each verified finish", () => {
     expect(getMaterialsForBrand("Velona")).toEqual(["Stainless steel", "Gold", "Insulated"]);
@@ -143,14 +136,12 @@ describe("Velona one-piece F-shank catalogue", () => {
     expect(isValidProbeOptionKey("velona-insulated-one-piece-f4-na")).toBe(true);
   });
 });
-
 describe("Ballet F2 exists in BOTH lengths", () => {
   it("keeps F2 Short in all three Ballet materials", () => {
     const short = ballet().filter((o) => o.size === "2" && o.length === "Short");
     expect(short.map((o) => o.material)).toEqual(BALLET_MATERIALS_EXPECTED);
     expect(short.every((o) => o.shank === "F")).toBe(true);
   });
-
   it("adds F2 Regular in all three Ballet materials", () => {
     const regular = ballet().filter(
       (o) => o.size === "2" && o.length === "Regular",
@@ -159,7 +150,6 @@ describe("Ballet F2 exists in BOTH lengths", () => {
     expect(regular.every((o) => o.shank === "F")).toBe(true);
     expect(regular.every((o) => o.pieceType === "One-piece")).toBe(true);
   });
-
   it("generates the exact stable keys for F2 Regular", () => {
     expect(
       ballet()
@@ -171,7 +161,6 @@ describe("Ballet F2 exists in BOTH lengths", () => {
       "ballet-insulated-one-piece-f2-regular",
     ]);
   });
-
   it("carries the display labels the picker renders", () => {
     expect(
       ballet()
@@ -187,7 +176,6 @@ describe("Ballet F2 exists in BOTH lengths", () => {
         ?.displayLabel,
     ).toBe("Ballet \u00b7 Gold \u00b7 One-piece \u00b7 F2 Short");
   });
-
   it("distinguishes the two ONLY by length, never by key collision", () => {
     const shortKey = "ballet-gold-one-piece-f2-short";
     const regularKey = "ballet-gold-one-piece-f2-regular";
@@ -205,12 +193,10 @@ describe("Ballet F2 exists in BOTH lengths", () => {
     expect(r.length).toBe("Regular");
   });
 });
-
 describe("the grouping helpers expose both lengths", () => {
   it("still lists the three Ballet materials, in order", () => {
     expect(getMaterialsForBrand("Ballet")).toEqual(BALLET_MATERIALS_EXPECTED);
   });
-
   it("offers both F2 lengths in every Ballet material the picker can reach", () => {
     for (const material of getMaterialsForBrand("Ballet")) {
       const labels = getProbeOptionsFor("Ballet", material).map((o) => o.label);
@@ -218,34 +204,28 @@ describe("the grouping helpers expose both lengths", () => {
       expect(labels, material).toContain("F2 Regular");
     }
   });
-
   it("grows each Ballet material by exactly one option", () => {
     for (const material of getMaterialsForBrand("Ballet")) {
       expect(getProbeOptionsFor("Ballet", material).length, material).toBe(10);
     }
   });
 });
-
 describe("the catalog stays internally sound", () => {
   it("has no duplicate keys", () => {
     const keys = PROBE_OPTIONS.map((o) => o.key);
     expect(new Set(keys).size).toBe(keys.length);
   });
-
   it("keeps every key resolvable through the public lookup", () => {
     for (const o of PROBE_OPTIONS) {
       expect(findProbeOptionByKey(o.key), o.key).toBe(o);
     }
   });
-
   it("does NOT introduce Ballet K2", () => {
     expect(ballet().filter((o) => o.shank === "K" && o.size === "2")).toEqual([]);
   });
-
   it("does NOT introduce Ballet size 12", () => {
     expect(ballet().filter((o) => o.size === "12")).toEqual([]);
   });
-
   it("leaves Sterex and Pro-Tec option counts untouched", () => {
     const at = (brand: ProbeOption["brand"]) =>
       KEYS_AT_F73BA414.filter((k) => k.startsWith(`${brand.toLowerCase()}-`))

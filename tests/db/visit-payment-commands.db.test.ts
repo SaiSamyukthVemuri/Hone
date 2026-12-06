@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { adminQuery, asUser, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
-
 const created: string[] = [];
 async function visit(opts: { completed?: boolean; on?: boolean } = {}): Promise<PaymentScenario> {
   const s = await seedQuickCheckoutScenario({
@@ -24,7 +23,6 @@ afterAll(async () => {
   await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'split_payments' and studio_id = any($1::uuid[])`, [created]).catch(() => undefined);
   await closePool();
 });
-
 const asOwner = <T,>(s: PaymentScenario, fn: (q: (t: string, p?: unknown[]) => Promise<{ rows: any[] }>) => Promise<T>) => asUser(s.practitionerUserId, fn);
 const ensure = (s: PaymentScenario, final: number | null = null, reason: string | null = null) =>
   asOwner(s, (q) => q(`select * from public.ensure_visit_bill($1,$2,$3,$4,false)`, [s.studioId, s.appointmentId, final, reason])).then((r) => r.rows[0]);
@@ -39,7 +37,6 @@ const refund = (s: PaymentScenario, target: { attempt?: string; external?: strin
   ).then((r) => r.rows[0]);
 const position = (s: PaymentScenario) =>
   asOwner(s, (q) => q(`select * from public.get_visit_payment_position($1,$2)`, [s.studioId, s.appointmentId])).then((r) => r.rows[0]);
-
 let tokenSeq = 0;
 const token = () => `${Date.now().toString(36)}${(tokenSeq++).toString(36)}${randomUUID().slice(0, 6)}`;
 const card = (s: PaymentScenario, cents: number, status: "ready" | "succeeded" = "succeeded", submission: string | null = null) =>
@@ -62,14 +59,12 @@ const collected = async (s: PaymentScenario) => {
   const p = await position(s);
   return p.confirmed_cents + p.pending_cents + p.card_cents - p.refunded_cents;
 };
-
 describe("0394 the rollout key and the bill", () => {
   it("is OFF by default: a studio that is not listed gets split_payments_off and no bill", async () => {
     const s = await visit({ on: false });
     expect((await ensure(s)).result).toBe("split_payments_off");
     expect((await adminQuery(`select 1 from public.visit_bills where studio_id=$1`, [s.studioId])).rowCount).toBe(0);
   });
-
   it("makes one bill for a completed visit from its quote, idempotently; an unfinished visit gets none", async () => {
     const s = await visit();
     const a = await ensure(s);
@@ -80,7 +75,6 @@ describe("0394 the rollout key and the bill", () => {
     const open = await visit({ completed: false });
     expect((await ensure(open)).result).toBe("not_completed");
   });
-
   it("a changed total needs a reason and keeps the booked fee as evidence", async () => {
     const s = await visit();
     expect((await ensure(s, 20000, null)).result).toBe("invalid_input");
@@ -89,7 +83,6 @@ describe("0394 the rollout key and the bill", () => {
     expect(row).toEqual({ reference_fee_cents: 22500, fee_adjustment_reason: "Loyalty price" });
   });
 });
-
 describe("0394 splitting one visit: $100 card, $50 cash, $75 transfer", () => {
   it("a double-submitted $50 cash payment is one row and leaves $175 collectable", async () => {
     const s = await visit();
@@ -104,7 +97,6 @@ describe("0394 splitting one visit: $100 card, $50 cash, $75 transfer", () => {
     expect((await pay(s, "paid_cash", 5000, sub)).result).toBe("already_recorded");
     expect((await pay(s, "paid_cash", 6000, sub)).result).toBe("submission_reused");
   });
-
   it("the whole split: card $100 + cash $50 + a pending $75 transfer reserves the rest; confirming settles it; $225 collected, never more", async () => {
     const s = await visit();
     await ensure(s);
@@ -120,7 +112,6 @@ describe("0394 splitting one visit: $100 card, $50 cash, $75 transfer", () => {
     expect(p).toMatchObject({ confirmed_cents: 12500, pending_cents: 0, outstanding_cents: 0 });
     expect(await collected(s)).toBe(22500);
   });
-
   it("more than the balance is refused (cash and card alike), and nothing is written", async () => {
     const s = await visit();
     await ensure(s);
@@ -131,7 +122,6 @@ describe("0394 splitting one visit: $100 card, $50 cash, $75 transfer", () => {
     expect(await collected(s)).toBe(10000);
   });
 });
-
 describe("0394 a pending transfer RESERVES its amount (both click orders and a real race)", () => {
   async function reserved() {
     const s = await visit();
@@ -141,7 +131,6 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
     const t = await pay(s, "paid_e_transfer", 7500);
     return { s, transferId: t.payment_id as string };
   }
-
   it("(a) the card is clicked first, then the transfer is confirmed: the card is refused with the reserved message, $225 ends collected", async () => {
     const { s, transferId } = await reserved();
     const before = (await attempts(s)).length;
@@ -150,7 +139,6 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
     expect((await attempts(s)).length).toBe(before);
     expect(await collected(s)).toBe(22500);
   });
-
   it("(b) the transfer is confirmed first, then the card is clicked: refused (nothing left to collect), $225 ends collected", async () => {
     const { s, transferId } = await reserved();
     await confirm(s, transferId);
@@ -158,7 +146,6 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
     expect(await collected(s)).toBe(22500);
     expect((await attempts(s)).length).toBe(1);
   });
-
   it("truly concurrent: confirm and card at the same instant, many times: the card never gets in and the bill never passes $225", async () => {
     for (let i = 0; i < 4; i += 1) {
       const { s, transferId } = await reserved();
@@ -170,7 +157,6 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
       expect((await attempts(s)).length).toBe(1);
     }
   });
-
   it("two cards racing for the last $75 of a visit: exactly one is made", async () => {
     const s = await visit();
     await ensure(s);
@@ -179,7 +165,6 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(await collected(s)).toBe(22500);
   });
-
   it("overlap is FORCED, not hoped for: while another transaction holds the visit's lock, a card waits behind it, then is refused", async () => {
     const { s, transferId } = await reserved();
     const holder = new Client({ connectionString: resolveLocalDbUrl() });
@@ -200,7 +185,6 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
       await holder.end();
     }
   });
-
   it("a void releases the $75: one $75 card then succeeds, exactly once", async () => {
     const { s, transferId } = await reserved();
     expect((await voidIt(s, transferId)).result).toBe("voided");
@@ -211,13 +195,11 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
     await expect(card(s, 7500, "ready")).rejects.toMatchObject({ code: "PY002" });
     expect(await collected(s)).toBe(22500);
   });
-
   it("a confirmed payment is final: it cannot be voided (money returned later is a refund)", async () => {
     const { s, transferId } = await reserved();
     await confirm(s, transferId);
     expect((await voidIt(s, transferId)).result).toBe("confirmed_is_final");
   });
-
   it("a cash payment that would take reserved money is refused with the reserved reason", async () => {
     const { s } = await reserved();
     expect((await pay(s, "paid_cash", 7500)).result).toBe("reserved_for_pending_transfer");
@@ -225,7 +207,6 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
     expect((await pay(s, "paid_cash", 7501)).result).toBe("exceeds_balance");
   });
 });
-
 describe("0394 refunds against a selected payment", () => {
   it("an external refund is recorded at once; a payment_reversal does NOT reopen a balance (Sam, 27 Nov 2026); the cap is per payment", async () => {
     const s = await visit();
@@ -239,7 +220,6 @@ describe("0394 refunds against a selected payment", () => {
     expect((await refund(s, { external: cash }, 6000)).result).toBe("requested");
     expect((await refund(s, { external: cash }, 1)).result).toBe("exceeds_refundable");
   });
-
   it("$225 fully paid, then a $40 reversal: nothing is outstanding and a $40 charge is refused as exceeds_balance", async () => {
     const s = await visit();
     await ensure(s);
@@ -282,7 +262,6 @@ describe("0394 refunds against a selected payment", () => {
     const p = await position(s);
     expect([p.total_cents, p.outstanding_cents, p.refunded_cents]).toEqual([18500, 0, 4000]);
   });
-
   it("a price_reduction lowers the bill by the amount and leaves the balance unchanged; the old bill is kept, superseded", async () => {
     const s = await visit();
     await ensure(s);
@@ -296,7 +275,6 @@ describe("0394 refunds against a selected payment", () => {
     const bills = (await adminQuery(`select total_cents, superseded_at is not null as old from public.visit_bills where studio_id=$1 order by created_at`, [s.studioId])).rows;
     expect(bills).toEqual([{ total_cents: 22500, old: true }, { total_cents: 19500, old: false }]);
   });
-
   it("a retried refund submission returns the first refund and changes nothing", async () => {
     const s = await visit();
     await ensure(s);
@@ -308,7 +286,6 @@ describe("0394 refunds against a selected payment", () => {
     expect((await refund(s, { external: cash }, 2600, "payment_reversal", sub)).result).toBe("submission_reused");
     expect((await adminQuery(`select 1 from public.payment_refunds where studio_id=$1 and not legacy`, [s.studioId])).rowCount).toBe(1);
   });
-
   it("a card refund is pending, settled once by Stripe's outcome (replays change nothing); $40 of $100 leaves $60 refundable", async () => {
     const s = await visit();
     await ensure(s);
@@ -324,7 +301,6 @@ describe("0394 refunds against a selected payment", () => {
     expect(await adminQuery(`select public.payment_refundable_cents($1, null) as n`, [a]).then((x) => x.rows[0].n)).toBe(6000);
     expect((await refund(s, { attempt: a }, 6001)).result).toBe("exceeds_refundable");
   });
-
   it("a failed card refund consumes nothing and is retried as a NEW row; a failed price reduction gives the price back", async () => {
     const s = await visit();
     await ensure(s);
@@ -337,7 +313,6 @@ describe("0394 refunds against a selected payment", () => {
     expect(await adminQuery(`select public.payment_refundable_cents($1, null) as n`, [a]).then((x) => x.rows[0].n)).toBe(10000);
     expect((await refund(s, { attempt: a }, 4000)).result).toBe("requested");
   });
-
   it("the payment must be settled: a ready (unpaid) card attempt cannot be refunded", async () => {
     const s = await visit();
     await ensure(s);
@@ -345,7 +320,6 @@ describe("0394 refunds against a selected payment", () => {
     expect((await refund(s, { attempt: a }, 1000)).result).toBe("payment_not_refundable");
   });
 });
-
 describe("0394 who can run what", () => {
   it("anon and public run nothing; authenticated cannot run the Stripe outcome; service_role cannot run the staff commands", async () => {
     const r = await adminQuery(`
@@ -376,7 +350,6 @@ describe("0394 who can run what", () => {
       expect(by[internal], internal).toMatchObject({ anon: false, auth: false, svc: false });
     }
   });
-
   it("a member of ANOTHER studio is refused every staff command and reads no position", async () => {
     const mine = await visit();
     const other = await visit();
@@ -388,7 +361,6 @@ describe("0394 who can run what", () => {
     expect(read.rows).toEqual([]);
   });
 });
-
 describe("0394 a visit without a bill behaves exactly as before", () => {
   it("the one-active-card-attempt-per-session rule still holds, and no bill is stamped", async () => {
     const s = await visit();
@@ -396,21 +368,18 @@ describe("0394 a visit without a bill behaves exactly as before", () => {
     expect((await adminQuery(`select visit_bill_id from public.payment_charge_attempts where id=$1`, [a])).rows[0].visit_bill_id).toBeNull();
     await expect(card(s, 22500, "ready")).rejects.toMatchObject({ code: "23505" });
   });
-
   it("a repeated prepare with the same submission id returns the first attempt (unique per studio)", async () => {
     const s = await visit();
     const sub = randomUUID();
     await card(s, 5000, "ready", sub);
     await expect(card(s, 5000, "ready", sub)).rejects.toMatchObject({ code: "23505" });
   });
-
   it("ensure_visit_bill refuses a visit that already has a card payment", async () => {
     const s = await visit();
     await card(s, 22500, "succeeded");
     expect((await ensure(s)).result).toBe("card_payment_exists");
     expect((await adminQuery(`select 1 from public.visit_bills where studio_id=$1`, [s.studioId])).rowCount).toBe(0);
   });
-
   it("ensure_visit_bill refuses a visit that already has a settlement (paid another way), and writes no bill", async () => {
     const s = await visit();
     const rec = await asOwner(s, (q) => q(`select * from public.record_appointment_settlement($1,$2,'paid_cash',22500,null,false)`, [s.studioId, s.appointmentId]));

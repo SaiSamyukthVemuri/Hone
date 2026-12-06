@@ -3,13 +3,10 @@ import sharp from "sharp";
 import { seedE2eStudio, seedE2eClient, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { E2E_SUPABASE_URL } from "./helpers/local-env";
-
 test.use({ bypassCSP: true });
-
 const CELL = 'main button[aria-label="View larger treatment photo"] img';
 const CLIENT_REFUSAL = "Only JPEG, PNG, or WebP images are allowed.";
 const SERVER_REFUSAL = "Upload a valid JPEG, PNG, or WebP image.";
-
 test.beforeAll(async () => {
   const up = await fetch(`${E2E_SUPABASE_URL}/storage/v1/version`).then(
     (r) => r.ok,
@@ -17,7 +14,6 @@ test.beforeAll(async () => {
   );
   test.skip(!up, "storage-api is not running on this stack (CI browser lanes exclude it)");
 });
-
 function raster() {
   const w = 320;
   const h = 240;
@@ -25,11 +21,9 @@ function raster() {
   for (let i = 0; i < raw.length; i++) raw[i] = (i * 7) & 0xff;
   return sharp(raw, { raw: { width: w, height: h, channels: 3 } });
 }
-
 const SVG = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#888"/></svg>',
 );
-
 function heicHeader(): Buffer {
   const ftyp = Buffer.concat([
     Buffer.from([0, 0, 0, 0x18]),
@@ -39,7 +33,6 @@ function heicHeader(): Buffer {
   ]);
   return Buffer.concat([ftyp, Buffer.alloc(512, 0x11)]);
 }
-
 async function counts(clientId: string) {
   const [row] = await sql<{ rows: number; objects: number }>(
     `select (select count(*)::int from public.treatment_images where client_id = $1) as rows,
@@ -49,7 +42,6 @@ async function counts(clientId: string) {
   );
   return row;
 }
-
 async function attach(page: Page, files: { name: string; mimeType: string; buffer: Buffer }[]) {
   await page.locator('input[type="file"][name="file"]').setInputFiles(files);
   await page.getByRole("button", { name: /^Attach/ }).click();
@@ -59,18 +51,14 @@ async function attach(page: Page, files: { name: string; mimeType: string; buffe
     });
   }
 }
-
 const status = (page: Page, name: string) => page.locator("form li", { hasText: name });
-
 test("JPEG, PNG and WebP upload; SVG and HEIF are refused and store nothing", async ({ page }) => {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/images`);
-
   const avif = await raster().heif({ compression: "av1" }).toBuffer();
   expect(avif.toString("ascii", 4, 8)).toBe("ftyp");
-
   await attach(page, [
     { name: "honest.svg", mimeType: "image/svg+xml", buffer: SVG },
     { name: "honest.heic", mimeType: "image/heic", buffer: heicHeader() },
@@ -87,7 +75,6 @@ test("JPEG, PNG and WebP upload; SVG and HEIF are refused and store nothing", as
   }
   expect(await counts(clientId)).toEqual({ rows: 0, objects: 0 });
   await expect(page.locator(CELL)).toHaveCount(0);
-
   await attach(page, [
     { name: "photo.jpg", mimeType: "image/jpeg", buffer: await raster().jpeg().toBuffer() },
     { name: "photo.png", mimeType: "image/png", buffer: await raster().png().toBuffer() },
@@ -97,7 +84,6 @@ test("JPEG, PNG and WebP upload; SVG and HEIF are refused and store nothing", as
     await expect(status(page, n)).toContainText("✓ Uploaded");
   }
   await expect(page.locator(CELL)).toHaveCount(3, { timeout: 60_000 });
-
   const rows = await sql<{ content_type: string; original_filename: string }>(
     `select content_type, original_filename from public.treatment_images
       where client_id = $1 order by original_filename`,

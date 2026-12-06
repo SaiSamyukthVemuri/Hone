@@ -1,17 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
-
 const WAITLISTED_SLUG = "e2e-waitlist-p0";
 const OPEN_SLUG = "e2e-open-studio";
 const TOKEN = "raw-url-token";
-
 type ServiceShape = {
   name: string;
   modality: string | null;
   price_cents: number | null;
 };
-
 const FREE_CONSULT: ServiceShape = {
   name: "New Client Consultation",
   modality: "consultation",
@@ -23,7 +20,6 @@ const TREATMENT: ServiceShape = {
   modality: "electrolysis",
   price_cents: 9_000,
 };
-
 const scenario = {
   tokenResolves: true,
   status: "confirmed" as string,
@@ -31,12 +27,10 @@ const scenario = {
   service: FREE_CONSULT as ServiceShape,
   studioSlug: WAITLISTED_SLUG as string | null,
 };
-
 function embeddedColumns(select: string, alias: string): string[] | null {
   const m = new RegExp(`${alias}:[a-z_]+\\(([^)]*)\\)`).exec(select);
   return m ? m[1].split(",").map((c) => c.trim()) : null;
 }
-
 function projectEmbed<T extends Record<string, unknown>>(
   select: string,
   alias: string,
@@ -50,7 +44,6 @@ function projectEmbed<T extends Record<string, unknown>>(
   }
   return out as Partial<T>;
 }
-
 function makeQuery(table: string) {
   let projection = "";
   const chain = {
@@ -93,7 +86,6 @@ function makeQuery(table: string) {
   };
   return chain;
 }
-
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/new-client-admission")>();
@@ -126,7 +118,6 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
     ),
   };
 });
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ from: (t: string) => makeQuery(t) }),
 }));
@@ -148,13 +139,11 @@ vi.mock("next/link", async () => {
       react.createElement("a", { href: props.href }, props.children),
   };
 });
-
 const ManagePage = (await import("@/app/manage/[token]/page")).default;
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { FREE_CONSULT_WAITLIST_ONLY_HEADLINE } = await import(
   "@/lib/booking/free-consult-reschedule-policy"
 );
-
 function decode(html: string): string {
   return html
     .replace(/&#x27;/g, "'")
@@ -163,12 +152,10 @@ function decode(html: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&");
 }
-
 async function render(): Promise<string> {
   const element = await ManagePage({ params: Promise.resolve({ token: TOKEN }) });
   return decode(renderToStaticMarkup(element));
 }
-
 beforeEach(() => {
   Object.assign(scenario, {
     tokenResolves: true,
@@ -179,25 +166,21 @@ beforeEach(() => {
   });
   process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = WAITLISTED_SLUG;
 });
-
 describe("a policy-matched free consultation is not invited to reschedule", () => {
   it("withdraws the reschedule CTA and its link", async () => {
     const html = await render();
     expect(html).not.toContain(`href="/reschedule/${TOKEN}"`);
     expect(html).not.toContain("Reschedule appointment");
   });
-
   it("states the reason once, from the shared string", async () => {
     expect(await render()).toContain(FREE_CONSULT_WAITLIST_ONLY_HEADLINE);
   });
-
   it("still offers cancellation", async () => {
     const html = await render();
     expect(html).toContain(`href="/cancel/${TOKEN}"`);
     expect(html).toContain("Cancel appointment");
   });
 });
-
 describe("every other appointment keeps the existing manage surface", () => {
   it.each([
     ["paid consultation", PAID_CONSULT, WAITLISTED_SLUG],
@@ -212,14 +195,12 @@ describe("every other appointment keeps the existing manage surface", () => {
     expect(html).toContain(`href="/cancel/${TOKEN}"`);
     expect(html).not.toContain(FREE_CONSULT_WAITLIST_ONLY_HEADLINE);
   });
-
   it("DEFAULT OFF — an unset gate restores both actions", async () => {
     delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
     const html = await render();
     expect(html).toContain(`href="/reschedule/${TOKEN}"`);
   });
 });
-
 describe("the collapse is unchanged", () => {
   it("an unknown token reveals nothing about the policy", async () => {
     scenario.tokenResolves = false;
@@ -227,7 +208,6 @@ describe("the collapse is unchanged", () => {
     expect(html).toContain("This manage link can't be used right now.");
     expect(html).not.toContain(FREE_CONSULT_WAITLIST_ONLY_HEADLINE);
   });
-
   it.each([["cancelled"], ["completed"], ["no_show"]])(
     "status=%s reveals nothing about the policy",
     async (status) => {

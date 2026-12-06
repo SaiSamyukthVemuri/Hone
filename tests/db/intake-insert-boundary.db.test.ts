@@ -10,15 +10,12 @@ import {
   userQuery,
   type SeededStudio,
 } from "./helpers/harness";
-
 const additiveMigration = readFileSync("supabase/migrations/0243_intake_revision_cas_and_profile_sync.sql", "utf8");
 const additiveStart = additiveMigration.indexOf("create function public.advance_intake_revision()");
 const additiveGuardSql = additiveMigration.slice(additiveStart, additiveMigration.indexOf("\n$$;", additiveStart) + 4)
   .replace("create function", "create or replace function");
-
 let A: SeededStudio;
 let B: SeededStudio;
-
 beforeAll(async () => {
   A = await seedStudio("intake0163-a");
   B = await seedStudio("intake0163-b");
@@ -26,9 +23,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const INSUFFICIENT_PRIVILEGE = "42501";
-
 async function expectInsertDenied(
   userId: string,
   studioId: string,
@@ -52,7 +47,6 @@ async function expectInsertDenied(
     INSUFFICIENT_PRIVILEGE,
   );
 }
-
 async function countFor(studioId: string): Promise<number> {
   const res = await adminQuery(
     `select count(*)::int as n from public.client_intake_forms where studio_id = $1`,
@@ -60,7 +54,6 @@ async function countFor(studioId: string): Promise<number> {
   );
   return res.rows[0].n as number;
 }
-
 describe("0163 — authenticated INSERT on client_intake_forms is denied", () => {
   it("1. same-studio INSERT of a normal in_progress row is DENIED", async () => {
     const before = await countFor(A.studioId);
@@ -70,7 +63,6 @@ describe("0163 — authenticated INSERT on client_intake_forms is denied", () =>
       "no row may be created even for the caller's own studio",
     ).toBe(before);
   });
-
   it("2. same-studio INSERT of an ALREADY-reviewed row is DENIED (the residual)", async () => {
     const before = await countFor(A.studioId);
     await expectInsertDenied(
@@ -86,13 +78,11 @@ describe("0163 — authenticated INSERT on client_intake_forms is denied", () =>
       "a forged already-reviewed intake must not exist",
     ).toBe(before);
   });
-
   it("3. cross-studio INSERT is DENIED", async () => {
     const before = await countFor(B.studioId);
     await expectInsertDenied(A.userId, B.studioId, B.clientId, "", "", []);
     expect(await countFor(B.studioId), "no cross-tenant row may appear").toBe(before);
   });
-
   it("4. anonymous INSERT is DENIED", async () => {
     const before = await countFor(A.studioId);
     let code: string | undefined;
@@ -110,7 +100,6 @@ describe("0163 — authenticated INSERT on client_intake_forms is denied", () =>
     expect(await countFor(A.studioId)).toBe(before);
   });
 });
-
 describe("0163 — the service-role writers are preserved", () => {
   it("5. service-role INSERT of a normal in_progress row SUCCEEDS", async () => {
     const res = await adminQuery(
@@ -125,7 +114,6 @@ describe("0163 — the service-role writers are preserved", () => {
       res.rows[0].id,
     ]);
   });
-
   it("6. the ensureIntakeForClient shape still creates a row", async () => {
     const res = await adminQuery(
       `insert into public.client_intake_forms (studio_id, client_id)
@@ -138,7 +126,6 @@ describe("0163 — the service-role writers are preserved", () => {
       res.rows[0].id,
     ]);
   });
-
   it("7. the createIntakeRequestForClient reissue shape still creates a row", async () => {
     const existing = await countFor(A.studioId);
     const res = await adminQuery(
@@ -157,7 +144,6 @@ describe("0163 — the service-role writers are preserved", () => {
     ]);
   });
 });
-
 describe("0163 — INSERT denial, phased draft writes and the preserved0162 review guard", () => {
   it("8a. authenticated SELECT of an own-studio intake still works", async () => {
     const seeded = await adminQuery(
@@ -172,17 +158,14 @@ describe("0163 — INSERT denial, phased draft writes and the preserved0162 revi
       [id],
     );
     expect(res.rowCount, "a member must still read their own studio's intake").toBe(1);
-
     const cross = await userQuery(
       B.userId,
       `select id from public.client_intake_forms where id = $1`,
       [id],
     );
     expect(cross.rowCount, "cross-studio read must still return zero rows").toBe(0);
-
     await adminQuery(`delete from public.client_intake_forms where id = $1`, [id]);
   });
-
   it("8b. additive0243 preserves the legacy authenticated step edit before248 enforcement", async () => {
     const seeded = await adminQuery("insert into public.client_intake_forms(studio_id,client_id) values($1,$2) returning id", [A.studioId,A.clientId]);
     const id = seeded.rows[0].id as string;
@@ -210,7 +193,6 @@ describe("0163 — INSERT denial, phased draft writes and the preserved0162 revi
       .toEqual({ current_step: 1, revision: "0" });
     await adminQuery("delete from public.client_intake_forms where id=$1", [id]);
   });
-
   it("8c. final248 refuses the direct step edit but the scoped service CAS save succeeds", async () => {
     const seeded = await adminQuery("insert into public.client_intake_forms(studio_id,client_id) values($1,$2) returning id", [A.studioId,A.clientId]);
     const id = seeded.rows[0].id as string;
@@ -227,7 +209,6 @@ describe("0163 — INSERT denial, phased draft writes and the preserved0162 revi
       .toEqual({ responses: before.responses, current_step: 2, revision: "1" });
     await adminQuery("delete from public.client_intake_forms where id=$1", [id]);
   });
-
   it("9. the 0162 review-transition protection is still enforced", async () => {
     const seeded = await adminQuery(
       `insert into public.client_intake_forms (studio_id, client_id)
@@ -248,7 +229,6 @@ describe("0163 — INSERT denial, phased draft writes and the preserved0162 revi
       code = (error as { code?: string }).code;
     }
     expect(code, "0162's check_violation must still fire").toBe("23514");
-
     const after = await adminQuery(
       `select status, reviewed_at, reviewed_by from public.client_intake_forms where id = $1`,
       [id],
@@ -256,11 +236,9 @@ describe("0163 — INSERT denial, phased draft writes and the preserved0162 revi
     expect(after.rows[0].status).toBe("in_progress");
     expect(after.rows[0].reviewed_at).toBeNull();
     expect(after.rows[0].reviewed_by).toBeNull();
-
     await adminQuery(`delete from public.client_intake_forms where id = $1`, [id]);
   });
 });
-
 describe("0163 — no INSERT privilege or INSERT policy remains", () => {
   it("10a. neither browser role holds the INSERT table privilege", async () => {
     const res = await adminQuery(
@@ -273,7 +251,6 @@ describe("0163 — no INSERT privilege or INSERT policy remains", () => {
     );
     expect(res.rows, "no INSERT grant may survive for anon/authenticated").toEqual([]);
   });
-
   it("10b. no INSERT-capable policy remains, and SELECT/UPDATE survive", async () => {
     const res = await adminQuery(
       `select policyname, cmd
@@ -289,14 +266,12 @@ describe("0163 — no INSERT privilege or INSERT policy remains", () => {
     expect(cmds, "member SELECT must survive").toContain("SELECT");
     expect(cmds, "member UPDATE must survive").toContain("UPDATE");
   });
-
   it("10c. service_role INSERT capability is preserved", async () => {
     const res = await adminQuery(
       `select has_table_privilege('service_role','public.client_intake_forms','insert') as ok`,
     );
     expect(res.rows[0].ok, "the legitimate writers must keep working").toBe(true);
   });
-
   it("10d. RLS is still enabled on the table", async () => {
     const res = await adminQuery(
       `select relrowsecurity from pg_class
@@ -305,7 +280,6 @@ describe("0163 — no INSERT privilege or INSERT policy remains", () => {
     expect(res.rows[0].relrowsecurity).toBe(true);
   });
 });
-
 describe("0246 immutable issue-time questionnaire", () => {
   it("creates known and legacy rows without adopting NULL on ordinary updates", async () => {
     for (const snapshot of [null, ISSUED_QUESTIONNAIRE]) {

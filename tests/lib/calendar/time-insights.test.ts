@@ -13,12 +13,10 @@ import {
   selectionPhrase,
   type InsightAppointment,
 } from "@/lib/calendar/time-insights";
-
 const TORONTO = "America/Toronto";
 const KIRITIMATI = "Pacific/Kiritimati";
 const P = ["p1", "p2", "p3"];
 const ALL = parseSelection(undefined, P);
-
 const day = (date: string, tz = TORONTO) =>
   insightPeriod(utcInstantFromLocal(date, "00:00", tz), utcInstantFromLocal(addDays(date, 1), "00:00", tz));
 const range = (from: string, toExclusive: string, tz = TORONTO) =>
@@ -31,7 +29,6 @@ const appt = (over: Partial<InsightAppointment> & { starts_at: string; ends_at: 
 });
 const total = (a: InsightAppointment[], period = day("2026-11-03"), selection = ALL) =>
   computeTimeInsights({ appointments: a, period, selection });
-
 describe("which appointments count (statuses)", () => {
   const base = { starts_at: at("2026-11-03", "10:00"), ends_at: at("2026-11-03", "11:00") };
   it("scheduled (confirmed), completed and no-show count: they were booked", () => {
@@ -55,7 +52,6 @@ describe("which appointments count (statuses)", () => {
     expect(total(rows)).toEqual({ minutes: 60 + 30 + 75, count: 3 });
   });
 });
-
 describe("blocks, breaks, blockouts and closures are never counted", () => {
   it("the module has no input for them, and the page feeds it appointments only", () => {
     const src = readFileSync("lib/calendar/time-insights.ts", "utf8");
@@ -76,7 +72,6 @@ describe("blocks, breaks, blockouts and closures are never counted", () => {
     expect(total(withBlock)).toEqual(total(rows));
   });
 });
-
 describe("the displayed period", () => {
   it("Day: only that studio-local day", () => {
     const rows = [
@@ -98,7 +93,6 @@ describe("the displayed period", () => {
     expect(total([appt({ starts_at: at("2026-11-03", "09:00"), ends_at: at("2026-11-03", "10:00") })], { startMs: p.endMs, endMs: p.startMs })).toEqual({ minutes: 0, count: 0 });
   });
 });
-
 describe("boundary crossing: only the minutes inside, counted once", () => {
   const crossing = appt({ id: "x", starts_at: at("2026-11-02", "23:30"), ends_at: at("2026-11-03", "00:30") });
   it("a midnight-crossing appointment gives 30 min to each day, and is counted in each", () => {
@@ -122,7 +116,6 @@ describe("boundary crossing: only the minutes inside, counted once", () => {
     expect(crossesInto(rows, day("2026-11-03").startMs)).toEqual([rows[0]]);
   });
 });
-
 describe("Month is the calendar month only (no spill-over days)", () => {
   const nov = range("2026-11-01", "2026-12-01");
   it("appointments on the October and December days drawn in the grid are not counted", () => {
@@ -140,7 +133,6 @@ describe("Month is the calendar month only (no spill-over days)", () => {
     expect(total([into], nov)).toEqual({ minutes: 45, count: 1 });
   });
 });
-
 describe("timezone edges: the studio's day, never the browser's", () => {
   const row = appt({ starts_at: "2026-11-02T23:30:00.000Z", ends_at: "2026-11-03T00:30:00.000Z" });
   it("the same instants land on different studio days", () => {
@@ -160,7 +152,6 @@ describe("timezone edges: the studio's day, never the browser's", () => {
     expect((p.endMs - p.startMs) / 3_600_000).toBe(23);
   });
 });
-
 describe("zero is shown honestly, with no averages or estimates", () => {
   it("no appointments: 0 h · 0 appointments", () => {
     const t = total([]);
@@ -177,7 +168,6 @@ describe("zero is shown honestly, with no averages or estimates", () => {
       .toEqual(["count", "hoursText", "label", "minutes", "summary"]);
   });
 });
-
 describe("only the selected practitioners", () => {
   const rows = [
     appt({ id: "a", practitioner_id: "p1", starts_at: at("2026-11-03", "09:00"), ends_at: at("2026-11-03", "10:00") }),
@@ -202,7 +192,6 @@ describe("only the selected practitioners", () => {
     expect(total(rows).count).toBe(4);
   });
 });
-
 describe("robustness", () => {
   it("the same appointment id is counted once", () => {
     const a = appt({ id: "dup", starts_at: at("2026-11-03", "09:00"), ends_at: at("2026-11-03", "10:00") });
@@ -219,7 +208,6 @@ describe("robustness", () => {
     expect(total([a])).toEqual({ minutes: 60, count: 1 });
   });
 });
-
 describe("how the totals read", () => {
   it("hours", () => {
     expect(formatInsightHours(0)).toBe("0 h");

@@ -1,11 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 const { MONEY_FORMS } = await import("@/lib/dashboard/other-money-forms");
-
 const MONEY_COLUMN = /^\s*"?((?:[a-z]+_)*(?:cents|amount|fee|refund|price|deposit|tip|credit|paid|currency)(?:_[a-z]+)*)"?\s+(?:integer|int|bigint|numeric|text|smallint)\b/im;
-
 function tablesWithMoneyColumns(): Set<string> {
   const found = new Set<string>();
   for (const file of readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql"))) {
@@ -17,7 +14,6 @@ function tablesWithMoneyColumns(): Set<string> {
   }
   return found;
 }
-
 describe("the money-form inventory", () => {
   const inventoried = new Set(MONEY_FORMS.map((f) => f.table));
   it("classifies every table whose migrations declare a money-like column", () => {

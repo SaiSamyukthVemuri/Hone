@@ -10,14 +10,12 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 type Sms = {
   sms_consent_at: string | null;
   sms_consent_source: string | null;
   sms_opted_out_at: string | null;
   sms_opt_out_source: string | null;
 };
-
 const NO_SMS: Sms = {
   sms_consent_at: null,
   sms_consent_source: null,
@@ -28,21 +26,17 @@ const CONSENTED_AT = "2026-09-01T10:00:00.000Z";
 const STOPPED_AT = "2026-09-15T12:00:00.000Z";
 const DENIED = { code: "42501" };
 const IMMUTABLE = { code: "23514" };
-
 let A: SeededStudio;
 let B: SeededStudio;
 let memberA: { userId: string; practitionerId: string };
-
 beforeAll(async () => {
   A = await seedStudio("g3-a");
   B = await seedStudio("g3-b");
   memberA = await seedMember(A, "g3-a-member");
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 async function client(state: Partial<Sms> = {}, studio: SeededStudio = A): Promise<string> {
   const id = randomUUID();
   await adminQuery(
@@ -68,7 +62,6 @@ const stopped = () =>
     sms_opted_out_at: STOPPED_AT,
     sms_opt_out_source: "twilio_stop",
   });
-
 async function sms(id: string): Promise<Sms> {
   const r = await adminQuery(
     `select sms_consent_at, sms_consent_source, sms_opted_out_at, sms_opt_out_source
@@ -84,23 +77,19 @@ async function sms(id: string): Promise<Sms> {
     sms_opt_out_source: row.sms_opt_out_source,
   };
 }
-
 const asMember = (userId: string, text: string, params: unknown[] = []) =>
   asUser(userId, (q) => q(text, params));
 const OWNER = () => A.userId;
 const PRACTITIONER = () => memberA.userId;
-
 const asService = (text: string, params: unknown[] = []) =>
   adminTx(async (q) => {
     await q("set local role service_role");
     return q(text, params);
   });
-
 async function secondsFromNow(iso: string | null): Promise<number> {
   const r = await adminQuery(`select extract(epoch from (now() - $1::timestamptz))::float8 as d`, [iso]);
   return Math.abs(r.rows[0].d);
 }
-
 describe("a raw member write cannot manufacture consent", () => {
   for (const [who, user] of [
     ["the owner", OWNER],
@@ -118,7 +107,6 @@ describe("a raw member write cannot manufacture consent", () => {
       expect(await sms(id)).toEqual(NO_SMS);
     });
   }
-
   it("whatever source it claims, and even naming the source alone", async () => {
     const id = await client();
     for (const set of [
@@ -134,7 +122,6 @@ describe("a raw member write cannot manufacture consent", () => {
     }
     expect(await sms(id)).toEqual(NO_SMS);
   });
-
   it("a member cannot create a client who arrives already consenting", async () => {
     for (const cols of [
       ["sms_consent_at, sms_consent_source", "now(), 'public_booking'"],
@@ -153,7 +140,6 @@ describe("a raw member write cannot manufacture consent", () => {
     }
   });
 });
-
 describe("a raw member write cannot alter or erase consent evidence", () => {
   for (const [what, set] of [
     ["erase it", `sms_consent_at = null, sms_consent_source = null`],
@@ -171,7 +157,6 @@ describe("a raw member write cannot alter or erase consent evidence", () => {
     });
   }
 });
-
 describe("a raw member write cannot clear suppression", () => {
   for (const [what, set] of [
     ["clear the STOP", `sms_opted_out_at = null, sms_opt_out_source = null`],
@@ -189,7 +174,6 @@ describe("a raw member write cannot clear suppression", () => {
       expect(await sms(id)).toEqual(before);
     });
   }
-
   it("a withdrawal a member recorded is just as terminal", async () => {
     const id = await consenting();
     await asMember(
@@ -204,7 +188,6 @@ describe("a raw member write cannot clear suppression", () => {
     expect(await sms(id)).toEqual(recorded);
   });
 });
-
 describe("a member can still record a withdrawal", () => {
   for (const [who, user] of [
     ["the owner", OWNER],
@@ -225,7 +208,6 @@ describe("a member can still record a withdrawal", () => {
       expect(after.sms_consent_source).toBe("public_booking");
     });
   }
-
   it("naming only the source is enough: the database stamps the time", async () => {
     const id = await client();
     await asMember(OWNER(), `update public.clients set sms_opt_out_source = 'practitioner' where id = $1`, [id]);
@@ -233,7 +215,6 @@ describe("a member can still record a withdrawal", () => {
     expect(after.sms_opt_out_source).toBe("practitioner");
     expect(await secondsFromNow(after.sms_opted_out_at)).toBeLessThan(60);
   });
-
   it("a member cannot claim a Twilio STOP, or leave the source out", async () => {
     const id = await client();
     for (const set of [
@@ -247,7 +228,6 @@ describe("a member can still record a withdrawal", () => {
     }
     expect(await sms(id)).toEqual(NO_SMS);
   });
-
   it("a member can create a client already withdrawn, but only as the studio's record", async () => {
     const id = randomUUID();
     await asMember(
@@ -259,7 +239,6 @@ describe("a member can still record a withdrawal", () => {
     const after = await sms(id);
     expect(after.sms_opt_out_source).toBe("practitioner");
     expect(await secondsFromNow(after.sms_opted_out_at)).toBeLessThan(60);
-
     await expect(
       asMember(
         OWNER(),
@@ -269,7 +248,6 @@ describe("a member can still record a withdrawal", () => {
       ),
     ).rejects.toMatchObject(DENIED);
   });
-
   it("after a withdrawal the client is no longer textable", async () => {
     const id = await consenting();
     await asMember(OWNER(), `update public.clients set sms_opt_out_source = 'practitioner' where id = $1`, [id]);
@@ -280,7 +258,6 @@ describe("a member can still record a withdrawal", () => {
     expect(r.rows[0].textable).toBe(false);
   });
 });
-
 describe("ordinary member edits are untouched", () => {
   it("a member edits name and phone on a consenting, stopped client; SMS fields stay", async () => {
     const id = await stopped();
@@ -294,7 +271,6 @@ describe("ordinary member edits are untouched", () => {
     const r = await adminQuery(`select name, phone from public.clients where id = $1`, [id]);
     expect(r.rows[0]).toEqual({ name: "Renamed", phone: "+14165550199" });
   });
-
   it("re-sending unchanged SMS values with an edit is accepted", async () => {
     const id = await stopped();
     const before = await sms(id);
@@ -308,7 +284,6 @@ describe("ordinary member edits are untouched", () => {
     );
     expect(await sms(id)).toEqual(before);
   });
-
   it("a member creates a client with no SMS fields, as the New client form does", async () => {
     const id = randomUUID();
     await asMember(
@@ -319,7 +294,6 @@ describe("ordinary member edits are untouched", () => {
     expect(await sms(id)).toEqual(NO_SMS);
   });
 });
-
 describe("every governed path keeps working", () => {
   it("W3, the STOP route (service_role): stamps twilio_stop with its own instant", async () => {
     const id = await consenting();
@@ -331,7 +305,6 @@ describe("every governed path keeps working", () => {
     expect(r.rowCount).toBe(1);
     expect(await sms(id)).toMatchObject({ sms_opted_out_at: STOPPED_AT, sms_opt_out_source: "twilio_stop" });
   });
-
   it("W3 retried on an already-stopped client is a no-op, not an error", async () => {
     const id = await stopped();
     const r = await asService(
@@ -342,7 +315,6 @@ describe("every governed path keeps working", () => {
     expect(r.rowCount).toBe(0);
     expect((await sms(id)).sms_opted_out_at).toBe(STOPPED_AT);
   });
-
   it("W2, public booking for an existing client (service_role): records consent once", async () => {
     const id = await client();
     await asService(
@@ -351,7 +323,6 @@ describe("every governed path keeps working", () => {
     );
     expect((await sms(id)).sms_consent_source).toBe("public_booking");
   });
-
   it("W1, the 0204 booking command for a new client (as service_role): records consent", async () => {
     const f = await bookableStudio();
     const r = await adminTx(async (q) => {
@@ -366,7 +337,6 @@ describe("every governed path keeps working", () => {
     expect(r.rows[0].client_sms_consent_at).not.toBeNull();
     expect((await sms(r.rows[0].client_id)).sms_consent_source).toBe("public_booking");
   });
-
   it("trusted roles cannot rewrite recorded consent either: it is write-once", async () => {
     const id = await consenting();
     const before = await sms(id);
@@ -381,7 +351,6 @@ describe("every governed path keeps working", () => {
     }
     expect(await sms(id)).toEqual(before);
   });
-
   it("trusted roles cannot clear an opt-out either: STOP wins", async () => {
     const id = await stopped();
     const before = await sms(id);
@@ -390,13 +359,11 @@ describe("every governed path keeps working", () => {
     ).rejects.toMatchObject(IMMUTABLE);
     expect(await sms(id)).toEqual(before);
   });
-
   it("privileged fixtures and operator inserts keep their existing shape rules", async () => {
     const id = await client({ sms_opted_out_at: STOPPED_AT });
     expect(await sms(id)).toMatchObject({ sms_opted_out_at: STOPPED_AT, sms_opt_out_source: null });
   });
 });
-
 describe("tenancy and the trigger's own shape", () => {
   it("a member of one studio still reaches no row of another (row-level security)", async () => {
     const id = await client({}, B);
@@ -408,7 +375,6 @@ describe("tenancy and the trigger's own shape", () => {
     expect(r.rowCount).toBe(0);
     expect(await sms(id)).toEqual(NO_SMS);
   });
-
   it("no role can call the guard function directly", async () => {
     for (const role of ["anon", "authenticated", "service_role"] as const) {
       const r = await asRole(role, (q) =>
@@ -417,7 +383,6 @@ describe("tenancy and the trigger's own shape", () => {
       expect(r.rows[0].ok, role).toBe(false);
     }
   });
-
   it("fires before INSERT, and before an UPDATE of exactly the four SMS columns", async () => {
     const r = await adminQuery(
       `select t.event_manipulation as op, t.action_timing as timing
@@ -442,9 +407,7 @@ describe("tenancy and the trigger's own shape", () => {
     ]);
   });
 });
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 async function bookableStudio(): Promise<{ studioId: string; serviceId: string; slot: string }> {
   const studioId = randomUUID();
   const userId = randomUUID();
@@ -484,13 +447,11 @@ async function bookableStudio(): Promise<{ studioId: string; serviceId: string; 
   day.setUTCHours(11, 0, 0, 0);
   return { studioId, serviceId, slot: day.toISOString() };
 }
-
 describe("the public booking's conditional consent stamp under 0211", () => {
   const stampSql = `update public.clients
        set sms_consent_at = $2::timestamptz, sms_consent_source = 'public_booking'
      where id = $1 and sms_consent_at is null and sms_opted_out_at is null
      returning sms_consent_at`;
-
   it("the first conditional stamp writes; the overlapping second matches no row and raises nothing", async () => {
     const id = await client();
     const first = await asService(stampSql, [id, "2026-10-12T10:00:00.000Z"]);
@@ -499,7 +460,6 @@ describe("the public booking's conditional consent stamp under 0211", () => {
     expect(second.rowCount).toBe(0);
     expect((await sms(id)).sms_consent_at).toBe("2026-10-12T10:00:00.000Z");
   });
-
   it("WHY: the old unconditional second write is refused by the guard (23514), which the booking used to swallow", async () => {
     const id = await client();
     await asService(stampSql, [id, "2026-10-12T10:00:00.000Z"]);
@@ -510,7 +470,6 @@ describe("the public booking's conditional consent stamp under 0211", () => {
       ),
     ).rejects.toMatchObject({ code: "23514" });
   });
-
   it("a client who sent STOP is never stamped", async () => {
     const id = await client({ sms_opted_out_at: STOPPED_AT, sms_opt_out_source: "twilio_stop" });
     const r = await asService(stampSql, [id, "2026-10-12T10:00:00.000Z"]);

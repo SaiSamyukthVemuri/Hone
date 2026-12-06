@@ -1,16 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-
 import { SETUP_GROUPS_MOVED } from "@/lib/machines/pending-setup";
-
 const SESSION = vi.hoisted(() => ({
   current: null as null | {
     practitioner: { id: string; role: string };
     studio: { id: string };
   },
 }));
-
 const DB = vi.hoisted(() => ({
   rows: [] as unknown[],
   rpcResult: null as unknown,
@@ -21,18 +18,15 @@ const DB = vi.hoisted(() => ({
   readSequence: [] as Array<{ message: string; code?: string } | null>,
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
 }));
-
 const HISTORY = vi.hoisted(() => ({ value: false }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => SESSION.current,
   studioHasLegacyMachineHistory: async () => HISTORY.value,
 }));
-
 const LINEAGE = vi.hoisted(() => ({
   calls: [] as Array<{ studioId: string; clientId: string; sessionId: string }>,
   throws: null as null | Error,
 }));
-
 vi.mock("@/lib/sessions/session-lineage", () => ({
   SessionLineageError: class SessionLineageError extends Error {},
   assertSessionForClient: async (
@@ -44,9 +38,7 @@ vi.mock("@/lib/sessions/session-lineage", () => ({
     if (LINEAGE.throws) throw LINEAGE.throws;
   },
 }));
-
 const ROUTE = { clientId: "client-ana", sessionId: "session-1" };
-
 vi.mock("server-only", () => ({}));
 const ROLLOUT = vi.hoisted(() => ({ value: "on" as "on" | "off" | "error", reads: 0 }));
 vi.mock("@/lib/rollouts/charting-rollout", async (orig) => {
@@ -114,13 +106,11 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 const actions = await import(
   "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions"
 );
 const synthetic = await import("@/lib/machines/synthetic-profile");
 const { ROLLOUT_UNAVAILABLE_MESSAGE } = await import("@/lib/rollouts/charting-rollout");
-
 const ACTIONS_SRC = readFileSync(
   path.resolve(
     __dirname,
@@ -131,14 +121,12 @@ const ACTIONS_SRC = readFileSync(
 const CODE = ACTIONS_SRC.split("\n")
   .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
   .join("\n");
-
 function signIn(studioId: string, practitionerId: string, role = "owner") {
   SESSION.current = {
     practitioner: { id: practitionerId, role },
     studio: { id: studioId },
   };
 }
-
 beforeEach(() => {
   HISTORY.value = false;
   ROLLOUT.reads = 0;
@@ -153,7 +141,6 @@ beforeEach(() => {
   DB.readSequence = [];
   DB.calls = [];
 });
-
 describe("ownership cannot be submitted", () => {
   it("loadMachineSetupContext accepts the ROUTE SUBJECT and no ownership", async () => {
     const body = readFileSync(
@@ -171,19 +158,16 @@ describe("ownership cannot be submitted", () => {
     expect(sig![1]).toMatch(/sessionId: string;/);
     expect(sig![1]).not.toMatch(/studioId/);
     expect(sig![1]).not.toMatch(/practitionerId/);
-
     expect(body).toMatch(
       /assertSessionForClient\(\s*scope\.studioId,\s*input\.clientId,\s*input\.sessionId\s*\)/,
     );
   });
-
   it("each write action takes only what is being written", () => {
     expect(actions.rememberMachineSelectionAction.length).toBe(1);
     expect(actions.registerMachineAction.length).toBe(1);
     expect(actions.recordReadingsAction.length).toBe(1);
     expect(actions.retireMachineAction.length).toBe(1);
   });
-
   it("no action reads an ownership field out of its own input", () => {
     for (const shape of ["choice", "input"]) {
       expect(CODE).not.toMatch(
@@ -192,7 +176,6 @@ describe("ownership cannot be submitted", () => {
     }
     expect(CODE).toContain("getCurrentPractitionerWithStudio");
   });
-
   it("no exported action's parameter object declares an ownership field", () => {
     const signatures = [
       ...ACTIONS_SRC.matchAll(
@@ -207,13 +190,11 @@ describe("ownership cannot be submitted", () => {
       );
     }
   });
-
   it("the reading action sends no studio: the block determines it", () => {
     const body = CODE.slice(CODE.indexOf("export async function recordReadingsAction"));
     expect(body).not.toMatch(/p_studio_id/);
   });
 });
-
 describe("identity comes from the session, per call", () => {
   it("an anonymous request gets no scope and nothing else either", async () => {
     const ctx = await actions.loadMachineSetupContext(ROUTE);
@@ -224,7 +205,6 @@ describe("identity comes from the session, per call", () => {
     expect(ctx.priorSetup).toEqual([]);
     expect(ctx.persistence.persisted).toBe(false);
   });
-
   it("an authenticated request gets ITS OWN scope, derived not supplied", async () => {
     signIn("studio-fett", "pract-owner-a");
     const ctx = await actions.loadMachineSetupContext(ROUTE);
@@ -233,21 +213,18 @@ describe("identity comes from the session, per call", () => {
       practitionerId: "pract-owner-a",
     });
   });
-
   it("switching session identity switches the scope, with no client input", async () => {
     signIn("studio-one", "pract-a");
     expect((await actions.loadMachineSetupContext(ROUTE)).scope?.studioId).toBe("studio-one");
     signIn("studio-two", "pract-b");
     expect((await actions.loadMachineSetupContext(ROUTE)).scope?.studioId).toBe("studio-two");
   });
-
   it("reports DATABASE persistence when the remembered read succeeds", async () => {
     signIn("studio-fett", "pract-owner-a");
     const ctx = await actions.loadMachineSetupContext(ROUTE);
     expect(ctx.persistence.kind).toBe("database");
     expect(ctx.persistence.persisted).toBe(true);
   });
-
   it("falls back to NO persistence when that read FAILS, rather than claiming it", async () => {
     signIn("studio-fett", "pract-owner-a");
     DB.selectError = { message: "connection reset" };
@@ -255,13 +232,11 @@ describe("identity comes from the session, per call", () => {
     expect(ctx.persistence.kind).toBe("none");
     expect(ctx.inventoryReason).toMatch(/do not add a\s+duplicate/i);
   });
-
   it("an empty studio is reported as empty, not unreadable", async () => {
     signIn("studio-fett", "pract-owner-a");
     const ctx = await actions.loadMachineSetupContext(ROUTE);
     expect(ctx.inventoryReason).toMatch(/no machine registered yet/i);
   });
-
   it("only an owner may manage machines", async () => {
     signIn("studio-fett", "pract-owner-a", "practitioner");
     expect((await actions.loadMachineSetupContext(ROUTE)).canManageMachines).toBe(false);
@@ -269,7 +244,6 @@ describe("identity comes from the session, per call", () => {
     expect((await actions.loadMachineSetupContext(ROUTE)).canManageMachines).toBe(true);
   });
 });
-
 describe("registration refuses a profile the server does not offer", () => {
   it("refuses an unauthenticated caller", async () => {
     const r = await actions.registerMachineAction({
@@ -279,7 +253,6 @@ describe("registration refuses a profile the server does not offer", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("unauthenticated");
   });
-
   it("refuses a BLOCKED real profile, so no model is activated by registering it", async () => {
     signIn("studio-fett", "pract-owner-a");
     for (const id of [
@@ -296,7 +269,6 @@ describe("registration refuses a profile the server does not offer", () => {
     }
     expect(DB.calls).toEqual([]);
   });
-
   it("refuses an invented profile id", async () => {
     signIn("studio-fett", "pract-owner-a");
     const r = await actions.registerMachineAction({
@@ -306,7 +278,6 @@ describe("registration refuses a profile the server does not offer", () => {
     expect(r.ok).toBe(false);
     expect(DB.calls).toEqual([]);
   });
-
   it("refuses an empty or over-long name before any write", async () => {
     signIn("studio-fett", "pract-owner-a");
     for (const name of ["", "   ", "x".repeat(81)]) {
@@ -318,14 +289,12 @@ describe("registration refuses a profile the server does not offer", () => {
     }
     expect(DB.calls).toEqual([]);
   });
-
   it("takes the contract VERSION from the server catalogue, never the client", () => {
     const body = CODE.slice(CODE.indexOf("export async function registerMachineAction"));
     expect(body).toContain("profileVersion: profile.version");
     expect(body).not.toMatch(/profileVersion: input\./);
   });
 });
-
 describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", () => {
   const PUR = "dectro-apilus:xcell-pur";
   const published = (modes: string[]) => modes.map((m) => ({ mode_key: m, machine_profile_version: 1 }));
@@ -337,7 +306,6 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
   const LISTED_STUDIO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const OTHER_STUDIO = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   beforeEach(() => { ROLLOUT.value = "on"; });
-
   it("registers it through the existing owner command once its contract is published and the studio has none", async () => {
     signIn("studio-fett", "pract-owner-a");
     DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
@@ -347,7 +315,6 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
     expect(r).toMatchObject({ ok: true, machineId: "33333333-3333-4333-8333-333333333333" });
     expect(wrote()).toBe(true);
   });
-
   it("UNPUBLISHED stays unregisterable: no contract rows, no write", async () => {
     signIn("studio-fett", "pract-owner-a");
     DB.rowsFor.machine_profile_mode_contract = [];
@@ -357,7 +324,6 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
     if (!r.ok) expect(r.error).toMatch(/No published field contract/);
     expect(wrote()).toBe(false);
   });
-
   it("a SECOND registration is refused with a clear message, and nothing is written", async () => {
     signIn("studio-fett", "pract-owner-a");
     DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
@@ -367,7 +333,6 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
     if (!r.ok) expect(r.error).toMatch(/already has its xCell registered/);
     expect(wrote()).toBe(false);
   });
-
   it("an unreadable inventory refuses too (it cannot be shown that none exists)", async () => {
     signIn("studio-fett", "pract-owner-a");
     DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
@@ -376,7 +341,6 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
     expect(r.ok).toBe(false);
     expect(wrote()).toBe(false);
   });
-
   it("a RETIRED xCell does not block a new one (the inventory read excludes retired units)", async () => {
     signIn("studio-fett", "pract-owner-a");
     DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
@@ -384,7 +348,6 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
     DB.rpcResult = "44444444-4444-4444-8444-444444444444";
     expect((await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" })).ok).toBe(true);
   });
-
   it("the guard is specific to the xCell: another model's registration is not blocked by an existing xCell", async () => {
     signIn("studio-fett", "pract-owner-a");
     DB.rowsFor.machine_profile_mode_contract = published(["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"]).map((r) => ({ ...r, machine_profile_version: 3 }));
@@ -393,7 +356,6 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
     const r = await actions.registerMachineAction({ profileId: "dectro-apilus:senior-3g", displayName: "Room 2" });
     expect(r.ok).toBe(true);
   });
-
   it("the xCell's name is FIXED: a posted name is ignored, so the unique name index is the atomic one-per-studio guarantee", async () => {
     signIn("studio-fett", "pract-owner-a");
     DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
@@ -515,20 +477,17 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
     expect(body).toContain("xcellRegistrationState(scope.studioId)");
     expect(body).not.toMatch(/xcellRegistrationState\(input\./);
   });
-
   it("the owner check stays in the database command, and the settings page itself shows only the owner notice to anyone else", () => {
     expect(CODE).toContain("registerStudioMachine(db");
     const page = readFileSync(path.resolve(__dirname, "../../../app/(app)/settings/machines/page.tsx"), "utf8");
     expect(page).toMatch(/role !== "owner"[\s\S]{0,120}OwnerOnlyNotice/);
   });
 });
-
 describe("the prior-setup read is scoped to the ROUTE CLIENT, not the studio", () => {
   beforeEach(() => {
     LINEAGE.calls.length = 0;
     LINEAGE.throws = null;
   });
-
   it("AUTHORIZES the route client against the server-derived studio", async () => {
     signIn("studio-fett", "pract-owner-a");
     await actions.loadMachineSetupContext(ROUTE);
@@ -540,7 +499,6 @@ describe("the prior-setup read is scoped to the ROUTE CLIENT, not the studio", (
       },
     ]);
   });
-
   it("refuses rather than reading when the session is not this client's", async () => {
     signIn("studio-fett", "pract-owner-a");
     LINEAGE.throws = new Error("Session does not belong to this client.");
@@ -548,7 +506,6 @@ describe("the prior-setup read is scoped to the ROUTE CLIENT, not the studio", (
       actions.loadMachineSetupContext(ROUTE),
     ).rejects.toThrow(/does not belong to this client/);
   });
-
   it("asks the database for THIS CLIENT's latest setup, by name", async () => {
     signIn("studio-fett", "pract-owner-a");
     DB.calls.length = 0;
@@ -563,7 +520,6 @@ describe("the prior-setup read is scoped to the ROUTE CLIENT, not the studio", (
       p_client_id: "client-ana",
     });
   });
-
   it("never reads the readings table with a studio-only filter again", () => {
     const src = readFileSync(
       path.resolve(__dirname, "../../../lib/machines/machine-queries.ts"),
@@ -575,7 +531,6 @@ describe("the prior-setup read is scoped to the ROUTE CLIENT, not the studio", (
     expect(fn![0]).toMatch(/clientId/);
   });
 });
-
 function synthDevice() {
   vi.stubEnv("HONE_SYNTHETIC_MACHINE_PROFILE", "1");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
@@ -592,14 +547,12 @@ function synthDevice() {
     },
   ];
 }
-
 const READING = (value: number) => ({
   stageKey: null,
   fieldKey: "current",
   value: { kind: "value" as const, value },
   observationSource: "practitioner-entered" as const,
 });
-
 describe("recordSetupSubmissionAction sends ONE call for the whole save", () => {
   it("sends every group, with its own channels, in one RPC", async () => {
     synthDevice();
@@ -621,7 +574,6 @@ describe("recordSetupSubmissionAction sends ONE call for the whole save", () => 
       ],
     });
     expect(out.ok, out.ok ? "" : out.error).toBe(true);
-
     const calls = DB.calls.filter(
       (c) => c.fn === "record_setup_submission_with_identity",
     );
@@ -629,13 +581,11 @@ describe("recordSetupSubmissionAction sends ONE call for the whole save", () => 
     expect(
       DB.calls.filter((c) => c.fn === "record_treatment_setup_group"),
     ).toHaveLength(0);
-
     const args = calls[0]!.args as Record<string, unknown>;
     expect(args.p_block_id).toBe("block-1");
     expect(args.p_studio_machine_id).toBe("dev-1");
     expect(args.p_mode_key).toBe("galvanic");
     expect(args.p_idempotency_key).toBe("save-key-0001");
-
     const groups = args.p_groups as Array<Record<string, unknown>>;
     expect(groups).toHaveLength(2);
     expect(groups[0]!.group_key).toBe("g1");
@@ -643,7 +593,6 @@ describe("recordSetupSubmissionAction sends ONE call for the whole save", () => 
     expect(groups[1]!.group_key).toBe("g2");
     expect(groups[1]!.channels).toEqual([3]);
   });
-
   it("DERIVES unit and precision for every group, never taking the caller's", async () => {
     synthDevice();
     DB.rpcResult = { submission_id: "sub-1", groups: 1, readings: 1, reused: false };
@@ -664,7 +613,6 @@ describe("recordSetupSubmissionAction sends ONE call for the whole save", () => 
     expect(typeof readings[0]!.decimals).toBe("number");
     expect(readings[0]!.value).toBe("120");
   });
-
   it("refuses the WHOLE save when any group has an impossible field", async () => {
     synthDevice();
     const out = await actions.recordSetupSubmissionAction({
@@ -696,7 +644,6 @@ describe("recordSetupSubmissionAction sends ONE call for the whole save", () => 
       DB.calls.filter((c) => c.fn === "record_setup_submission_with_identity"),
     ).toHaveLength(0);
   });
-
   it("reports a REUSED submission as reused, not as a fresh save", async () => {
     synthDevice();
     DB.rpcResult = {
@@ -718,7 +665,6 @@ describe("recordSetupSubmissionAction sends ONE call for the whole save", () => 
     expect(out.captures).toBe(2);
     expect(out.written).toBe(5);
   });
-
   it("refuses a save that reports no submission id", async () => {
     synthDevice();
     DB.rpcResult = { nothing: true };
@@ -733,7 +679,6 @@ describe("recordSetupSubmissionAction sends ONE call for the whole save", () => 
     expect(out.ok).toBe(false);
     expect(out.ok ? "" : out.error).toMatch(/cannot be confirmed/i);
   });
-
   it("refuses an empty save, and a group with no readings", async () => {
     synthDevice();
     expect(
@@ -761,7 +706,6 @@ describe("recordSetupSubmissionAction sends ONE call for the whole save", () => 
       ).ok,
     ).toBe(false);
   });
-
   it("requires a signed-in practitioner", async () => {
     SESSION.current = null;
     const out = await actions.recordSetupSubmissionAction({
@@ -775,7 +719,6 @@ describe("recordSetupSubmissionAction sends ONE call for the whole save", () => 
     expect(out.ok).toBe(false);
     expect(out.ok ? "" : out.code).toBe("unauthenticated");
   });
-
   it("takes no studio, so none can be forged", () => {
     const src = readFileSync(
       path.resolve(
@@ -791,20 +734,17 @@ describe("recordSetupSubmissionAction sends ONE call for the whole save", () => 
     expect(body).not.toMatch(/p_studio_id/);
   });
 });
-
 describe("THE VALIDATION IS SHARED, not copied", () => {
   const read = (rel: string) =>
     readFileSync(path.resolve(__dirname, "../../..", rel), "utf8").replace(
       /^\s*(\/\/|\*|\/\*).*$/gm,
       " ",
     );
-
   const SETUP_ACTIONS =
     "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts";
   const BLOCK_ACTIONS =
     "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts";
   const VALIDATOR = "lib/machines/validate-submitted-readings.ts";
-
   it("calls the reading validator ONLY from lib/, and never from an action", () => {
     const perFile = [SETUP_ACTIONS, BLOCK_ACTIONS, VALIDATOR].map((f) => ({
       f,
@@ -821,7 +761,6 @@ describe("THE VALIDATION IS SHARED, not copied", () => {
       ).toBe(0);
     }
   });
-
   it("and NOTHING outside lib/machines calls it, which is the anti-copy claim", () => {
     const walk = (rel: string): string[] => {
       const abs = path.resolve(__dirname, "../../..", rel);
@@ -844,7 +783,6 @@ describe("THE VALIDATION IS SHARED, not copied", () => {
     expect(walk("app").length).toBeGreaterThan(50);
     expect(/validateReading\(/.test(read(VALIDATOR))).toBe(true);
   });
-
   it("is reached by ALL THREE recording paths", () => {
     const setup = read(SETUP_ACTIONS);
     for (const fn of ["recordReadingsAction", "recordSetupSubmissionAction"]) {
@@ -863,13 +801,11 @@ describe("THE VALIDATION IS SHARED, not copied", () => {
     );
     expect(create).toMatch(/validateSubmittedReadings\(/);
   });
-
   it("DERIVES unit and precision there, and nowhere else", () => {
     expect(read(VALIDATOR)).toMatch(/nativeUnit: checked\.field\.unit/);
     expect(read(VALIDATOR)).toMatch(/decimals: checked\.field\.decimals/);
   });
 });
-
 describe("the connected wrapper forwards the whole SAVE", () => {
   const CONNECTED = readFileSync(
     path.resolve(
@@ -878,12 +814,10 @@ describe("the connected wrapper forwards the whole SAVE", () => {
     ),
     "utf8",
   ).replace(/^\s*(\/\/|\*|\/\*).*$/gm, " ");
-
   it("calls the SAVE action, not the per-group one", () => {
     expect(CONNECTED).toMatch(/recordSetupSubmissionAction\(/);
     expect(CONNECTED).not.toMatch(/recordReadingsAction\(/);
   });
-
   it("passes the form's input through WHOLE, rather than rebuilding it", () => {
     expect(CONNECTED).toMatch(
       /recordSetupSubmissionAction\(\{\s*\.\.\.input,\s*clientId,\s*sessionId,(\s*expectedUpdatedAt: blockVersion \?\? null,)?\s*\}\)/,
@@ -895,14 +829,12 @@ describe("the connected wrapper forwards the whole SAVE", () => {
       ).toBe(false);
     }
   });
-
   it("returns the reuse flag and the counts to the form", () => {
     for (const field of ["reused", "captures", "written"]) {
       expect(CONNECTED, `${field} must reach the form`).toContain(field);
     }
   });
 });
-
 describe("the entry form holds the key across retries", () => {
   const ENTRY = readFileSync(
     path.resolve(
@@ -911,18 +843,15 @@ describe("the entry form holds the key across retries", () => {
     ),
     "utf8",
   ).replace(/^\s*(\/\/|\*|\/\*).*$/gm, " ");
-
   it("takes the key from the state machine, never minting one inline", () => {
     expect(ENTRY).toMatch(/keyForSave\(save,/);
     const direct = ENTRY.match(/crypto\.randomUUID\(\)/g) ?? [];
     expect(direct.length, "the key must come from keyForSave").toBe(1);
     expect(ENTRY).toMatch(/keyForSave\(save, mintKey \?\? \(\(\) => crypto\.randomUUID\(\)\)\)/);
   });
-
   it("sends it as the save's idempotency key", () => {
     expect(ENTRY).toMatch(/idempotencyKey: key/);
   });
-
   it("sends ONE call, not one per group", () => {
     const submit = ENTRY.slice(ENTRY.indexOf("async function submit()")).split(
       "\n  }\n",
@@ -931,7 +860,6 @@ describe("the entry form holds the key across retries", () => {
     expect((submit.match(/await onRecord\(/g) ?? []).length).toBe(1);
   });
 });
-
 describe("reading metadata is DERIVED from the profile, never accepted", () => {
   it("refuses a field the profile does not have", async () => {
     vi.stubEnv("HONE_SYNTHETIC_MACHINE_PROFILE", "1");
@@ -969,7 +897,6 @@ describe("reading metadata is DERIVED from the profile, never accepted", () => {
     expect(out.ok ? "" : out.error).toMatch(/has no field/i);
     expect(out.ok ? "" : out.error).toMatch(/not_a_real_field/);
   });
-
   it("accepts no unit or precision from the caller, by type and by source", () => {
     const src = readFileSync(
       path.resolve(__dirname, "../../../lib/machines/machine-queries.ts"),
@@ -979,7 +906,6 @@ describe("reading metadata is DERIVED from the profile, never accepted", () => {
     expect(sub).not.toBeNull();
     expect(sub![0]).not.toMatch(/nativeUnit/);
     expect(sub![0]).not.toMatch(/decimals/);
-
     const validator = readFileSync(
       path.resolve(__dirname, "../../../lib/machines/validate-submitted-readings.ts"),
       "utf8",
@@ -990,18 +916,15 @@ describe("reading metadata is DERIVED from the profile, never accepted", () => {
     expect(validator).toMatch(/version: device\.profileVersion/);
   });
 });
-
 describe("the synthetic demo profile cannot reach production", () => {
   const LOCAL_URL = "http://127.0.0.1:54321";
   const base = {
     HONE_SYNTHETIC_MACHINE_PROFILE: "1",
     NEXT_PUBLIC_SUPABASE_URL: LOCAL_URL,
   } as unknown as NodeJS.ProcessEnv;
-
   it("is OFF when the flag is absent", () => {
     expect(synthetic.syntheticProfileEnabled({} as unknown as NodeJS.ProcessEnv)).toBe(false);
   });
-
   it("is OFF for any value other than exactly '1'", () => {
     for (const v of ["0", "true", "yes", "", " 1", "1 "]) {
       expect(
@@ -1013,11 +936,9 @@ describe("the synthetic demo profile cannot reach production", () => {
       ).toBe(false);
     }
   });
-
   it("is ON with the exact flag against a local stack", () => {
     expect(synthetic.syntheticProfileEnabled(base)).toBe(true);
   });
-
   it.each([
     ["VERCEL", "1"],
     ["VERCEL_ENV", "production"],
@@ -1034,7 +955,6 @@ describe("the synthetic demo profile cannot reach production", () => {
       } as unknown as NodeJS.ProcessEnv),
     ).toBe(false);
   });
-
   it.each([
     ["absent", undefined],
     ["a hosted Supabase project", "https://abcdefgh.supabase.co"],
@@ -1047,7 +967,6 @@ describe("the synthetic demo profile cannot reach production", () => {
       synthetic.syntheticProfileEnabled(env as unknown as NodeJS.ProcessEnv),
     ).toBe(false);
   });
-
   it("a production-shaped environment is refused by EACH lock independently", () => {
     const deployedAndHosted = {
       HONE_SYNTHETIC_MACHINE_PROFILE: "1",
@@ -1068,7 +987,6 @@ describe("the synthetic demo profile cannot reach production", () => {
       } as unknown as NodeJS.ProcessEnv),
     ).toBe(false);
   });
-
   it("NODE_ENV=production no longer closes the gate, and that is the point", () => {
     expect(
       synthetic.syntheticProfileEnabled({
@@ -1083,7 +1001,6 @@ describe("the synthetic demo profile cannot reach production", () => {
       } as unknown as NodeJS.ProcessEnv),
     ).toBe(false);
   });
-
   it("keeps the deployed-runtime predicate identical to the four it copies", () => {
     const root = path.resolve(__dirname, "../../..");
     const peers = [
@@ -1104,7 +1021,6 @@ describe("the synthetic demo profile cannot reach production", () => {
       expect(sig, `${rel} has drifted from the shared shape`).toBe(mine);
     }
   });
-
   it("the runtime catalogue exposes exactly six synthetic identities only gate-open and preserves real profiles", async () => {
     const { MACHINE_CATALOGUE } = await import("@/lib/machines/catalogue");
     const realBefore = structuredClone(MACHINE_CATALOGUE);
@@ -1127,7 +1043,6 @@ describe("the synthetic demo profile cannot reach production", () => {
     realOn.forEach((profile, index) => expect(profile).toBe(MACHINE_CATALOGUE[index]));
     expect(on.filter((p) => p.availability === "active").map((p) => p.profileId).sort())
       .toEqual([...expectedSyntheticIds, ...realActiveIds].sort());
-
     const closedEnvironments = [
       ["absent flag", {}],
       ["disabled flag", { ...base, HONE_SYNTHETIC_MACHINE_PROFILE: "0" }],
@@ -1149,43 +1064,35 @@ describe("the synthetic demo profile cannot reach production", () => {
     }
     expect(MACHINE_CATALOGUE).toEqual(realBefore);
   });
-
   it("the second model DISAGREES with the first, which is its whole purpose", () => {
     const single = synthetic.SYNTHETIC_SINGLE_PROBE;
     const multi = synthetic.SYNTHETIC_DEMO_PROFILE;
-
     const fieldsOf = (p: typeof single) =>
       new Map(p.modes[0]!.fields.map((f) => [f.key, f]));
     const a = fieldsOf(multi);
     const b = fieldsOf(single);
-
     expect([...b.keys()]).toContain("current");
     expect([...a.keys()]).toContain("current");
     expect(b.get("current")!.unit).not.toBe(a.get("current")!.unit);
     expect(b.get("current")!.decimals).not.toBe(a.get("current")!.decimals);
     expect([...b.keys()]).toContain("pulse_width");
     expect([...a.keys()]).not.toContain("pulse_width");
-
     expect(multi.channels?.count).toBeGreaterThan(0);
     expect(single.channels).toBeUndefined();
     expect(single.modes[0]!.key).not.toBe(multi.modes[0]!.key);
   });
-
   it("the second model's TWO MODES disagree, so a mode switch is falsifiable", () => {
     const single = synthetic.SYNTHETIC_SINGLE_PROBE;
     expect(single.modes.length, "the mode picker needs a choice to render").toBeGreaterThan(1);
-
     const byKey = new Map(single.modes.map((m) => [m.key, m]));
     const blend = byKey.get("blend")!;
     const therm = byKey.get("thermolysis")!;
     expect(blend, "blend must stay - existing tests read modes[0]").toBeDefined();
     expect(therm).toBeDefined();
     expect(single.modes[0]!.key, "blend stays first").toBe("blend");
-
     const f = (m: typeof blend) => new Map(m.fields.map((x) => [x.key, x]));
     const a = f(blend);
     const b = f(therm);
-
     expect([...a.keys()]).toContain("current");
     expect([...b.keys()]).toContain("current");
     expect(b.get("current")!.unit).not.toBe(a.get("current")!.unit);
@@ -1194,13 +1101,11 @@ describe("the synthetic demo profile cannot reach production", () => {
     expect([...b.keys()]).not.toContain("pulse_width");
     expect([...b.keys()]).toContain("intensity");
     expect([...a.keys()]).not.toContain("intensity");
-
     for (const m of single.modes) {
       expect(m.requiresInstalledOption, `${m.key} must need no option`).toBeUndefined();
       expect(m.availability, `${m.key} must be active to be offered`).toBe("active");
     }
   });
-
   it("the second model is also explicitly synthetic, never a borrowed family", () => {
     for (const p of [synthetic.SYNTHETIC_DEMO_PROFILE, synthetic.SYNTHETIC_SINGLE_PROBE]) {
       expect(p.manufacturer).toBe("Synthetic");
@@ -1208,7 +1113,6 @@ describe("the synthetic demo profile cannot reach production", () => {
       expect(p.model).toMatch(/demo/i);
     }
   });
-
   it("names itself synthetic, so it cannot be mistaken for a real unit", () => {
     expect(synthetic.SYNTHETIC_DEMO_PROFILE.manufacturer).toBe("Synthetic");
     expect(synthetic.SYNTHETIC_DEMO_PROFILE.model).toMatch(/demo/i);
@@ -1216,7 +1120,6 @@ describe("the synthetic demo profile cannot reach production", () => {
       /NOTHING about any real machine/i,
     );
   });
-
   it("is server-only, so a client bundle cannot import the gate", () => {
     const src = readFileSync(
       path.resolve(__dirname, "../../../lib/machines/synthetic-profile.ts"),
@@ -1225,7 +1128,6 @@ describe("the synthetic demo profile cannot reach production", () => {
     expect(src.startsWith('import "server-only";')).toBe(true);
   });
 });
-
 describe("the module stays out of the clinical record", () => {
   it("touches no clinical table directly", () => {
     const code = CODE.split("\n")
@@ -1244,7 +1146,6 @@ describe("the module stays out of the clinical record", () => {
       );
     }
   });
-
   it("performs no raw DML, and invalidates the cache only after a stored identity write or settings submission", () => {
     expect(CODE).not.toMatch(/\.(insert|update|upsert|delete)\(/);
     const owners = [...CODE.matchAll(/revalidatePath\(/g)].map((m) => {
@@ -1253,43 +1154,34 @@ describe("the module stays out of the clinical record", () => {
     });
     expect(owners).toEqual(["recordSetupSubmissionAction", "recordBlockMachineIdentityAction"].sort((a, b) => CODE.indexOf(a) - CODE.indexOf(b)));
   });
-
   it("reaches the database only through 0223's named commands", () => {
     const rpcs = [...CODE.matchAll(/rpc\("(\w+)"/g)].map((m) => m[1]);
     expect(rpcs).toEqual([]);
     expect(CODE).toContain("@/lib/machines/machine-queries");
   });
 });
-
 describe("an unreadable inventory does not accuse the stored machine", () => {
   const REMEMBERED = [
     { default_machine_id: "room-9", default_machine_mode: null },
   ];
-
   it("reports that the selection could not be CONFIRMED, not that it is gone", async () => {
     signIn("studio-1", "pract-1");
     DB.rowsFor.practitioners = REMEMBERED;
     DB.errorFor.studio_machines = { message: "connection reset" };
-
     const ctx = await actions.loadMachineSetupContext(ROUTE);
-
     expect(ctx.rememberedUnavailable?.deviceId).toBe("room-9");
     expect(ctx.rememberedUnavailable?.reason).toMatch(/could not be (read|confirmed)/i);
     expect(ctx.rememberedUnavailable?.reason).not.toMatch(/no longer registered/i);
     expect(ctx.remembered, "nothing may be selected on unverified ground").toBeNull();
   });
-
   it("CONTROL: when the inventory IS readable and the unit is absent, it says so", async () => {
     signIn("studio-1", "pract-1");
     DB.rowsFor.practitioners = REMEMBERED;
     DB.rowsFor.studio_machines = [];
-
     const ctx = await actions.loadMachineSetupContext(ROUTE);
-
     expect(ctx.rememberedUnavailable?.deviceId).toBe("room-9");
     expect(ctx.rememberedUnavailable?.reason).toMatch(/no longer registered/i);
   });
-
   it("a readable inventory containing the unit selects it normally", async () => {
     signIn("studio-1", "pract-1");
     DB.rowsFor.practitioners = REMEMBERED;
@@ -1304,7 +1196,6 @@ describe("an unreadable inventory does not accuse the stored machine", () => {
         retired_at: null,
       },
     ];
-
     const ctx = await actions.loadMachineSetupContext(ROUTE);
     expect(
       ctx.remembered !== null || ctx.rememberedUnavailable !== null,
@@ -1312,7 +1203,6 @@ describe("an unreadable inventory does not accuse the stored machine", () => {
     ).toBe(true);
   });
 });
-
 describe("a RETIRED remembered machine is named as retired, not as missing", () => {
   it("says it was taken out of service, with its name", async () => {
     signIn("studio-1", "pract-1");
@@ -1322,51 +1212,40 @@ describe("a RETIRED remembered machine is named as retired, not as missing", () 
     DB.rowsFor.studio_machines = [
       { id: "room-9", display_name: "Room 9", retired_at: "2026-10-01T00:00:00Z" },
     ];
-
     const ctx = await actions.loadMachineSetupContext(ROUTE);
-
     expect(ctx.rememberedUnavailable?.deviceId).toBe("room-9");
     expect(ctx.rememberedUnavailable?.reason).toMatch(/out of service/i);
     expect(ctx.rememberedUnavailable?.reason).toContain("Room 9");
     expect(ctx.rememberedUnavailable?.reason).not.toMatch(/no longer registered/i);
   });
 });
-
 describe("a failed recorded-captures read is reported, not flattened", () => {
-
   it("reports unavailable when the read fails", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     DB.errorFor.treatment_setup_readings = { message: "connection reset" };
-
     const ctx = await actions.loadMachineSetupContext({
       ...ROUTE,
       blockId: "block-1",
     });
-
     expect(ctx.recordedSetupUnavailable).toBe(true);
     expect(ctx.recordedSetup).toEqual([]);
   });
-
   it("does NOT report unavailable when the block simply has nothing", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     DB.rowsFor.treatment_setup_readings = [];
-
     const ctx = await actions.loadMachineSetupContext({
       ...ROUTE,
       blockId: "block-1",
     });
-
     expect(ctx.recordedSetupUnavailable).toBe(false);
     expect(ctx.recordedSetup).toEqual([]);
   });
-
   it("does NOT report unavailable in CREATE mode, where there is no block", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     const ctx = await actions.loadMachineSetupContext(ROUTE);
     expect(ctx.recordedSetupUnavailable).toBe(false);
   });
 });
-
 describe("the prior-unit suggestion fails CLOSED when the remembered-machine read fails", () => {
   const DEVICE = {
     id: "room-9",
@@ -1398,7 +1277,6 @@ describe("the prior-unit suggestion fails CLOSED when the remembered-machine rea
       recorded_at: "2026-10-01T10:00:00Z",
     },
   ];
-
   function arrange() {
     vi.stubEnv("HONE_SYNTHETIC_MACHINE_PROFILE", "1");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
@@ -1407,14 +1285,12 @@ describe("the prior-unit suggestion fails CLOSED when the remembered-machine rea
     DB.rpcResult = PRIOR;
   }
   afterEach(() => vi.unstubAllEnvs());
-
   it("CONTROL: with the read answering 'nothing remembered', the previous unit IS offered", async () => {
     arrange();
     DB.rowsFor.practitioners = [{ default_machine_id: null, default_machine_mode: null }];
     const ctx = await actions.loadMachineSetupContext(ROUTE);
     expect(ctx.suggestedMachine?.deviceId).toBe("room-9");
   });
-
   it("offers NOTHING when the remembered-machine read fails", async () => {
     arrange();
     DB.errorFor.practitioners = { message: "connection reset" };
@@ -1423,19 +1299,16 @@ describe("the prior-unit suggestion fails CLOSED when the remembered-machine rea
     expect(ctx.remembered).toBeNull();
   });
 });
-
 describe("previous-treatment guidance excludes the session being charted", () => {
   it("passes the ROUTE's sessionId as the exclusion", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     await actions.loadMachineSetupContext(ROUTE);
-
     const call = DB.calls.find((c) => c.fn === "latest_setup_for_client");
     expect(call, "the guidance lookup was not called at all").toBeTruthy();
     expect(call!.args.p_exclude_session_id).toBe(ROUTE.sessionId);
     expect(call!.args.p_client_id).toBe(ROUTE.clientId);
     expect(call!.args.p_studio_id).toBe("studio-fett");
   });
-
   it("sends a REAL session id, not a placeholder", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     await actions.loadMachineSetupContext(ROUTE);
@@ -1444,14 +1317,11 @@ describe("previous-treatment guidance excludes the session being charted", () =>
     expect(typeof call!.args.p_exclude_session_id).toBe("string");
   });
 });
-
 describe("readingsForBlockAction reports a DEFINITIVE refusal apart from a transient failure", () => {
   const input = { ...ROUTE, blockId: "block-1" };
-
   it("not signed in is an ACCESS refusal", async () => {
     expect(await actions.readingsForBlockAction(input)).toEqual({ ok: false, refused: "access" });
   });
-
   it("a refused route (the session is not this client's, or a lineage lookup error) is UNAVAILABLE, not an accusation of access", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     const { SessionLineageError } = await import("@/lib/sessions/session-lineage");
@@ -1462,19 +1332,16 @@ describe("readingsForBlockAction reports a DEFINITIVE refusal apart from a trans
       LINEAGE.throws = null;
     }
   });
-
   it("the database's not-found for the block (deleted in another tab) is UNAVAILABLE", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     DB.errorFor.treatment_setup_readings = { message: "Unknown treatment block for this session.", code: "P0002" } as never;
     expect(await actions.readingsForBlockAction(input)).toEqual({ ok: false, refused: "unavailable" });
   });
-
   it("an insufficient-privilege error from the database is an ACCESS refusal", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     DB.errorFor.treatment_setup_readings = { message: "permission denied", code: "42501" } as never;
     expect(await actions.readingsForBlockAction(input)).toEqual({ ok: false, refused: "access" });
   });
-
   const readCalls = () => DB.calls.filter((c) => c.fn === "setup_readings_for_block").length;
   it("RETRY: a code-less error then success returns the readings (no failure for the caller), after exactly two reads", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
@@ -1483,14 +1350,12 @@ describe("readingsForBlockAction reports a DEFINITIVE refusal apart from a trans
     expect(out.ok).toBe(true);
     expect(readCalls()).toBe(2);
   });
-
   it("RETRY: two code-less failures are reported as a failure (not a refusal), after exactly two reads", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     DB.readSequence = [{ message: "Unexpected token < in JSON" }, { message: "Unexpected token < in JSON" }];
     expect(await actions.readingsForBlockAction(input)).toEqual({ ok: false });
     expect(readCalls()).toBe(2);
   });
-
   it("RETRY NEGATIVE CONTROL: a CODED error is a definite database answer and is never retried", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     DB.readSequence = [{ message: "boom", code: "XX000" }, null];
@@ -1501,14 +1366,12 @@ describe("readingsForBlockAction reports a DEFINITIVE refusal apart from a trans
     expect(await actions.readingsForBlockAction(input)).toEqual({ ok: false, refused: "access" });
     expect(readCalls()).toBe(1);
   });
-
   it("NEGATIVE CONTROL: a transient database failure is NOT a refusal", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     DB.errorFor.treatment_setup_readings = { message: "connection reset", code: "08006" } as never;
     expect(await actions.readingsForBlockAction(input)).toEqual({ ok: false });
   });
 });
-
 describe("loadMachineSetupContext reads the block's recorded captures", () => {
   const READING_ROW = {
     id: "rd-0001",
@@ -1531,7 +1394,6 @@ describe("loadMachineSetupContext reads the block's recorded captures", () => {
     recorded_at: "2026-10-14T14:00:00Z",
     recorded_by_practitioner_id: "pract-owner-a",
   };
-
   it("returns them when a block is being charted", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     DB.rowsFor = { treatment_setup_readings: [READING_ROW] };
@@ -1544,7 +1406,6 @@ describe("loadMachineSetupContext reads the block's recorded captures", () => {
     expect(ctx.recordedSetup[0]!.fieldKey).toBe("current");
     expect(ctx.recordedSetup[0]!.captureId).toBe("cap-1");
   });
-
   it("returns NONE without a block, which in create mode is simply true", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     DB.rowsFor = { treatment_setup_readings: [READING_ROW] };
@@ -1554,7 +1415,6 @@ describe("loadMachineSetupContext reads the block's recorded captures", () => {
     });
     expect(ctx.recordedSetup).toEqual([]);
   });
-
   it("degrades to EMPTY when the read fails, rather than losing the chart", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     DB.errorFor = { treatment_setup_readings: { message: "boom" } };
@@ -1566,7 +1426,6 @@ describe("loadMachineSetupContext reads the block's recorded captures", () => {
     expect(ctx.recordedSetup).toEqual([]);
     expect(ctx.scope).not.toBeNull();
   });
-
   it("asks for the recorded unit's NAME too, in ONE lookup", async () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     DB.rowsFor = {
@@ -1590,7 +1449,6 @@ describe("loadMachineSetupContext reads the block's recorded captures", () => {
     });
     expect(ctx.unitNames["dev-1"]).toBe("Room 9 unit");
   });
-
   it("reads the captures through ONE round trip, with no second action", () => {
     const src = readFileSync(
       path.resolve(
@@ -1617,7 +1475,6 @@ describe("loadMachineSetupContext reads the block's recorded captures", () => {
     ).toBe(1);
   });
 });
-
 const STALE_ROW = {
   session_block_id: "block-1",
   capture_id: "cap-1",
@@ -1637,7 +1494,6 @@ const STALE_ROW = {
   observation_source: "practitioner-entered",
   recorded_at: "2026-10-15T10:00:00Z",
 };
-
 describe("the staleness refusal, narrowed to the revise path", () => {
   it("a NEW group from a stale draft is ACCEPTED, and reaches the database", async () => {
     synthDevice();
@@ -1651,7 +1507,6 @@ describe("the staleness refusal, narrowed to the revise path", () => {
       readings: 1,
       reused: false,
     };
-
     const out = await actions.recordSetupSubmissionAction({
       ...ROUTE,
       blockId: "block-1",
@@ -1668,7 +1523,6 @@ describe("the staleness refusal, narrowed to the revise path", () => {
         },
       ],
     });
-
     expect(out.ok, out.ok ? "" : out.error).toBe(true);
     const calls = DB.calls.filter(
       (c) => c.fn === "record_setup_submission_with_identity",
@@ -1682,7 +1536,6 @@ describe("the staleness refusal, narrowed to the revise path", () => {
       "a new group must not carry a group_key at all - a JSON null still counts as present",
     ).toBe(false);
   });
-
   it("a REVISE from a moved snapshot is still REFUSED, and writes nothing", async () => {
     synthDevice();
     DB.rowsFor.treatment_setup_readings = [
@@ -1695,7 +1548,6 @@ describe("the staleness refusal, narrowed to the revise path", () => {
       readings: 1,
       reused: false,
     };
-
     const out = await actions.recordSetupSubmissionAction({
       ...ROUTE,
       blockId: "block-1",
@@ -1712,7 +1564,6 @@ describe("the staleness refusal, narrowed to the revise path", () => {
         },
       ],
     });
-
     expect(out.ok).toBe(false);
     if (out.ok) return;
     expect(out.error).toBe(SETUP_GROUPS_MOVED);
@@ -1721,7 +1572,6 @@ describe("the staleness refusal, narrowed to the revise path", () => {
       "the command ran anyway",
     ).toHaveLength(0);
   });
-
   const REVISE_AND_ADD = {
     ...ROUTE,
     blockId: "block-1",
@@ -1734,7 +1584,6 @@ describe("the staleness refusal, narrowed to the revise path", () => {
       { groupKey: null, newGroupRef: "g2", channels: [2], readings: [READING(130)] },
     ],
   };
-
   it("a COMMITTED retry (revise + add, answer lost) reaches the command and is reused", async () => {
     synthDevice();
     DB.rowsFor.treatment_setup_readings = [
@@ -1743,9 +1592,7 @@ describe("the staleness refusal, narrowed to the revise path", () => {
     ];
     DB.rowsFor.treatment_setup_submissions = [{ id: "sub-committed" }];
     DB.rpcResult = { submission_id: "sub-committed", groups: 2, readings: 2, reused: true };
-
     const out = await actions.recordSetupSubmissionAction(REVISE_AND_ADD);
-
     expect(out.ok, out.ok ? "" : out.error).toBe(true);
     if (!out.ok) return;
     expect(out.reused).toBe(true);
@@ -1754,7 +1601,6 @@ describe("the staleness refusal, narrowed to the revise path", () => {
       "the retry never reached the command that recognises the key",
     ).toHaveLength(1);
   });
-
   it("CONTROL: the same moved set with NO committed submission is still refused", async () => {
     synthDevice();
     DB.rowsFor.treatment_setup_readings = [
@@ -1762,9 +1608,7 @@ describe("the staleness refusal, narrowed to the revise path", () => {
       { ...STALE_ROW, group_key: "g2" },
     ];
     DB.rowsFor.treatment_setup_submissions = [];
-
     const out = await actions.recordSetupSubmissionAction(REVISE_AND_ADD);
-
     expect(out.ok).toBe(false);
     if (out.ok) return;
     expect(out.error).toBe(SETUP_GROUPS_MOVED);
@@ -1772,7 +1616,6 @@ describe("the staleness refusal, narrowed to the revise path", () => {
       DB.calls.filter((c) => c.fn === "record_setup_submission_with_identity"),
     ).toHaveLength(0);
   });
-
   it("a FAILED key lookup keeps the staleness check (not 'no submission', not 'committed')", async () => {
     synthDevice();
     DB.rowsFor.treatment_setup_readings = [
@@ -1780,14 +1623,11 @@ describe("the staleness refusal, narrowed to the revise path", () => {
       { ...STALE_ROW, group_key: "g2" },
     ];
     DB.errorFor.treatment_setup_submissions = { message: "boom" };
-
     const out = await actions.recordSetupSubmissionAction(REVISE_AND_ADD);
-
     expect(out.ok).toBe(false);
     if (out.ok) return;
     expect(out.error).toBe(SETUP_GROUPS_MOVED);
   });
-
   it("CONTROL: an UNCHANGED snapshot lets a revise through", async () => {
     synthDevice();
     DB.rowsFor.treatment_setup_readings = [{ ...STALE_ROW, group_key: "g1" }];
@@ -1797,7 +1637,6 @@ describe("the staleness refusal, narrowed to the revise path", () => {
       readings: 1,
       reused: false,
     };
-
     const out = await actions.recordSetupSubmissionAction({
       ...ROUTE,
       blockId: "block-1",
@@ -1814,14 +1653,12 @@ describe("the staleness refusal, narrowed to the revise path", () => {
         },
       ],
     });
-
     expect(out.ok, out.ok ? "" : out.error).toBe(true);
     expect(
       DB.calls.filter((c) => c.fn === "record_setup_submission_with_identity"),
     ).toHaveLength(1);
   });
 });
-
 const UNIT_ID = "11111111-1111-4111-8111-111111111111";
 const UNIT_MODE = "galvanic";
 const unitRow = (over: Record<string, unknown> = {}) => ({
@@ -1840,7 +1677,6 @@ function arrangeUnit(over: Record<string, unknown> = {}) {
   DB.rowsFor.studio_machines = [unitRow(over)];
 }
 afterEach(() => vi.unstubAllEnvs());
-
 const RECEIPT = (updatedAt: string) => ({
   updated_at: updatedAt,
   reused: false,
@@ -1848,7 +1684,6 @@ const RECEIPT = (updatedAt: string) => ({
   studio_machine_id: "11111111-1111-4111-8111-111111111111",
   machine_mode_key: "flash",
 });
-
 describe("recordBlockMachineIdentityAction without 0301", () => {
   const args = {
     clientId: "client-ana",
@@ -1860,7 +1695,6 @@ describe("recordBlockMachineIdentityAction without 0301", () => {
     idempotencyKey: "pick-key-0001",
   };
   beforeEach(() => arrangeUnit());
-
   it("a missing command (PGRST202) is a visible, definitive 'can't save the machine choice yet'", async () => {
     signIn("studio-1", "prac-1", "practitioner");
     DB.rpcError = { code: "PGRST202", message: "Could not find the function" };
@@ -1870,7 +1704,6 @@ describe("recordBlockMachineIdentityAction without 0301", () => {
     expect(out.code).toBe("rejected");
     expect(out.error).toMatch(/can't save the machine choice yet/i);
   });
-
   it("NEGATIVE CONTROL: another refusal keeps its own message, not the 0301 one", async () => {
     signIn("studio-1", "prac-1", "practitioner");
     DB.rpcError = { code: "23514", message: "check violation" };
@@ -1878,7 +1711,6 @@ describe("recordBlockMachineIdentityAction without 0301", () => {
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.error).not.toMatch(/yet/i);
   });
-
   it("with the command present the choice is saved", async () => {
     signIn("studio-1", "prac-1", "practitioner");
     DB.rpcResult = RECEIPT("v2");
@@ -1886,14 +1718,12 @@ describe("recordBlockMachineIdentityAction without 0301", () => {
     expect(out.ok).toBe(true);
   });
 });
-
 describe("recordBlockMachineIdentityAction refuses MultiPlex on a legacy-valued area (server side)", () => {
   const multiplex = {
     clientId: "client-ana", sessionId: "session-1", blockId: "block-legacy",
     deviceId: UNIT_ID, modeKey: "multiplex", profileId: null as string | null, idempotencyKey: "pick-key-0002",
   };
   beforeEach(() => arrangeUnit({ machine_profile_id: "dectro-apilus:xcell-pur", machine_profile_version: 1 }));
-
   it("the command's refusal is returned as rejected: no identity is reported as stored", async () => {
     signIn("studio-1", "prac-1", "practitioner");
     DB.rpcError = { code: "P0001", message: "This area already holds xCell Pur readings; add a new area for another machine." };
@@ -1904,14 +1734,12 @@ describe("recordBlockMachineIdentityAction refuses MultiPlex on a legacy-valued 
     expect((out as { identity?: unknown }).identity).toBeUndefined();
     expect(DB.calls.some((c) => c.fn === "record_block_machine_identity")).toBe(true);
   });
-
   it("NEGATIVE CONTROL: the same request on an area with no legacy values is stored", async () => {
     signIn("studio-1", "prac-1", "practitioner");
     DB.rpcResult = { ...RECEIPT("v3"), machine_profile_id: "dectro-apilus:xcell-pur", machine_mode_key: "multiplex" };
     expect((await actions.recordBlockMachineIdentityAction(multiplex)).ok).toBe(true);
   });
 });
-
 describe("recordBlockMachineIdentityAction checks the choice against the unit's contract first", () => {
   const base = {
     clientId: "client-ana",
@@ -1927,7 +1755,6 @@ describe("recordBlockMachineIdentityAction checks the choice against the unit's 
     signIn("studio-1", "prac-1", "practitioner");
     DB.rpcResult = RECEIPT("v2");
   });
-
   it("CONTROL: a supported mode on a registered unit is saved, and the command is called once with it", async () => {
     arrangeUnit();
     const out = await actions.recordBlockMachineIdentityAction(base);
@@ -1935,7 +1762,6 @@ describe("recordBlockMachineIdentityAction checks the choice against the unit's 
     expect(DB.calls.filter((c) => c.fn === "record_block_machine_identity")).toHaveLength(1);
     expect(DB.calls.at(-1)?.args).toMatchObject({ p_mode_key: UNIT_MODE });
   });
-
   it("a mode the unit's model does not offer is refused with clear copy and NOTHING is written", async () => {
     arrangeUnit();
     const out = await actions.recordBlockMachineIdentityAction({ ...base, modeKey: "blend" });
@@ -1946,13 +1772,11 @@ describe("recordBlockMachineIdentityAction checks the choice against the unit's 
     }
     expect(wrote()).toBe(false);
   });
-
   it("an invented mode key is refused, nothing written", async () => {
     arrangeUnit();
     expect((await actions.recordBlockMachineIdentityAction({ ...base, modeKey: "not-a-mode" })).ok).toBe(false);
     expect(wrote()).toBe(false);
   });
-
   it("a unit that is not this studio's: the command is asked and refuses the NEW write; the clear words come back", async () => {
     arrangeUnit({ studio_id: "studio-other" });
     DB.rpcResult = null;
@@ -1961,7 +1785,6 @@ describe("recordBlockMachineIdentityAction checks the choice against the unit's 
     expect(out).toMatchObject({ ok: false, code: "rejected" });
     expect(wrote()).toBe(true);
   });
-
   it("a retired unit: a NEW write is refused by the command and the words are 'out of service'", async () => {
     arrangeUnit({ retired_at: "2026-10-01T00:00:00Z" });
     DB.rpcResult = null;
@@ -1971,27 +1794,23 @@ describe("recordBlockMachineIdentityAction checks the choice against the unit's 
     if (!out.ok) expect(out.error).toMatch(/out of service/i);
     expect(wrote()).toBe(true);
   });
-
   it("a unit registered against a superseded profile version is refused, nothing written", async () => {
     arrangeUnit({ machine_profile_version: synthetic.SYNTHETIC_DEMO_PROFILE.version - 1 });
     expect((await actions.recordBlockMachineIdentityAction(base)).ok).toBe(false);
     expect(wrote()).toBe(false);
   });
-
   it("a profile id that is not the unit's own is refused, nothing written", async () => {
     arrangeUnit();
     const out = await actions.recordBlockMachineIdentityAction({ ...base, profileId: "some-other-profile" });
     expect(out).toMatchObject({ ok: false, code: "rejected" });
     expect(wrote()).toBe(false);
   });
-
   it("the unit's own profile id is accepted (NEGATIVE CONTROL for the mismatch case)", async () => {
     arrangeUnit();
     const out = await actions.recordBlockMachineIdentityAction({ ...base, profileId: synthetic.SYNTHETIC_DEMO_PROFILE.profileId });
     expect(out.ok).toBe(true);
     expect(wrote()).toBe(true);
   });
-
   it("the legacy model (no unit) carries no mode: a mode with it is refused, nothing written", async () => {
     arrangeUnit();
     const out = await actions.recordBlockMachineIdentityAction({
@@ -2003,7 +1822,6 @@ describe("recordBlockMachineIdentityAction checks the choice against the unit's 
     expect(out.ok).toBe(false);
     expect(wrote()).toBe(false);
   });
-
   it("an unreadable inventory is UNKNOWN (the retry key is kept), nothing written and never 'saved'", async () => {
     arrangeUnit();
     DB.errorFor.studio_machines = { message: "boom" };
@@ -2011,11 +1829,9 @@ describe("recordBlockMachineIdentityAction checks the choice against the unit's 
     expect(out).toMatchObject({ ok: false, code: "unknown" });
     expect(wrote()).toBe(false);
   });
-
   describe("a same-key retry of a committed write recovers whatever has changed since", () => {
     const STORED_ROW = [{ id: "block-1", machine_profile_id: null, studio_machine_id: UNIT_ID, machine_mode_key: UNIT_MODE }];
     const REPLAY = { ...RECEIPT("v2"), reused: true, machine_mode_key: UNIT_MODE };
-
     it("the full story: the write commits and its reply is lost, the unit is then retired, the same key recovers the stored result", async () => {
       arrangeUnit();
       DB.rpcError = { message: "fetch failed" };
@@ -2030,7 +1846,6 @@ describe("recordBlockMachineIdentityAction checks the choice against the unit's 
       expect(DB.calls.filter((c) => c.fn === "record_block_machine_identity")).toHaveLength(1);
       expect(DB.calls.at(-1)?.args).toMatchObject({ p_idempotency_key: "pick-key-0001" });
     });
-
     it("the inventory read fails at retry time and the block already stores this choice: the key still recovers", async () => {
       arrangeUnit();
       DB.errorFor.studio_machines = { message: "boom" };
@@ -2039,21 +1854,18 @@ describe("recordBlockMachineIdentityAction checks the choice against the unit's 
       const out = await actions.recordBlockMachineIdentityAction(base);
       expect(out).toMatchObject({ ok: true, reused: true });
     });
-
     it("the mode is no longer offered but the block already stores this choice: the replay is still answered", async () => {
       arrangeUnit({ machine_profile_version: synthetic.SYNTHETIC_DEMO_PROFILE.version - 1 });
       DB.rowsFor.session_blocks = STORED_ROW;
       DB.rpcResult = REPLAY;
       expect((await actions.recordBlockMachineIdentityAction(base)).ok).toBe(true);
     });
-
     it("NEGATIVE CONTROL: the same impossible choice with NOTHING stored is still refused before the command", async () => {
       arrangeUnit({ machine_profile_version: synthetic.SYNTHETIC_DEMO_PROFILE.version - 1 });
       DB.rowsFor.session_blocks = [{ id: "block-1", machine_profile_id: null, studio_machine_id: null, machine_mode_key: null }];
       expect((await actions.recordBlockMachineIdentityAction(base)).ok).toBe(false);
       expect(wrote()).toBe(false);
     });
-
     it("NEGATIVE CONTROL: an inventory failure with nothing stored is unknown and writes nothing", async () => {
       arrangeUnit();
       DB.errorFor.studio_machines = { message: "boom" };
@@ -2063,7 +1875,6 @@ describe("recordBlockMachineIdentityAction checks the choice against the unit's 
     });
   });
 });
-
 describe("recordBlockMachineIdentityAction hands back the new block version", () => {
   const args = {
     clientId: "client-ana",
@@ -2113,7 +1924,6 @@ describe("recordBlockMachineIdentityAction hands back the new block version", ()
     expect((await actions.recordBlockMachineIdentityAction({ ...args, expectedUpdatedAt: "v1" })).ok).toBe(true);
     expect(revalidatePathMock).toHaveBeenCalledTimes(1);
     expect(revalidatePathMock).toHaveBeenCalledWith("/clients/client-ana/sessions/session-1");
-
     revalidatePathMock.mockClear();
     DB.rpcError = { code: "P0001", message: "stale_block_version: this settings block was changed elsewhere" };
     expect((await actions.recordBlockMachineIdentityAction({ ...args, expectedUpdatedAt: "v1" })).ok).toBe(false);
@@ -2126,7 +1936,6 @@ describe("recordBlockMachineIdentityAction hands back the new block version", ()
     expect(src).not.toMatch(/readBlockVersion|block-version/);
   });
 });
-
 describe("recordBlockMachineIdentityAction: a lost answer is unknown, a replay returns the stored version and identity", () => {
   const args = {
     clientId: "client-ana",
@@ -2162,7 +1971,6 @@ describe("recordBlockMachineIdentityAction: a lost answer is unknown, a replay r
     });
   });
 });
-
 describe("recordSetupSubmissionAction hands back the new block version", () => {
   const call = (expectedUpdatedAt?: string) =>
     actions.recordSetupSubmissionAction({
@@ -2212,7 +2020,6 @@ describe("recordSetupSubmissionAction hands back the new block version", () => {
     expect((out as { error?: string }).error).toMatch(/changed elsewhere/);
   });
 });
-
 describe("a replayed submission hands back no token", () => {
   it("NEGATIVE CONTROL: reused=true carries no block_updated_at, so no token and the next block save still conflicts", async () => {
     synthDevice();
@@ -2230,7 +2037,6 @@ describe("a replayed submission hands back no token", () => {
     expect("updatedAt" in out).toBe(false);
   });
 });
-
 describe("callers of the area identity write", () => {
   const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -2251,7 +2057,6 @@ describe("callers of the area identity write", () => {
     ]);
   });
 });
-
 describe("loadMachineSetupContext and the platform rollout", () => {
   const NEW_SETUP = { clientId: "client-ana", sessionId: "session-1" };
   const EXISTING = { clientId: "client-ana", sessionId: "session-1", blockId: "block-1" };
@@ -2259,7 +2064,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     DB.rowsFor.session_blocks = [{ studio_machine_id: "unit-pur" }];
     DB.rowsFor.studio_machines = [{ id: "unit-pur" }];
   };
-
   it("a FAILED rollout read for a studio with legacy history gives no route, withholds the legacy offer and returns the retryable message", async () => {
     signIn("studio-one", "pract-a");
     HISTORY.value = true; ROLLOUT.value = "error";
@@ -2270,7 +2074,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     expect(ctx.inventoryReason).toBe(ROLLOUT_UNAVAILABLE_MESSAGE);
     expect(ctx.rolloutNotice).toBe(ROLLOUT_UNAVAILABLE_MESSAGE);
   });
-
   it("OFF keeps an EXISTING xCell Pur block's route: the rollout is not even read and the offer stays", async () => {
     signIn("studio-one", "pract-a");
     HISTORY.value = true; ROLLOUT.value = "off"; existingPurBlock();
@@ -2279,7 +2082,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     expect(ctx.legacyMachine).not.toBeNull();
     expect(ctx.inventoryReason).not.toBe(ROLLOUT_UNAVAILABLE_MESSAGE);
   });
-
   it("an ERROR keeps an EXISTING xCell Pur block's route: nothing is refused or withheld", async () => {
     signIn("studio-one", "pract-a");
     HISTORY.value = true; ROLLOUT.value = "error"; existingPurBlock();
@@ -2288,7 +2090,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     expect(ctx.legacyMachine).not.toBeNull();
     expect(ctx.inventoryReason).not.toBe(ROLLOUT_UNAVAILABLE_MESSAGE);
   });
-
   it("OFF for a NEW setup hides the MultiPlex route (and reads the rollout once)", async () => {
     signIn("studio-one", "pract-a");
     HISTORY.value = true; ROLLOUT.value = "off";
@@ -2297,7 +2098,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     expect(ctx.multiplexRoute).toBeNull();
     expect(ctx.inventoryReason).not.toBe(ROLLOUT_UNAVAILABLE_MESSAGE);
   });
-
   it("a registered unit is the route's unit only with the rollout On; with it Off or errored the route is the placeholder, never the registered unit", async () => {
     signIn("studio-fett", "pract-owner-a");
     HISTORY.value = true;
@@ -2316,7 +2116,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       expect(ctx.multiplexRoute?.deviceId, v).not.toBe("22222222-2222-4222-8222-222222222222");
     }
   });
-
   it("a FAILED rollout read withholds a registered xCell unit from the choices altogether, not only the legacy offer (it must not appear as a standalone machine)", async () => {
     signIn("studio-fett", "pract-owner-a");
     HISTORY.value = true;
@@ -2342,7 +2141,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     expect(off.devices.map((d) => d.deviceId)).not.toContain(PUR_UNIT);
     expect(off.rolloutNotice).toBeNull();
   });
-
   it("WIRING: a remembered selection of the xCell unit is returned with the rollout On and withheld (null) when the read failed", async () => {
     signIn("studio-fett", "pract-owner-a");
     HISTORY.value = true;
@@ -2358,7 +2156,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     ROLLOUT.value = "error";
     expect((await actions.loadMachineSetupContext(NEW_SETUP)).remembered).toBeNull();
   });
-
   describe("every selection pointing at the xCell unit is withheld at the loader when the rollout read fails", () => {
     const PUR_UNIT = "22222222-2222-4222-8222-222222222222";
     const PUR_PROFILE = "dectro-apilus:xcell-pur";
@@ -2385,7 +2182,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       const off = await actions.loadMachineSetupContext(input);
       return { on, failed, off };
     };
-
     it("remembered and the client's last machine (a new block)", async () => {
       arrange();
       DB.rowsFor.practitioners = [{ default_machine_id: PUR_UNIT, default_machine_mode: "multiplex" }];
@@ -2399,7 +2195,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       expect(off.clientLastMachine).toBeNull();
       expect(off.devices.map((d) => d.deviceId)).not.toContain(PUR_UNIT);
     });
-
     it("the suggested machine (nothing remembered; the client's last recorded setup used the unit)", async () => {
       arrange();
       DB.rowsFor.practitioners = [{ default_machine_id: null, default_machine_mode: null }];
@@ -2409,7 +2204,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       expect(failed.suggestedMachine).toBeNull();
       expect(off.suggestedMachine).toBeNull();
     });
-
     it("the restored selection (an existing block whose recorded readings used the unit)", async () => {
       arrange();
       DB.rowsFor.practitioners = [{ default_machine_id: null, default_machine_mode: null }];
@@ -2421,7 +2215,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       expect(off.restoredSelection?.deviceId).toBe(PUR_UNIT);
     });
   });
-
   describe("a studio that registered an xCell unit but has NO legacy xCell history", () => {
     const PUR_UNIT = "22222222-2222-4222-8222-222222222222";
     const arrange = () => {
@@ -2471,7 +2264,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       expect(ROLLOUT.reads).toBe(0);
     });
   });
-
   it("a studio with NO legacy history makes no rollout read and keeps its own reason, whatever the rollout says (outage blast radius)", async () => {
     signIn("studio-one", "pract-a");
     for (const v of ["error", "off", "on"] as const) {
@@ -2484,7 +2276,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     }
   });
 });
-
 describe("the rollout is re-read at write time by every path that assigns an xCell identity", async () => {
   const { XCELL_ROLLOUT_OFF_MESSAGE, ROLLOUT_UNAVAILABLE_MESSAGE_SAVE, XCELL_ROLLOUT_OFF_MESSAGE_UNCERTAIN, ROLLOUT_UNAVAILABLE_MESSAGE_UNCERTAIN, XCELL_RECEIPT_UNKNOWN_MESSAGE } = await import("@/lib/machines/xcell-rollout-guard");
   const PUR = { machine_profile_id: "dectro-apilus:xcell-pur", machine_profile_version: 1 };
@@ -2569,7 +2360,6 @@ describe("the rollout is re-read at write time by every path that assigns an xCe
     expect(out.ok, out.ok ? "" : out.error).toBe(true);
     expect(DB.calls.filter((c) => c.fn === "record_block_machine_identity")).toHaveLength(1);
   });
-
   describe("a non-canonical retry key (tab, newline, Unicode space; leading or trailing) is refused up front", () => {
     const WHITESPACE = ["\t", "\n", "\r", "\u00a0", "\u2003", "\u3000", "\u200b", " "];
     const variantsOf = (key: string) => WHITESPACE.flatMap((w) => [w + key, key + w]);

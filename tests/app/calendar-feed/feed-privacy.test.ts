@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const APP_ORIGIN = "https://hone.care";
-
 function tableBuilder(result: { data: unknown; error: unknown }) {
   const b: Record<string, unknown> = {};
   for (const m of ["select", "eq", "in", "gte", "order"]) {
@@ -14,7 +12,6 @@ function tableBuilder(result: { data: unknown; error: unknown }) {
     Promise.resolve(result).then(onF, onR);
   return b;
 }
-
 const PLANTED = {
   clientFirst: "Janet",
   clientLast: "Quibblesworth",
@@ -26,9 +23,7 @@ const PLANTED = {
   modality: "electrolysis",
   token: "rawfeedtoken_abcdef1234567890abcdef",
 };
-
 const APPT_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-
 function makeAdminMock() {
   const results: Record<string, { data: unknown; error: unknown }> = {
     practitioners: {
@@ -53,18 +48,14 @@ function makeAdminMock() {
   };
   return { from: (table: string) => tableBuilder(results[table]) };
 }
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: vi.fn(() => makeAdminMock()),
 }));
 vi.mock("@/lib/app-origin", () => ({
   getRequiredAppOrigin: vi.fn(() => APP_ORIGIN),
 }));
-
 import { GET } from "@/app/calendar-feed/[token]/route";
-
 afterEach(() => vi.clearAllMocks());
-
 async function renderFeed(): Promise<{ body: string; res: Response }> {
   const token = "a_valid_feed_token_1234567890";
   const res = await GET(
@@ -74,7 +65,6 @@ async function renderFeed(): Promise<{ body: string; res: Response }> {
   const body = await res.text();
   return { body, res };
 }
-
 describe("calendar feed default ICS: no PII leaks", () => {
   it("renders a valid importable ICS with the generic summary + description", async () => {
     const { body, res } = await renderFeed();
@@ -85,14 +75,12 @@ describe("calendar feed default ICS: no PII leaks", () => {
     expect(body).toContain("SUMMARY:Hone appointment");
     expect(body).toContain("Appointment scheduled in Hone. Open Hone for details.");
   });
-
   it("keeps a stable, PII-free UID and accurate start/end times", async () => {
     const { body } = await renderFeed();
     expect(body).toContain(`UID:${APPT_ID}@hone.care`);
     expect(body).toContain("DTSTART:20260701T150000Z");
     expect(body).toContain("DTEND:20260701T153000Z");
   });
-
   it("contains NONE of the planted client PII or treatment context", async () => {
     const { body } = await renderFeed();
     for (const leak of [
@@ -113,7 +101,6 @@ describe("calendar feed default ICS: no PII leaks", () => {
       expect(body, `feed must not contain "${leak}"`).not.toContain(leak);
     }
   });
-
   it("contains no token / signed URL / storage path / Stripe id", async () => {
     const { body } = await renderFeed();
     expect(body).not.toContain(PLANTED.token);
@@ -122,12 +109,10 @@ describe("calendar feed default ICS: no PII leaks", () => {
     expect(body).not.toMatch(/pi_[A-Za-z0-9]+_secret_|sk_(live|test)_|whsec_/);
     expect(body).toContain(`${APP_ORIGIN}/calendar/${APPT_ID}`);
   });
-
   it("does not advertise CDN/public caching of the bearer URL", async () => {
     const { res } = await renderFeed();
     expect(res.headers.get("cache-control")).toMatch(/no-store/);
   });
-
   it("returns a generic 404 (no ICS) for a too-short token", async () => {
     const res = await GET(
       new Request("http://localhost/calendar-feed/short.ics"),
@@ -136,7 +121,6 @@ describe("calendar feed default ICS: no PII leaks", () => {
     expect(res.status).toBe(404);
   });
 });
-
 describe("calendar feed route source: no client/treatment fields (PR #289)", () => {
   const ROUTE = readFileSync(
     path.resolve(__dirname, "../../../app/calendar-feed/[token]/route.ts"),
@@ -145,21 +129,18 @@ describe("calendar feed route source: no client/treatment fields (PR #289)", () 
   const code = ROUTE.split("\n")
     .filter((l) => !/^\s*\/\//.test(l))
     .join("\n");
-
   it("the appointment SELECT does not pull client name or service modality", () => {
     expect(code).not.toMatch(/client:\s*clients\(/);
     expect(code).not.toMatch(/service:\s*services\(/);
     expect(code).not.toMatch(/clients\(name\)/);
     expect(code).not.toMatch(/services\(modality\)/);
   });
-
   it("the event description is the generic constant, not a client/modality composition", () => {
     expect(code).toMatch(/Appointment scheduled in Hone\. Open Hone for details\./);
     expect(code).not.toMatch(/Client:\s*\$\{/);
     expect(code).not.toMatch(/modalityLabel\(/);
     expect(code).not.toMatch(/client\?\.name/);
   });
-
   it("SUMMARY stays generic", () => {
     expect(code).toMatch(/summary:\s*"Hone appointment"/);
   });

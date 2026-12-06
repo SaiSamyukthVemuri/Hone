@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
@@ -8,7 +7,6 @@ const { act } = await import("react");
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 const { ClinicalNotesSection } = await import("@/components/clinical-notes-section");
 const { endIdentity } = await import("@/lib/note-drafts/draft-registry");
-
 const C = "33333333-3333-4333-8333-333333333333";
 const N1 = "77777777-7777-4777-8777-777777777777";
 const N2 = "88888888-8888-4888-8888-888888888888";
@@ -20,9 +18,7 @@ const note = (id: string, supersedes: string | null) => ({
 });
 const section = (notes: ReturnType<typeof note>[]) => ({ kind: "consultation" as const, label: "Consultation", description: "d", placeholder: "p", notes, total: notes.length } as never);
 const noop = async () => ({ ok: false as const, code: "error" as const, error: "x" });
-
 afterEach(() => endIdentity());
-
 async function mount(opts: { notes: ReturnType<typeof note>[]; drafts: unknown[]; discard?: () => Promise<{ ok: boolean }>; save?: () => Promise<unknown> }) {
   const save = vi.fn<(input: unknown) => Promise<unknown>>(opts.save ?? (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G2 })));
   const discard = vi.fn(opts.discard ?? (async () => ({ ok: true })));
@@ -41,7 +37,6 @@ async function mount(opts: { notes: ReturnType<typeof note>[]; drafts: unknown[]
 }
 const click = async (el: Element | undefined | null) => { await act(async () => { (el as HTMLElement).click(); }); };
 const button = (host: HTMLElement, text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
-
 describe("a draft of a note that already has its revision", () => {
   it("reopens as 'the note was revised': read-only text with Discard only (nothing to move), never a plain restore, and is not autosaved", async () => {
     const notes = [note(N1, null), note(N2, N1)];
@@ -58,7 +53,6 @@ describe("a draft of a note that already has its revision", () => {
     await act(async () => root.unmount());
   });
 });
-
 describe("a Revise editor whose note gets revised elsewhere while it is open", () => {
   it("a save answered 'cleared' at revision 0 switches the editor to read-only Discard-only mode: no dead Keep as new draft", async () => {
     vi.useFakeTimers();
@@ -79,7 +73,6 @@ describe("a Revise editor whose note gets revised elsewhere while it is open", (
     await act(async () => root.unmount());
   });
 });
-
 describe("a slow final Save and a remount of the card (tab switch)", () => {
   it("an editor mounted for the key while the Save is still out stays read-only; edits are refused, and after the Save the next typing is a new draft that is sent", async () => {
     vi.useFakeTimers();
@@ -117,7 +110,6 @@ describe("a slow final Save and a remount of the card (tab switch)", () => {
     await act(async () => root2.unmount());
   });
 });
-
 describe("r4 (Codex P2): the note editor is locked while a Discard is pending", () => {
   it("text typed after clicking Discard is refused (read-only, edits ignored); a FAILED discard leaves the editor and its text unchanged and still sending", async () => {
     vi.useFakeTimers();
@@ -143,7 +135,6 @@ describe("r4 (Codex P2): the note editor is locked while a Discard is pending", 
     await act(async () => root.unmount());
   });
 });
-
 describe("r4 (Insurance final1716): Discard buttons are disabled while discarding, and text from the frame before the lock reaches the saver", () => {
   it("every action in the status is disabled during a slow Discard; text that reached the body meanwhile is handed to the saver after a FAILED discard", async () => {
     vi.useFakeTimers();
@@ -167,7 +158,6 @@ describe("r4 (Insurance final1716): Discard buttons are disabled while discardin
     await act(async () => root.unmount());
   });
 });
-
 describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
   const OLD = "88888888-8888-4888-8888-888888888888";
   const mount = async (notes: ReturnType<typeof note>[], drafts: unknown[], discard: (...a: unknown[]) => Promise<{ ok: boolean }>) => {
@@ -292,7 +282,6 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
     await act(async () => root.unmount());
   });
 });
-
 describe("r4 (Codex P2): Use theirs keeps EVERY local field recoverable", () => {
   it("the 'Your version' panel holds the local body, areas AND date after Use theirs adopts the other window's draft", async () => {
     vi.useFakeTimers();
@@ -333,7 +322,6 @@ describe("r4 (Codex P2): Use theirs keeps EVERY local field recoverable", () => 
     await act(async () => root.unmount());
   });
 });
-
 describe("Codex P2 LaRJ: Use theirs applies a field the other window deliberately CLEARED", () => {
   it("an adopted draft with an empty date and no areas empties the date and areas here too; the final Save then SUBMITS the blank date (never the old local one)", async () => {
     vi.useFakeTimers();
@@ -379,7 +367,6 @@ describe("Codex P2 LaRJ: Use theirs applies a field the other window deliberatel
     await act(async () => root.unmount());
   });
 });
-
 describe("r4 (Codex P2): drafts that could not be loaded", () => {
   const props = (extra: Record<string, unknown>) => ({ clientId: C, sections: [section([note(N1, null)])], addAction: noop, reviseAction: noop, ...extra });
   it("with the notice on and NO draftActions: the fixed notice is shown, no autosave ever starts, and the form still saves (its Save is not blocked)", async () => {
@@ -412,7 +399,6 @@ describe("r4 (Codex P2): drafts that could not be loaded", () => {
     await act(async () => root.unmount());
   });
 });
-
 describe("r4 (Codex P2): the note editor is locked while its real Save is pending", () => {
   it("body, date and areas are read-only and the status actions disabled from submit until the answer; a late edit is not queued; an ERROR unlocks", async () => {
     vi.useFakeTimers();
@@ -449,7 +435,6 @@ describe("r4 (Codex P2): the note editor is locked while its real Save is pendin
     await act(async () => root.unmount());
   });
 });
-
 describe("Insurance P3a: a restored draft that predates a saved note says so, and is never hidden or discarded", () => {
   const draftOf = (body: string) => ({ key: { clientId: C, kind: "consultation", target: "new" }, fields: { body }, revision: 2, savedAt: "2026-11-02T10:00:00Z", generation: G1 });
   const later = (body: string) => ({ ...note(N1, null), body, created_at: "2026-11-02T10:05:00Z" });

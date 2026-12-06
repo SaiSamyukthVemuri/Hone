@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -33,16 +32,13 @@ vi.mock("@/components/machines/machine-first-setup-connected", async () => {
     },
   };
 });
-
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { StudioDevice } from "@/lib/machines/selection";
 import { multiplexPill as multiplexPillOf, ensureThermolysis, chooseMultiplex, modeButton } from "./helpers/multiplex-modality";
-
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const PLACEHOLDER: StudioDevice = {
   deviceId: "unspecified:xcell-pur", studioId: "studio-synthetic", profileId: "dectro-apilus:xcell-pur", profileVersion: 1,
   displayName: "Machine not specified", installedOptions: [], retiredAt: null, isUnspecified: true,
@@ -53,15 +49,12 @@ const ZERO = () => ({
   priorSetupUnavailable: false, recordedSetupUnavailable: false, unitNames: {}, suggestedMachine: null, restoredSelection: null, clientLastMachine: null,
   legacyMachine: null, multiplexRoute: { deviceId: PLACEHOLDER.deviceId, modeKey: "multiplex", unspecified: true },
 });
-
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; vi.clearAllMocks(); });
-
 const pill = () => multiplexPillOf(host!);
 const saveButton = () => host!.querySelector<HTMLButtonElement>('[data-testid="save-treatment-area"]')!;
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
-
 describe("the REAL panel unmounted while a MultiPlex load is pending", () => {
   it("ends the load in failed (panel gone): Save refuses with the plain message and sends nothing, and the pill retries", async () => {
     ctxBox.ctx = ZERO();
@@ -78,14 +71,12 @@ describe("the REAL panel unmounted while a MultiPlex load is pending", () => {
     );
     await ensureThermolysis(host!); await act(async () => { pill()!.click(); });
     expect(saveButton().disabled, "held while the load is pending").toBe(true);
-
     await act(async () => { ctl.hide(); });
     await flush();
     expect(saveButton().disabled, "the load that nobody is left to answer has ended").toBe(false);
     await act(async () => { saveButton().click(); });
     expect(create, "nothing is sent").not.toHaveBeenCalled();
     expect(host!.querySelector('[role="alert"]')?.textContent).toBe("MultiPlex could not be loaded, so nothing was saved. Pick MultiPlex again, or choose another mode.");
-
     await act(async () => { ctl.show(); });
     await ensureThermolysis(host!); await act(async () => { pill()!.click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });

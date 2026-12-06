@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
 const CONFIG = path.join(ROOT, "vitest.db.config.ts");
 const READY = "DB_CONFIG_READY";
-
 const LOAD_CONFIG = `
   import { loadConfigFromFile } from "vite";
   const loaded = await loadConfigFromFile(
@@ -14,7 +12,6 @@ const LOAD_CONFIG = `
   if (!loaded) throw new Error("DB config was not loaded");
   process.stdout.write("${READY}");
 `;
-
 function loadConfig(api: string, database: string) {
   return spawnSync(
     process.execPath,
@@ -35,7 +32,6 @@ function loadConfig(api: string, database: string) {
     },
   );
 }
-
 describe("DB lane validates its target before collecting fixtures", () => {
   it.each([
     ["", ""],
@@ -46,7 +42,6 @@ describe("DB lane validates its target before collecting fixtures", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe(READY);
   }, 20_000);
-
   it.each([
     ["", "postgresql://postgres:postgres@127.0.0.1:63322/postgres", "HONE_LOCAL_DB_URL selects another local stack"],
     ["http://127.0.0.1:63321", "", "E2E_SUPABASE_URL selects another local stack"],

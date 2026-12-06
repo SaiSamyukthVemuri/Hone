@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
-
 const KNOWN_TABLE_TAGS = [
   "cmap","head","hhea","hmtx","maxp","name","OS/2","post","cvt ","fpgm","glyf",
   "loca","prep","CFF ","VORG","EBDT","EBLC","gasp","hdmx","kern","LTSH","PCLT",
@@ -9,14 +8,12 @@ const KNOWN_TABLE_TAGS = [
   "fdsc","feat","fmtx","fvar","gvar","hsty","just","lcar","mort","morx","opbd",
   "prop","trak","Zapf","Silf","Glat","Gloc","Feat","Sill",
 ];
-
 export const NAME_ID = {
   copyright: 0,
   family: 1,
   licenseDescription: 13,
   licenseInfoUrl: 14,
 } as const;
-
 function readUIntBase128(buf: Buffer, cursor: { at: number }): number {
   let value = 0;
   for (let i = 0; i < 5; i++) {
@@ -26,7 +23,6 @@ function readUIntBase128(buf: Buffer, cursor: { at: number }): number {
   }
   throw new Error("malformed UIntBase128 in WOFF2 table directory");
 }
-
 export function readWoff2NameTable(file: string): Record<number, string> {
   const buf = readFileSync(file);
   if (buf.toString("ascii", 0, 4) !== "wOF2") {
@@ -35,7 +31,6 @@ export function readWoff2NameTable(file: string): Record<number, string> {
   const numTables = buf.readUInt16BE(12);
   const totalCompressedSize = buf.readUInt32BE(20);
   const cursor = { at: 48 };
-
   const directory: Array<{ tag: string; length: number }> = [];
   for (let i = 0; i < numTables; i++) {
     const flags = buf[cursor.at++];
@@ -56,11 +51,9 @@ export function readWoff2NameTable(file: string): Record<number, string> {
     const transformLength = transformed ? readUIntBase128(buf, cursor) : null;
     directory.push({ tag, length: transformLength ?? origLength });
   }
-
   const data = brotliDecompressSync(
     buf.subarray(cursor.at, cursor.at + totalCompressedSize),
   );
-
   let offset = 0;
   let nameData: Buffer | null = null;
   for (const table of directory) {
@@ -71,7 +64,6 @@ export function readWoff2NameTable(file: string): Record<number, string> {
     offset += table.length;
   }
   if (!nameData) return {};
-
   const count = nameData.readUInt16BE(2);
   const stringOffset = nameData.readUInt16BE(4);
   const names: Record<number, string> = {};

@@ -1,9 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool } from "./helpers/harness";
-
 const hoisted = vi.hoisted(() => ({ sends: 0 }));
-
 vi.mock("@/lib/email/client", () => ({
   FROM_ADDRESS: "Hone <hello@hone.care>",
   getResendTransport: () => ({
@@ -16,17 +14,13 @@ vi.mock("@/lib/email/client", () => ({
     },
   }),
 }));
-
 import { deliverWelcomeEmail } from "@/lib/email/send-welcome";
-
 afterAll(async () => {
   await closePool();
 });
-
 beforeEach(() => {
   hoisted.sends = 0;
 });
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const admin: any = {
   rpc: async (fn: string, params: Record<string, unknown>) => {
@@ -47,7 +41,6 @@ const admin: any = {
     throw new Error(`unexpected rpc ${fn}`);
   },
 };
-
 async function seedBareStudio(): Promise<string> {
   const studioId = randomUUID();
   await adminQuery(
@@ -56,7 +49,6 @@ async function seedBareStudio(): Promise<string> {
   );
   return studioId;
 }
-
 function deliver(studioId: string) {
   return deliverWelcomeEmail(admin, {
     studioId,
@@ -66,16 +58,13 @@ function deliver(studioId: string) {
     bookingUrl: "",
   });
 }
-
 describe("deliverWelcomeEmail — one provider delivery under concurrency", () => {
   it("two concurrent deliveries -> ONE provider send, one 'sent', one 'already_in_progress'", async () => {
     const studioId = await seedBareStudio();
     const [a, b] = await Promise.all([deliver(studioId), deliver(studioId)]);
-
     expect(hoisted.sends).toBe(1);
     expect([a, b].filter((x) => x === "sent")).toHaveLength(1);
     expect([a, b].filter((x) => x === "already_in_progress")).toHaveLength(1);
-
     const st = await adminQuery(
       `select welcome_email_status, welcome_email_last_sent_at
          from public.studio_onboarding where studio_id=$1`,

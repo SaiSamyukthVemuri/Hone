@@ -1,14 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio } from "./helpers/seed";
 import { PAGE_REVISIONS } from "@/lib/marketing/page-revisions";
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
 const T = 20_000;
 async function noHorizontalScroll(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 }
-
 test("pricing: booking FAQ answers are plain text and the revision date is the pinned constant", async ({ page }) => {
   await page.goto("/pricing");
   await expect(page.getByRole("heading", { name: "Can my clients book online?" })).toBeVisible({ timeout: T });
@@ -21,14 +18,12 @@ test("pricing: booking FAQ answers are plain text and the revision date is the p
   await expect(rev).toBeVisible();
   await noHorizontalScroll(page);
 });
-
 test("a feature page shows its pinned revision date", async ({ page }) => {
   await page.goto("/features/booking-calendar");
   const rev = page.getByTestId("page-revision").locator("time");
   await expect(rev).toHaveAttribute("datetime", PAGE_REVISIONS["/features/booking-calendar"], { timeout: T });
   await noHorizontalScroll(page);
 });
-
 test("booking page: the studio and Hone support are two separate lines, and the support link works by keyboard", async ({ page }) => {
   const seed = await seedE2eStudio();
   await page.goto(`/book/${seed.slug}`);

@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
 const root = process.cwd();
 const sql = readFileSync(join(root, "supabase/migrations/0403_client_note_drafts_cap_retry.sql"), "utf8");
 const m0399 = readFileSync(join(root, "supabase/migrations/0399_client_note_drafts.sql"), "utf8");
@@ -12,7 +11,6 @@ const fnOf = (s: string) => {
 };
 const code = (s: string) => s.split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
 const EXISTING_KEY_RULE = /     and not exists \(\n       select 1 from public\.client_note_drafts k\n       where k\.practitioner_id = new\.practitioner_id and k\.client_id = new\.client_id and k\.kind = new\.kind and k\.target = new\.target\n     \)\n/;
-
 describe("0403 source contract", () => {
   it("opens its own transaction with a local lock_timeout and commits", () => {
     expect(sql).toMatch(/^begin;\nset local lock_timeout = '5s';/m);

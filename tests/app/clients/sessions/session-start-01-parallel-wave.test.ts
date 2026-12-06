@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const PAGE_PATH = path.resolve(
   __dirname,
   "../../../../app/(app)/clients/[id]/sessions/[sessionId]/page.tsx",
@@ -10,7 +9,6 @@ const RAW = readFileSync(PAGE_PATH, "utf8");
 const SOURCE = RAW.replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
   .replace(/\/\*[\s\S]*?\*\//g, "")
   .replace(/^\s*\/\/.*$/gm, "");
-
 function waveBlock(): string {
   const end = SOURCE.indexOf("] = await Promise.all([");
   expect(end, "the destination must issue its independent reads in one wave").toBeGreaterThan(-1);
@@ -19,7 +17,6 @@ function waveBlock(): string {
   expect(close).toBeGreaterThan(end);
   return SOURCE.slice(start, close + 3);
 }
-
 function waveElements(): string[] {
   const wave = waveBlock();
   const open = wave.indexOf("Promise.all([") + "Promise.all([".length;
@@ -55,7 +52,6 @@ function waveElements(): string[] {
   if (cur.trim()) parts.push(cur);
   return parts.filter((p) => p.trim().length > 0);
 }
-
 const THE_EIGHT = [
   "getRecentEntryForClient",
   "getLaserTreatmentCountsForClient",
@@ -66,7 +62,6 @@ const THE_EIGHT = [
   "getAuthoritativeSessionPaymentAmount",
   "getAppointmentSettlements",
 ] as const;
-
 describe("SESSION-START-01 2A: the eight independent reads are issued together", () => {
   it("every one of them is inside the wave", () => {
     const wave = waveBlock();
@@ -74,7 +69,6 @@ describe("SESSION-START-01 2A: the eight independent reads are issued together",
       expect(wave, `${read} must be in the wave, not serial`).toContain(read);
     }
   });
-
   it("NEGATIVE CONTROL: none of them is also awaited outside the wave", () => {
     const wave = waveBlock();
     const outside = SOURCE.replace(wave, "");
@@ -85,7 +79,6 @@ describe("SESSION-START-01 2A: the eight independent reads are issued together",
       ).not.toMatch(new RegExp(`await\\s+(?:timed\\([^)]*\\)\\s*=>\\s*)?${read}\\(`));
     }
   });
-
   it("NEGATIVE CONTROL: the ARRAY contains no await, which would serialise it", () => {
     const wave = waveBlock();
     const open = wave.indexOf("Promise.all([");
@@ -95,7 +88,6 @@ describe("SESSION-START-01 2A: the eight independent reads are issued together",
       "an await inside the array evaluates before the array is built, so the reads serialise",
     ).not.toMatch(/await\s/);
   });
-
   it("each read keeps its own span, so a regression stays attributable", () => {
     const wave = waveBlock();
     for (const span of [
@@ -111,11 +103,9 @@ describe("SESSION-START-01 2A: the eight independent reads are issued together",
       expect(wave).toContain(span);
     }
   });
-
   it("NEGATIVE CONTROL: EVERY element of the wave carries a span, per element", () => {
     const elements = waveElements();
     expect(elements.length, "the wave must still have elements to check").toBeGreaterThan(0);
-
     const untimed = elements
       .map((e, i) => ({ i, e: e.trim() }))
       .filter(({ e }) => !/timed\(\s*"[^"]+"/.test(e));
@@ -123,7 +113,6 @@ describe("SESSION-START-01 2A: the eight independent reads are issued together",
       untimed.map(({ i, e }) => `#${i}: ${e.slice(0, 60)}`),
       "every element of the wave must carry its own timed() span",
     ).toEqual([]);
-
     const spans = elements.flatMap((e) => [...e.matchAll(/timed\(\s*"([^"]+)"/g)].map((m) => m[1]));
     expect(
       new Set(spans).size,
@@ -131,7 +120,6 @@ describe("SESSION-START-01 2A: the eight independent reads are issued together",
     ).toBe(elements.length);
   });
 });
-
 describe("SESSION-START-01 2A: what the wave must NOT have changed", () => {
   it("the critical reads still block — the chart cannot render without them", () => {
     const core = SOURCE.indexOf('timed("session-chart.core"');
@@ -139,18 +127,15 @@ describe("SESSION-START-01 2A: what the wave must NOT have changed", () => {
     expect(core).toBeGreaterThan(-1);
     expect(core, "core must resolve before the wave that depends on it").toBeLessThan(wave);
   });
-
   it("identity is untouched and still resolved before any domain read", () => {
     const identity = SOURCE.indexOf('timed("session-chart.identity"');
     const core = SOURCE.indexOf('timed("session-chart.core"');
     expect(identity).toBeGreaterThan(-1);
     expect(identity).toBeLessThan(core);
   });
-
   it("no Suspense boundary was introduced on this route", () => {
     expect(SOURCE).not.toContain("Suspense");
   });
-
   it("the derivations still run after the reads they consume", () => {
     const wave = SOURCE.indexOf("] = await Promise.all([");
     for (const derived of [

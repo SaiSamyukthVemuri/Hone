@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const fixture = vi.hoisted(() => ({
   reads: [] as Array<{ table: string; columns: string }>,
 }));
@@ -33,14 +32,11 @@ vi.mock("@/lib/supabase/server", () => ({
     return query;
   } }),
 }));
-
 import {
   getPracticeDashboardMetrics,
   getProcedureActionMetrics,
 } from "@/lib/dashboard/practice-metrics";
-
 beforeEach(() => { fixture.reads = []; });
-
 describe("HON-44 practice metrics money is owner-only at the read", () => {
   it("the loader REFUSES a non-owner before issuing any read", async () => {
     await expect(
@@ -50,7 +46,6 @@ describe("HON-44 practice metrics money is owner-only at the read", () => {
     ).rejects.toThrow("Practice metrics are owner-only");
     expect(fixture.reads).toEqual([]);
   });
-
   it("a non-owner gets the procedure roll-up with no appointment, payment or price read", async () => {
     const actions = await getProcedureActionMetrics("studio-A");
     expect(actions).toBeDefined();
@@ -59,7 +54,6 @@ describe("HON-44 practice metrics money is owner-only at the read", () => {
     expect(fixture.reads.some((r) => /price_cents|services\(/.test(r.columns))).toBe(false);
     expect(JSON.stringify(actions)).not.toMatch(/ValueCents|testPayments|12000/);
   });
-
   it("the owner still reads and receives service value and payment counts", async () => {
     const metrics = await getPracticeDashboardMetrics(
       "studio-A", "America/Toronto", "week", { viewerIsOwner: true },

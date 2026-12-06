@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 class Tripwire extends Error {}
-
 const h = vi.hoisted(() => ({
   succeededUpdateRows: [] as Array<{ id: string }>,
   recheckRow: null as Record<string, unknown> | null,
@@ -14,11 +12,9 @@ const h = vi.hoisted(() => ({
   rows: {} as Record<string, unknown>,
   claimResult: "claimed" as string,
 }));
-
 const PI_ID = "pi_RACE0000000000000001";
 const CHARGE_ID = "ch_RACE0000000000000001";
 const AMOUNT = 15000;
-
 const fakeStripe = {
   paymentIntents: {
     create: async () => {
@@ -52,7 +48,6 @@ const fakeStripe = {
     },
   },
 };
-
 vi.mock("@/lib/stripe/server", () => ({
   inferStripeLivemode: () => false,
   getStripe: () => fakeStripe,
@@ -92,7 +87,6 @@ vi.mock("@/lib/consent/current-card-authorization", () => ({
     signedAt: "2026-08-01T00:00:00.000Z",
   }),
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -172,21 +166,18 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { runSessionPaymentCharge } = await import(
   "@/lib/billing/session-payment-charge"
 );
 const { autoSendReceiptAfterCharge } = await import(
   "@/lib/billing/auto-payment-receipt"
 );
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const CLIENT = "22222222-2222-4222-8222-222222222222";
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
 const PRACTITIONER = "44444444-4444-4444-8444-444444444444";
 const SESSION = "55555555-5555-4555-8555-555555555555";
 const APPOINTMENT = "66666666-6666-4666-8666-666666666666";
-
 const HEALTHY_ATTEMPT = {
   id: ATTEMPT,
   studio_id: STUDIO,
@@ -207,7 +198,6 @@ const HEALTHY_ATTEMPT = {
   stripe_idempotency_key: null,
   updated_at: "2026-08-01T00:00:00.000Z",
 };
-
 const WEBHOOK_STAMPED_ROW = {
   id: ATTEMPT,
   studio_id: STUDIO,
@@ -222,17 +212,14 @@ const WEBHOOK_STAMPED_ROW = {
   cancelled_at: null,
   refund_status: null,
 };
-
 const run = () =>
   runSessionPaymentCharge({
     attemptId: ATTEMPT,
     studioId: STUDIO,
     practitionerId: PRACTITIONER,
   } as never);
-
 const critical = () => h.alerts.filter((a) => a.severity === "critical");
 const warnings = () => h.alerts.filter((a) => a.severity === "warning");
-
 beforeEach(() => {
   h.succeededUpdateRows = [];
   h.recheckRow = { ...WEBHOOK_STAMPED_ROW };
@@ -267,7 +254,6 @@ beforeEach(() => {
     },
   };
 });
-
 describe("the concurrent writer wins: proven benign, no false critical", () => {
   it("reports success, names the concurrent writer, and raises NO critical alert", async () => {
     const result = await run();
@@ -283,7 +269,6 @@ describe("the concurrent writer wins: proven benign, no false critical", () => {
       "a correct ledger must not raise a critical money alert",
     ).toEqual([]);
   });
-
   it("still records the race at WARNING, so it stays observable", async () => {
     await run();
     const w = warnings();
@@ -296,7 +281,6 @@ describe("the concurrent writer wins: proven benign, no false critical", () => {
       resolution: "concurrent_writer_already_persisted",
     });
   });
-
   it("creates exactly ONE PaymentIntent — no duplicate charge", async () => {
     await run();
     expect(
@@ -304,14 +288,12 @@ describe("the concurrent writer wins: proven benign, no false critical", () => {
     ).toHaveLength(1);
     expect(h.stripeCalls).toEqual(["paymentIntents.create"]);
   });
-
   it("attempts no second succeeded write after losing the race", async () => {
     await run();
     const succeededWrites = h.updates.filter((u) => u.status === "succeeded");
     expect(succeededWrites).toHaveLength(1);
   });
 });
-
 describe("THE RECEIPT IS NOT LOST — the half the incident nearly dropped", () => {
   it("dispatches the receipt for the concurrently-reconciled charge", async () => {
     const result = await run();
@@ -332,7 +314,6 @@ describe("THE RECEIPT IS NOT LOST — the half the incident nearly dropped", () 
     expect(sent, "a real charge happened and owes exactly one receipt").toBe(1);
     expect(outcome).toMatchObject({ attempted: true });
   });
-
   it("a REPLAY still sends nothing", async () => {
     let sent = 0;
     const outcome = await autoSendReceiptAfterCharge({
@@ -357,7 +338,6 @@ describe("THE RECEIPT IS NOT LOST — the half the incident nearly dropped", () 
       reason: "replay_not_a_new_charge",
     });
   });
-
   it("needs_manual_review still sends nothing", async () => {
     let sent = 0;
     await autoSendReceiptAfterCharge({
@@ -376,7 +356,6 @@ describe("THE RECEIPT IS NOT LOST — the half the incident nearly dropped", () 
     } as never);
     expect(sent).toBe(0);
   });
-
   it("AT MOST ONE receipt: the same result cannot be replayed into a second send", async () => {
     const result = await run();
     let sent = 0;
@@ -398,7 +377,6 @@ describe("THE RECEIPT IS NOT LOST — the half the incident nearly dropped", () 
     expect(sent).toBe(1);
   });
 });
-
 describe("MUTATION CONTROLS — every one of these must stay CRITICAL", () => {
   const expectCritical = async (why: string) => {
     const result = await run();
@@ -413,7 +391,6 @@ describe("MUTATION CONTROLS — every one of these must stay CRITICAL", () => {
     ).toEqual([]);
     return c[0].details as { recheck_failed?: string };
   };
-
   it("DIFFERENT PaymentIntent -> critical", async () => {
     h.recheckRow = {
       ...WEBHOOK_STAMPED_ROW,
@@ -422,7 +399,6 @@ describe("MUTATION CONTROLS — every one of these must stay CRITICAL", () => {
     const d = await expectCritical("different PI");
     expect(d.recheck_failed).toBe("payment_intent_mismatch");
   });
-
   it("DIFFERENT charge lineage -> critical", async () => {
     h.recheckRow = {
       ...WEBHOOK_STAMPED_ROW,
@@ -431,59 +407,49 @@ describe("MUTATION CONTROLS — every one of these must stay CRITICAL", () => {
     const d = await expectCritical("different charge");
     expect(d.recheck_failed).toBe("charge_id_mismatch");
   });
-
   it("row UNREADABLE (read error) -> critical", async () => {
     h.recheckError = { code: "57014" };
     const d = await expectCritical("unreadable row");
     expect(d.recheck_failed).toBe("recheck_read_error:57014");
   });
-
   it("row MISSING -> critical", async () => {
     h.recheckRow = null;
     const d = await expectCritical("missing row");
     expect(d.recheck_failed).toBe("recheck_row_missing");
   });
-
   it("TERMINAL non-success (cancelled) -> critical", async () => {
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, status: "cancelled" };
     const d = await expectCritical("cancelled row");
     expect(d.recheck_failed).toBe("status_not_succeeded");
   });
-
   it("TERMINAL non-success (failed) -> critical", async () => {
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, status: "failed" };
     await expectCritical("failed row");
   });
-
   it("still pending_stripe (nobody stamped it) -> critical", async () => {
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, status: "pending_stripe" };
     await expectCritical("nobody stamped it");
   });
-
   it("AMOUNT mismatch -> critical", async () => {
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, amount_cents: AMOUNT + 1 };
     const d = await expectCritical("amount mismatch");
     expect(d.recheck_failed).toBe("amount_mismatch");
   });
-
   it("CURRENCY mismatch -> critical", async () => {
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, currency: "usd" };
     const d = await expectCritical("currency mismatch");
     expect(d.recheck_failed).toBe("currency_mismatch");
   });
-
   it("LIVEMODE mismatch -> critical", async () => {
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, stripe_livemode: true };
     const d = await expectCritical("livemode mismatch");
     expect(d.recheck_failed).toBe("livemode_mismatch");
   });
-
   it("CHARGE REASON mismatch -> critical", async () => {
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, charge_reason: "no_show_fee" };
     const d = await expectCritical("charge reason mismatch");
     expect(d.recheck_failed).toBe("charge_reason_mismatch");
   });
-
   it("STUDIO mismatch -> critical", async () => {
     h.recheckRow = {
       ...WEBHOOK_STAMPED_ROW,
@@ -492,7 +458,6 @@ describe("MUTATION CONTROLS — every one of these must stay CRITICAL", () => {
     const d = await expectCritical("studio mismatch");
     expect(d.recheck_failed).toBe("studio_mismatch");
   });
-
   it("CLIENT mismatch -> critical", async () => {
     h.recheckRow = {
       ...WEBHOOK_STAMPED_ROW,
@@ -501,13 +466,11 @@ describe("MUTATION CONTROLS — every one of these must stay CRITICAL", () => {
     const d = await expectCritical("client mismatch");
     expect(d.recheck_failed).toBe("client_mismatch");
   });
-
   it("ALREADY REFUNDED -> critical, and no fresh receipt", async () => {
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, refund_status: "succeeded" };
     const d = await expectCritical("already refunded");
     expect(d.recheck_failed).toBe("refund_in_progress_or_done");
   });
-
   it("a CANCELLED timestamp alone is enough -> critical", async () => {
     h.recheckRow = {
       ...WEBHOOK_STAMPED_ROW,
@@ -516,7 +479,6 @@ describe("MUTATION CONTROLS — every one of these must stay CRITICAL", () => {
     const d = await expectCritical("cancelled_at set");
     expect(d.recheck_failed).toBe("row_cancelled");
   });
-
   it("a critical verdict sends NO receipt", async () => {
     h.recheckRow = {
       ...WEBHOOK_STAMPED_ROW,
@@ -537,7 +499,6 @@ describe("MUTATION CONTROLS — every one of these must stay CRITICAL", () => {
     expect(sent, "an unproven ledger must never receipt a client").toBe(0);
   });
 });
-
 describe("POSITIVE CONTROL — the harness can reach the clean path", () => {
   it("when OUR update matches a row, it is committedNow and not a race", async () => {
     h.succeededUpdateRows = [{ id: ATTEMPT }];
@@ -551,7 +512,6 @@ describe("POSITIVE CONTROL — the harness can reach the clean path", () => {
     expect(critical()).toEqual([]);
     expect(warnings()).toEqual([]);
   });
-
   it("and that clean path also sends exactly one receipt", async () => {
     h.succeededUpdateRows = [{ id: ATTEMPT }];
     const result = await run();
@@ -572,7 +532,6 @@ describe("POSITIVE CONTROL — the harness can reach the clean path", () => {
     expect(sent).toBe(1);
   });
 });
-
 describe("P1: a refund in flight is NOT benign", () => {
   for (const state of ["pending_stripe", "succeeded", "failed", "requested"]) {
     it(`refund_status='${state}' -> critical, and no receipt`, async () => {
@@ -597,7 +556,6 @@ describe("P1: a refund in flight is NOT benign", () => {
       expect(sent, "never receipt a charge that is being refunded").toBe(0);
     });
   }
-
   it("only refund_status = NULL is benign", async () => {
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, refund_status: null };
     const result = await run();
@@ -605,7 +563,6 @@ describe("P1: a refund in flight is NOT benign", () => {
     expect(critical()).toEqual([]);
   });
 });
-
 describe("charge-lineage asymmetry", () => {
   const withProviderCharge = (latest: string | null) => {
     fakeStripe.paymentIntents.create = async () => {
@@ -620,7 +577,6 @@ describe("charge-lineage asymmetry", () => {
       } as never;
     };
   };
-
   it("provider NULL + row NON-NULL -> CRITICAL", async () => {
     withProviderCharge(null);
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, stripe_charge_id: CHARGE_ID };
@@ -631,7 +587,6 @@ describe("charge-lineage asymmetry", () => {
       (critical()[0].details as { recheck_failed?: string }).recheck_failed,
     ).toBe("charge_id_mismatch");
   });
-
   it("provider X + row Y -> CRITICAL", async () => {
     withProviderCharge(CHARGE_ID);
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, stripe_charge_id: "ch_OTHER" };
@@ -639,7 +594,6 @@ describe("charge-lineage asymmetry", () => {
     expect(r.ok).toBe(false);
     expect(critical()).toHaveLength(1);
   });
-
   it("provider X + row X -> benign", async () => {
     withProviderCharge(CHARGE_ID);
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, stripe_charge_id: CHARGE_ID };
@@ -647,7 +601,6 @@ describe("charge-lineage asymmetry", () => {
     expect(r).toMatchObject({ ok: true, concurrentlyReconciled: true });
     expect(critical()).toEqual([]);
   });
-
   it("row NULL + provider X -> benign, because everything else matches", async () => {
     withProviderCharge(CHARGE_ID);
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, stripe_charge_id: null };
@@ -655,7 +608,6 @@ describe("charge-lineage asymmetry", () => {
     expect(r).toMatchObject({ ok: true, concurrentlyReconciled: true });
     expect(critical()).toEqual([]);
   });
-
   it("row NULL + provider NULL -> benign", async () => {
     withProviderCharge(null);
     h.recheckRow = { ...WEBHOOK_STAMPED_ROW, stripe_charge_id: null };
@@ -663,7 +615,6 @@ describe("charge-lineage asymmetry", () => {
     expect(r).toMatchObject({ ok: true, concurrentlyReconciled: true });
     expect(critical()).toEqual([]);
   });
-
   it("row NULL does NOT excuse an identity mismatch", async () => {
     withProviderCharge(CHARGE_ID);
     h.recheckRow = {
@@ -678,7 +629,6 @@ describe("charge-lineage asymmetry", () => {
     ).toBe("amount_mismatch");
   });
 });
-
 describe("the alert never claims a receipt was delivered", () => {
   it("the alert asserts no receipt outcome at all", async () => {
     h.claimResult = "claimed";
@@ -692,7 +642,6 @@ describe("the alert never claims a receipt was delivered", () => {
       receipt_outcome_recorded_elsewhere: true,
     });
   });
-
   it("the alert COPY in source contains no delivery claim", () => {
     const src = readFileSync(
       join(process.cwd(), "lib/billing/session-payment-charge.ts"),

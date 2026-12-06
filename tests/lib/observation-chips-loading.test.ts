@@ -8,11 +8,9 @@ import {
   verifyStoredChips,
   OBSERVATION_CHIPS,
 } from "@/lib/observation-chips";
-
 const A = "Coarse hair";
 const B = "Slight swelling (edema)";
 const C = "Lots of anagen";
-
 describe("regression: the reported chips are canonical + round-trip", () => {
   it("vocabulary contains Coarse hair / Slight edema / Lots of anagen", () => {
     expect(OBSERVATION_CHIPS).toEqual(expect.arrayContaining([A, B, C]));
@@ -32,7 +30,6 @@ describe("regression: the reported chips are canonical + round-trip", () => {
     expect(c).toEqual([]);
   });
 });
-
 describe("resolveDisplayChips — structured rows", () => {
   it("shows the structured chips and keeps the full comment as the note", () => {
     const r = resolveDisplayChips([A, B], "tender near jaw");
@@ -40,7 +37,6 @@ describe("resolveDisplayChips — structured rows", () => {
     expect(r.note).toBe("tender near jaw");
   });
 });
-
 describe("resolveDisplayChips — LEGACY rows (chips stored in comments)", () => {
   it("hydrates chips from a comma-joined legacy comment; note = chip-stripped free-text", () => {
     const r = resolveDisplayChips([], `${A}, ${B}, ${C}`);
@@ -73,7 +69,6 @@ describe("resolveDisplayChips — LEGACY rows (chips stored in comments)", () =>
     expect(d.note).toBe(h.freeText);
   });
 });
-
 describe("mixed legacy/structured rows", () => {
   it("(1) legacy chip tokens ONLY → chips render, empty note", () => {
     expect(resolveDisplayChips([], `${A}, ${B}`)).toEqual({ chips: [A, B], note: "" });
@@ -142,7 +137,6 @@ describe("mixed legacy/structured rows", () => {
     expect(r.note).toBe("mystery thing, another note");
   });
 });
-
 describe("verifyStoredChips (strict read-back contract)", () => {
   it("exact canonical match → ok", () => {
     expect(verifyStoredChips([A, B], [A, B])).toEqual({ ok: true });

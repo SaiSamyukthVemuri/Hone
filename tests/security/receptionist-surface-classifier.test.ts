@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { refused, shapeOf, vacuityPlan } from "../db/receptionist-callable-surface.classify";
-
 const kind = (j: unknown) => shapeOf([{ j }], false);
-
 describe("receptionist surface classifier", () => {
   it("accepts explicit denials", () => {
     expect(kind(null)).toBe("null");
@@ -41,7 +39,6 @@ describe("receptionist surface classifier", () => {
     expect(shapeOf([{ j: 1 }, { j: 2 }], false)).toBe("data");
   });
 });
-
 describe("vacuity plan", () => {
   it("fails an empty table that is not pinned", () => {
     expect(vacuityPlan(["a", "b"], ["a"], false).unpinnedEmpty).toEqual(["b"]);

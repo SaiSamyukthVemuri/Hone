@@ -7,7 +7,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 const NS = randomUUID().slice(0, 8);
 const ACCT = {
   test1: `acct_harness_${NS}_test_1`,
@@ -16,17 +15,13 @@ const ACCT = {
   dupe: `acct_harness_${NS}_dupe`,
   absent: `acct_harness_${NS}_absent`,
 } as const;
-
 let s: SeededStudio;
-
 beforeAll(async () => {
   s = await seedStudio("mode-scope");
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 type ClaimRow = {
   attempt_id: string | null;
   out_status: string;
@@ -37,7 +32,6 @@ type ClaimRow = {
   should_execute_stripe_call: boolean;
   already_provisioned: boolean;
 };
-
 async function claim(studioId: string, livemode: boolean): Promise<ClaimRow> {
   const { rows } = await adminQuery(
     `select * from public.create_or_claim_stripe_account_provisioning($1, $2)`,
@@ -45,7 +39,6 @@ async function claim(studioId: string, livemode: boolean): Promise<ClaimRow> {
   );
   return rows[0] as ClaimRow;
 }
-
 async function complete(
   attemptId: string,
   claimToken: string,
@@ -57,7 +50,6 @@ async function complete(
     [attemptId, claimToken, acct, livemode],
   );
 }
-
 async function settingsRows(studioId: string) {
   const { rows } = await adminQuery(
     `select stripe_livemode, stripe_account_id, stripe_account_status,
@@ -76,7 +68,6 @@ async function settingsRows(studioId: string) {
     require_card_on_file: boolean;
   }>;
 }
-
 describe("provisioning: existing test binding no longer blocks live", () => {
   it("full flow: test binding exists → live claim provisions, both rows coexist", async () => {
     const testClaim = await claim(s.studioId, false);
@@ -88,7 +79,6 @@ describe("provisioning: existing test binding no longer blocks live", () => {
       ACCT.test1,
       false,
     );
-
     const liveClaim = await claim(s.studioId, true);
     expect(liveClaim.already_provisioned).toBe(false);
     expect(liveClaim.should_execute_stripe_call).toBe(true);
@@ -99,26 +89,22 @@ describe("provisioning: existing test binding no longer blocks live", () => {
       ACCT.live1,
       true,
     );
-
     const rows = await settingsRows(s.studioId);
     expect(rows.map((r) => [r.stripe_livemode, r.stripe_account_id])).toEqual([
       [false, ACCT.test1],
       [true, ACCT.live1],
     ]);
   });
-
   it("same-mode claim short-circuits to the existing binding (reuse, no new attempt)", async () => {
     const again = await claim(s.studioId, false);
     expect(again.already_provisioned).toBe(true);
     expect(again.should_execute_stripe_call).toBe(false);
     expect(again.out_stripe_account_id).toBe(ACCT.test1);
     expect(again.out_stripe_livemode).toBe(false);
-
     const liveAgain = await claim(s.studioId, true);
     expect(liveAgain.already_provisioned).toBe(true);
     expect(liveAgain.out_stripe_account_id).toBe(ACCT.live1);
   });
-
   it("same-mode duplicate settings row is refused by the (studio, mode) unique", async () => {
     await expect(
       adminQuery(
@@ -129,7 +115,6 @@ describe("provisioning: existing test binding no longer blocks live", () => {
       ),
     ).rejects.toThrow(/studio_payment_settings_studio_mode_uniq/);
   });
-
   it("in-flight attempts are matched per mode (a live attempt neither blocks nor is returned to a test claim)", async () => {
     const other = await seedStudio("mode-scope-inflight");
     const live = await claim(other.studioId, true);
@@ -140,7 +125,6 @@ describe("provisioning: existing test binding no longer blocks live", () => {
     expect(test.should_execute_stripe_call).toBe(true);
   });
 });
-
 describe("sync_studio_account_status: current-mode row only", () => {
   it("updates the live row without touching the test row", async () => {
     await adminQuery(
@@ -156,7 +140,6 @@ describe("sync_studio_account_status: current-mode row only", () => {
     expect(test.stripe_account_status).toBeNull();
     expect(test.stripe_charges_enabled).toBe(false);
   });
-
   it("refuses the other mode's account id for a mode row (mismatch guard preserved)", async () => {
     await expect(
       adminQuery(
@@ -166,7 +149,6 @@ describe("sync_studio_account_status: current-mode row only", () => {
     ).rejects.toThrow(/stripe_account_id mismatch/);
   });
 });
-
 describe("get_studio_payment_settings_display: mode-scoped, owner-gated", () => {
   it("returns the requested mode's row only", async () => {
     const testRows = await userQuery(
@@ -176,7 +158,6 @@ describe("get_studio_payment_settings_display: mode-scoped, owner-gated", () => 
     );
     expect(testRows.rows).toHaveLength(1);
     expect(testRows.rows[0].livemode).toBe(false);
-
     const liveRows = await userQuery(
       s.userId,
       `select * from public.get_studio_payment_settings_display($1, $2)`,
@@ -186,7 +167,6 @@ describe("get_studio_payment_settings_display: mode-scoped, owner-gated", () => 
     expect(liveRows.rows[0].livemode).toBe(true);
     expect(liveRows.rows[0].account_status).toBe("enabled");
   });
-
   it("returns ZERO rows (not the other mode's row) when the requested mode is not connected", async () => {
     const fresh = await seedStudio("mode-scope-display");
     const c = await claim(fresh.studioId, false);
@@ -198,7 +178,6 @@ describe("get_studio_payment_settings_display: mode-scoped, owner-gated", () => 
     );
     expect(live.rows).toHaveLength(0);
   });
-
   it("is owner-gated (a stranger cannot read another studio's settings)", async () => {
     const stranger = await seedStudio("mode-scope-stranger");
     await expect(
@@ -210,7 +189,6 @@ describe("get_studio_payment_settings_display: mode-scoped, owner-gated", () => 
     ).rejects.toThrow(/not authorized/);
   });
 });
-
 describe("require_card_on_file: null-mode placeholder (Option A)", () => {
   it("upserts a null-mode placeholder row that does not disturb the mode rows", async () => {
     await adminQuery(
@@ -224,7 +202,6 @@ describe("require_card_on_file: null-mode placeholder (Option A)", () => {
     expect(placeholder.stripe_account_id).toBeNull();
     expect(rows.find((r) => r.stripe_livemode === false)!.stripe_account_id).toBe(ACCT.test1);
     expect(rows.find((r) => r.stripe_livemode === true)!.stripe_account_id).toBe(ACCT.live1);
-
     await adminQuery(
       `select public.set_studio_require_card_on_file($1, $2, $3)`,
       [s.studioId, s.practitionerId, false],
@@ -233,7 +210,6 @@ describe("require_card_on_file: null-mode placeholder (Option A)", () => {
     expect(after).toHaveLength(3);
     expect(after.find((r) => r.stripe_livemode === null)!.require_card_on_file).toBe(false);
   });
-
   it("the placeholder does not satisfy a provisioning claim (mode rows only)", async () => {
     const fresh = await seedStudio("mode-scope-flag");
     await adminQuery(
@@ -245,7 +221,6 @@ describe("require_card_on_file: null-mode placeholder (Option A)", () => {
     expect(c.should_execute_stripe_call).toBe(true);
   });
 });
-
 describe("downstream FK target survives the PK swap", () => {
   it("client_stripe_customers can still FK to (studio_id, stripe_account_id, stripe_livemode)", async () => {
     await expect(

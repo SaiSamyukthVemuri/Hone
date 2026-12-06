@@ -8,14 +8,12 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 const CREATE_SIG =
   "public.create_session_block_with_areas(uuid, uuid, jsonb, jsonb)";
 const UPDATE_SIG =
   "public.update_session_block_with_areas(uuid, uuid, uuid, jsonb, jsonb, timestamptz)";
 const AREAS = (arr: Array<{ area: string; laterality: string }>) =>
   JSON.stringify(arr);
-
 let a: SeededStudio;
 let b: SeededStudio;
 beforeAll(async () => {
@@ -25,7 +23,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 describe("0130 — grant matrix", () => {
   it("the EXECUTE grantees are exactly {authenticated, postgres, service_role} — no anon, no PUBLIC", async () => {
     for (const proname of [
@@ -44,7 +41,6 @@ describe("0130 — grant matrix", () => {
       expect(r.rows[0].grantees).toBe("authenticated,postgres,service_role");
     }
   });
-
   it("has_function_privilege: anon=false, authenticated=true, service_role=true (both RPCs)", async () => {
     const r = await adminQuery(
       `select
@@ -65,7 +61,6 @@ describe("0130 — grant matrix", () => {
     });
   });
 });
-
 describe("0130 — anon is denied at the grant layer", () => {
   it("anon cannot execute the CREATE RPC (permission denied)", async () => {
     const { sessionId } = await seedSession(a);
@@ -79,7 +74,6 @@ describe("0130 — anon is denied at the grant layer", () => {
       ),
     ).rejects.toMatchObject({ code: "42501" });
   });
-
   it("anon cannot execute the UPDATE RPC (permission denied)", async () => {
     const { sessionId, blockId } = await seedSession(a);
     await expect(
@@ -92,7 +86,6 @@ describe("0130 — anon is denied at the grant layer", () => {
     ).rejects.toMatchObject({ code: "42501" });
   });
 });
-
 describe("0130 — the reviewed authenticated path still works; body unchanged", () => {
   it("an authenticated same-studio practitioner CAN execute CREATE (block + areas persist)", async () => {
     const { sessionId } = await seedSession(a);
@@ -119,7 +112,6 @@ describe("0130 — the reviewed authenticated path still works; body unchanged",
       { area: "Sideburns", laterality: "right" },
     ]);
   });
-
   it("an authenticated CROSS-studio caller is still rejected by the body (not_authorized, not a grant error)", async () => {
     const { sessionId } = await seedSession(a);
     await expect(
@@ -132,7 +124,6 @@ describe("0130 — the reviewed authenticated path still works; body unchanged",
       ),
     ).rejects.toThrow(/not authorized/i);
   });
-
   it("service_role RETAINS execute — it reaches the body's authorization (not a grant error)", async () => {
     const { sessionId } = await seedSession(a);
     await expect(
@@ -145,7 +136,6 @@ describe("0130 — the reviewed authenticated path still works; body unchanged",
       ),
     ).rejects.toThrow(/not authorized/i);
   });
-
   it("function bodies + search_path are unchanged by 0130 (grant-only migration)", async () => {
     const r = await adminQuery(
       `select p.proname, pg_get_functiondef(p.oid) as src, p.prosecdef, array_to_string(p.proconfig,';') as cfg

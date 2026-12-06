@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the properties drive functions under test with untyped values on purpose */
-
 import {
   OverRead,
   genPlan,
@@ -13,15 +12,12 @@ import {
 import { canon, clone, deepFreeze, noThrow, permuteKeys } from "./deep";
 import { NINE, genRaw, oracleKey, rawKey } from "./key-oracle";
 import { rng } from "./prng";
-
 type Parse = (raw: unknown, p: { expectedNumber: number }) => any;
 type KeysEqual = (a: any, b: any) => boolean;
-
 const MAX = 25;
 const push = (v: string[], s: string) => {
   if (v.length < MAX) v.push(s);
 };
-
 export function keyCorpusViolations(parse: Parse, opts: { n?: number; seed?: number } = {}): string[] {
   const { n = 4000, seed = 0x5a5eed } = opts;
   const r = rng(seed);
@@ -60,7 +56,6 @@ export function keyCorpusViolations(parse: Parse, opts: { n?: number; seed?: num
   }
   return v;
 }
-
 export function keyPurityViolations(parse: Parse, opts: { n?: number; seed?: number } = {}): string[] {
   const { n = 600, seed = 0xf00d } = opts;
   const r = rng(seed);
@@ -80,7 +75,6 @@ export function keyPurityViolations(parse: Parse, opts: { n?: number; seed?: num
   }
   return v;
 }
-
 export function keysEqualViolations(keysEqual: KeysEqual, parse: Parse, opts: { seed?: number } = {}): string[] {
   const r = rng(opts.seed ?? 0xe0a1);
   const v: string[] = [];
@@ -145,7 +139,6 @@ export function keysEqualViolations(keysEqual: KeysEqual, parse: Parse, opts: { 
   else if (keysEqual(withRepo, noRepo)) push(v, "a null headRepoId equals a non-null one");
   return v;
 }
-
 export function isPrKeyViolations(isPrKey: (k: unknown) => boolean, parse: Parse, opts: { n?: number; seed?: number } = {}): string[] {
   const { n = 1500, seed = 0x15c0 } = opts;
   const r = rng(seed);
@@ -216,7 +209,6 @@ export function isPrKeyViolations(isPrKey: (k: unknown) => boolean, parse: Parse
   if (open < 50 || terminal < 50) push(v, `corpus too thin: ${open} open, ${terminal} terminal keys`);
   return v;
 }
-
 export function keyPool(parse: Parse): any[][] {
   const base = {
     number: 800,
@@ -251,9 +243,7 @@ export function keyPool(parse: Parse): any[][] {
     });
   });
 }
-
 type Collect = (a: { readKey: () => any; readBody: (k: any) => any }) => any;
-
 export function coherenceViolations(collect: Collect, parse: Parse, opts: { n?: number; seed?: number } = {}): string[] {
   const { n = 1500, seed = 0xc0de } = opts;
   const r = rng(seed);
@@ -291,21 +281,18 @@ export function coherenceViolations(collect: Collect, parse: Parse, opts: { n?: 
   }
   return v;
 }
-
 function describePlan(plan: PassPlan[]): string {
   const k = (s?: any) =>
     !s ? "-" : s.kind === "key" ? `${s.key.state[0]}${s.key.isDraft ? "d" : ""}:${s.key.headSha.slice(0, 2)}${s.key.baseSha?.slice(0, 2) ?? "nn"}` : s.kind;
   const b = (s?: any) => (!s ? "" : s.kind === "body" ? "+B" : `+B!${s.kind === "throw" ? "throw" : s.reason}`);
   return plan.map((p) => `[${k(p.k0)}${b(p.body)}..${k(p.k1)}]`).join(" ");
 }
-
 type Confirm = (a: {
   first: { key: any; body: unknown };
   readKey: () => any;
   readBody: (k: any) => any;
   sameEvidence: (a: unknown, b: unknown) => boolean;
 }) => any;
-
 export function confirmViolations(confirm: Confirm, parse: Parse, opts: { n?: number; seed?: number } = {}): string[] {
   const { n = 1500, seed = 0xc0f1 } = opts;
   const r = rng(seed);

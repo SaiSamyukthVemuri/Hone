@@ -3,11 +3,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { cleanupTmp, createFixture, isolateGitConfig, makeTmp, restoreGitConfig, write } from "./helpers";
-
 beforeAll(isolateGitConfig);
 afterAll(restoreGitConfig);
 afterEach(cleanupTmp);
-
 describe("fixture git leaves no background process behind", () => {
   it("a fixture commit launches no automatic maintenance or gc", () => {
     const fx = createFixture();
@@ -30,7 +28,6 @@ describe("fixture git leaves no background process behind", () => {
     expect(traced.stderr).not.toMatch(/maintenance run|gc --auto/u);
   });
 });
-
 const LOCK_HOLDER = `
 const fs = require("fs"), p = require("path");
 const lock = p.join(process.argv[1], "maintenance.lock");
@@ -44,7 +41,6 @@ while (Date.now() < end) {
   spin(1);
 }
 `;
-
 describe("cleanupTmp outlasts a short-lived lock holder", () => {
   it("50 removals under a lingering .git/objects writer: none fails, none is left behind", async () => {
     const failures: string[] = [];
@@ -73,18 +69,15 @@ describe("cleanupTmp outlasts a short-lived lock holder", () => {
     expect(failures).toEqual([]);
   }, 60_000);
 });
-
 describe("the isolated git config outlives per-test cleanup", () => {
   it("a test that creates a fixture and is cleaned up after", () => {
     const fx = createFixture();
     expect(existsSync(fx.work)).toBe(true);
   });
-
   it("the NEXT test still sees the config, and a commit still launches no maintenance", () => {
     const global = process.env.GIT_CONFIG_GLOBAL;
     expect(global, "GIT_CONFIG_GLOBAL is not set").toBeTruthy();
     expect(existsSync(global!), `${global} was deleted by an earlier test's cleanup`).toBe(true);
-
     const fx = createFixture();
     write(fx.work, "lib/after-cleanup.ts", "export const after = 1;\n");
     spawnSync("git", ["add", "-A"], { cwd: fx.work });

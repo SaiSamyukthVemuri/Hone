@@ -2,14 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IntakeReviewForm } from "@/app/(app)/clients/[id]/intake/IntakeReviewForm";
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/clients/[id]/intake/actions", () => ({
   markIntakeReviewedAction: vi.fn(), saveIntakeNotesAction: vi.fn(),
 }));
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -20,14 +18,12 @@ function codeOnly(src: string): string {
     .join("\n")
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
 }
-
 const FORM = read("app/(app)/clients/[id]/intake/IntakeReviewForm.tsx");
 const FORM_CODE = codeOnly(FORM);
 const PAGE = read("app/(app)/clients/[id]/intake/page.tsx");
 const PAGE_CODE = codeOnly(PAGE);
 const ACTIONS = read("app/(app)/clients/[id]/intake/actions.ts");
 const ACTIONS_CODE = codeOnly(ACTIONS);
-
 function slice(from: string, to: string): string {
   const a = ACTIONS_CODE.indexOf(from);
   const b = ACTIONS_CODE.indexOf(to);
@@ -45,36 +41,30 @@ const NOTES_FN = slice(
   "export type IntakeReissueResult",
 );
 const CHANGED_ACTIONS = `${REVIEW_FN}\n${NOTES_FN}`;
-
 describe("F-CLIN-004 UI — the boolean is gone, the real status is passed", () => {
   it("the component takes an IntakeStatus, not an alreadyReviewed boolean", () => {
     expect(FORM_CODE).toMatch(/status:\s*IntakeStatus/);
     expect(FORM_CODE).not.toMatch(/alreadyReviewed/);
   });
-
   it("the page passes the actual server status through", () => {
     expect(PAGE_CODE).toMatch(/status=\{intake\.status\}/);
     expect(PAGE_CODE).not.toMatch(/alreadyReviewed/);
   });
-
   it("the page passes server-derived reviewed attribution for the durable state", () => {
     expect(PAGE_CODE).toMatch(/reviewedAtIso=\{intake\.reviewed_at\}/);
     expect(PAGE_CODE).toMatch(/reviewedByName=/);
   });
 });
-
 describe("F-CLIN-004 UI — the review CTA is gated on submitted ONLY", () => {
   it("Mark reviewed renders only when status === 'submitted'", () => {
     expect(FORM_CODE).toMatch(
       /\{status === "submitted" &&[\s\S]{0,600}?data-testid="intake-mark-reviewed"/,
     );
   });
-
   it("there is exactly one Mark reviewed control", () => {
     const matches = FORM_CODE.match(/data-testid="intake-mark-reviewed"/g) ?? [];
     expect(matches).toHaveLength(1);
   });
-
   it("in_progress renders the durable explanation instead of a CTA", () => {
     expect(FORM_CODE).toMatch(/\{status === "in_progress" &&/);
     expect(FORM).toMatch(
@@ -82,14 +72,12 @@ describe("F-CLIN-004 UI — the review CTA is gated on submitted ONLY", () => {
     );
     expect(FORM_CODE).toMatch(/data-testid="intake-review-blocked-notice"/);
   });
-
   it("reviewed renders a durable server-derived Reviewed state, not a toast", () => {
     expect(FORM_CODE).toMatch(/\{status === "reviewed" &&/);
     expect(FORM_CODE).toMatch(/data-testid="intake-reviewed-state"/);
     expect(FORM_CODE).toMatch(/reviewedAtIso/);
     expect(FORM_CODE).toMatch(/reviewedByName/);
   });
-
   it("the reviewed timestamp uses FormattedDateTime, never inline toLocaleString", () => {
     expect(FORM_CODE).toMatch(
       /import \{ FormattedDateTime \} from "@\/components\/formatted-date-time"/,
@@ -99,14 +87,12 @@ describe("F-CLIN-004 UI — the review CTA is gated on submitted ONLY", () => {
     expect(FORM_CODE).not.toMatch(/toLocaleDateString/);
     expect(FORM_CODE).not.toMatch(/toLocaleTimeString/);
   });
-
   it("the page keeps its existing incomplete-answers warning for in_progress", () => {
     expect(PAGE).toMatch(
       /The client has not submitted their intake yet\. Responses shown below\s+are what they have entered so far\./,
     );
   });
 });
-
 describe("F-CLIN-004 UI — notes stay available in every status", () => {
   it("the textarea is rendered unconditionally, outside any status branch", () => {
     expect(FORM_CODE).toMatch(/data-testid="intake-save-notes"/);
@@ -116,7 +102,6 @@ describe("F-CLIN-004 UI — notes stay available in every status", () => {
     expect(textareaIdx).toBeGreaterThan(-1);
     expect(firstGate).toBeGreaterThan(textareaIdx);
   });
-
   it("Save notes is never status-gated", () => {
     const saveIdx = FORM_CODE.indexOf('data-testid="intake-save-notes"');
     const gateIdx = FORM_CODE.indexOf('{status === "submitted" &&');
@@ -124,7 +109,6 @@ describe("F-CLIN-004 UI — notes stay available in every status", () => {
     expect(gateIdx).toBeGreaterThan(saveIdx);
   });
 });
-
 describe("F-CLIN-004 UI — confirmation is required and safe", () => {
   it("uses the house accessible in-DOM ConfirmDialog, never window.confirm", () => {
     expect(FORM_CODE).toMatch(
@@ -134,14 +118,12 @@ describe("F-CLIN-004 UI — confirmation is required and safe", () => {
     expect(FORM_CODE).not.toMatch(/window\.confirm/);
     expect(FORM_CODE).not.toMatch(/\bconfirm\(/);
   });
-
   it("the dialog's open state is exactly the confirmOpen flag — nothing falsified", () => {
     expect(FORM_CODE).toMatch(/<ConfirmDialog\s+open=\{confirmOpen\}/);
     expect(FORM_CODE).not.toMatch(/open=\{false/);
     expect(FORM_CODE).not.toMatch(/open=\{[^}]*&&[^}]*\}/);
     expect(FORM_CODE).toMatch(/onConfirm=\{confirmReview\}/);
   });
-
   it("the CTA only OPENS the dialog — it never calls a server action", () => {
     const btn = FORM_CODE.slice(
       FORM_CODE.indexOf('{status === "submitted" &&'),
@@ -150,7 +132,6 @@ describe("F-CLIN-004 UI — confirmation is required and safe", () => {
     expect(btn).toMatch(/setConfirmOpen\(true\)/);
     expect(btn).not.toMatch(/markIntakeReviewedAction/);
   });
-
   it("Cancel only closes — it performs zero server action calls", () => {
     const cancel = FORM_CODE.slice(FORM_CODE.indexOf("onCancel={"));
     expect(cancel).toMatch(/setConfirmOpen\(false\)/);
@@ -158,13 +139,11 @@ describe("F-CLIN-004 UI — confirmation is required and safe", () => {
     expect(cancel).not.toMatch(/saveIntakeNotesAction/);
     expect(cancel).not.toMatch(/router\.refresh/);
   });
-
   it("the confirmation explains that Hone records the practitioner and time", () => {
     expect(FORM).toMatch(
       /Hone will record you as the reviewer and stamp the current time/,
     );
   });
-
   it("the dialog itself provides heading / Confirm / Cancel / keyboard access", () => {
     const DIALOG = read("components/confirm-dialog.tsx");
     expect(DIALOG).toMatch(/role="alertdialog"/);
@@ -176,14 +155,12 @@ describe("F-CLIN-004 UI — confirmation is required and safe", () => {
     expect(DIALOG).toMatch(/data-testid="confirm-dialog-confirm"/);
     expect(DIALOG).toMatch(/data-testid="confirm-dialog-cancel"/);
   });
-
   it("every interactive control is at least 44px high", () => {
     const DIALOG = read("components/confirm-dialog.tsx");
     expect((DIALOG.match(/min-h-\[44px\]/g) ?? []).length).toBeGreaterThanOrEqual(2);
     expect((FORM.match(/min-h-\[44px\]/g) ?? []).length).toBeGreaterThanOrEqual(2);
   });
 });
-
 describe("F-CLIN-004 UI — single-flight, no optimism, durable refresh", () => {
   it("confirm is single-flight via a synchronous in-flight latch plus isPending", () => {
     expect(FORM_CODE).toMatch(/const inFlight = useRef\(false\)/);
@@ -192,12 +169,10 @@ describe("F-CLIN-004 UI — single-flight, no optimism, durable refresh", () => 
     expect(FORM_CODE).toMatch(/inFlight\.current = false;/);
     expect(FORM_CODE).toMatch(/pending=\{isPending\}/);
   });
-
   it("no optimistic reviewed state — the component never sets status locally", () => {
     expect(FORM_CODE).not.toMatch(/setStatus\(/);
     expect(FORM_CODE).not.toMatch(/useState.*status/);
   });
-
   it("BOTH the success and the safe-failure paths call router.refresh()", () => {
     const start = FORM_CODE.indexOf("function confirmReview()");
     expect(start, "confirmReview() start marker").toBeGreaterThan(-1);
@@ -210,18 +185,15 @@ describe("F-CLIN-004 UI — single-flight, no optimism, durable refresh", () => 
     expect(confirmFn).not.toMatch(/<ConfirmDialog/);
     expect((confirmFn.match(/router\.refresh\(\)/g) ?? []).length).toBe(2);
   });
-
   it("does not use setTimeout as a completion oracle", () => {
     expect(FORM_CODE).not.toMatch(/setTimeout/);
   });
-
   it("editing the notes field clears a stale 'Notes saved.' confirmation", () => {
     expect(FORM_CODE).toMatch(/onChange=\{\(e\) => onNotesChange\(e\.target\.value\)\}/);
     expect(FORM_CODE).toMatch(
       /function onNotesChange\(value: string\) \{[\s\S]*?setNotes\(value\);[\s\S]*?if \(savedHint\) setSavedHint\(null\);/,
     );
   });
-
   it("a review refusal is re-worded once the page settles onto a reviewed row", () => {
     expect(FORM_CODE).toMatch(/const \[errorSource, setErrorSource\]/);
     expect(FORM_CODE).toMatch(/setErrorSource\("review"\)/);
@@ -235,13 +207,11 @@ describe("F-CLIN-004 UI — single-flight, no optimism, durable refresh", () => 
     expect(FORM_CODE).toMatch(/\{displayedError && \(/);
     expect(FORM_CODE).toMatch(/\{displayedError\}/);
   });
-
   it("does not navigate away after a successful review", () => {
     expect(FORM_CODE).not.toMatch(/router\.push/);
     expect(FORM_CODE).not.toMatch(/router\.replace/);
   });
 });
-
 describe("F-CLIN-004 actions — the conditional update is the single authority", () => {
   it("the review update carries all six predicates", () => {
     const upd = REVIEW_FN;
@@ -254,7 +224,6 @@ describe("F-CLIN-004 actions — the conditional update is the single authority"
     expect(upd).toMatch(/\.select\(/);
     expect(upd).toMatch(/rows\.length !== 1/);
   });
-
   it("the notes update carries the same-client and affected-row protections", () => {
     const upd = NOTES_FN;
     expect(upd).toMatch(/\.eq\("id", intakeId\)/);
@@ -265,7 +234,6 @@ describe("F-CLIN-004 actions — the conditional update is the single authority"
     expect(upd).toMatch(/rows\.length !== 1/);
     expect(upd).toMatch(/\.update\(\{ practitioner_notes: notes \}\)/);
   });
-
   it("neither changed action returns a raw provider error message", () => {
     expect(CHANGED_ACTIONS).not.toMatch(/error:\s*error\.message/);
     expect(REVIEW_FN).toMatch(/return \{ ok: false, error: REVIEW_DB_FAILURE \}/);
@@ -273,7 +241,6 @@ describe("F-CLIN-004 actions — the conditional update is the single authority"
     expect(NOTES_FN).toMatch(/return \{ ok: false, error: NOTES_DB_FAILURE \}/);
     expect(NOTES_FN).toMatch(/return \{ ok: false, error: NOTES_NOT_PERMITTED \}/);
   });
-
   it("revalidation uses the DB-returned client_id, never the raw form value", () => {
     expect(REVIEW_FN).toMatch(
       /revalidatePath\(`\/clients\/\$\{reviewedClientId\}`\)/,
@@ -291,23 +258,19 @@ describe("F-CLIN-004 actions — the conditional update is the single authority"
       /revalidatePath\(`\/clients\/\$\{clientId\}\/intake`\)/,
     );
   });
-
   it("neither changed action uses the service role", () => {
     expect(CHANGED_ACTIONS).not.toMatch(/createAdminClient/);
   });
 });
-
 describe("F-CLIN-004 — the open database boundary is recorded in source", () => {
   it("actions.ts states plainly that the DB boundary is still open", () => {
     expect(ACTIONS).toMatch(/F-CLIN-004 REMAINS OPEN at the database boundary/);
     expect(ACTIONS).toMatch(/0162/);
   });
-
   it("does not claim the finding is closed / remediated / fully fixed", () => {
     expect(ACTIONS).not.toMatch(/F-CLIN-004[^\n]*\b(closed|remediated|fully fixed)\b/i);
   });
 });
-
 describe("0246 unavailable catalogue holds review without blocking notes", () => {
   function render(reviewAvailable?: boolean) {
     return renderToStaticMarkup(createElement(IntakeReviewForm, {

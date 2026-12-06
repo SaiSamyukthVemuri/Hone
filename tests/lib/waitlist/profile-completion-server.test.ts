@@ -2,9 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { ProfileCompletionPatch } from "@/lib/waitlist/join-profile";
-
 type Call = { fn: string; args: Record<string, unknown> };
-
 const h: {
   calls: Call[];
   reply:
@@ -13,7 +11,6 @@ const h: {
     | { kind: "throw" }
     | { kind: "construct_throw" };
 } = { calls: [], reply: { kind: "data", data: "accepted" } };
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     if (h.reply.kind === "construct_throw") {
@@ -31,33 +28,27 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     };
   },
 }));
-
 const { completeWaitlistProfile, WAIT_04B_CAPABILITIES } = await import(
   "@/lib/waitlist/profile-completion-server"
 );
-
 const TOKEN = "tok_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-
 const CORE = {
   firstName: "Ada",
   lastName: "Lovelace",
   treatmentAreaIds: ["chin", "neck"] as const,
   availabilityPreference: "weekdays" as const,
 };
-
 const PATCH_UNCHANGED: ProfileCompletionPatch = {
   ...CORE,
   treatmentAreaIds: [...CORE.treatmentAreaIds],
   mobileDisposition: "unchanged",
 };
-
 const PATCH_CANDIDATE: ProfileCompletionPatch = {
   ...CORE,
   treatmentAreaIds: [...CORE.treatmentAreaIds],
   mobileDisposition: "candidate_supplied",
   mobileCandidate: "647-555-1234",
 };
-
 const run = (over: Partial<Parameters<typeof completeWaitlistProfile>[0]> = {}) =>
   completeWaitlistProfile({
     capabilityToken: TOKEN,
@@ -66,42 +57,34 @@ const run = (over: Partial<Parameters<typeof completeWaitlistProfile>[0]> = {}) 
     consentSource: "prospect_link",
     ...over,
   });
-
 beforeEach(() => {
   h.calls = [];
   h.reply = { kind: "data", data: "accepted" };
 });
-
 describe("the capabilities this binding declares", () => {
   it("records SMS consent, because a STOP now reaches a waitlist entry", () => {
     expect(WAIT_04B_CAPABILITIES.recordsSmsConsent).toBe(true);
   });
-
   it("still refuses to VERIFY a mobile, so sending stays closed", () => {
     expect(WAIT_04B_CAPABILITIES.verifiesMobile).toBe(false);
   });
-
   it("verifies no mobile, so a candidate can never read as a destination", () => {
     expect(WAIT_04B_CAPABILITIES.verifiesMobile).toBe(false);
   });
-
   it("stores profile fields and supports the completion capability", () => {
     expect(WAIT_04B_CAPABILITIES.storesProfileFields).toBe(true);
     expect(WAIT_04B_CAPABILITIES.supportsCompletionCapability).toBe(true);
   });
 });
-
 describe("consent is forced, not forwarded", () => {
   it("forwards a true consent now that it can be honoured", async () => {
     await run({ smsOperationalConsent: true });
     expect(h.calls[0].args.p_sms_consent).toBe(true);
   });
-
   it("forwards a false consent as false", async () => {
     await run({ smsOperationalConsent: false });
     expect(h.calls[0].args.p_sms_consent).toBe(false);
   });
-
   it("is still GATED ON THE CAPABILITY, not hardcoded to forward", async () => {
     const src = readFileSync(
       path.join(__dirname, "../../../lib/waitlist/profile-completion-server.ts"),
@@ -112,7 +95,6 @@ describe("consent is forced, not forwarded", () => {
     );
   });
 });
-
 describe("what reaches the command", () => {
   it("passes the token through and nothing derived from it", async () => {
     await run();
@@ -123,17 +105,14 @@ describe("what reaches the command", () => {
       expect(args, forbidden).not.toHaveProperty(forbidden);
     }
   });
-
   it("sends a null candidate when the entry already holds a mobile", async () => {
     await run({ patch: PATCH_UNCHANGED });
     expect(h.calls[0].args.p_mobile_candidate).toBeNull();
   });
-
   it("sends the candidate only on the arm that carries one", async () => {
     await run({ patch: PATCH_CANDIDATE });
     expect(h.calls[0].args.p_mobile_candidate).toBe("647-555-1234");
   });
-
   it("sends NO verification parameter at all", async () => {
     await run({ patch: PATCH_CANDIDATE });
     expect(Object.keys(h.calls[0].args).sort()).toEqual([
@@ -147,44 +126,36 @@ describe("what reaches the command", () => {
     ]);
   });
 });
-
 describe("result translation is closed and coarse", () => {
   it("accepted is the only success", async () => {
     h.reply = { kind: "data", data: "accepted" };
     expect(await run()).toEqual({ ok: true });
   });
-
   it("refused reports not_authorized, saying nothing about which failure it was", async () => {
     h.reply = { kind: "data", data: "refused" };
     expect(await run()).toEqual({ ok: false, code: "not_authorized" });
   });
-
   it("invalid_submission is distinct, because the person can fix it", async () => {
     h.reply = { kind: "data", data: "invalid_submission" };
     expect(await run()).toEqual({ ok: false, code: "invalid_submission" });
   });
-
   it("an UNRECOGNISED code is unavailable, never a refusal", async () => {
     h.reply = { kind: "data", data: "some_new_code" };
     expect(await run()).toEqual({ ok: false, code: "unavailable" });
   });
-
   it("a transport error is IN DOUBT, not a refusal", async () => {
     h.reply = { kind: "error" };
     expect(await run()).toEqual({ ok: false, code: "unavailable" });
   });
-
   it("a thrown transport failure does not cross the boundary", async () => {
     h.reply = { kind: "throw" };
     await expect(run()).resolves.toEqual({ ok: false, code: "unavailable" });
   });
-
   it("a client that FAILS TO CONSTRUCT does not cross it either", async () => {
     h.reply = { kind: "construct_throw" };
     await expect(run()).resolves.toEqual({ ok: false, code: "unavailable" });
   });
 });
-
 describe("the capability token does not leak into the outcome", () => {
   it("no refusal or success value contains the token", async () => {
     for (const reply of [

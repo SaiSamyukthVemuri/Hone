@@ -6,7 +6,6 @@ import {
   SERVICE_COLOR_KEYS,
   SERVICE_COLOR_KEYS_0153,
 } from "@/lib/calendar/service-colors";
-
 describe("service colors — explicit persisted color contract", () => {
   it("maps each allowed key to a distinct trusted bundle; rose/red never appears", () => {
     expect([...SERVICE_COLOR_KEYS]).toEqual([
@@ -30,7 +29,6 @@ describe("service colors — explicit persisted color contract", () => {
     expect(serviceColorClasses("violet")).toMatch(/violet/);
     expect(serviceColorClasses("emerald")).toMatch(/emerald/);
   });
-
   it("rejects invalid keys AND rose/red -> neutral fallback (never a color, never CSS)", () => {
     for (const bad of ["rose", "red", "pink", "purple", "blue", "cyan", "bg-red-500", "", "VIOLET ", "amber "]) {
       const cls = serviceColorClasses(bad);
@@ -43,7 +41,6 @@ describe("service colors — explicit persisted color contract", () => {
     expect(isServiceColorKey("red")).toBe(false);
     expect(isServiceColorKey("violet")).toBe(true);
   });
-
   it("color is the SERVICE's key — equal durations can differ; one service stays stable across durations", () => {
     const consult45 = appointmentCardClasses({ id: "svc-consult", name: "Consultation", calendar_color: "violet" });
     const existing45 = appointmentCardClasses({ id: "svc-existing", name: "Electrolysis follow-up", calendar_color: "emerald" });
@@ -52,13 +49,11 @@ describe("service colors — explicit persisted color contract", () => {
     expect(consult45).not.toBe(existing45);
     expect(appointmentCardClasses({ id: "svc-consult", name: "Consultation", calendar_color: "violet" })).toBe(consult45);
   });
-
   it("5: all three calendar views share one canonical mapping (identical bundle for a given service)", () => {
     const svc = { id: "s1", name: "X", calendar_color: "sky" };
     expect(appointmentCardClasses(svc)).toBe(appointmentCardClasses({ ...svc }));
     expect(appointmentCardClasses(svc)).toBe(serviceColorClasses("sky"));
   });
-
   it("10: missing/deleted service -> neutral; pre-migration (no calendar_color) -> temporary legacy color, not blank", () => {
     expect(appointmentCardClasses(null)).toMatch(/neutral/);
     expect(appointmentCardClasses(undefined)).toMatch(/neutral/);

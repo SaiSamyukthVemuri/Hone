@@ -1,14 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-
 type Result = { data: unknown[] | null; error: unknown };
 const okr = (data: unknown[]): Result => ({ data, error: null });
 const client = (results: Record<string, Result>) =>
   ({ from: (table: string) => { const chain: unknown = new Proxy(() => undefined, { get: (_x, prop) => (prop === "then" ? (res: (v: unknown) => void) => res(results[table]) : () => chain) }); return chain; } }) as unknown as SupabaseClient;
-
 const A = "a1";
 const appt = { id: A, status: "completed", starts_at: "2026-11-03T15:00:00Z", ends_at: "2026-11-03T16:00:00Z", client_id: "c1", practitioner_id: "p1", service_id: null, clients: null };
 const card = (live: boolean | null) => ({
@@ -38,7 +35,6 @@ const load = async (t: Record<string, Result>) => {
   if (v.access !== "granted" || !v.ok) throw new Error("expected a granted view");
   return v.statement;
 };
-
 describe("the studio statement reads the split-payments ledger (it used to omit it)", () => {
   it("a split visit's cash $50 and transfer $75 appear in the studio statement; a TEST-mode $100 card and its $40 refund add nothing", async () => {
     const st = await load(split(false));

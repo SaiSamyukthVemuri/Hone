@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-
 const h = vi.hoisted(() => ({ practitioner: vi.fn(), attention: vi.fn(), declined: vi.fn(), capacity: vi.fn() }));
-
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", async (orig) => ({ ...(await orig<Record<string, unknown>>()), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/supabase/queries", async (orig) => ({ ...(await orig<Record<string, unknown>>()), requirePractitionerWithStudio: h.practitioner }));
@@ -17,7 +15,6 @@ vi.mock("@/app/(app)/settings/waitlist/follow-up-actions", () => ({
   eraseAnswersAction: vi.fn(),
   linkAppointmentAction: vi.fn(),
 }));
-
 const SERVICE_ROWS = [{ id: "22222222-2222-4222-8222-222222222222", name: "Consultation", modality: "consultation", active: true }];
 function queryFor(data: unknown[]): unknown {
   const result = { data, error: null, count: data.length };
@@ -33,7 +30,6 @@ const emptyClient = () => {
 };
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => emptyClient() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => emptyClient() }));
-
 import WaitlistSettingsPage from "@/app/(app)/settings/waitlist/page";
 import { DeclineEmailFailedNotice } from "@/components/waitlist/decline-email-failed-notice";
 import { DeclineFollowUpSection } from "@/components/waitlist/decline-follow-up-section";
@@ -43,7 +39,6 @@ import { buildWaitlistDeclineOwnerEmail } from "@/lib/email/templates/waitlist-d
 import { emptyDraft, initialComposerState, type InviteDraft } from "@/lib/waitlist/b4-invitation-draft";
 import { capacityLines } from "@/lib/waitlist/consultation-capacity";
 import type { FollowUpRow } from "@/lib/waitlist/followups-owner";
-
 const readable = (html: string) =>
   html
     .replace(/<script[\s\S]*?<\/script>/g, " ")
@@ -54,21 +49,17 @@ const readable = (html: string) =>
     .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ")
     .trim();
-
 const STUDIO = { id: "11111111-1111-4111-8111-111111111111", timezone: "UTC", slug: "synthetic" };
-
 async function ownerPage(): Promise<string> {
   h.practitioner.mockResolvedValue({ practitioner: { id: "p1", role: "owner", user_id: "u1" }, studio: STUDIO });
   return readable(renderToStaticMarkup(await WaitlistSettingsPage({ searchParams: Promise.resolve({}) })));
 }
-
 beforeEach(() => {
   vi.clearAllMocks();
   h.attention.mockResolvedValue({ kind: "ok", total: 0, shown: [] });
   h.declined.mockResolvedValue({ kind: "ok", total: 0, shown: [], ids: new Set() });
   h.capacity.mockResolvedValue({ ok: false });
 });
-
 describe("the owner's Waitlist page: the allowance", () => {
   it("shows the headline and the 14-day note when the estimate is known (window scope)", async () => {
     h.capacity.mockResolvedValue({ ok: true, fit: 5, outstanding: 2, open: 3, outstandingScope: "window" });
@@ -96,7 +87,6 @@ describe("the owner's Waitlist page: the allowance", () => {
     );
   });
 });
-
 describe("the owner's Waitlist page: the two amber cards", () => {
   it("shows neither card when nothing needs attention and nobody declined", async () => {
     const page = await ownerPage();
@@ -127,7 +117,6 @@ describe("the owner's Waitlist page: the two amber cards", () => {
     expect(await ownerPage()).toContain("These people said none of the offered times suit them. Each is off the waitlist for now and nobody has been told.");
   });
 });
-
 describe("the failed-email notice", () => {
   const text = (props: { failed: number; atLeast?: boolean }) => readable(renderToStaticMarkup(createElement(DeclineEmailFailedNotice, props)));
   it("names one email, and that the responses are still listed", () => {
@@ -141,7 +130,6 @@ describe("the failed-email notice", () => {
     expect(text({ failed: 0 })).toBe("");
   });
 });
-
 describe("the owner's follow-up rows: Keep on the waitlist", () => {
   const row = (o: Partial<FollowUpRow> = {}): FollowUpRow => ({
     followupId: "33333333-3333-4333-8333-333333333333",
@@ -193,7 +181,6 @@ describe("the owner's follow-up rows: Keep on the waitlist", () => {
     expect(section([])).toContain("No responses need follow-up.");
   });
 });
-
 describe("the owner email, as rendered", () => {
   const mail = buildWaitlistDeclineOwnerEmail({ appOrigin: "https://app.example.test/" });
   it("says the one approved sentence in the text and html bodies, with the button and the sign-in link, and names no one", () => {
@@ -208,7 +195,6 @@ describe("the owner email, as rendered", () => {
     for (const body of [mail.text, mail.html, readable(mail.html)]) expect(body).not.toMatch(/Synthetic|mornings/);
   });
 });
-
 describe("the invite composer's capacity note, in each state", () => {
   const draft: InviteDraft = { ...emptyDraft(), serviceId: "svc-1" };
   const composer = (capacity: Parameters<typeof InviteComposerView>[0]["capacity"]) =>

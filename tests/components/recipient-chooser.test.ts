@@ -3,10 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { RecipientChooser } from "@/components/waitlist/recipient-chooser";
 import type { Candidate } from "@/lib/waitlist/recipient-chooser";
-
 const many = (n: number): Candidate[] => Array.from({ length: n }, (_, i) => ({ entryId: `e${i}`, name: `Person ${i}` }));
 const render = (n: number, props: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(RecipientChooser, { candidates: many(n), ...props }));
-
 describe("RecipientChooser", () => {
   it("5,000 candidates render one bounded page of checkboxes, not 5,000", () => {
     const h = render(5000);

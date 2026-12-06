@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { toPerformerOptions } from "@/lib/sessions/performer-options";
 import type { Practitioner } from "@/lib/types/database";
-
 const FULL_PRACTITIONER: Practitioner = {
   id: "p1", studio_id: "SENTINEL-studio", user_id: "SENTINEL-user",
   display_name: "Visible Name", email: "visible@example.test", role: "owner",
@@ -12,7 +11,6 @@ const FULL_PRACTITIONER: Practitioner = {
   calendar_feed_token_hash: "SENTINEL-feed-hash",
   default_machine_frequency: null, created_at: "SENTINEL-created",
 } as Practitioner;
-
 describe("DAT-001 SessionPerformerLine receives only what it renders", () => {
   it("projects a practitioner to exactly id, display_name and email", () => {
     expect(toPerformerOptions([FULL_PRACTITIONER])).toEqual([
@@ -20,7 +18,6 @@ describe("DAT-001 SessionPerformerLine receives only what it renders", () => {
     ]);
     expect(JSON.stringify(toPerformerOptions([FULL_PRACTITIONER]))).not.toContain("SENTINEL");
   });
-
   it("the session page passes the projection, never the whole rows", () => {
     const page = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8");
     const start = page.indexOf("<SessionPerformerLine");
@@ -28,7 +25,6 @@ describe("DAT-001 SessionPerformerLine receives only what it renders", () => {
     expect(start).toBeGreaterThan(-1);
     expect(element).toMatch(/practitioners=\{toPerformerOptions\(clientData\.practitioners\)\}/);
   });
-
   it("the client component's prop type is the narrow option, not the row", () => {
     const line = readFileSync("components/session-performer-line.tsx", "utf8");
     expect(line).toMatch(/practitioners: PerformerOption\[\];/);

@@ -1,12 +1,9 @@
 export type FakeRow = { id: string } & Record<string, unknown>;
-
 export type PagedSource = {
   requests: number;
   query(): Record<string, unknown>;
 };
-
 export const POSTGREST_ROW_LIMIT = 1000;
-
 export function pagedSource(
   rows: () => readonly FakeRow[],
   opts: { cap?: number; fail?: (requestIndex: number) => boolean; throws?: (requestIndex: number) => boolean } = {},
@@ -70,14 +67,12 @@ export function pagedSource(
   };
   return source;
 }
-
 export type CandidateRow = {
   id: string;
   studio_id: string;
   phone: string | null;
   sms_opted_out_at: string | null;
 } & Record<string, unknown>;
-
 export function candidateRows(
   n: number,
   prefix: string,

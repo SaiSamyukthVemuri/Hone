@@ -2,14 +2,11 @@ import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import { adminQuery } from "@/tests/db/helpers/harness";
-
 vi.mock("server-only", () => ({}));
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
 const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-
 async function exists(fn: string): Promise<boolean> {
   const r = await adminQuery(
     "select count(*)::int as n from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1",
@@ -17,19 +14,16 @@ async function exists(fn: string): Promise<boolean> {
   );
   return (r.rows[0] as { n: number }).n > 0;
 }
-
 async function serviceRoleCanExecute(sig: string): Promise<boolean> {
   const r = await adminQuery("select has_function_privilege('service_role', $1, 'execute') as ok", [sig]);
   return (r.rows[0] as { ok: boolean }).ok;
 }
-
 describe("reminder email authority mode on a real database", () => {
   it("the probe agrees with the database, and the legacy RPCs agree with the probe", async () => {
     const { detectReminderAuthorityMode } = await import("@/lib/email/reminder-authority-mode");
     const mode = await detectReminderAuthorityMode(admin);
     const hasOperation = await exists("inspect_appointment_email_operation");
     expect(mode).toBe(hasOperation ? "operation" : "legacy");
-
     const claim = await serviceRoleCanExecute("public.claim_email_send(uuid,text)");
     const record = await serviceRoleCanExecute("public.record_email_result(uuid,text,boolean)");
     if (mode === "legacy") {
@@ -40,7 +34,6 @@ describe("reminder email authority mode on a real database", () => {
       expect(record, "operation mode: record_email_result must be revoked").toBe(false);
     }
   });
-
   it("the probe has no effect: no operation, cohort or appointment row is created", async () => {
     const before = await adminQuery("select count(*)::int as n from public.appointments");
     const { detectReminderAuthorityMode } = await import("@/lib/email/reminder-authority-mode");

@@ -1,12 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const db = vi.hoisted(() => ({
   inserts: [] as Record<string, unknown>[],
   updates: [] as Record<string, unknown>[],
   updateFilters: [] as Array<[string, unknown]>,
   practitionerFails: false,
 }));
-
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => { throw new Error(`NEXT_REDIRECT:${to}`); },
 }));
@@ -56,10 +54,8 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 import { createClientAction } from "@/app/(app)/clients/new/actions";
 import { updateClientAction } from "@/app/(app)/clients/[id]/actions";
-
 const LOADED = {
   name: "Bob Lee", preferred_name: null, pronouns: null, date_of_birth: null, phone: null, email: null,
   address: null, fitzpatrick_type: null, allergies: null, emergency_contact_name: null, emergency_contact_phone: null,
@@ -76,14 +72,12 @@ async function run(action: (fd: FormData) => Promise<unknown>, fields: Record<st
     return { result: undefined, redirected: m[1] };
   }
 }
-
 beforeEach(() => {
   db.inserts = [];
   db.updates = [];
   db.updateFilters = [];
   db.practitionerFails = false;
 });
-
 describe("staff create writes the preferred name on the one client row", () => {
   it("stores a trimmed, space-collapsed preferred name beside the stored name", async () => {
     const { redirected } = await run(createClientAction, { name: "Jane Smith", preferred_name: "  Janie   S  " });
@@ -91,22 +85,18 @@ describe("staff create writes the preferred name on the one client row", () => {
     expect(db.inserts).toHaveLength(1);
     expect(db.inserts[0]).toMatchObject({ name: "Jane Smith", preferred_name: "Janie S" });
   });
-
   it.each([["blank", "   "], ["absent", ""]])("a %s preferred name is stored as null", async (_l, value) => {
     await run(createClientAction, { name: "Jane Smith", preferred_name: value });
     expect(db.inserts[0]).toMatchObject({ preferred_name: null });
   });
-
   it("refuses a preferred name over 200 characters and inserts nothing", async () => {
     const { result } = await run(createClientAction, { name: "Jane Smith", preferred_name: "x".repeat(201) });
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/Preferred name/) });
     expect(db.inserts).toHaveLength(0);
   });
 });
-
 describe("staff edit writes the preferred name only when the form submitted it", () => {
   const base = { client_id: "client-x", name: "Bob Lee" };
-
   it("saves a changed preferred name and a cleared one (null)", async () => {
     await run(updateClientAction, { ...base, preferred_name: "Bobby" });
     expect(db.updates[0]).toEqual({ preferred_name: "Bobby" });
@@ -114,14 +104,12 @@ describe("staff edit writes the preferred name only when the form submitted it",
     await run(updateClientAction, { ...base, preferred_name: "", baseline: loaded, clear_preferred_name: "yes" });
     expect(db.updates[1]).toEqual({ preferred_name: null });
   });
-
   it("a blanked preferred name without the explicit clear action is refused and writes nothing", async () => {
     const loaded = JSON.stringify({ ...LOADED, preferred_name: "Bobby" });
     const { result } = await run(updateClientAction, { ...base, preferred_name: "", baseline: loaded });
     expect(result).toMatchObject({ ok: false });
     expect(db.updates).toHaveLength(0);
   });
-
   it("an older form with no preferred_name field leaves the stored preferred name alone", async () => {
     const loaded = JSON.stringify({ ...LOADED, preferred_name: "Bobby" });
     await run(updateClientAction, { ...base, baseline: loaded });
@@ -129,14 +117,12 @@ describe("staff edit writes the preferred name only when the form submitted it",
     await run(updateClientAction, { ...base, baseline: loaded, pronouns: "they/them" });
     expect(db.updates[0]).toEqual({ pronouns: "they/them" });
   });
-
   it("refuses a too-long preferred name and updates nothing", async () => {
     const { result } = await run(updateClientAction, { ...base, preferred_name: "y".repeat(201) });
     expect(result).toMatchObject({ ok: false });
     expect(db.updates).toHaveLength(0);
   });
 });
-
 describe("who may edit, and where the write lands", () => {
   it("a caller that is not an owner or practitioner (a receptionist) reaches no write", async () => {
     db.practitionerFails = true;
@@ -145,14 +131,12 @@ describe("who may edit, and where the write lands", () => {
     expect(db.updates).toHaveLength(0);
     expect(db.inserts).toHaveLength(0);
   });
-
   it("the update is scoped to the caller's studio and the one client; the insert carries the caller's studio", async () => {
     await run(updateClientAction, { client_id: "client-x", name: "Bob Lee", preferred_name: "Bobby" });
     expect(db.updateFilters).toEqual(expect.arrayContaining([["id", "client-x"], ["studio_id", "studio-A"]]));
     await run(createClientAction, { name: "Jane Smith", preferred_name: "Janie" });
     expect(db.inserts[0]).toMatchObject({ studio_id: "studio-A" });
   });
-
   it("an edit never changes the stored name unless the form submitted one, and never writes preferred_name from another field", async () => {
     await run(updateClientAction, { client_id: "client-x", name: "Bob Lee", preferred_name: "Bobby" });
     expect(db.updates[0]).toEqual({ preferred_name: "Bobby" });

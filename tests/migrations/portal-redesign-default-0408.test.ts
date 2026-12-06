@@ -3,13 +3,11 @@ import { describe, expect, it } from "vitest";
 import { buildCensus, stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, REQUIRED_REVOKES, grantedRoles, normalizeSql, revokedRoles } from "./helpers/grant-posture";
 import { countVersion, fileForVersion } from "./helpers/migration-state";
-
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0408")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0408_portal_redesign_default.down.sql", "utf8");
 const ORIGINAL = readFileSync("supabase/migrations/0398_studio_portal_presentations.sql", "utf8");
 const FN = "edit_studio_portal_presentation";
 const ARGS = "uuid,integer,text,jsonb";
-
 describe("0408 portal redesign default", () => {
   it("is one file that opens its own transaction and arms lock_timeout inside it, up and down", () => {
     expect(countVersion("0408")).toBe(1);

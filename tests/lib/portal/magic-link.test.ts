@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PORTAL_MAGIC_LINK_TTL_MS } from "@/lib/portal/magic-link";
 import { buildPortalMagicLinkEmail } from "@/lib/email/templates/portal-magic-link";
-
 describe("PORTAL_MAGIC_LINK_TTL_MS — 60 min, in sync with the public action", () => {
   it("is 60 minutes", () => {
     expect(PORTAL_MAGIC_LINK_TTL_MS).toBe(60 * 60 * 1000);
@@ -16,7 +15,6 @@ describe("PORTAL_MAGIC_LINK_TTL_MS — 60 min, in sync with the public action", 
     expect(publicAction).toMatch(/const MAGIC_LINK_TTL_MS = 60 \* 60 \* 1000;/);
   });
 });
-
 describe("portal magic-link email — has the link + 1-hour expiry, NO client/clinical data", () => {
   const email = buildPortalMagicLinkEmail({
     studioName: "Willow Electrolysis",

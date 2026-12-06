@@ -2,10 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
-
 const html = (checked: boolean, preview = false) =>
   renderToStaticMarkup(createElement(AppointmentSmsConsent, { studioName: "Example Studio", checked, preview }));
-
 describe("the rendered consent checkbox", () => {
   it("is unticked, not required and not pre-checked when the form state is false", () => {
     const out = html(false);

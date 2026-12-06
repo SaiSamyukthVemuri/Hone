@@ -4,7 +4,6 @@ import {
   draftToCopyInput,
   type CopySourceBlock,
 } from "@/lib/sessions/whole-session-copy";
-
 function sourceBlock(over: Partial<CopySourceBlock> = {}): CopySourceBlock {
   return {
     blockId: "b1",
@@ -46,7 +45,6 @@ function sourceBlock(over: Partial<CopySourceBlock> = {}): CopySourceBlock {
     ...over,
   };
 }
-
 describe("buildCopyDrafts", () => {
   it("maps source blocks to ephemeral draft cards (areas + gated setup)", () => {
     const drafts = buildCopyDrafts([sourceBlock()]);
@@ -58,12 +56,10 @@ describe("buildCopyDrafts", () => {
     expect(drafts[0].setup.mode).toBe("blend");
     expect(drafts[0].setup.machineFrequency).toBe("13.56 MHz");
   });
-
   it("skips blocks with no treated area (nothing to copy)", () => {
     const areaLess = sourceBlock({ primary_area: null, areas: [], blockId: "b2" });
     expect(buildCopyDrafts([areaLess])).toHaveLength(0);
   });
-
   it("galvanic source clears apilus/energy in the draft setup (mode-gated)", () => {
     const galv = sourceBlock({
       block: { ...sourceBlock().block, mode: "galv" },
@@ -74,14 +70,12 @@ describe("buildCopyDrafts", () => {
     expect(d.setup.apilusModality).toBe("");
     expect(d.setup.energyLevel).toBe("");
   });
-
   it("synthesizes a structured area for a legacy block (primary_area + legacy side)", () => {
     const legacy = sourceBlock({ areas: [], primary_area: "Chin", side: "center" });
     const d = buildCopyDrafts([legacy]);
     expect(d).toHaveLength(1);
     expect(d[0].areas).toEqual([{ area: "Chin", laterality: "midline" }]);
   });
-
   it("skips a block with no valid electrolysis mode (nothing reusable to copy)", () => {
     const modeless = sourceBlock({
       block: { ...sourceBlock().block, mode: null },
@@ -90,7 +84,6 @@ describe("buildCopyDrafts", () => {
     expect(buildCopyDrafts([modeless])).toHaveLength(0);
   });
 });
-
 describe("draftToCopyInput — NARROW client→server payload", () => {
   it("carries editable areas + setup strings only (no probe decomposition, no minutes, no outcome)", () => {
     const input = draftToCopyInput(buildCopyDrafts([sourceBlock()])[0]);
@@ -123,7 +116,6 @@ describe("draftToCopyInput — NARROW client→server payload", () => {
     expect(JSON.stringify(input).toLowerCase()).not.toContain("minute");
     expect(JSON.stringify(input)).not.toContain("minutes_performed");
   });
-
   it("drops blank-area rows from the wire payload", () => {
     const d = buildCopyDrafts([sourceBlock()])[0];
     d.areas = [{ area: "Chin", laterality: "left" }, { area: "  ", laterality: "left" }];

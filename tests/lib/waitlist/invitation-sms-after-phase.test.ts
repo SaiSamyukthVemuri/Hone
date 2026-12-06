@@ -7,7 +7,6 @@ import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage
 import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
 import { createWorkStore } from "next/dist/server/async-storage/work-store";
 import { createRequestStoreForRender } from "next/dist/server/async-storage/request-store";
-
 const RAW = "r".repeat(64);
 const ADMITTED = {
   result: "admitted",
@@ -17,7 +16,6 @@ const ADMITTED = {
   issued_at: "2026-10-07T12:00:00.000Z",
   expires_at: "2026-10-09T12:00:00.000Z",
 };
-
 const rpc = vi.fn();
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
     rpc: (name: string, args: unknown) =>
@@ -28,7 +26,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
 vi.mock("@/lib/waitlist/send-time-fit", () => ({
   computeConsultationFit: async () => ({ ok: true, fit: 5, firstDate: "2026-09-22" }),
 }));
-
 const getCurrentPractitionerWithStudio = vi.fn();
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: () => getCurrentPractitionerWithStudio(),
@@ -41,22 +38,17 @@ vi.mock("@/lib/waitlist/delivery/send", () => ({ sendWaitlistInvitationEmail }))
 const sendWaitlistInvitationSms = vi.fn();
 vi.mock("@/lib/waitlist/delivery/sms", () => ({ sendWaitlistInvitationSms }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
-
 const { admissionCommandAdapter } = await import("@/lib/waitlist/invite-to-book-adapter");
-
 const invite = () =>
   admissionCommandAdapter.inviteToBook({
     entryId: "11111111-1111-4111-8111-111111111111",
     scope: { serviceId: "svc-1", windowDays: 14, allowedWeekdays: null },
   });
-
 const SESSION_COOKIE_NAME = "sb-test-auth-token";
 const SESSION_COOKIE_VALUE = "opaque-session";
 const ROUTE = "/waitlist";
 type RequestStoreArgs = Parameters<typeof createRequestStoreForRender>;
-
 const opened: Array<{ settle(): Promise<void> }> = [];
-
 function openRequest() {
   const response = new EventEmitter();
   const keptAlive: Array<Promise<unknown>> = [];
@@ -115,7 +107,6 @@ function openRequest() {
   opened.push(request);
   return request;
 }
-
 async function readRequest(): Promise<{ session?: string; cookieHeader: string | null }> {
   const jar = await cookies();
   const requestHeaders = await headers();
@@ -124,7 +115,6 @@ async function readRequest(): Promise<{ session?: string; cookieHeader: string |
     cookieHeader: requestHeaders.get("cookie"),
   };
 }
-
 beforeEach(() => {
   rpc.mockReset();
   getCurrentPractitionerWithStudio.mockReset();
@@ -146,12 +136,10 @@ beforeEach(() => {
   );
   sendWaitlistInvitationSms.mockResolvedValue({ state: "accepted" });
 });
-
 afterEach(async () => {
   for (const request of opened.splice(0)) await request.settle();
   vi.restoreAllMocks();
 });
-
 describe("the invitation text and the Server Action's request phase", () => {
   it("CONTROL: a callback handed to after() makes the action's request unreadable once the client goes away", async () => {
     const request = openRequest();
@@ -165,7 +153,6 @@ describe("the invitation text and the Server Action's request phase", () => {
       expect(() => cookies()).toThrow(`Route ${ROUTE} used "cookies" inside "after(...)"`);
     });
   });
-
   it("the practitioner leaving mid-email leaves the action's request readable, and the text still goes", async () => {
     const request = openRequest();
     request.requestStore.phase = "action";
@@ -177,13 +164,11 @@ describe("the invitation text and the Server Action's request phase", () => {
             resolve({ disposition: { delivered: "yes", providerAttempted: true }, log: {} });
         }),
     );
-
     const pending = request.run(() => invite());
     await vi.waitFor(() => expect(sendWaitlistInvitationEmail).toHaveBeenCalledTimes(1));
     await request.run(() => request.clientGoesAway());
     releaseEmail();
     await expect(pending).resolves.toMatchObject({ state: "committed", delivery: "accepted" });
-
     await request.run(async () => {
       expect(request.requestStore.phase).toBe("action");
       await expect(readRequest()).resolves.toEqual({

@@ -3,9 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { adminQuery, asRole, closePool, resolveLocalDbUrl, seedMember, seedStudio } from "./helpers/harness";
-
 const tokenHash = () => createHash("sha256").update(randomUUID()).digest("hex");
-
 type Seed = { status: "confirmed" | "completed"; whenHours: number; practitionerId: string | null; notes?: string | null };
 let slot = 0;
 async function seedAppointment(studioId: string, clientId: string, s: Seed): Promise<string> {
@@ -23,7 +21,6 @@ async function seedAppointment(studioId: string, clientId: string, s: Seed): Pro
   );
   return r.rows[0].id as string;
 }
-
 async function fixture() {
   const own = await seedStudio("d14a");
   const colleague = await seedMember(own, "d14b");
@@ -31,7 +28,6 @@ async function fixture() {
   const other = await seedStudio("d14x");
   return { own, colleague, assignee, other };
 }
-
 const feeRows = async (studioId: string) => {
   const q = async (t: string) =>
     Number((await adminQuery(`select count(*)::int n from public.${t} where studio_id = $1`, [studioId])).rows[0].n);
@@ -42,7 +38,6 @@ const feeRows = async (studioId: string) => {
     await q("appointment_settlements"),
   ];
 };
-
 const audit = async (appointmentId: string, action: string) =>
   (
     await adminQuery(
@@ -51,11 +46,9 @@ const audit = async (appointmentId: string, action: string) =>
       [appointmentId, action],
     )
   ).rows;
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("D1 cancel: a same-studio colleague may cancel; others may not", () => {
   it("colleague cancels another practitioner's future appointment; the audit names the colleague", async () => {
     const f = await fixture();
@@ -69,7 +62,6 @@ describe("D1 cancel: a same-studio colleague may cancel; others may not", () => 
     expect(a[0].details.reason).toBe("client asked");
     expect(await feeRows(f.own.studioId)).toEqual(before);
   });
-
   it("another studio's practitioner naming this studio is refused and nothing changes", async () => {
     const f = await fixture();
     const id = await seedAppointment(f.own.studioId, f.own.clientId, { status: "confirmed", whenHours: 72, practitionerId: f.assignee.practitionerId });
@@ -78,7 +70,6 @@ describe("D1 cancel: a same-studio colleague may cancel; others may not", () => 
     expect((await adminQuery(`select status from public.appointments where id=$1`, [id])).rows[0].status).toBe("confirmed");
   });
 });
-
 describe("D2 no-show: a same-studio colleague may mark it, and it creates no fee or payment row", () => {
   it("colleague marks a colleague's past appointment; audit has the actor; no fee/charge/settlement row appears", async () => {
     const f = await fixture();
@@ -91,7 +82,6 @@ describe("D2 no-show: a same-studio colleague may mark it, and it creates no fee
     expect(a[0].actor_id).toBe(f.colleague.practitionerId);
     expect(await feeRows(f.own.studioId)).toEqual(before);
   });
-
   it("another studio's practitioner is refused", async () => {
     const f = await fixture();
     const id = await seedAppointment(f.own.studioId, f.own.clientId, { status: "confirmed", whenHours: -9, practitionerId: f.assignee.practitionerId });
@@ -99,7 +89,6 @@ describe("D2 no-show: a same-studio colleague may mark it, and it creates no fee
     expect(r.rows[0].r).toBe("not_authorized");
   });
 });
-
 describe("D3 notes: a same-studio colleague may edit; a non-member may not", () => {
   it("colleague edits; a non-member user id (no membership at all) is refused", async () => {
     const f = await fixture();
@@ -113,7 +102,6 @@ describe("D3 notes: a same-studio colleague may edit; a non-member may not", () 
     expect((await adminQuery(`select notes from public.appointments where id=$1`, [id])).rows[0].notes).toBe("second");
   });
 });
-
 describe("D4 aftercare: a same-studio colleague may claim a send for a completed appointment; others may not", () => {
   it("colleague claims; another studio's practitioner is not authorised", async () => {
     const f = await fixture();
@@ -124,7 +112,6 @@ describe("D4 aftercare: a same-studio colleague may claim a send for a completed
     expect(good.rows[0].result).toBe("claimed");
   });
 });
-
 describe("the owner (positive control) may do all four on a colleague's appointment", () => {
   it("cancel, no-show, notes and aftercare claim each succeed for the owner as actor", async () => {
     const f = await fixture();
@@ -138,7 +125,6 @@ describe("the owner (positive control) may do all four on a colleague's appointm
     expect((await adminQuery(`select * from public.claim_postcare_send($1,$2,$3,false)`, [done, f.own.studioId, f.own.practitionerId])).rows[0].result).toBe("claimed");
   });
 });
-
 describe("a DEACTIVATED member of the same studio is refused for all four", () => {
   it("cancel, no-show, notes and aftercare claim are refused after deactivation; state is unchanged", async () => {
     const f = await fixture();
@@ -158,7 +144,6 @@ describe("a DEACTIVATED member of the same studio is refused for all four", () =
     expect((await st(noted)).notes).toBe("while active");
   });
 });
-
 describe("D1-D4 are not callable from the API roles", () => {
   const calls: Array<[string, string]> = [
     ["practitioner_cancel_appointment", "$1::uuid,$2::uuid,$3::uuid,'x'"],
@@ -174,7 +159,6 @@ describe("D1-D4 are not callable from the API roles", () => {
     },
   );
 });
-
 const HELD = process.env.HONE_HELD_D1D4_SQL;
 describe.skipIf(!HELD)("HON-44 D1-D4 held accountability SQL (rolled back)", () => {
   it("note versions, no-show reason, change recorded in audit, aftercare audit; no fee row; API roles still refused", async () => {
@@ -198,7 +182,6 @@ describe.skipIf(!HELD)("HON-44 D1-D4 held accountability SQL (rolled back)", () 
       await c.query("begin");
       try {
         await c.query(sql);
-
         const n = await mk({ status: "confirmed", whenHours: 120, practitionerId: f.assignee.practitionerId, notes: "v-original" });
         const edit = (t: string) => c.query(`select public.set_appointment_notes($1,$2,$3,$4) as r`, [n, f.own.studioId, f.colleague.userId, t]);
         expect((await edit("v-second")).rows[0].r).toBe("ok");
@@ -210,7 +193,6 @@ describe.skipIf(!HELD)("HON-44 D1-D4 held accountability SQL (rolled back)", () 
         const na = (await c.query(`select details from public.appointment_audit where appointment_id=$1 and action='notes_corrected' order by created_at`, [n])).rows;
         expect(JSON.stringify(na)).not.toContain("v-original");
         expect(na.map((x) => x.details.previous_version)).toEqual([1, null, 2]);
-
         await c.query("savepoint u");
         await expect(c.query(`update public.appointment_note_versions set body='x' where appointment_id=$1`, [n])).rejects.toMatchObject({ code: "42501" });
         await c.query("rollback to savepoint u");
@@ -219,7 +201,6 @@ describe.skipIf(!HELD)("HON-44 D1-D4 held accountability SQL (rolled back)", () 
         await expect(c.query(`insert into public.appointment_note_versions (appointment_id, studio_id, version, body, changed_by_practitioner_id) values ($1,$2,99,'x',$3)`, [n, f.own.studioId, f.colleague.practitionerId])).rejects.toMatchObject({ code: "42501" });
         await c.query("rollback to savepoint a");
         await c.query("reset role");
-
         const ns1 = await mk({ status: "confirmed", whenHours: -15, practitionerId: f.assignee.practitionerId });
         const ns2 = await mk({ status: "confirmed", whenHours: -18, practitionerId: f.assignee.practitionerId });
         const ns3 = await mk({ status: "confirmed", whenHours: -21, practitionerId: f.assignee.practitionerId });
@@ -233,11 +214,9 @@ describe.skipIf(!HELD)("HON-44 D1-D4 held accountability SQL (rolled back)", () 
         expect((await c.query(`select status from public.appointments where id=$1`, [ns2])).rows[0].status).toBe("confirmed");
         const feeAfter = (await c.query(`select (select count(*) from public.payment_charge_attempts where studio_id=$1) + (select count(*) from public.manual_fee_charge_attempts where studio_id=$1) + (select count(*) from public.stripe_charge_attempts where studio_id=$1) + (select count(*) from public.appointment_settlements where studio_id=$1) as n`, [f.own.studioId])).rows[0].n;
         expect(feeAfter).toBe(feeBefore);
-
         const cx = await mk({ status: "confirmed", whenHours: 140, practitionerId: f.assignee.practitionerId });
         expect((await c.query(`select public.practitioner_cancel_appointment($1,$2,$3,'r') as r`, [cx, f.own.studioId, f.colleague.practitionerId])).rows[0].r).toBe("cancelled");
         expect((await c.query(`select details from public.appointment_audit where appointment_id=$1 and action='cancelled'`, [cx])).rows[0].details).toMatchObject({ from_status: "confirmed", to_status: "cancelled", reason: "r" });
-
         const pc = await mk({ status: "completed", whenHours: -24, practitionerId: f.assignee.practitionerId });
         const claim = (await c.query(`select * from public.claim_postcare_send($1,$2,$3,false)`, [pc, f.own.studioId, f.colleague.practitionerId])).rows[0];
         expect(claim.result).toBe("claimed");
@@ -247,7 +226,6 @@ describe.skipIf(!HELD)("HON-44 D1-D4 held accountability SQL (rolled back)", () 
         expect(pa.map((x) => x.action)).toEqual(["postcare_send_claimed", "postcare_send_settled"]);
         expect(pa[0].actor_id).toBe(f.colleague.practitionerId);
         expect(pa[1].details.outcome).toBe("sent");
-
         await c.query("savepoint b");
         await c.query("set local role authenticated");
         await expect(c.query(`select public.mark_appointment_no_show($1,$2,$3,'x')`, [ns3, f.own.studioId, f.colleague.practitionerId])).rejects.toMatchObject({ code: "42501" });

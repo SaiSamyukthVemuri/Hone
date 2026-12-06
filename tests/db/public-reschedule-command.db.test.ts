@@ -7,11 +7,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildPolicySnapshot } from "@/lib/booking/policy-acknowledgement";
-
 const ROOT = resolve(__dirname, "../..");
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 type Fixture = {
   studioId: string;
   ownerId: string;
@@ -21,14 +18,12 @@ type Fixture = {
   originalHash: string;
   originalStart: string;
 };
-
 function at(days: number, hh: number, mm = 0): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + days);
   d.setUTCHours(hh, mm, 0, 0);
   return d.toISOString();
 }
-
 async function seed(
   label: string,
   opts: {
@@ -51,7 +46,6 @@ async function seed(
   const originalHash = hash64();
   const email = `${label}-${studioId.slice(0, 8)}@harness.local`;
   const duration = opts.durationMinutes ?? 45;
-
   await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [userId, email]);
   await adminQuery(
     `insert into public.studios
@@ -100,7 +94,6 @@ async function seed(
      select $1, g, true, '00:00', '23:59', null from generate_series(0,6) g`,
     [studioId],
   );
-
   const originalStart = at(10, 14, 0);
   await adminQuery(
     `insert into public.appointments
@@ -110,10 +103,8 @@ async function seed(
              'confirmed', 'original notes', 'instagram', $8)`,
     [originalId, studioId, ownerId, clientId, serviceId, originalStart, duration, originalHash],
   );
-
   return { studioId, ownerId, clientId, serviceId, originalId, originalHash, originalStart };
 }
-
 type CommandRow = {
   result: string;
   original_appointment_id: string | null;
@@ -129,7 +120,6 @@ type CommandRow = {
   created_at: string | null;
   policy_acknowledgement_id: string | null;
 };
-
 async function reschedule(
   f: Fixture,
   newStart: string,
@@ -154,7 +144,6 @@ async function reschedule(
   );
   return r.rows[0] as CommandRow;
 }
-
 async function currentPolicyHash(studioId: string): Promise<string> {
   const r = await adminQuery(
     `select cancellation_policy_text, no_show_policy_text from public.studios where id = $1`,
@@ -165,22 +154,18 @@ async function currentPolicyHash(studioId: string): Promise<string> {
     noShowPolicyText: r.rows[0].no_show_policy_text,
   }).policySnapshotHash;
 }
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
   it("cancels the original, creates exactly one successor, and writes complete lineage", async () => {
     const f = await seed("happy");
     const target = at(11, 10, 0);
     const newHash = hash64();
-
     const out = await reschedule(f, target, { newHash });
     expect(out.result).toBe("success");
     expect(out.new_appointment_id).toBeTruthy();
     expect(out.original_appointment_id).toBe(f.originalId);
-
     const orig = (
       await adminQuery(`select * from public.appointments where id = $1`, [f.originalId])
     ).rows[0];
@@ -190,7 +175,6 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
     expect(orig.cancelled_at).not.toBeNull();
     expect(orig.rescheduled_to_appointment_id).toBe(out.new_appointment_id);
     expect(orig.cancellation_token_hash).toBe(f.originalHash);
-
     const succ = (
       await adminQuery(`select * from public.appointments where id = $1`, [out.new_appointment_id])
     ).rows[0];
@@ -207,22 +191,18 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
     expect(succ.cancelled_by).toBeNull();
     expect(succ.cancellation_reason).toBeNull();
     expect(succ.booked_outside_availability).toBe(false);
-
     expect(succ.notes).toBe("original notes");
     expect(succ.referral_source).toBe("instagram");
-
     expect(new Date(succ.starts_at).toISOString()).toBe(target);
     expect(succ.duration_minutes).toBe(45);
     expect(
       new Date(succ.ends_at).getTime() - new Date(succ.starts_at).getTime(),
     ).toBe(45 * 60_000);
-
     expect(succ.sync_version).toBe(1);
     expect(succ.buffer_minutes_snapshot).toBe(15);
     expect(new Date(succ.blocked_ends_at).getTime()).toBe(
       new Date(succ.ends_at).getTime() + 15 * 60_000,
     );
-
     expect(succ.confirmation_sent_at).toBeNull();
     expect(succ.confirmation_send_attempts).toBe(0);
     expect(succ.confirmation_claimed_at).toBeNull();
@@ -230,7 +210,6 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
     expect(succ.sms_confirmation_claimed_at).toBeNull();
     expect(succ.reminder_24h_sent_at).toBeNull();
     expect(succ.postcare_email_sent_at).toBeNull();
-
     const successors = await adminQuery(
       `select count(*)::int n from public.appointments
         where rescheduled_from_appointment_id = $1`,
@@ -238,13 +217,11 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
     );
     expect(successors.rows[0].n).toBe(1);
   });
-
   it("returns authoritative state matching the persisted row, so no re-read is needed", async () => {
     const f = await seed("authoritative");
     const target = at(12, 9, 0);
     const out = await reschedule(f, target);
     expect(out.result).toBe("success");
-
     const succ = (
       await adminQuery(`select * from public.appointments where id = $1`, [out.new_appointment_id])
     ).rows[0];
@@ -262,7 +239,6 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
       new Date(f.originalStart).toISOString(),
     );
   });
-
   it("the original portal identity sees exactly the replacement at its new time after rescheduling", async () => {
     const f = await seed("portal-reschedule", { tz: "America/Toronto" });
     const other = await seed("portal-other");
@@ -274,7 +250,6 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
       const readOriginalClient = () => getPortalUpcomingAppointments(f.studioId, f.clientId);
       const before = await readOriginalClient();
       expect(before?.map(appointment => appointment.id)).toEqual([f.originalId]);
-
       const moved = await reschedule(f, target);
       expect(moved.result).toBe("success");
       const after = await readOriginalClient();
@@ -286,7 +261,6 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
         ok: true,
         appointment_id: moved.new_appointment_id,
       });
-
       expect(await getPortalUpcomingAppointments(other.studioId, f.clientId)).toEqual([]);
       expect(await getPortalUpcomingAppointments(f.studioId, other.clientId)).toEqual([]);
       expect((await getPortalUpcomingAppointments(other.studioId, other.clientId))?.map(a => a.id))
@@ -295,12 +269,10 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
       vi.unstubAllEnvs();
     }
   });
-
   it("writes exactly two audit rows with the canonical shapes", async () => {
     const f = await seed("audits");
     const out = await reschedule(f, at(11, 11, 0));
     expect(out.result).toBe("success");
-
     const cancelAudit = (
       await adminQuery(
         `select * from public.appointment_audit where appointment_id = $1`,
@@ -314,7 +286,6 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
     expect(cancelAudit[0].details.reason).toBe("rescheduled");
     expect(cancelAudit[0].details.source).toBe("reschedule_link");
     expect(cancelAudit[0].details.new_appointment_id).toBe(out.new_appointment_id);
-
     const createAudit = (
       await adminQuery(
         `select * from public.appointment_audit where appointment_id = $1`,
@@ -328,7 +299,6 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
     expect(createAudit[0].details.source).toBe("reschedule_link");
     expect(createAudit[0].details.original_appointment_id).toBe(f.originalId);
   });
-
   it("moves the shadow reservation from the original to the successor", async () => {
     const f = await seed("reservations");
     const before = await adminQuery(
@@ -337,17 +307,14 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
       [f.originalId],
     );
     expect(before.rows[0].n).toBe(1);
-
     const out = await reschedule(f, at(11, 12, 0));
     expect(out.result).toBe("success");
-
     const origRes = await adminQuery(
       `select count(*)::int n from public.studio_calendar_reservations
         where source_kind = 'appointment' and source_id = $1`,
       [f.originalId],
     );
     expect(origRes.rows[0].n).toBe(0);
-
     const succRes = await adminQuery(
       `select * from public.studio_calendar_reservations
         where source_kind = 'appointment' and source_id = $1`,
@@ -364,7 +331,6 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
     );
   });
 });
-
 describe("0171 — duration authority (the drift defect)", () => {
   it("preserves the ORIGINAL 45-minute duration after the service default changes to 60", async () => {
     const f = await seed("drift", { durationMinutes: 45, serviceDefaultMinutes: 45 });
@@ -372,19 +338,15 @@ describe("0171 — duration authority (the drift defect)", () => {
       `update public.services set default_duration_minutes = 60 where id = $1`,
       [f.serviceId],
     );
-
     const target = at(11, 13, 0);
-
     const cands = await adminQuery(
       `select count(*)::int n from public.public_reschedule_slot_candidates($1, $2::date, 45, $3, $4) c
         where c = $5::timestamptz`,
       [f.studioId, target.slice(0, 10), f.originalId, f.ownerId, target],
     );
     expect(cands.rows[0].n).toBe(1);
-
     const out = await reschedule(f, target);
     expect(out.result).toBe("success");
-
     expect(out.duration_minutes).toBe(45);
     const succ = (
       await adminQuery(`select duration_minutes, starts_at, ends_at from public.appointments where id = $1`, [
@@ -397,7 +359,6 @@ describe("0171 — duration authority (the drift defect)", () => {
     ).toBe(45 * 60_000);
   });
 });
-
 describe("0171 — exact replacement-slot membership", () => {
   it("rejects an off-grid start the page would never offer", async () => {
     const f = await seed("offgrid");
@@ -405,7 +366,6 @@ describe("0171 — exact replacement-slot membership", () => {
     expect(out.result).toBe("not_a_public_slot");
     await expectUnchanged(f);
   });
-
   it("rejects a start one millisecond off a legitimate candidate", async () => {
     const f = await seed("msdrift");
     const legit = at(11, 10, 0);
@@ -414,7 +374,6 @@ describe("0171 — exact replacement-slot membership", () => {
     expect(out.result).toBe("not_a_public_slot");
     await expectUnchanged(f);
   });
-
   it("REJECTS sub-millisecond input rather than truncating it", async () => {
     const f = await seed("submilli");
     const r = await adminQuery(
@@ -427,7 +386,6 @@ describe("0171 — exact replacement-slot membership", () => {
     expect(r.rows[0].result).toBe("invalid_time");
     await expectUnchanged(f);
   });
-
   it("refuses the SAME time as a no-op even though the exclusion makes it free", async () => {
     const f = await seed("sametime");
     const isCandidate = await adminQuery(
@@ -436,23 +394,19 @@ describe("0171 — exact replacement-slot membership", () => {
       [f.studioId, f.originalStart.slice(0, 10), f.originalId, f.ownerId, f.originalStart],
     );
     expect(isCandidate.rows[0].n).toBe(1);
-
     const out = await reschedule(f, f.originalStart);
     expect(out.result).toBe("same_time");
     await expectUnchanged(f);
   });
-
   it("EXCLUDES the original's own reservation — and the negative control proves it matters", async () => {
     const f = await seed("exclusion");
     const day = f.originalStart.slice(0, 10);
-
     const withExclusion = await adminQuery(
       `select count(*)::int n from public.public_reschedule_slot_candidates($1, $2::date, 45, $3, $4) c
         where c = $5::timestamptz`,
       [f.studioId, day, f.originalId, f.ownerId, f.originalStart],
     );
     expect(withExclusion.rows[0].n).toBe(1);
-
     const withoutExclusion = await adminQuery(
       `select count(*)::int n from public.public_reschedule_slot_candidates($1, $2::date, 45, null, $3) c
         where c = $4::timestamptz`,
@@ -460,7 +414,6 @@ describe("0171 — exact replacement-slot membership", () => {
     );
     expect(withoutExclusion.rows[0].n).toBe(0);
   });
-
   it("still treats OTHER appointments' reservations as conflicts", async () => {
     const f = await seed("otherconflict", { buffer: 0 });
     const blockerStart = at(11, 10, 0);
@@ -472,27 +425,23 @@ describe("0171 — exact replacement-slot membership", () => {
                'confirmed', $6)`,
       [f.studioId, f.ownerId, f.clientId, f.serviceId, blockerStart, hash64()],
     );
-
     const out = await reschedule(f, blockerStart);
     expect(["time_unavailable", "not_a_public_slot"]).toContain(out.result);
     await expectUnchanged(f);
   });
 });
-
 describe("0171 — policy freshness", () => {
   it("requires no acknowledgement and writes no row when the studio has no policy", async () => {
     const f = await seed("nopolicy");
     const out = await reschedule(f, at(11, 10, 0), { ack: false, presentedHash: null });
     expect(out.result).toBe("success");
     expect(out.policy_acknowledgement_id).toBeNull();
-
     const acks = await adminQuery(
       `select count(*)::int n from public.appointment_policy_acknowledgements where studio_id = $1`,
       [f.studioId],
     );
     expect(acks.rows[0].n).toBe(0);
   });
-
   it.each([
     ["spaces only", "     "],
     ["space + LF + tab", "   \n\t  "],
@@ -513,13 +462,11 @@ describe("0171 — policy freshness", () => {
     expect(out.result).toBe("success");
     expect(out.policy_acknowledgement_id).toBeNull();
   });
-
   it("still requires acknowledgement when the policy has real text around whitespace", async () => {
     const f = await seed("wsreal", { cancellationPolicy: "  \n Cancel 24h ahead. \t " });
     const out = await reschedule(f, at(11, 10, 0), { ack: false, presentedHash: null });
     expect(out.result).toBe("policy_ack_required");
   });
-
   it("returns policy_ack_required and mutates nothing when the box is not ticked", async () => {
     const f = await seed("ackreq", { cancellationPolicy: "Cancel 24h ahead." });
     const out = await reschedule(f, at(11, 10, 0), { ack: false });
@@ -531,16 +478,13 @@ describe("0171 — policy freshness", () => {
     );
     expect(acks.rows[0].n).toBe(0);
   });
-
   it("returns policy_changed when the studio edits the policy after the page rendered", async () => {
     const f = await seed("changed", { cancellationPolicy: "Version A." });
     const presented = await currentPolicyHash(f.studioId);
-
     await adminQuery(
       `update public.studios set cancellation_policy_text = 'Version B.' where id = $1`,
       [f.studioId],
     );
-
     const out = await reschedule(f, at(11, 10, 0), { ack: true, presentedHash: presented });
     expect(out.result).toBe("policy_changed");
     await expectUnchanged(f);
@@ -550,14 +494,12 @@ describe("0171 — policy freshness", () => {
     );
     expect(acks.rows[0].n).toBe(0);
   });
-
   it("treats a MISSING presented hash as a mismatch, never as consent", async () => {
     const f = await seed("nohash", { cancellationPolicy: "Cancel 24h ahead." });
     const out = await reschedule(f, at(11, 10, 0), { ack: true, presentedHash: null });
     expect(out.result).toBe("policy_changed");
     await expectUnchanged(f);
   });
-
   it("writes exactly one acknowledgement, atomically, when the hash matches", async () => {
     const f = await seed("ackok", {
       cancellationPolicy: "Cancel 24h ahead.",
@@ -567,7 +509,6 @@ describe("0171 — policy freshness", () => {
     const out = await reschedule(f, at(11, 10, 0), { ack: true, presentedHash: presented });
     expect(out.result).toBe("success");
     expect(out.policy_acknowledgement_id).toBeTruthy();
-
     const acks = (
       await adminQuery(
         `select * from public.appointment_policy_acknowledgements where studio_id = $1`,
@@ -585,7 +526,6 @@ describe("0171 — policy freshness", () => {
     expect(acks[0].policy_snapshot_hash).toHaveLength(64);
   });
 });
-
 describe("0171 — SQL/TypeScript policy hash parity", () => {
   const CASES: Array<[string, string | null, string | null]> = [
     ["both null", null, null],
@@ -601,13 +541,11 @@ describe("0171 — SQL/TypeScript policy hash parity", () => {
     ["trailing whitespace", "Cancel 24h ahead.   ", "Fee applies.\t"],
     ["separator lookalike in text", "before\n---\nafter", "x"],
   ];
-
   it.each(CASES)("matches for %s", async (_label, cancellation, noShow) => {
     const ts = buildPolicySnapshot({
       cancellationPolicyText: cancellation,
       noShowPolicyText: noShow,
     }).policySnapshotHash;
-
     const sql = await adminQuery(
       `select encode(
                 extensions.digest(
@@ -617,14 +555,12 @@ describe("0171 — SQL/TypeScript policy hash parity", () => {
       [cancellation, noShow],
     );
     expect(sql.rows[0].h).toBe(ts);
-
     const node = createHash("sha256")
       .update(`${cancellation ?? ""}\n---\n${noShow ?? ""}`, "utf8")
       .digest("hex");
     expect(sql.rows[0].h).toBe(node);
   });
 });
-
 describe("0171 — token and lifecycle refusals", () => {
   it("collapses an unknown appointment id", async () => {
     const f = await seed("unknownid");
@@ -632,14 +568,12 @@ describe("0171 — token and lifecycle refusals", () => {
     expect(out.result).toBe("appointment_not_found");
     await expectUnchanged(f);
   });
-
   it("collapses a wrong token hash to the SAME code as an unknown id", async () => {
     const f = await seed("wrongtoken");
     const out = await reschedule(f, at(11, 10, 0), { tokenHash: hash64() });
     expect(out.result).toBe("appointment_not_found");
     await expectUnchanged(f);
   });
-
   it("refuses a token belonging to a DIFFERENT appointment", async () => {
     const f = await seed("crosstoken");
     const otherHash = hash64();
@@ -655,7 +589,6 @@ describe("0171 — token and lifecycle refusals", () => {
     expect(out.result).toBe("appointment_not_found");
     await expectUnchanged(f);
   });
-
   it.each(["cancelled", "completed", "no_show"])(
     "refuses a %s original",
     async (status) => {
@@ -668,7 +601,6 @@ describe("0171 — token and lifecycle refusals", () => {
       expect(out.result).toBe("appointment_not_reschedulable");
     },
   );
-
   it("refuses an original that has already started", async () => {
     const f = await seed("past");
     await adminQuery(
@@ -681,21 +613,18 @@ describe("0171 — token and lifecycle refusals", () => {
     const out = await reschedule(f, at(11, 10, 0));
     expect(out.result).toBe("appointment_not_reschedulable");
   });
-
   it("refuses a malformed successor token hash before touching anything", async () => {
     const f = await seed("badhash");
     const out = await reschedule(f, at(11, 10, 0), { newHash: "not-a-sha256" });
     expect(out.result).toBe("invalid_time");
     await expectUnchanged(f);
   });
-
   it("refuses a start outside the booking horizon", async () => {
     const f = await seed("horizon");
     const out = await reschedule(f, at(200, 10, 0));
     expect(out.result).toBe("outside_horizon");
     await expectUnchanged(f);
   });
-
   it("refuses when the client has been archived", async () => {
     const f = await seed("archived");
     await adminQuery(`update public.clients set archived_at = now() where id = $1`, [f.clientId]);
@@ -703,21 +632,17 @@ describe("0171 — token and lifecycle refusals", () => {
     expect(out.result).toBe("appointment_not_reschedulable");
     await expectUnchanged(f);
   });
-
   it("a SECOND submit with the original token creates no second successor", async () => {
     const f = await seed("duplicate");
     const first = await reschedule(f, at(11, 10, 0));
     expect(first.result).toBe("success");
-
     const second = await reschedule(f, at(12, 10, 0));
     expect(second.result).toBe("appointment_not_reschedulable");
-
     const n = await adminQuery(
       `select count(*)::int n from public.appointments where studio_id = $1`,
       [f.studioId],
     );
     expect(n.rows[0].n).toBe(2);
-
     const acks = await adminQuery(
       `select count(*)::int n from public.appointment_audit
         where appointment_id in ($1, $2)`,
@@ -726,7 +651,6 @@ describe("0171 — token and lifecycle refusals", () => {
     expect(acks.rows[0].n).toBe(2);
   });
 });
-
 async function seedStripeLineage(
   f: Fixture,
 ): Promise<{ acct: string; cus: string }> {
@@ -747,7 +671,6 @@ async function seedStripeLineage(
   );
   return { acct, cus };
 }
-
 async function seedAppointmentPayment(
   f: Fixture,
   paymentStatus = "method_saved",
@@ -755,7 +678,6 @@ async function seedAppointmentPayment(
   const { acct, cus } = await seedStripeLineage(f);
   const sessionId = randomUUID();
   const consentId = randomUUID();
-
   await adminQuery(
     `insert into public.pending_booking_payment_sessions
        (id, token_hash, studio_id, service_id, client_id, requested_starts_at,
@@ -792,7 +714,6 @@ async function seedAppointmentPayment(
     ],
   );
 }
-
 describe("0171 — financial safety fails closed (appointment_payments)", () => {
   it.each([
     "method_saved",
@@ -803,17 +724,14 @@ describe("0171 — financial safety fails closed (appointment_payments)", () => 
   ])("refuses when a VALID appointment_payments row exists with status %s", async (status) => {
     const f = await seed(`paid-${status}`);
     await seedAppointmentPayment(f, status);
-
     const exists = await adminQuery(
       `select count(*)::int n from public.appointment_payments where appointment_id = $1`,
       [f.originalId],
     );
     expect(exists.rows[0].n).toBe(1);
-
     const out = await reschedule(f, at(11, 10, 0));
     expect(out.result).toBe("payment_state_requires_studio");
     await expectUnchanged(f);
-
     const audits = await adminQuery(
       `select count(*)::int n from public.appointment_audit where appointment_id = $1`,
       [f.originalId],
@@ -825,14 +743,12 @@ describe("0171 — financial safety fails closed (appointment_payments)", () => 
     );
     expect(acks.rows[0].n).toBe(0);
   });
-
   it("the SAME studio reschedules fine once no payment row is attached (control)", async () => {
     const f = await seed("paid-control");
     const out = await reschedule(f, at(11, 10, 0));
     expect(out.result).toBe("success");
   });
 });
-
 describe("0171 — financial safety fails closed (payment_charge_attempts)", () => {
   async function seedChargeAttempt(f: Fixture, status: string, reason = "no_show_fee") {
     await adminQuery(
@@ -848,7 +764,6 @@ describe("0171 — financial safety fails closed (payment_charge_attempts)", () 
     );
     expect(n.rows[0].n).toBe(1);
   }
-
   it.each(["ready", "blocked", "pending_stripe", "succeeded"])(
     "REFUSES on a live charge attempt in status %s",
     async (status) => {
@@ -859,7 +774,6 @@ describe("0171 — financial safety fails closed (payment_charge_attempts)", () 
       await expectUnchanged(f);
     },
   );
-
   it.each(["cancelled", "failed"])(
     "does NOT block on a terminally dead attempt in status %s",
     async (status) => {
@@ -870,14 +784,12 @@ describe("0171 — financial safety fails closed (payment_charge_attempts)", () 
     },
   );
 });
-
 describe("0171 — financial safety fails closed (manual_fee_charge_attempts)", () => {
   async function seedManualFee(f: Fixture, status: string) {
     const { acct, cus } = await seedStripeLineage(f);
     const sigId = randomUUID();
     const pmId = randomUUID();
     const ackId = randomUUID();
-
     const templateId = randomUUID();
     await adminQuery(
       `insert into public.consent_form_templates
@@ -924,7 +836,6 @@ describe("0171 — financial safety fails closed (manual_fee_charge_attempts)", 
     );
     expect(n.rows[0].n).toBe(1);
   }
-
   it.each(["ready", "blocked", "pending_stripe", "succeeded"])(
     "REFUSES on a live manual fee attempt in status %s",
     async (status) => {
@@ -935,7 +846,6 @@ describe("0171 — financial safety fails closed (manual_fee_charge_attempts)", 
       await expectUnchanged(f);
     },
   );
-
   it.each(["cancelled", "failed"])(
     "does NOT block on a terminally dead manual fee attempt in status %s",
     async (status) => {
@@ -946,7 +856,6 @@ describe("0171 — financial safety fails closed (manual_fee_charge_attempts)", 
     },
   );
 });
-
 describe("0171 — the financial census is complete", () => {
   it("no OTHER table carrying live appointment-bound money is missing from the gate", async () => {
     const r = await adminQuery(
@@ -979,14 +888,12 @@ describe("0171 — the financial census is complete", () => {
       ].sort(),
     );
   });
-
   it("a settlement can never coexist with a reschedulable appointment, by STATUS", async () => {
     const reschedule171 = readFileSync(
       join(ROOT, "supabase/migrations/0171_public_reschedule_command_v2.sql"),
       "utf8",
     );
     expect(reschedule171).toMatch(/if v_orig\.status <> 'confirmed'/);
-
     const settlement187 = readFileSync(
       join(ROOT, "supabase/migrations/0187_appointment_settlement.sql"),
       "utf8",
@@ -995,7 +902,6 @@ describe("0171 — the financial census is complete", () => {
       ...settlement187.matchAll(/v_status is distinct from 'completed'/g),
     ];
     expect(notCompleted.length).toBeGreaterThanOrEqual(2);
-
     const commands394 = readFileSync(join(ROOT, "supabase/migrations/0394_visit_payment_commands.sql"), "utf8");
     const ensureBill = commands394.slice(commands394.indexOf("create function public.ensure_visit_bill("), commands394.indexOf("create function public.record_visit_external_payment("));
     expect(ensureBill).toMatch(/if v_status is distinct from 'completed' then[\s\S]{0,80}'not_completed'/);
@@ -1003,7 +909,6 @@ describe("0171 — the financial census is complete", () => {
     expect(ledger393).toMatch(/not exists \(select 1 from public\.visit_bills b[\s\S]{0,200}b\.superseded_at is null\)/);
   });
 });
-
 describe("0171 — practitioner continuity", () => {
   it("preserves a NULL practitioner under capacity OFF", async () => {
     const f = await seed("nullpract");
@@ -1020,7 +925,6 @@ describe("0171 — practitioner continuity", () => {
     ).rows[0];
     expect(succ.practitioner_id).toBeNull();
   });
-
   it("never reassigns to a newly-added owner — the ORIGINAL practitioner is kept", async () => {
     const f = await seed("noreassign");
     const otherUser = randomUUID();
@@ -1034,26 +938,21 @@ describe("0171 — practitioner continuity", () => {
        values ($1,$2,$3,'Other','o@harness.local','owner',true)`,
       [otherPract, f.studioId, otherUser],
     );
-
     const out = await reschedule(f, at(11, 10, 0));
     expect(out.result).toBe("success");
     expect(out.practitioner_id).toBe(f.ownerId);
     expect(out.practitioner_id).not.toBe(otherPract);
   });
-
   it("capacity OFF: preserves an INACTIVE historical practitioner and still reschedules", async () => {
     const f = await seed("offinactive");
     await adminQuery(`update public.practitioners set active = false where id = $1`, [f.ownerId]);
-
     const target = at(11, 10, 0);
-
     const verdict = await adminQuery(
       `select public.validate_public_reschedule_slot($1,$2,$3,$4::timestamptz,
                 $4::timestamptz + make_interval(mins => 45), $5) as v`,
       [f.studioId, f.ownerId, f.serviceId, target, f.originalId],
     );
     expect(verdict.rows[0].v).toBe("ok");
-
     const out = await reschedule(f, target);
     expect(out.result).toBe("success");
     expect(out.practitioner_id).toBe(f.ownerId);
@@ -1064,7 +963,6 @@ describe("0171 — practitioner continuity", () => {
     ).rows[0];
     expect(succ.practitioner_id).toBe(f.ownerId);
   });
-
   it("capacity OFF: preserves a practitioner dropped from the service eligibility list", async () => {
     const f = await seed("offineligible");
     const otherUser = randomUUID();
@@ -1087,7 +985,6 @@ describe("0171 — practitioner continuity", () => {
       `delete from public.service_practitioners where service_id = $1 and practitioner_id = $2`,
       [f.serviceId, f.ownerId],
     );
-
     const target = at(11, 10, 0);
     const verdict = await adminQuery(
       `select public.validate_public_reschedule_slot($1,$2,$3,$4::timestamptz,
@@ -1095,12 +992,10 @@ describe("0171 — practitioner continuity", () => {
       [f.studioId, f.ownerId, f.serviceId, target, f.originalId],
     );
     expect(verdict.rows[0].v).toBe("ok");
-
     const out = await reschedule(f, target);
     expect(out.result).toBe("success");
     expect(out.practitioner_id).toBe(f.ownerId);
   });
-
   it("capacity ON: the SAME inactive practitioner IS refused (the gate is mode-scoped, not removed)", async () => {
     const f = await seed("oninactive-contrast", { capacity: true });
     await adminQuery(`update public.practitioners set active = false where id = $1`, [f.ownerId]);
@@ -1111,7 +1006,6 @@ describe("0171 — practitioner continuity", () => {
     );
     expect(verdict.rows[0].v).toBe("invalid_practitioner");
   });
-
   it("refuses under capacity ON when the preserved practitioner is inactive", async () => {
     const f = await seed("inactivepract", { capacity: true });
     await adminQuery(`update public.practitioners set active = false where id = $1`, [f.ownerId]);
@@ -1119,7 +1013,6 @@ describe("0171 — practitioner continuity", () => {
     expect(out.result).toBe("practitioner_unavailable");
     await expectUnchanged(f);
   });
-
   it("refuses under capacity ON when the preserved practitioner is not eligible for the service", async () => {
     const f = await seed("ineligible", { capacity: true });
     const otherUser = randomUUID();
@@ -1154,7 +1047,6 @@ describe("0171 — practitioner continuity", () => {
     await expectUnchanged(f);
   });
 });
-
 describe("0171 — Google Calendar invariants", () => {
   it("enqueues NOTHING while outbound intent is OFF", async () => {
     const f = await seed("gcaloff");
@@ -1164,25 +1056,21 @@ describe("0171 — Google Calendar invariants", () => {
     );
     const out = await reschedule(f, at(11, 10, 0));
     expect(out.result).toBe("success");
-
     const after = await adminQuery(
       `select count(*)::int n from public.calendar_sync_outbox where studio_id = $1`,
       [f.studioId],
     );
     expect(after.rows[0].n).toBe(before.rows[0].n);
-
     const links = await adminQuery(
       `select count(*)::int n from public.calendar_event_links where studio_id = $1`,
       [f.studioId],
     );
     expect(links.rows[0].n).toBe(0);
   });
-
   it("sets cancellation_kind='rescheduled' in the SAME update that cancels, so no delete can be enqueued", async () => {
     const f = await seed("gcalkind");
     const out = await reschedule(f, at(11, 10, 0));
     expect(out.result).toBe("success");
-
     const orig = (
       await adminQuery(
         `select status, cancellation_kind from public.appointments where id = $1`,
@@ -1191,7 +1079,6 @@ describe("0171 — Google Calendar invariants", () => {
     ).rows[0];
     expect(orig.status).toBe("cancelled");
     expect(orig.cancellation_kind).toBe("rescheduled");
-
     const deletes = await adminQuery(
       `select count(*)::int n from public.calendar_sync_outbox
         where hone_entity_id = $1 and op_type = 'event.delete'`,
@@ -1199,7 +1086,6 @@ describe("0171 — Google Calendar invariants", () => {
     );
     expect(deletes.rows[0].n).toBe(0);
   });
-
   it("sets rescheduled_from_appointment_id so the dormant link rebind can fire", async () => {
     const f = await seed("gcallineage");
     const out = await reschedule(f, at(11, 10, 0));
@@ -1213,7 +1099,6 @@ describe("0171 — Google Calendar invariants", () => {
     expect(succ.rescheduled_from_appointment_id).toBe(f.originalId);
   });
 });
-
 describe("0171 — successor token hash collision", () => {
   it("rolls the whole command back and leaves the original untouched", async () => {
     const f = await seed("collision");
@@ -1226,33 +1111,27 @@ describe("0171 — successor token hash collision", () => {
                'confirmed', $6)`,
       [f.studioId, f.ownerId, f.clientId, f.serviceId, at(30, 9, 0), takenHash],
     );
-
     await expect(
       reschedule(f, at(11, 10, 0), { newHash: takenHash }),
     ).rejects.toThrow(/duplicate key|unique/i);
-
     await expectUnchanged(f);
-
     const audits = await adminQuery(
       `select count(*)::int n from public.appointment_audit where appointment_id = $1`,
       [f.originalId],
     );
     expect(audits.rows[0].n).toBe(0);
-
     const owners = await adminQuery(
       `select count(*)::int n from public.appointments where cancellation_token_hash = $1`,
       [takenHash],
     );
     expect(owners.rows[0].n).toBe(1);
   });
-
   it("a FRESH hash on the same fixture succeeds (control)", async () => {
     const f = await seed("collision-control");
     const out = await reschedule(f, at(11, 10, 0), { newHash: hash64() });
     expect(out.result).toBe("success");
   });
 });
-
 describe("0171 — a success row is structurally non-null", () => {
   it("populates every field the application requires", async () => {
     const f = await seed("successshape");
@@ -1274,7 +1153,6 @@ describe("0171 — a success row is structurally non-null", () => {
     }
     expect(out.duration_minutes as number).toBeGreaterThan(0);
   });
-
   it("a REFUSAL row carries nulls in every field but result", async () => {
     const f = await seed("refusalshape");
     const out = await reschedule(f, f.originalStart);
@@ -1297,7 +1175,6 @@ describe("0171 — a success row is structurally non-null", () => {
     }
   });
 });
-
 describe("0171 — privilege boundary", () => {
   it.each(["anon", "authenticated"] as const)("denies EXECUTE to %s", async (role) => {
     await expect(
@@ -1309,7 +1186,6 @@ describe("0171 — privilege boundary", () => {
       }),
     ).rejects.toThrow(/permission denied|42501/i);
   });
-
   it.each(["anon", "authenticated"] as const)(
     "denies EXECUTE on the candidate helper to %s",
     async (role) => {
@@ -1323,7 +1199,6 @@ describe("0171 — privilege boundary", () => {
       ).rejects.toThrow(/permission denied|42501/i);
     },
   );
-
   it.each(["anon", "authenticated"] as const)(
     "denies EXECUTE on the reschedule validator to %s",
     async (role) => {
@@ -1337,7 +1212,6 @@ describe("0171 — privilege boundary", () => {
       ).rejects.toThrow(/permission denied|42501/i);
     },
   );
-
   it("after 0172 the appointments table leaves both browser roles with SELECT only", async () => {
     const r = await adminQuery(
       `select r.rolname,
@@ -1359,7 +1233,6 @@ describe("0171 — privilege boundary", () => {
       expect(row.sel, `${row.rolname} SELECT must be retained`).toBe(true);
     }
   });
-
   it("the reschedule command itself keeps its service_role EXECUTE after 0172", async () => {
     const r = await adminQuery(
       `select has_function_privilege('service_role', p.oid, 'EXECUTE') svc
@@ -1370,7 +1243,6 @@ describe("0171 — privilege boundary", () => {
     expect(r.rows[0].svc).toBe(true);
   });
 });
-
 async function expectUnchanged(f: Fixture): Promise<void> {
   const orig = (
     await adminQuery(`select * from public.appointments where id = $1`, [f.originalId])
@@ -1380,13 +1252,11 @@ async function expectUnchanged(f: Fixture): Promise<void> {
   expect(orig.cancelled_at).toBeNull();
   expect(orig.cancellation_kind).toBeNull();
   expect(orig.rescheduled_to_appointment_id).toBeNull();
-
   const successors = await adminQuery(
     `select count(*)::int n from public.appointments where rescheduled_from_appointment_id = $1`,
     [f.originalId],
   );
   expect(successors.rows[0].n).toBe(0);
-
   const res = await adminQuery(
     `select count(*)::int n from public.studio_calendar_reservations
       where source_kind = 'appointment' and source_id = $1`,

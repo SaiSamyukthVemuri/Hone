@@ -14,10 +14,8 @@ import {
   userQuery,
   type SeededStudio,
 } from "./helpers/harness";
-
 let a: SeededStudio;
 let b: SeededStudio;
-
 beforeAll(async () => {
   a = await seedStudio("retire-a");
   b = await seedStudio("retire-b");
@@ -25,9 +23,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const RETIRED_MSG = /retired/i;
-
 const RETIRED_RPCS = [
   "public.finalize_session(uuid,integer)",
   "public.correct_finalized_session(uuid,integer,text,jsonb)",
@@ -40,13 +36,11 @@ const RETIRED_RPCS = [
   "public._apply_laser_correction(uuid,jsonb)",
   "public._apply_image_correction(uuid,jsonb)",
 ] as const;
-
 const LEDGERS = [
   "clinical_record_snapshots",
   "clinical_record_amendments",
   "clinical_audit_events",
 ] as const;
-
 async function insertLegacySnapshot(
   studio: SeededStudio,
   sessionId: string,
@@ -75,7 +69,6 @@ async function insertLegacySnapshot(
     );
   }
 }
-
 describe("A. retirement — the capability cannot be turned on", () => {
   it("neither clinical flag can be set true, by ANY role including the owner", async () => {
     for (const col of [
@@ -102,7 +95,6 @@ describe("A. retirement — the capability cannot be turned on", () => {
     );
     expect(row.rows[0]).toEqual({ f: false, c: false });
   });
-
   it("a new studio cannot be created with either flag on", async () => {
     await expect(
       adminQuery(
@@ -110,7 +102,6 @@ describe("A. retirement — the capability cannot be turned on", () => {
       ),
     ).rejects.toMatchObject({ code: "23514" });
   });
-
   it("no runtime role can EXECUTE any retired RPC", async () => {
     for (const fn of RETIRED_RPCS) {
       for (const role of ["anon", "authenticated", "service_role"] as const) {
@@ -127,7 +118,6 @@ describe("A. retirement — the capability cannot be turned on", () => {
     ).rejects.toMatchObject({ code: "42501" });
   });
 });
-
 describe("A. retirement — no session can enter the retired lifecycle", () => {
   it("draft -> finalized is refused for every role, owner included", async () => {
     const { sessionId } = await seedSession(a);
@@ -146,14 +136,12 @@ describe("A. retirement — no session can enter the retired lifecycle", () => {
     const s = await adminQuery("select record_status from public.sessions where id=$1", [sessionId]);
     expect(s.rows[0].record_status).toBe("draft");
   });
-
   it("draft -> void is refused too (the same retired lifecycle)", async () => {
     const { sessionId } = await seedSession(a);
     await expect(
       adminQuery("update public.sessions set record_status='void' where id=$1", [sessionId]),
     ).rejects.toThrow(RETIRED_MSG);
   });
-
   it("a session cannot be INSERTED already finalized", async () => {
     await expect(
       adminQuery(
@@ -163,7 +151,6 @@ describe("A. retirement — no session can enter the retired lifecycle", () => {
       ),
     ).rejects.toThrow(RETIRED_MSG);
   });
-
   it("no row can be added to any signed-record ledger, by ANY role including the owner", async () => {
     const { sessionId } = await seedSession(a);
     await expect(
@@ -183,7 +170,6 @@ describe("A. retirement — no session can enter the retired lifecycle", () => {
       expect({ t, n: r.rows[0].n }).toEqual({ t, n: 1 });
     }
   });
-
   it("ordinary session edits are untouched by the retirement guard", async () => {
     const { sessionId } = await seedSession(a);
     await userQuery(a.userId, "select public.set_next_session_note($1,$2,$3)", [
@@ -196,13 +182,11 @@ describe("A. retirement — no session can enter the retired lifecycle", () => {
     expect(s.rows[0]).toEqual({ next_session_note: "edited freely", record_status: "draft" });
   });
 });
-
 describe("B. the legacy finalized artifact is preserved, not deleted", () => {
   let sessionId: string;
   let blockId: string;
   let snapshotId: string;
   let snapshotHash: string;
-
   beforeAll(async () => {
     const seeded = await seedSession(a);
     sessionId = seeded.sessionId;
@@ -220,7 +204,6 @@ describe("B. the legacy finalized artifact is preserved, not deleted", () => {
       [sessionId, a.practitionerId, snapshotId],
     ).catch(() => undefined);
   });
-
   it("the 0120 correction GUC no longer unlocks it (permit removed by 0159)", async () => {
     const c = new Client({ connectionString: resolveLocalDbUrl() });
     await c.connect();
@@ -236,7 +219,6 @@ describe("B. the legacy finalized artifact is preserved, not deleted", () => {
         c.query("update public.session_blocks set energy_level = 99 where id=$1", [blockId]),
       ).rejects.toMatchObject({ code: "42501" });
       await c.query("rollback to savepoint probe_authenticated");
-
       await c.query("reset role");
       await c.query("set local role service_role");
       await c.query("select set_config('hone.correction_session_id', $1, true)", [sessionId]);
@@ -254,7 +236,6 @@ describe("B. the legacy finalized artifact is preserved, not deleted", () => {
     );
     expect(def.rows[0].d).not.toMatch(/hone\.correction_session_id/);
   });
-
   it("all three retired ledgers are immutable to TRUNCATE as well", async () => {
     for (const t of LEDGERS) {
       for (const role of ["authenticated", "service_role"] as const) {
@@ -264,7 +245,6 @@ describe("B. the legacy finalized artifact is preserved, not deleted", () => {
       }
     }
   });
-
   it("a studio member can still READ the legacy snapshot", async () => {
     const rows = await asUser(a.userId, (q) =>
       q("select id, content_hash, version_no from public.clinical_record_snapshots where id=$1", [
@@ -273,14 +253,12 @@ describe("B. the legacy finalized artifact is preserved, not deleted", () => {
     );
     expect(rows.rows[0]).toMatchObject({ id: snapshotId, content_hash: snapshotHash, version_no: 1 });
   });
-
   it("a cross-studio member cannot read it (tenant isolation intact)", async () => {
     const rows = await asUser(b.userId, (q) =>
       q("select id from public.clinical_record_snapshots where id=$1", [snapshotId]),
     );
     expect(rows.rowCount).toBe(0);
   });
-
   it("the snapshot bytes and hash cannot be altered or removed by ANY role", async () => {
     for (const attempt of [
       () => adminQuery("update public.clinical_record_snapshots set content_hash='tampered' where id=$1", [snapshotId]),
@@ -296,7 +274,6 @@ describe("B. the legacy finalized artifact is preserved, not deleted", () => {
     expect(after.rows[0].content_hash).toBe(snapshotHash);
     expect(after.rows[0].snapshot).toMatchObject({ legacy: true });
   });
-
   it("the legacy record cannot be un-finalized, soft-deleted or hard-deleted", async () => {
     await expect(
       adminQuery("update public.sessions set record_status='draft' where id=$1", [sessionId]),
@@ -313,7 +290,6 @@ describe("B. the legacy finalized artifact is preserved, not deleted", () => {
     expect(s.rows[0].record_status).toBe("finalized");
     expect(s.rows[0].deleted_at).toBeNull();
   });
-
   it("its child clinical rows stay frozen (0119 guard deliberately kept)", async () => {
     await expect(
       adminQuery("update public.session_blocks set energy_level = 99 where id=$1", [blockId]),
@@ -328,20 +304,16 @@ describe("B. the legacy finalized artifact is preserved, not deleted", () => {
       adminQuery("delete from public.electrolysis_entries where session_id=$1", [sessionId]),
     ).rejects.toThrow();
   });
-
   it("operational (non-clinical) fields remain mutable on it, as before", async () => {
     await adminQuery("update public.sessions set price_paid_cents = 12345 where id=$1", [sessionId]);
     const s = await adminQuery("select price_paid_cents from public.sessions where id=$1", [sessionId]);
     expect(s.rows[0].price_paid_cents).toBe(12345);
   });
 });
-
 describe("C. ordinary treatment charting stays editable", () => {
   const AREAS = (arr: Array<{ area: string; laterality: string }>) => JSON.stringify(arr);
-
   it("a normal session can be charted, re-charted and corrected freely", async () => {
     const { sessionId } = await seedSession(a);
-
     const blockId = (
       await userQuery(
         a.userId,
@@ -357,7 +329,6 @@ describe("C. ordinary treatment charting stays editable", () => {
         ],
       )
     ).rows[0].id as string;
-
     await userQuery(
       a.userId,
       "select public.update_session_block_with_areas($1,$2,$3,$4::jsonb,$5::jsonb,null)",
@@ -379,7 +350,6 @@ describe("C. ordinary treatment charting stays editable", () => {
       [blockId],
     );
     expect(blk.rows[0]).toMatchObject({ mode: "thermo", numbing_notes: "1 sachet" });
-
     const entryId = randomUUID();
     await adminQuery(
       "insert into public.electrolysis_entries (id, session_id, block_id, area, hairs_treated) values ($1,$2,$3,'Chin',10)",
@@ -398,7 +368,6 @@ describe("C. ordinary treatment charting stays editable", () => {
       (await adminQuery("select hairs_treated from public.electrolysis_entries where id=$1", [entryId]))
         .rows[0].hairs_treated,
     ).toBe(25);
-
     await userQuery(a.userId, "select * from public.soft_delete_session_area($1,$2,$3)", [
       sessionId,
       blockId,
@@ -413,7 +382,6 @@ describe("C. ordinary treatment charting stays editable", () => {
       ).rows[0].n,
     ).toBe(1);
   });
-
   it("nothing about an ordinary session is read-only: notes, next-visit and aftercare all edit", async () => {
     const { sessionId } = await seedSession(a);
     await userQuery(a.userId, "select public.set_next_session_note($1,$2,$3)", [
@@ -431,7 +399,6 @@ describe("C. ordinary treatment charting stays editable", () => {
     );
     expect(s.rows[0]).toEqual({ next_session_note: "next", price_paid_cents: 4200, ac: true });
   });
-
   it("an ordinary session can still be soft-deleted (no finalization freeze)", async () => {
     const { sessionId } = await seedSession(a);
     await userQuery(a.userId, "select public.soft_delete_session($1,$2,$3)", [

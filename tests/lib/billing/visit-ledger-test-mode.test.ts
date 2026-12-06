@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 const h = vi.hoisted(() => ({ rows: {} as Record<string, unknown[]>, noLiveAttempts: false }));
 const client = () => ({
   from: (table: string) => {
@@ -17,9 +15,7 @@ const client = () => ({
 });
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => client() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => client() }));
-
 const { loadVisitLedger } = await import("@/lib/billing/visit-payments");
-
 const attempt = (id: string, live: unknown) => ({ id, amount_cents: 10000, status: "succeeded", created_at: "2026-11-27T10:00:00Z", receipt_sent_at: null, refund_status: null, refund_amount_cents: null, stripe_livemode: live });
 function seed(live: unknown) {
   h.rows = {
@@ -31,7 +27,6 @@ function seed(live: unknown) {
     __refunded: [1],
   };
 }
-
 describe("loadVisitLedger marks TEST-mode card entries with the statement's signal", () => {
   it.each([[true, false], [false, true], [null, true], [undefined, true], ["true", true]])("stripe_livemode %j -> test %j for the card and its refund", async (live, test) => {
     seed(live);
@@ -42,7 +37,6 @@ describe("loadVisitLedger marks TEST-mode card entries with the statement's sign
     expect(out.ledger.refunds[0].test === true).toBe(test);
   });
 });
-
 describe("studioLive when the studio has no live charge yet (0394 card wall)", () => {
   it("is the database position only (false here in both deployments); cardAssumesLive follows the deployment, so only the card path mirrors the trigger", async () => {
     h.noLiveAttempts = true;

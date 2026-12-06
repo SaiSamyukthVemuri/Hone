@@ -12,7 +12,6 @@ import {
   NEW_CLIENT_WAITLIST_SLUGS_ENV,
   NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV,
 } from "@/lib/booking/new-client-waitlist";
-
 const STUDIO_ID = "44444444-4444-4444-8444-444444444444";
 const DECLINE_COUNT_READ = "id,entry_id,declined_at";
 const isSummaryRead = (q: QueryShape) => q.table === "new_client_waitlist_invitations" && q.filters.some((f) => f[0] === "gte" && f[1] === "issued_at");
@@ -21,7 +20,6 @@ const ENTRY_COLUMNS =
   "sms_consent_at,sms_consent_source,sms_consent_given_on,sms_opted_out_at";
 const USER_ID = "55555555-5555-4555-8555-555555555555";
 const SLUG = "queue-studio";
-
 type QueryShape = {
   clientId: number;
   table: string;
@@ -32,19 +30,14 @@ type QueryShape = {
   limit: number | null;
   range: [number, number] | null;
 };
-
 type RpcCall = { fn: string; args: Record<string, unknown> };
-
 const queries: QueryShape[] = [];
-
 const clientInstances: number[] = [];
-
 function entriesQuery(): QueryShape {
   const q = queries.find((x) => x.table === "new_client_waitlist_entries");
   if (!q) throw new Error("the page issued no new_client_waitlist_entries read");
   return q;
 }
-
 function esc(text: string): string {
   return text
     .replace(/&/g, "&amp;")
@@ -53,7 +46,6 @@ function esc(text: string): string {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#x27;");
 }
-
 function capacityQuery(): QueryShape {
   const q = queries.find((x) => x.table === "studio_waitlist_admission_rounds");
   if (!q) throw new Error("the page issued no studio_waitlist_admission_rounds read");
@@ -66,7 +58,6 @@ const SUMMARY_ROW = { invitations_total: 20, people_invited: 17, booked_linked_l
 const revalidated: string[] = [];
 const consoleErrors: string[] = [];
 const consoleWarns: string[] = [];
-
 const scenario = {
   role: "owner" as string,
   userId: USER_ID as string | null,
@@ -100,7 +91,6 @@ const scenario = {
   preferencesError: null as { code: string } | null,
   ignoreRange: false,
 };
-
 function reset() {
   queries.length = 0;
   clientInstances.length = 0;
@@ -148,7 +138,6 @@ function reset() {
   });
   estimateCalls.length = 0;
 }
-
 const followUp = vi.hoisted(() => ({
   attention: null as unknown,
   declined: null as unknown,
@@ -183,7 +172,6 @@ vi.mock("@/lib/waitlist/times-feedback-owner", async (orig) => {
   return { ...a, countTimesFeedback: vi.fn(async (...args: Parameters<typeof a.countTimesFeedback>) =>
     (followUp.replies as Awaited<ReturnType<typeof a.countTimesFeedback>> | null) ?? a.countTimesFeedback(...args)) };
 });
-
 const admissionHolder = vi.hoisted(() => ({ stored: null as string | null, rule: "absent" as "applied" | "absent" | "error" }));
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   const actual =
@@ -209,7 +197,6 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
     }),
   };
 });
-
 const estimateCalls: unknown[] = [];
 vi.mock("@/app/(app)/settings/waitlist/window-capacity-actions", () => ({
   estimateWindowCapacityAction: async (input: unknown) => {
@@ -220,7 +207,6 @@ vi.mock("@/app/(app)/settings/waitlist/window-capacity-actions", () => ({
 vi.mock("next/cache", () => ({
   revalidatePath: (p: string) => revalidated.push(p),
 }));
-
 const flash: { sets: Array<{ name: string; value: string }>; value: string | undefined } = { sets: [], value: undefined };
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -240,14 +226,12 @@ vi.mock("next/navigation", () => ({
     throw new Error(`NEXT_REDIRECT:${to}`);
   },
 }));
-
 const readback: { value: { known: true; status: string | null } | { known: false } } = {
   value: { known: false },
 };
 vi.mock("@/lib/waitlist/entry-status-readback", () => ({
   readEntryStatus: async () => readback.value,
 }));
-
 vi.mock("@/lib/supabase/queries", () => {
   const identity = async () => ({
     practitioner: { id: "prac-1", role: scenario.role, user_id: scenario.userId },
@@ -258,7 +242,6 @@ vi.mock("@/lib/supabase/queries", () => {
     requirePractitionerWithStudio: identity,
   };
 });
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     const clientId = clientInstances.length;
@@ -279,25 +262,21 @@ vi.mock("@/lib/supabase/server", () => ({
       const settle = () => {
         const filterVal = (op: string, col: string) =>
           shape.filters.find((f) => f[0] === op && f[1] === col)?.[2];
-
         if (table === "services") {
           return scenario.servicesError
             ? { data: null, error: scenario.servicesError }
             : { data: scenario.services, error: null };
         }
-
         if (table === "studio_waitlist_admission_rounds") {
           if (scenario.roundsError) return { data: null, error: scenario.roundsError };
           const rows = [scenario.openRound, scenario.extraOpenRound].filter(Boolean);
           return { data: rows, error: null };
         }
-
         if (table === "new_client_waitlist_entry_preferences") {
           return scenario.preferencesError
             ? { data: null, error: scenario.preferencesError }
             : { data: scenario.preferences, error: null };
         }
-
         if (table === "new_client_waitlist_invitations" && shape.columns === DECLINE_COUNT_READ) {
           if (scenario.declinedError) return { data: null, count: null, error: scenario.declinedError };
           const scoped =
@@ -318,7 +297,6 @@ vi.mock("@/lib/supabase/server", () => ({
           const src = shape.columns === "id,name,status,joined_at" ? scenario.declineEntries : scenario.contactRows;
           return { data: src.filter((r) => ids.includes(r.id as string)), error: null };
         }
-
         if (table === "new_client_waitlist_invitations") {
           if (scenario.invitationsError) {
             return { data: null, error: scenario.invitationsError };
@@ -340,7 +318,6 @@ vi.mock("@/lib/supabase/server", () => ({
             error: null,
           };
         }
-
         const status = filterVal("eq", "status");
         const matching =
           typeof status === "string"
@@ -352,7 +329,6 @@ vi.mock("@/lib/supabase/server", () => ({
             : scenario.count !== null && matching.length > 0
               ? scenario.count
               : matching.length;
-
         if (shape.options.head === true) {
           return {
             data: null,
@@ -360,7 +336,6 @@ vi.mock("@/lib/supabase/server", () => ({
             error: scenario.error,
           };
         }
-
         const rows = shape.range
           ? scenario.ignoreRange
             ? matching.slice(0, shape.range[1] - shape.range[0] + 1)
@@ -372,7 +347,6 @@ vi.mock("@/lib/supabase/server", () => ({
           error: scenario.error,
         };
       };
-
       const builder = {
         select(columns: string, options: Record<string, unknown> = {}) {
           shape.columns = columns;
@@ -436,7 +410,6 @@ vi.mock("@/lib/supabase/server", () => ({
     };
   },
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
@@ -458,21 +431,18 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { default: WaitlistSettingsPage } = await import(
   "@/app/(app)/settings/waitlist/page"
 );
 const { removeWaitlistEntryAction } = await import(
   "@/app/(app)/settings/waitlist/actions"
 );
-
 const render = async (
   searchParams: { tab?: string | string[]; section?: string | string[]; page?: string | string[]; view?: string | string[]; dpage?: string | string[] } = {},
 ) =>
   renderToStaticMarkup(
     await WaitlistSettingsPage({ searchParams: Promise.resolve(searchParams) }),
   );
-
 function entry(overrides: Partial<Record<string, unknown>> = {}) {
   return {
     id: "entry-1",
@@ -490,10 +460,8 @@ function entry(overrides: Partial<Record<string, unknown>> = {}) {
     ...overrides,
   };
 }
-
 let errSpy: ReturnType<typeof vi.spyOn>;
 let warnSpy: ReturnType<typeof vi.spyOn>;
-
 beforeEach(() => {
   reset();
   errSpy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => {
@@ -510,7 +478,6 @@ afterEach(() => {
   errSpy.mockRestore();
   warnSpy.mockRestore();
 });
-
 describe("authority", () => {
   it("a NON-OWNER sees a denial card and no contact details", async () => {
     scenario.role = "practitioner";
@@ -522,7 +489,6 @@ describe("authority", () => {
     expect(html).not.toContain("Jo Smith");
     expect(queries).toHaveLength(0);
   });
-
   it("the owner sees the queue", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
@@ -532,13 +498,11 @@ describe("authority", () => {
     expect(html).toContain("555 0100");
   });
 });
-
 describe("the query the page asks", () => {
   beforeEach(() => {
     scenario.rows = [entry()];
     scenario.count = 1;
   });
-
   it("is ONE bounded, studio-scoped, status-scoped, ordered read", async () => {
     await render();
     const pageReads = queries.filter((x) => x.table === "new_client_waitlist_entries" && x.columns !== "id,name" && x.columns !== "id,name,released_at");
@@ -556,7 +520,6 @@ describe("the query the page asks", () => {
     expect(q.range).toEqual([0, 99]);
     expect(q.limit).toBeNull();
   });
-
   it("orders oldest-first with a deterministic id tie-break", async () => {
     await render();
     expect(entriesQuery().orders).toEqual([
@@ -564,18 +527,15 @@ describe("the query the page asks", () => {
       ["id", { ascending: true }],
     ]);
   });
-
   it("asks for an EXACT count, not an inferred one", async () => {
     await render();
     expect(entriesQuery().options).toEqual({ count: "exact", head: false });
   });
-
   it("selects only the columns it renders — no `*`", async () => {
     await render();
     expect(entriesQuery().columns).toBe(ENTRY_COLUMNS);
     expect(entriesQuery().columns).not.toContain("*");
   });
-
   it("is issued through the RLS-scoped user client, never the service-role client", async () => {
     await render();
     const src = readFileSync(
@@ -586,7 +546,6 @@ describe("the query the page asks", () => {
     expect(src).toContain('from "@/lib/supabase/server"');
   });
 });
-
 describe("the count is authoritative", () => {
   it("reports the TOTAL waiting, not the size of the capped page", async () => {
     scenario.rows = Array.from({ length: 100 }, (_, i) =>
@@ -599,7 +558,6 @@ describe("the count is authoritative", () => {
     expect(html).toContain('data-testid="waitlist-section-all-waiting"');
     expect(html).toContain('href="/waitlist?section=waiting"');
   });
-
   it("says nothing about truncation when the page holds everyone", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
@@ -608,7 +566,6 @@ describe("the count is authoritative", () => {
     expect(html).not.toContain("in queue order");
     expect(html).not.toContain("longest-waiting");
   });
-
   it("renders an empty state when nobody is waiting", async () => {
     scenario.rows = [];
     scenario.count = 0;
@@ -617,7 +574,6 @@ describe("the count is authoritative", () => {
     expect(html).toMatch(/Waitlist entries:\s*<[^>]*>0</);
   });
 });
-
 describe("a failed load is never shown as an empty queue", () => {
   it("says the list could not be loaded, and logs without PII", async () => {
     scenario.error = { code: "42501", message: "permission denied for table" };
@@ -630,7 +586,6 @@ describe("a failed load is never shown as an empty queue", () => {
     expect(JSON.parse(line!)).toMatchObject({ studioId: STUDIO_ID, code: "42501" });
   });
 });
-
 describe("rendered rows", () => {
   it("every row identifies WHICH entry it is", async () => {
     scenario.rows = [
@@ -641,7 +596,6 @@ describe("rendered rows", () => {
     expect(html).toContain('data-entry-id="row-a"');
     expect(html).toContain('data-entry-id="row-b"');
   });
-
   it("shows how long each person has been waiting", async () => {
     scenario.rows = [
       entry({ id: "a", name: "Three Days", joined_at: "2026-08-20T09:00:00.000Z" }),
@@ -652,7 +606,6 @@ describe("rendered rows", () => {
     expect(html).toContain("3 days");
     expect(html).toContain("Today");
   });
-
   it("preserves the server's order in the DOM", async () => {
     scenario.rows = [
       entry({ id: "a", name: "Oldest", email: "oldest@example.com" }),
@@ -662,7 +615,6 @@ describe("rendered rows", () => {
     const html = await render();
     expect(html.indexOf("Oldest")).toBeLessThan(html.indexOf("Newest"));
   });
-
   it("omits the phone line entirely when there is none", async () => {
     scenario.rows = [entry({ phone: null })];
     scenario.count = 1;
@@ -670,7 +622,6 @@ describe("rendered rows", () => {
     expect(html).toContain("jo@example.com");
     expect(html).not.toContain("555 0100");
   });
-
   it("offers Remove behind a confirmation step, and offers nothing else", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
@@ -679,14 +630,12 @@ describe("rendered rows", () => {
     expect(html).toContain("Confirm removal");
     expect(html).toContain('<input type="hidden" name="entry_id" value="entry-1"/>');
   });
-
   it("offers only the permitted waiting-row controls and no link to a client record", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
     const html = await render();
     const row = rowMarkup(html, "entry-1");
     expect(row).not.toBeNull();
-
     const labels = [...row!.matchAll(/<(button|summary)\b[^>]*>([\s\S]*?)<\/\1>/g)].map(
       ([, , content]) => content.replace(/<[^>]+>/g, "").trim(),
     );
@@ -705,7 +654,6 @@ describe("rendered rows", () => {
     expect(row).not.toMatch(/\bclaim/i);
     expect(row).not.toMatch(/<a\s/);
   });
-
   describe("the Invite-to-book service selector", () => {
     const service = (over: Record<string, unknown> = {}) => ({
       id: "svc-1",
@@ -718,7 +666,6 @@ describe("rendered rows", () => {
       scenario.rows = [entry({ status: "waiting" })];
       scenario.count = 1;
     };
-
     it("offers an ACTIVE new-client-bookable consultation", async () => {
       withWaitingRow();
       scenario.services = [service({ id: "svc-live", name: "Initial consultation" })];
@@ -726,7 +673,6 @@ describe("rendered rows", () => {
       expect(html).toContain("Initial consultation");
       expect(html).toContain('value="svc-live"');
     });
-
     it("does NOT offer an INACTIVE consultation", async () => {
       withWaitingRow();
       scenario.services = [
@@ -736,7 +682,6 @@ describe("rendered rows", () => {
       expect(html).not.toContain("svc-archived");
       expect(html).not.toContain("Archived consultation");
     });
-
     it("does NOT offer an ACTIVE non-consultation service", async () => {
       withWaitingRow();
       scenario.services = [
@@ -746,7 +691,6 @@ describe("rendered rows", () => {
       expect(html).not.toContain("svc-treatment");
       expect(html).not.toContain("Laser treatment");
     });
-
     it("does NOT offer an INACTIVE non-consultation service", async () => {
       withWaitingRow();
       scenario.services = [
@@ -761,14 +705,12 @@ describe("rendered rows", () => {
       expect(html).not.toContain("svc-dead");
       expect(html).not.toContain("Retired facial");
     });
-
     it("treats a NULL active as ineligible, failing closed", async () => {
       withWaitingRow();
       scenario.services = [service({ id: "svc-null", name: "Unknown state", active: null })];
       const html = await render();
       expect(html).not.toContain("svc-null");
     });
-
     it("scopes the read to THIS studio", async () => {
       withWaitingRow();
       scenario.services = [service()];
@@ -778,7 +720,6 @@ describe("rendered rows", () => {
       expect(read!.filters).toContainEqual(["eq", "studio_id", STUDIO_ID]);
       expect(read!.columns).toContain("active");
     });
-
     it("an UNREADABLE service list leaves nothing sendable", async () => {
       withWaitingRow();
       scenario.servicesError = { code: "PGRST500" };
@@ -787,7 +728,6 @@ describe("rendered rows", () => {
       expect(html).not.toContain('value="svc-');
     });
   });
-
   describe("row layout: the composer is a full-width band, not part of the controls column", () => {
     const divEnd = (html: string, start: number): number => {
       let depth = 0;
@@ -802,7 +742,6 @@ describe("rendered rows", () => {
       expect(at, `${marker} is not rendered`).toBeGreaterThan(-1);
       return html.lastIndexOf("<div", at);
     };
-
     const service = (over: Record<string, unknown> = {}) => ({
       id: "svc-1",
       name: "Consultation",
@@ -812,7 +751,6 @@ describe("rendered rows", () => {
     });
     const LONG_NAME = "Alexandria-Bartholomew Montgomery-Featherstonehaugh the Third";
     const LONG_EMAIL = "alexandria.bartholomew.montgomery.featherstonehaugh.the.third@a-very-long-subdomain.example.invalid";
-
     it("shows the joined date and availability at a glance and keeps contact details inside the disclosure", async () => {
       scenario.rows = [entry(), entry({ id: "imported", source: "legacy_import", joined_at_provenance: "unknown" })];
       scenario.count = 2;
@@ -825,7 +763,6 @@ describe("rendered rows", () => {
       expect(summaryFor("imported")).toContain("Join date unknown");
       expect(summaryFor("imported")).not.toContain("Aug 20");
     });
-
     it.each([
       { open: 3, direct: true },
       { open: 0, direct: false },
@@ -840,7 +777,6 @@ describe("rendered rows", () => {
       expect(row?.includes("hidden peer-open/entry:block")).toBe(!direct);
       expect(row?.includes("open:block")).toBe(!direct);
     });
-
     it("the composer is outside the controls column, and the controls column cannot grow with it", async () => {
       scenario.rows = [entry({ name: LONG_NAME, email: LONG_EMAIL })];
       scenario.count = 1;
@@ -859,7 +795,6 @@ describe("rendered rows", () => {
       expect(tag).not.toContain("sm:w-auto");
       expect(tag).toContain("min-w-0");
     });
-
     it("the row is a plain column; only its first band is a side-by-side row", async () => {
       scenario.rows = [entry()];
       scenario.count = 1;
@@ -871,7 +806,6 @@ describe("rendered rows", () => {
       const band = html.slice(html.indexOf("<li"), html.indexOf('data-testid="row-controls"'));
       expect(band).toContain("sm:flex-row");
     });
-
     it("a long name and a long email wrap inside their own column instead of widening the row", async () => {
       scenario.rows = [entry({ name: LONG_NAME, email: LONG_EMAIL })];
       scenario.count = 1;
@@ -885,7 +819,6 @@ describe("rendered rows", () => {
       expect(nameTag).toContain("min-w-0");
       expect(nameTag).toContain("overflow-wrap:anywhere");
     });
-
     it("a row with no composer (not an invitable state) has the same two-band shape", async () => {
       scenario.rows = [entry({ status: "released" })];
       scenario.count = 1;
@@ -894,7 +827,6 @@ describe("rendered rows", () => {
       expect(html).not.toContain('data-testid="row-invite"');
     });
   });
-
   it("promises no queue position or capacity", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
@@ -923,29 +855,23 @@ describe("rendered rows", () => {
       expect(queueOnly, `forbidden vocabulary: ${forbidden}`).not.toMatch(forbidden);
     }
   });
-
   it("P2 4020704242 — the page builds exactly ONE owner-scoped client", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
     await render();
-
     expect(clientInstances, "the page must build exactly one createClient()").toHaveLength(1);
-
     const ids = new Set(queries.map((q) => q.clientId));
     expect(ids.size, "every query must come from the one client").toBe(1);
     expect(ids.has(0)).toBe(true);
-
     expect(queries.some((q) => q.table === "new_client_waitlist_entries")).toBe(true);
     expect(queries.some((q) => q.table === "studio_waitlist_admission_rounds")).toBe(false);
   });
-
   it("NEGATIVE CONTROL — a second client makes that assertion fail", async () => {
     const { createClient } = await import("@/lib/supabase/server");
     scenario.rows = [entry()];
     scenario.count = 1;
     await render();
     expect(clientInstances).toHaveLength(1);
-
     await createClient();
     expect(
       clientInstances,
@@ -953,7 +879,6 @@ describe("rendered rows", () => {
     ).toHaveLength(2);
     expect(clientInstances.length === 1).toBe(false);
   });
-
   it("shows the allowance above the waitlist, with nothing to type", async () => {
     scenario.services = [{ id: "svc-live", name: "Initial consultation", modality: "consultation", active: true }];
     scenario.rows = [entry()];
@@ -970,7 +895,6 @@ describe("rendered rows", () => {
     expect(html.indexOf(">Waitlist</h1>")).toBeLessThan(html.indexOf('data-testid="invitation-allowance"'));
     expect(html.indexOf('data-testid="invitation-allowance"')).toBeLessThan(html.indexOf('data-testid="waitlist-section-waiting"'));
   });
-
   it("repeats the allowance beside each Invite to book", async () => {
     scenario.services = [{ id: "svc-live", name: "Initial consultation", modality: "consultation", active: true }];
     scenario.rows = [entry()];
@@ -979,7 +903,6 @@ describe("rendered rows", () => {
     const html = await render();
     expect(html).toMatch(/data-testid="row-allowance"[^>]*>You can invite 3 more people</);
   });
-
   it("an unreadable estimate says so and never shows a number", async () => {
     scenario.services = [{ id: "svc-live", name: "Initial consultation", modality: "consultation", active: true }];
     scenario.rows = [entry()];
@@ -990,7 +913,6 @@ describe("rendered rows", () => {
     expect(html).not.toContain('data-testid="allowance-headline"');
     expect(html).not.toContain('data-testid="row-allowance"');
   });
-
   it("estimates the default window: the next two weeks, every day", async () => {
     scenario.services = [{ id: "svc-live", name: "Initial consultation", modality: "consultation", active: true }];
     scenario.rows = [entry()];
@@ -998,14 +920,12 @@ describe("rendered rows", () => {
     await render();
     expect(estimateCalls).toEqual([{ serviceId: expect.any(String), windowDays: 14, allowedWeekdays: null }]);
   });
-
   it("opens no round and offers no capacity control (the round is plumbing)", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
     await render();
     expect(rpcCalls.filter((c) => c.fn === "open_new_client_waitlist_admission_round")).toHaveLength(0);
   });
-
   it("MATRIX 12 — no internal capacity vocabulary ever reaches the page", async () => {
     for (const round of [
       null,
@@ -1033,7 +953,6 @@ describe("rendered rows", () => {
       }
     }
   });
-
   it("the owner allowance forecasts nothing to a prospect", async () => {
     scenario.services = [{ id: "svc-live", name: "Initial consultation", modality: "consultation", active: true }];
     scenario.rows = [entry()];
@@ -1047,7 +966,6 @@ describe("rendered rows", () => {
     }
     expect(panel).not.toMatch(/admission round/i);
   });
-
   it("promises nothing about when or whether anyone is contacted", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
@@ -1055,13 +973,11 @@ describe("rendered rows", () => {
     expect(html).not.toMatch(/guarantee|reserved|your turn|estimated wait/i);
   });
 });
-
 describe("removal", () => {
   it("goes through the command with a SERVER-DERIVED tenant and actor", async () => {
     const fd = new FormData();
     fd.set("entry_id", "entry-1");
     await expectNoticeRedirect(removeWaitlistEntryAction(fd), "remove.removed");
-
     expect(rpcCalls).toEqual([
       {
         fn: "remove_new_client_waitlist_entry",
@@ -1074,7 +990,6 @@ describe("removal", () => {
     ]);
     expect(revalidated).toEqual(["/waitlist"]);
   });
-
   it("refuses a NON-OWNER before the command is called", async () => {
     scenario.role = "practitioner";
     const fd = new FormData();
@@ -1084,14 +999,12 @@ describe("removal", () => {
     );
     expect(rpcCalls).toHaveLength(0);
   });
-
   it("refuses a missing entry id before the command is called", async () => {
     await expect(removeWaitlistEntryAction(new FormData())).rejects.toThrow(
       "Missing waitlist entry.",
     );
     expect(rpcCalls).toHaveLength(0);
   });
-
   it("the browser cannot supply a studio, actor or role", async () => {
     const fd = new FormData();
     fd.set("entry_id", "entry-1");
@@ -1106,7 +1019,6 @@ describe("removal", () => {
       p_actor_user_id: USER_ID,
     });
   });
-
   it.each([
     ["not_found", "That waitlist entry no longer exists."],
     ["already_removed", "That entry has already been removed."],
@@ -1130,7 +1042,6 @@ describe("removal", () => {
     const html = await render();
     expect(html).toContain(message);
   });
-
   it.each([
     ["not_owner", "Only studio owners can change the waitlist."],
     ["not_a_member", "Only studio owners can change the waitlist."],
@@ -1141,7 +1052,6 @@ describe("removal", () => {
     await expect(removeWaitlistEntryAction(fd)).rejects.toThrow(message);
     expect(revalidated).toHaveLength(0);
   });
-
   const deployedRemovalCodes = (): string[] => {
     const sql = readFileSync(
       path.join(process.cwd(), "supabase/migrations/0188_new_client_waitlist_invitations.sql"),
@@ -1161,7 +1071,6 @@ describe("removal", () => {
       ]),
     ].sort();
   };
-
   it("the deployed command's result vocabulary is exactly what this action expects", () => {
     expect(deployedRemovalCodes()).toEqual([
       "already_removed",
@@ -1174,12 +1083,10 @@ describe("removal", () => {
       "removed",
     ]);
   });
-
   it("every refusal is either mapped to copy, or deliberately generic", async () => {
     const GENERIC = "Could not remove that entry. Please try again.";
     const DELIBERATELY_GENERIC = new Set(["invalid_input"]);
     const NOTICED = new Set(["already_removed", "not_found", "not_removable", "release_required"]);
-
     for (const code of deployedRemovalCodes()) {
       if (code === "removed") continue;
       reset();
@@ -1202,7 +1109,6 @@ describe("removal", () => {
       if (!NOTICED.has(code)) expect(revalidated, `${code} revalidated despite refusing`).toHaveLength(0);
     }
   });
-
   describe("an UNCERTAIN outcome reads the entry back before any retry is offered", () => {
     const UNCERTAIN: ReadonlyArray<[string, () => void]> = [
       ["an unrecognised code", () => { scenario.removeResult = "some_future_code"; }],
@@ -1253,7 +1159,6 @@ describe("removal", () => {
       });
     }
   });
-
   it("a removal notice renders from the fixed table only, in its own style, and a hand-edited value shows nothing", async () => {
     flash.value = "remove.removed";
     const ok = await render();
@@ -1269,7 +1174,6 @@ describe("removal", () => {
     expect(hostile).not.toContain("owned");
     expect(hostile).not.toContain('data-testid="lifecycle-notice"');
   });
-
   it("a crafted LINK cannot forge a banner: the URL parameter is not read at all", async () => {
     flash.value = undefined;
     for (const forged of ["remove.removed", "release.not_releasable", "<b>owned</b>"]) {
@@ -1278,7 +1182,6 @@ describe("removal", () => {
       expect(html, forged).not.toContain("Removed from the waitlist.");
     }
   });
-
   it("logs the outcome without any contact detail", async () => {
     scenario.removeResult = "not_found";
     const fd = new FormData();
@@ -1288,7 +1191,6 @@ describe("removal", () => {
     expect(JSON.parse(line!)).toMatchObject({ studioId: STUDIO_ID, outcome: "not_found" });
     expect(line).not.toContain("jo@example.com");
   });
-
   it("refuses when the signed-in practitioner has no user id", async () => {
     scenario.userId = null;
     const fd = new FormData();
@@ -1299,13 +1201,11 @@ describe("removal", () => {
     expect(rpcCalls).toHaveLength(0);
   });
 });
-
 describe("the Settings tab is server-gated", () => {
   const LAYOUT = readFileSync(
     path.resolve(__dirname, "../../../lib/settings/nav-registry.ts"),
     "utf8",
   );
-
   it("requires the DURABLE COMMIT PATH for the live path, OR an active queue", () => {
     expect(LAYOUT).toMatch(
       /const waitlistLive = newClientWaitlistCommitIsDurable\(admission, ctx\.studio\.slug\);/,
@@ -1315,14 +1215,12 @@ describe("the Settings tab is server-gated", () => {
     );
     expect(LAYOUT).toMatch(/label: "Waitlist",\s*\n\s*href: WAITLIST_PATH,/);
   });
-
   it("derives the mode from the SERVER-RESOLVED studio, never a browser value", () => {
     expect(LAYOUT).toContain("getNewClientAdmissionMode(ctx.studio)");
     expect(LAYOUT).not.toContain("isNewClientWaitlistEnabled");
     expect(LAYOUT).not.toContain("isNewClientWaitlistDurableEnabled");
     expect(LAYOUT).not.toMatch(/searchParams|useSearchParams|props\.slug/);
   });
-
   it("hiding the TAB never hides the DATA — the page has no flag gate", () => {
     const PAGE = readFileSync(
       path.resolve(__dirname, "../../../app/(app)/settings/waitlist/page.tsx"),
@@ -1330,12 +1228,10 @@ describe("the Settings tab is server-gated", () => {
     );
     expect(PAGE).not.toMatch(/isNewClientWaitlist(Durable)?Enabled/);
   });
-
   it("is an owner-only entry", () => {
     expect(LAYOUT).toMatch(/href: WAITLIST_PATH,\s*\n\s*roles: OWNER,\s*\n\s*visibleWhen: waitlistVisible/);
     expect(LAYOUT).toMatch(/if \(ctx\.role !== "owner"\) return false;/);
   });
-
   it("the flags are genuinely consulted at runtime, and BOTH are required", async () => {
     const { isNewClientWaitlistEnabled, isNewClientWaitlistDurableEnabled } =
       await import("@/lib/booking/new-client-waitlist");
@@ -1352,17 +1248,13 @@ describe("the Settings tab is server-gated", () => {
       set(NEW_CLIENT_WAITLIST_SLUGS_ENV, undefined);
       set(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, undefined);
       expect(visible(), "neither flag").toBe(false);
-
       set(NEW_CLIENT_WAITLIST_SLUGS_ENV, SLUG);
       expect(visible(), "gate only — the queue is still the inbox").toBe(false);
-
       set(NEW_CLIENT_WAITLIST_SLUGS_ENV, undefined);
       set(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, SLUG);
       expect(visible(), "durable only — new clients book normally again").toBe(false);
-
       set(NEW_CLIENT_WAITLIST_SLUGS_ENV, ` ${SLUG.toUpperCase()} `);
       expect(visible(), "both, with trim + case folding").toBe(true);
-
       set(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, `${SLUG}-archive`);
       expect(visible(), "exact match only — no prefix or suffix").toBe(false);
     } finally {
@@ -1370,13 +1262,11 @@ describe("the Settings tab is server-gated", () => {
     }
   });
 });
-
 function actionsFor(html: string): string[] {
   return [...html.matchAll(/data-testid="waitlist-action-([a-z]+)"/g)]
     .map((m) => m[1]!)
     .sort();
 }
-
 describe("action visibility follows the row's lifecycle state", () => {
   const CASES: ReadonlyArray<[string, string[]]> = [
     ["waiting", []],
@@ -1385,7 +1275,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     ["expired", ["requeue"]],
     ["released", ["requeue"]],
   ];
-
   for (const [status, expected] of CASES) {
     it(`${status} offers exactly ${expected.join(", ") || "nothing"}`, async () => {
       scenario.rows = [entry({ id: `e-${status}`, status })];
@@ -1404,7 +1293,6 @@ describe("action visibility follows the row's lifecycle state", () => {
       expect(actionsFor(html)).toEqual(expected);
     });
   }
-
   it("EXPIRE IS NOT CANCELLATION — withheld while the invitation is live", async () => {
     scenario.rows = [entry({ id: "e-live", status: "invited" })];
     scenario.count = 1;
@@ -1416,7 +1304,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(html).not.toContain("Record expired");
     expect(actionsFor(html)).toContain("release");
   });
-
   it("Record expired appears ONLY once the clock has run out", async () => {
     scenario.rows = [entry({ id: "e-done", status: "invited" })];
     scenario.count = 1;
@@ -1427,7 +1314,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(actionsFor(html)).toContain("expire");
     expect(html).toContain("Record expired");
   });
-
   it("a REDEEMED invitation is never offered as expirable", async () => {
     scenario.rows = [entry({ id: "e-used", status: "invited" })];
     scenario.count = 1;
@@ -1438,7 +1324,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(actionsFor(html)).not.toContain("release");
     expect(html).toContain("has been used");
   });
-
   it("WAIT-P1-EXIT — that row is no longer a dead end: it offers Close", async () => {
     scenario.rows = [entry({ id: "e-stuck", status: "invited" })];
     scenario.count = 1;
@@ -1450,7 +1335,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(html).not.toContain("stays here until");
     expect(html).toContain("no booking has been recorded");
   });
-
   it("WAIT-P1-EXIT — a CLOSED entry cannot go back on the waitlist", async () => {
     scenario.rows = [entry({ id: "e-closed", status: "released" })];
     scenario.count = 1;
@@ -1468,7 +1352,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     );
     expect(html).toMatch(/Remove/);
   });
-
   it("WAIT-P1-EXIT — an ORDINARY released row is untouched by that rule", async () => {
     scenario.rows = [entry({ id: "e-setaside", status: "released" })];
     scenario.count = 1;
@@ -1479,7 +1362,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(html).not.toContain("used their invitation without booking");
     expect(html).toContain("Return them to it to put them back in line");
   });
-
   it("WAIT-P1-EXIT — the Released SECTION never instructs, because it is mixed", async () => {
     scenario.rows = [
       entry({ id: "e-plain", status: "released", name: "Plain Person" }),
@@ -1489,7 +1371,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     scenario.liveInvitations = [];
     scenario.redeemedInvitations = [{ entry_id: "e-shut" }];
     const html = await render({ section: "released" });
-
     const head = html.slice(
       html.indexOf('data-testid="waitlist-section-released"'),
       html.indexOf("<ul"),
@@ -1497,14 +1378,12 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(head, "the section still instructs, above a group it cannot speak for").not.toMatch(
       /back in line|return them/i,
     );
-
     const rowOf = (id: string) =>
       html.slice(html.indexOf(`data-entry-id="${id}"`), html.indexOf("</li>", html.indexOf(`data-entry-id="${id}"`)));
     expect(rowOf("e-plain")).toMatch(/back in line/i);
     expect(rowOf("e-shut")).toMatch(/used their invitation without booking/i);
     expect(rowOf("e-shut")).not.toMatch(/back in line/i);
   });
-
   it("a FAILED invitation read withholds the control and SAYS it could not check", async () => {
     scenario.rows = [entry({ id: "e-unknown", status: "invited" })];
     scenario.count = 1;
@@ -1515,7 +1394,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(html).toContain("could not be");
     expect(html).not.toContain("either way");
   });
-
   it("the invitation-to-booking summary costs a constant number of reads, whatever the rows: seven head-only counts and one command call", async () => {
     for (const rows of [[entry({ status: "waiting" })], [entry({ id: "e-a", status: "invited" }), entry({ id: "e-b", status: "released" })]]) {
       queries.length = 0;
@@ -1537,7 +1415,6 @@ describe("action visibility follows the row's lifecycle state", () => {
       expect(rpcCalls.filter((c) => c.fn === "waitlist_invitation_booking_counts")).toHaveLength(0);
     }
   });
-
   it("the page shows the summary with the command's counts, and Not available for the booked figures when the command fails", async () => {
     scenario.rows = [entry({ status: "waiting" })];
     scenario.count = 1;
@@ -1553,7 +1430,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(failed).toMatch(/data-row="booked"[\s\S]*?data-value="unavailable"/);
     expect(failed).toMatch(/data-testid="invitation-people">Not available</);
   });
-
   it("the invitation window is read ONLY for rows whose controls depend on it", async () => {
     scenario.rows = [entry({ status: "waiting" })];
     scenario.count = 1;
@@ -1563,7 +1439,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(queries.filter((q) => q.table === "new_client_waitlist_entries" && q.columns !== "id,name" && q.columns !== "id,name,released_at")).toHaveLength(5);
     expect(queries.filter((q) => q.table === "new_client_waitlist_entries" && q.columns === "id,name")).toHaveLength(1);
   });
-
   it("and IS read when a row is invited", async () => {
     scenario.rows = [entry({ id: "e-inv", status: "invited" })];
     scenario.count = 1;
@@ -1572,7 +1447,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(inv).toHaveLength(3);
     for (const q of inv) expect(q.orders).toEqual([]);
   });
-
   it("and when a row is released — the same two reads, not a third", async () => {
     scenario.rows = [entry({ id: "e-rel", status: "released" })];
     scenario.count = 1;
@@ -1581,7 +1455,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(inv).toHaveLength(2);
     for (const q of inv) expect(q.orders).toEqual([]);
   });
-
   it("the live invitation is identified STRUCTURALLY, never by chronology", () => {
     const SRC = readFileSync(
       path.join(process.cwd(), "app/(app)/settings/waitlist/page.tsx"),
@@ -1595,7 +1468,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(invRead).toMatch(/\.is\("released_at", null\)/);
     expect(invRead).not.toMatch(/issued_at/);
   });
-
   it("CLAIM NEXT IS GONE — it is offered in no queue shape at all", async () => {
     for (const rows of [
       [entry({ id: "c1", status: "claimed" })],
@@ -1611,14 +1483,12 @@ describe("action visibility follows the row's lifecycle state", () => {
       expect(html).not.toContain('name="count"');
     }
   });
-
   it("NON-VACUITY — the queue still renders while Claim next does not", async () => {
     scenario.rows = [entry({ id: "w1", status: "waiting", name: "Still Here" })];
     const html = await render();
     expect(html).toContain(">Still Here<");
     expect(html).toMatch(/Waitlist entries:\s*<[^>]*>1</);
   });
-
   it("a busy section cannot crowd another off the page", async () => {
     scenario.rows = [
       ...Array.from({ length: 3 }, (_, i) =>
@@ -1630,7 +1500,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(html).toContain('data-entry-status="claimed"');
     expect(rowActions(html, "held")).toContain("release");
   });
-
   it("each section reports its OWN total, and offers its own way through", async () => {
     scenario.rows = [entry({ id: "w1", status: "waiting" })];
     scenario.sectionTotals = { waiting: 250 };
@@ -1642,7 +1511,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(html).toContain('href="/waitlist?section=waiting"');
   });
 });
-
 function seedSection(status: string, n: number) {
   return Array.from({ length: n }, (_, i) =>
     entry({
@@ -1654,7 +1522,6 @@ function seedSection(status: string, n: number) {
     }),
   );
 }
-
 function rowMarkup(html: string, entryId: string): string | null {
   const attr = html.indexOf(`data-entry-id="${entryId}"`);
   if (attr === -1) return null;
@@ -1667,12 +1534,10 @@ function rowMarkup(html: string, entryId: string): string | null {
   }
   throw new Error("Unclosed waitlist row");
 }
-
 function rowActions(html: string, entryId: string): string[] {
   const markup = rowMarkup(html, entryId);
   return markup === null ? [] : actionsFor(markup);
 }
-
 function readFor(status: string) {
   return queries.find(
     (q) =>
@@ -1680,12 +1545,10 @@ function readFor(status: string) {
       q.filters.some((f) => f[0] === "eq" && f[1] === "status" && f[2] === status),
   )!;
 }
-
 describe("a section past one page is navigable, not truncated", () => {
   it("the default view shows the first page AND an actionable way to the rest", async () => {
     scenario.rows = seedSection("claimed", 150);
     const html = await render();
-
     expect(html).toContain(">Person 1<");
     expect(html).toContain(">Person 100<");
     expect(html).not.toContain(">Person 150<");
@@ -1693,56 +1556,44 @@ describe("a section past one page is navigable, not truncated", () => {
     expect(html).toContain('data-testid="waitlist-section-all-claimed"');
     expect(html).toContain('href="/waitlist?section=claimed"');
   });
-
   it("REQ 1-4 — entry 150 is reached, and RELEASE IS ON ITS OWN ROW", async () => {
     scenario.rows = seedSection("claimed", 150);
     const html = await render({ section: "claimed", page: "2" });
-
     const row = rowMarkup(html, "claimed-150");
     expect(row, "entry 150 is not on the page at all").not.toBeNull();
     expect(row).toContain(">Person 150<");
     expect(row).toContain('data-entry-status="claimed"');
-
     expect(rowActions(html, "claimed-150")).toContain("release");
     expect(row).toContain('name="entry_id" value="claimed-150"');
-
     expect(row).not.toContain(">Person 149<");
     expect(row).not.toContain(">Person 101<");
-
     expect(html).toContain("Showing 101–150 of 150.");
     expect(readFor("claimed").range).toEqual([100, 199]);
   });
-
   it("NEGATIVE CONTROL — that exact assertion goes RED against the pre-fix read", async () => {
     scenario.rows = seedSection("claimed", 150);
     scenario.ignoreRange = true;
     const html = await render({ section: "claimed", page: "2" });
-
     expect(() =>
       expect(rowActions(html, "claimed-150")).toContain("release"),
     ).toThrow();
-
     expect(rowMarkup(html, "claimed-150")).toBeNull();
     expect(rowActions(html, "claimed-150")).toEqual([]);
-
     expect(actionsFor(html)).toContain("release");
     expect(html).toContain(">Person 1<");
     expect(rowActions(html, "claimed-1")).toContain("release");
   });
-
   it("PROVES THE CONTROL IS ROW-BOUND — reaching the row is what carries the action", async () => {
     scenario.rows = [];
     const html = await render({ section: "claimed", page: "1" });
     expect(actionsFor(html)).not.toContain("release");
   });
-
   it("THE ROW SLICE ITSELF IS HONEST — it neither spans rows nor invents one", async () => {
     scenario.rows = [
       entry({ id: "claimed-a", name: "Ada", status: "claimed" }),
       entry({ id: "claimed-b", name: "Bo", status: "claimed" }),
     ];
     const html = await render();
-
     const a = rowMarkup(html, "claimed-a")!;
     const b = rowMarkup(html, "claimed-b")!;
     expect(a).toContain(">Ada<");
@@ -1755,7 +1606,6 @@ describe("a section past one page is navigable, not truncated", () => {
     expect(rowActions(html, "claimed-b")).toContain("release");
     expect(rowMarkup(html, "claimed-nobody")).toBeNull();
   });
-
   it("REQ 4 — Claim next cannot create a row the UI is unable to reach", async () => {
     scenario.rows = seedSection("claimed", 250);
     const lastPage = await render({ section: "claimed", page: "3" });
@@ -1765,7 +1615,6 @@ describe("a section past one page is navigable, not truncated", () => {
     expect(rowActions(lastPage, "claimed-250")).toContain("release");
     expect(lastPage).toContain("Showing 201–250 of 250.");
   });
-
   it("REQ 2-3 — an expired row past a page keeps its escape too", async () => {
     scenario.rows = seedSection("expired", 150);
     const html = await render({ section: "expired", page: "2" });
@@ -1774,7 +1623,6 @@ describe("a section past one page is navigable, not truncated", () => {
     expect(row).toContain(">Person 150<");
     expect(rowActions(html, "expired-150")).toContain("requeue");
   });
-
   it("REQ 8 — paging windows the DATABASE's order and re-sorts nothing", async () => {
     scenario.rows = seedSection("claimed", 150);
     await render({ section: "claimed", page: "2" });
@@ -1783,7 +1631,6 @@ describe("a section past one page is navigable, not truncated", () => {
       ["id", { ascending: true }],
     ]);
   });
-
   it("REQ 9 — a focused page changes no authority boundary", async () => {
     scenario.rows = seedSection("claimed", 150);
     await render({ section: "claimed", page: "2" });
@@ -1794,18 +1641,15 @@ describe("a section past one page is navigable, not truncated", () => {
     expect(readFor("claimed").columns).toBe(ENTRY_COLUMNS);
   });
 });
-
 describe("the focused view keeps the headline honest", () => {
   it("counts the WHOLE queue, not the group being viewed", async () => {
     scenario.rows = [...seedSection("claimed", 150), ...seedSection("waiting", 7)];
     const html = await render({ section: "claimed", page: "2" });
     expect(html).toMatch(/Waitlist entries:\s*<[^>]*>157</);
   });
-
   it("reads the other sections HEAD-ONLY — their counts, none of their rows", async () => {
     scenario.rows = [...seedSection("claimed", 150), ...seedSection("waiting", 7)];
     const html = await render({ section: "claimed", page: "1" });
-
     const reads = queries.filter((q) => q.table === "new_client_waitlist_entries" && q.columns !== "id,name" && q.columns !== "id,name,released_at");
     expect(reads).toHaveLength(5);
     const listed = reads.filter((q) => q.options.head === false);
@@ -1814,10 +1658,8 @@ describe("the focused view keeps the headline honest", () => {
       listed[0]!.filters.some((f) => f[0] === "eq" && f[1] === "status" && f[2] === "claimed"),
     ).toBe(true);
     for (const q of reads) expect(q.options.count).toBe("exact");
-
     expect(html).not.toContain('data-entry-status="waiting"');
   });
-
   it("returns from a focused section to the complete waiting list through its view link", async () => {
     scenario.rows = seedSection("claimed", 150);
     const html = await render({ section: "claimed", page: "2" });
@@ -1825,19 +1667,16 @@ describe("the focused view keeps the headline honest", () => {
     expect(nav).toBeTruthy();
     expect(nav).toMatch(/<a\b[^>]*href="\/waitlist"[^>]*>Waiting</);
   });
-
   it("renders prev/next only where there is somewhere to go", async () => {
     scenario.rows = seedSection("claimed", 150);
     const first = await render({ section: "claimed", page: "1" });
     expect(first).not.toContain('data-testid="waitlist-page-prev"');
     expect(first).toContain('href="/waitlist?section=claimed&amp;page=2"');
-
     reset();
     scenario.rows = seedSection("claimed", 150);
     const second = await render({ section: "claimed", page: "2" });
     expect(second).toContain('data-testid="waitlist-page-prev"');
     expect(second).not.toContain('data-testid="waitlist-page-next"');
-
     reset();
     scenario.rows = seedSection("claimed", 40);
     const only = await render({ section: "claimed", page: "1" });
@@ -1845,12 +1684,10 @@ describe("the focused view keeps the headline honest", () => {
     expect(only).not.toContain('data-testid="waitlist-page-next"');
   });
 });
-
 describe("a browser-supplied section or page can never mislead", () => {
   it("an unknown section falls back to Waiting and never reaches a filter", async () => {
     scenario.rows = [...seedSection("claimed", 2), ...seedSection("waiting", 2)];
     const html = await render({ section: "converted' or 1=1--" });
-
     expect(html).toContain('data-view="waiting"');
     expect(html).toContain('data-entry-status="claimed"');
     expect(html).toContain('data-entry-status="waiting"');
@@ -1859,7 +1696,6 @@ describe("a browser-supplied section or page can never mislead", () => {
       .map((q) => q.filters.find((f) => f[0] === "eq" && f[1] === "status")?.[2]);
     expect(statuses).toEqual(["waiting", "claimed", "invited", "expired", "released"]);
   });
-
   it("a terminal status is not a section, even though it is a real status", async () => {
     scenario.rows = seedSection("waiting", 2);
     const html = await render({ section: "removed" });
@@ -1867,7 +1703,6 @@ describe("a browser-supplied section or page can never mislead", () => {
     expect(html).not.toContain('data-entry-status="removed"');
     expect(html).toContain('data-entry-status="waiting"');
   });
-
   it("a junk, zero or negative page lands on page ONE, never on nothing", async () => {
     for (const bad of ["0", "-3", "abc", ""]) {
       reset();
@@ -1877,13 +1712,11 @@ describe("a browser-supplied section or page can never mislead", () => {
       expect(html, bad).toContain("Showing 1–100 of 150.");
     }
   });
-
   it("a repeated param takes the first value rather than joining them", async () => {
     scenario.rows = seedSection("claimed", 150);
     const html = await render({ section: ["claimed", "waiting"], page: ["2", "9"] });
     expect(html).toContain("Showing 101–150 of 150.");
   });
-
   it("PAST THE END says so, and offers the way back", async () => {
     scenario.rows = seedSection("claimed", 150);
     const html = await render({ section: "claimed", page: "7" });
@@ -1892,7 +1725,6 @@ describe("a browser-supplied section or page can never mislead", () => {
     expect(html).not.toContain("Nobody is in this group right now.");
     expect(html).toContain(">(150)<");
   });
-
   it("an EMPTY focused group answers, rather than vanishing", async () => {
     scenario.rows = seedSection("waiting", 3);
     const html = await render({ section: "released" });
@@ -1900,28 +1732,23 @@ describe("a browser-supplied section or page can never mislead", () => {
     expect(html).not.toContain("That page is past the end");
   });
 });
-
 function liveInvitationFor(entryId: string) {
   return [{ entry_id: entryId, expires_at: new Date(Date.now() + 86_400_000).toISOString() }];
 }
-
 function visibleText(html: string): string {
   return html
     .replace(/<script[\s\S]*?<\/script>/g, " ")
     .replace(/<[^>]*>/g, " ")
     .replace(/\s+/g, " ");
 }
-
 describe("claiming is internal and never reaches the screen", () => {
   it("a WAITING row offers no Claim, and the word appears nowhere", async () => {
     scenario.rows = [entry({ id: "w1", status: "waiting", name: "Ada Waiting" })];
     const html = await render();
-
     expect(html).toContain(">Ada Waiting<");
     expect(rowActions(html, "w1")).toEqual([]);
     expect(visibleText(html)).not.toMatch(/\bclaim/i);
   });
-
   it("NO section, in any state, renders the word", async () => {
     scenario.rows = [
       entry({ id: "w1", status: "waiting" }),
@@ -1932,7 +1759,6 @@ describe("claiming is internal and never reaches the screen", () => {
     ];
     scenario.liveInvitations = liveInvitationFor("i1");
     let text = "";
-
     for (const s of ["waiting", "claimed", "invited", "expired", "released"]) {
       const html = await render({ section: s });
       text += visibleText(html);
@@ -1944,45 +1770,37 @@ describe("claiming is internal and never reaches the screen", () => {
     expect(text).toContain("Waitlist entries");
   });
 });
-
 describe("what each state and control is CALLED", () => {
   it("a claimed row is shown as READY TO INVITE", async () => {
     scenario.rows = [entry({ id: "c1", status: "claimed", name: "Bo Ready" })];
     const html = await render();
-
     expect(html).toContain("Ready to invite");
     expect(html).toContain(">Bo Ready<");
     expect(html).toContain('data-testid="waitlist-section-claimed"');
     expect(visibleText(html)).not.toMatch(/\bheld\b/i);
   });
-
   it("a claimed row's release control reads SET ASIDE, not a false promise", async () => {
     scenario.rows = [entry({ id: "c1", status: "claimed" })];
     const html = await render();
-
     expect(rowActions(html, "c1")).toContain("release");
     const row = rowMarkup(html, "c1")!;
     expect(row).toContain("Set aside");
     expect(row).not.toContain("Return to waitlist");
     expect(row).not.toMatch(/>Release</);
     expect(row).not.toContain("Cancel invitation");
-
     expect(row).toContain('data-testid="waitlist-action-help-release"');
     expect(row).toContain("You can return them to the waitlist later.");
   });
-
   it("an invited row's release control reads CANCEL INVITATION", async () => {
     scenario.rows = [entry({ id: "i1", status: "invited" })];
     scenario.liveInvitations = liveInvitationFor("i1");
     const html = await render({ section: "invited" });
-
     expect(rowActions(html, "i1")).toContain("release");
     const row = rowMarkup(html, "i1")!;
     expect(row).toContain("Cancel invitation");
     expect(row).not.toContain("Return to waitlist");
     expect(row).not.toMatch(/>Release</);
   });
-
   it("the three lifecycle actions keep distinct labels across views", async () => {
     scenario.rows = [
       entry({ id: "c1", status: "claimed" }),
@@ -1993,24 +1811,20 @@ describe("what each state and control is CALLED", () => {
     const claimed = rowMarkup(await render(), "c1");
     const invited = rowMarkup(await render({ section: "invited" }), "i1");
     const released = rowMarkup(await render({ section: "released" }), "r1");
-
     expect(claimed).toContain("Set aside");
     expect(invited).toContain("Cancel invitation");
     expect(released).toContain("Return to waitlist");
-
     expect(claimed).not.toContain("Return to waitlist");
     expect(invited).not.toContain("Return to waitlist");
     expect(claimed).not.toContain("Cancel invitation");
     expect(released).not.toContain("Set aside");
   });
-
   it("requeue reads RETURN TO WAITLIST on expired and released rows", async () => {
     scenario.rows = [
       entry({ id: "x1", status: "expired" }),
       entry({ id: "r1", status: "released" }),
     ];
     const html = await render({ tab: "history" });
-
     for (const id of ["x1", "r1"]) {
       expect(rowActions(html, id), id).toContain("requeue");
       expect(rowMarkup(html, id), id).toContain("Return to waitlist");
@@ -2018,14 +1832,12 @@ describe("what each state and control is CALLED", () => {
     }
   });
 });
-
 describe("the wiring underneath is untouched", () => {
   it("both claim server actions still exist and are still exported", async () => {
     const actions = await import("@/app/(app)/settings/waitlist/actions");
     expect(typeof actions.claimWaitlistEntryAction).toBe("function");
     expect(typeof actions.claimNextWaitlistEntriesAction).toBe("function");
   });
-
   it("every lifecycle command is still reached by the action layer", async () => {
     const src = readFileSync(
       path.resolve(__dirname, "../../../app/(app)/settings/waitlist/actions.ts"),
@@ -2053,7 +1865,6 @@ describe("the wiring underneath is untouched", () => {
     }
     expect(code).toContain("createAdminClient");
   });
-
   it("the PAGE no longer invokes either claim action", async () => {
     const src = readFileSync(
       path.resolve(__dirname, "../../../app/(app)/settings/waitlist/page.tsx"),
@@ -2065,20 +1876,17 @@ describe("the wiring underneath is untouched", () => {
     expect(src).toContain("requeueWaitlistEntryAction");
   });
 });
-
 describe("WAIT-04A — what the queue may claim about a row", () => {
   it("a public-form joiner renders a join date AND a wait", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
     const html = await render();
-
     expect(html).toContain('data-testid="joined-known"');
     expect(html).toContain("Joined");
     expect(html).toMatch(/waiting/);
     expect(html).not.toContain('data-testid="joined-note"');
     expect(html).not.toContain('data-testid="entry-origin"');
   });
-
   it("an operator-supplied date renders the wait AND says where the date came from", async () => {
     scenario.rows = [
       entry({
@@ -2089,14 +1897,12 @@ describe("WAIT-04A — what the queue may claim about a row", () => {
     ];
     scenario.count = 1;
     const html = await render();
-
     expect(html).toContain('data-testid="joined-known"');
     expect(html).toContain("from studio records");
     expect(html).toMatch(/2025/);
     expect(html).toContain('data-testid="entry-origin"');
     expect(html).toContain("From studio records");
   });
-
   it("an UNKNOWN join date renders no date and no wait — 0193's rule, enforced", async () => {
     scenario.rows = [
       entry({
@@ -2107,7 +1913,6 @@ describe("WAIT-04A — what the queue may claim about a row", () => {
     ];
     scenario.count = 1;
     const html = await render();
-
     expect(html).toContain('data-testid="joined-unknown"');
     expect(html).not.toContain('data-testid="joined-known"');
     const card = html.match(/<li[^>]*data-entry-id="entry-1"[\s\S]*?<\/li>/)?.[0];
@@ -2119,31 +1924,25 @@ describe("WAIT-04A — what the queue may claim about a row", () => {
     expect(html).toContain("Jo Smith");
     expect(html).toContain("Invite to book");
   });
-
   it("DIFFERENTIAL CONTROL — the same row and date render differently by provenance alone", async () => {
     const joined_at = "2026-09-16T12:00:00.000Z";
-
     scenario.rows = [entry({ source: "legacy_import", joined_at_provenance: "unknown", joined_at })];
     scenario.count = 1;
     const unknownHtml = await render();
-
     reset();
     scenario.rows = [entry({ joined_at })];
     scenario.count = 1;
     const formHtml = await render();
-
     expect(unknownHtml).not.toEqual(formHtml);
     expect(formHtml).toContain('data-testid="joined-known"');
     expect(unknownHtml).toContain('data-testid="joined-unknown"');
   });
-
   it("an unrecognised provenance fails to UNKNOWN, never to a confident date", async () => {
     scenario.rows = [entry({ source: "legacy_import", joined_at_provenance: "from_the_future" })];
     scenario.count = 1;
     const html = await render();
     expect(html).toContain('data-testid="joined-unknown"');
   });
-
   it("a practitioner-added row says who put them there", async () => {
     scenario.rows = [entry({ source: "practitioner", joined_at_provenance: "operator_supplied" })];
     scenario.count = 1;
@@ -2151,13 +1950,11 @@ describe("WAIT-04A — what the queue may claim about a row", () => {
     expect(html).toContain("Added by the studio");
   });
 });
-
 describe("WAIT-04A — stated availability", () => {
   it("reads preferences with the page's OWN client, scoped to the studio AND the listed rows", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
     await render();
-
     const read = queries.find((q) => q.table === "new_client_waitlist_entry_preferences");
     expect(read, "the page issued no preferences read").toBeTruthy();
     const queueRead = queries.find((q) => q.table === "new_client_waitlist_entries");
@@ -2166,25 +1963,21 @@ describe("WAIT-04A — stated availability", () => {
     expect(read!.filters).toContainEqual(["eq", "studio_id", STUDIO_ID]);
     expect(read!.filters.some((f) => f[0] === "in" && f[1] === "entry_id")).toBe(true);
   });
-
   it("asks for nothing at all when no row is listed", async () => {
     scenario.rows = [];
     scenario.count = 0;
     await render();
     expect(queries.some((q) => q.table === "new_client_waitlist_entry_preferences")).toBe(false);
   });
-
   it("an unrecorded preference offers the control with NOTHING pre-selected", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
     const html = await render();
-
     expect(html).toContain('data-testid="availability-unrecorded"');
     expect(html).toContain("Availability not recorded");
     expect(html).toMatch(/<option value="" selected="">Choose/);
     expect(html).toContain(">Record<");
   });
-
   it("a recorded preference renders the value and when it was last confirmed", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
@@ -2196,14 +1989,12 @@ describe("WAIT-04A — stated availability", () => {
       },
     ];
     const html = await render();
-
     expect(html).toContain('data-testid="availability-current"');
     expect(html).toMatch(/Available weekends/i);
     expect(html).toContain('data-testid="availability-confirmed"');
     expect(html).toContain(">Update<");
     expect(html).toMatch(/<option value="weekends" selected="">/);
   });
-
   it("a preference value outside the three the CHECK permits is not rendered", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
@@ -2214,39 +2005,33 @@ describe("WAIT-04A — stated availability", () => {
     expect(html).not.toContain("alternate tuesdays");
     expect(html).toContain('data-testid="availability-unrecorded"');
   });
-
   it("a FAILED preferences read says nothing, rather than 'not recorded'", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
     scenario.preferencesError = { code: "42501" };
     const html = await render();
-
     expect(html).not.toContain('data-testid="availability-unrecorded"');
     expect(html).not.toContain('data-testid="availability-current"');
     expect(html).toContain("Jo Smith");
     expect(consoleErrors.join("\n")).toContain("waitlist_preferences_load_failed");
   });
 });
-
 describe("WAIT-04A — the two ways a person reaches the queue", () => {
   it("offers both, and tells the owner what each does to queue position", async () => {
     scenario.rows = [];
     scenario.count = 0;
     const html = await render();
-
     expect(html).toContain('data-testid="add-to-waitlist"');
     expect(html).toContain("They asked today");
     expect(html).toContain("They were already waiting");
     expect(html).toContain("back of the queue");
   });
-
   it("the import form makes 'I have no date' a first-class answer, not a blank field", async () => {
     scenario.rows = [];
     scenario.count = 0;
     const html = await render();
     expect(html).toContain('data-testid="add-tab-import"');
   });
-
   it("the owner panel forecasts NOTHING to a prospect", async () => {
     scenario.rows = [];
     scenario.count = 0;
@@ -2267,13 +2052,11 @@ describe("WAIT-04A — the two ways a person reaches the queue", () => {
     }
   });
 });
-
 describe("WAIT-04A — truncation copy is provenance-neutral", () => {
   function truncated(rows: Array<Record<string, unknown>>, total: number) {
     scenario.rows = rows;
     scenario.count = total;
   }
-
   it("an UNKNOWN imported row cannot coexist with a 'longest-waiting' claim", async () => {
     truncated(
       [
@@ -2289,12 +2072,10 @@ describe("WAIT-04A — truncation copy is provenance-neutral", () => {
       140,
     );
     const html = await render();
-
     expect(html).toContain("Showing the first 2 of 140, in queue order.");
     expect(html).not.toContain("longest-waiting");
     expect(html).not.toMatch(/longest|waited longest|been waiting longest/i);
   });
-
   it("the neutral sentence still appears when every row IS a known joiner", async () => {
     truncated(
       Array.from({ length: 3 }, (_, i) => entry({ id: `entry-${i}`, name: `P${i}` })),
@@ -2304,7 +2085,6 @@ describe("WAIT-04A — truncation copy is provenance-neutral", () => {
     expect(html).toContain("Showing the first 3 of 99, in queue order.");
     expect(html).not.toContain("longest-waiting");
   });
-
   it("PER-ROW truth is unchanged: the known row keeps its date and wait, the unknown row has neither", async () => {
     truncated(
       [
@@ -2320,21 +2100,17 @@ describe("WAIT-04A — truncation copy is provenance-neutral", () => {
       140,
     );
     const html = await render();
-
     const known = html.match(/<li[^>]*data-entry-id="entry-0"[\s\S]*?<\/li>/)?.[0];
     const unknown = html.match(/<li[^>]*data-entry-id="entry-1"[\s\S]*?<\/li>/)?.[0];
     expect(known, "the known row did not render").toBeTruthy();
     expect(unknown, "the unknown row did not render").toBeTruthy();
-
     expect(known!).toContain('data-testid="joined-known"');
     expect(known!).toContain("Joined ");
     expect(known!).toMatch(/2025/);
-
     expect(unknown!).toContain('data-testid="joined-unknown"');
     expect(unknown!).not.toContain("Joined ");
     expect(unknown!).not.toMatch(/\b2026\b/);
   });
-
   it("an unknown row does not acquire an ordinal from the surrounding copy", async () => {
     truncated(
       [
@@ -2355,7 +2131,6 @@ describe("WAIT-04A — truncation copy is provenance-neutral", () => {
     }
   });
 });
-
 describe("0208 — each row states its SMS standing, as recorded", () => {
   const standing = (row: string) =>
     row.match(/data-testid="sms-consent-status"[^>]*>([^<]*)</)?.[1] ?? null;
@@ -2366,7 +2141,6 @@ describe("0208 — each row states its SMS standing, as recorded", () => {
     expect(row, "the row must render").not.toBeNull();
     return row!;
   };
-
   it("a row with a mobile and no consent offers the recording form, nothing preselected", async () => {
     const row = await rowOf({});
     expect(standing(row)).toBe("Texts: no consent on record");
@@ -2378,7 +2152,6 @@ describe("0208 — each row states its SMS standing, as recorded", () => {
     expect(form).not.toMatch(/\bchecked\b/);
     expect(form).not.toContain('name="sms_consent_given_on"');
   });
-
   it("STOP wins: an opted-out row says so and offers no form, even with consent on record", async () => {
     const row = await rowOf({
       sms_consent_at: "2026-08-20T09:00:00.000Z",
@@ -2389,7 +2162,6 @@ describe("0208 — each row states its SMS standing, as recorded", () => {
     expect(row).not.toContain('data-testid="sms-consent-form"');
     expect(row).not.toMatch(/agreed/);
   });
-
   it("the person's own Yes reads as theirs, on the studio's calendar day", async () => {
     const row = await rowOf({
       sms_consent_at: "2026-08-21T02:30:00.000Z",
@@ -2398,7 +2170,6 @@ describe("0208 — each row states its SMS standing, as recorded", () => {
     expect(standing(row)).toBe("Texts: agreed on the waitlist form on Aug 20, 2026");
     expect(row).not.toContain('data-testid="sms-consent-form"');
   });
-
   it("a studio-recorded consent says so, with the day they agreed, unshifted", async () => {
     const row = await rowOf({
       sms_consent_at: "2026-08-22T15:00:00.000Z",
@@ -2410,7 +2181,6 @@ describe("0208 — each row states its SMS standing, as recorded", () => {
     );
     expect(row).not.toContain('data-testid="sms-consent-form"');
   });
-
   it("an unknown agreement day is stated as unknown, never as the recording day", async () => {
     const row = await rowOf({
       sms_consent_at: "2026-08-22T15:00:00.000Z",
@@ -2421,13 +2191,11 @@ describe("0208 — each row states its SMS standing, as recorded", () => {
       "Texts: consent recorded by the studio on Aug 22, 2026 · they agreed on a day not known",
     );
   });
-
   it("a row with no mobile says so, and offers no form", async () => {
     const row = await rowOf({ phone: null });
     expect(standing(row)).toBe("Texts: no consent on record · no mobile number on file");
     expect(row).not.toContain('data-testid="sms-consent-form"');
   });
-
   it("the read never asks for the owner's evidence note, the recorder or the scope", async () => {
     await rowOf({});
     for (const column of [
@@ -2440,13 +2208,11 @@ describe("0208 — each row states its SMS standing, as recorded", () => {
     }
   });
 });
-
 describe("closed admission blocks the owner's invite until 0323 is applied (0204 invited_book refuses it)", () => {
   afterEach(() => {
     admissionHolder.stored = null;
     admissionHolder.rule = "absent";
   });
-
   it("shows NO block under Closed once 0323 is applied (the marker answers true)", async () => {
     admissionHolder.stored = "closed";
     admissionHolder.rule = "applied";
@@ -2464,7 +2230,6 @@ describe("closed admission blocks the owner's invite until 0323 is applied (0204
     expect(html).not.toContain(INVITE_ADMISSION_CLOSED_BANNER_COPY);
     expect(html).not.toContain(INVITE_ADMISSION_UNREADABLE_COPY);
   });
-
   it("the information note is absent whenever Closed is blocked, unreadable, or not Closed", async () => {
     scenario.rows = [entry({ id: "w1", status: "waiting" })];
     scenario.count = 1;
@@ -2474,7 +2239,6 @@ describe("closed admission blocks the owner's invite until 0323 is applied (0204
       expect(await render(), `${stored}/${rule}`).not.toContain("invites-closed-invited-only");
     }
   });
-
   it("a marker failure other than 'absent' pauses invitations without claiming Closed", async () => {
     admissionHolder.stored = "closed";
     admissionHolder.rule = "error";
@@ -2485,7 +2249,6 @@ describe("closed admission blocks the owner's invite until 0323 is applied (0204
     expect(html).toContain("We couldn’t check new-client admission, so invitations are paused.");
     expect(html).not.toContain("set to Closed");
   });
-
   it("says so, names Settings → Booking, and links to it", async () => {
     admissionHolder.stored = "closed";
     scenario.rows = [entry({ id: "w1", status: "waiting" })];
@@ -2497,7 +2260,6 @@ describe("closed admission blocks the owner's invite until 0323 is applied (0204
     expect(html).toContain('href="/settings/booking#new-client-admission"');
     expect(html).not.toContain("No invitation was created");
   });
-
   it("an UNREADABLE mode pauses invitations without claiming it is Closed", async () => {
     admissionHolder.stored = "not-a-mode";
     scenario.rows = [entry({ id: "w1", status: "waiting" })];
@@ -2507,7 +2269,6 @@ describe("closed admission blocks the owner's invite until 0323 is applied (0204
     expect(html).toContain("We couldn’t check new-client admission, so invitations are paused. Check Settings → Booking.");
     expect(html).not.toContain("set to Closed");
   });
-
   it.each(["waitlist", "open"])("shows no block under %s", async (mode) => {
     admissionHolder.stored = mode;
     scenario.rows = [entry({ id: "w1", status: "waiting" })];
@@ -2515,7 +2276,6 @@ describe("closed admission blocks the owner's invite until 0323 is applied (0204
     expect(await render()).not.toContain("invites-blocked-admission");
   });
 });
-
 describe("owner follow-up cards render with ZERO active entries (Codex P2)", () => {
   afterEach(() => {
     followUp.attention = followUp.declined = followUp.replies = null;
@@ -2527,7 +2287,6 @@ describe("owner follow-up cards render with ZERO active entries (Codex P2)", () 
     scenario.rows = [];
     scenario.count = 0;
   };
-
   it("Replies to review (n) is accessible from Responses with an empty waitlist", async () => {
     vi.stubEnv("WAITLIST_TIMES_FEEDBACK", "1");
     followUp.replies = { kind: "ok", n: 2 };
@@ -2536,7 +2295,6 @@ describe("owner follow-up cards render with ZERO active entries (Codex P2)", () 
     expect(html).toContain('data-view="responses"');
     expect(html).toContain("Replies to review (2)");
   });
-
   it("Needs your attention (n) is accessible from Responses with an empty waitlist", async () => {
     followUp.attention = { kind: "ok", total: 3, shown: [{ id: "a", name: "A" }] };
     empty();
@@ -2544,7 +2302,6 @@ describe("owner follow-up cards render with ZERO active entries (Codex P2)", () 
     expect(html).toContain('data-view="responses"');
     expect(html).toContain("Needs your attention (3)");
   });
-
   it("Declined the offered times (n) is accessible from Responses with an empty waitlist", async () => {
     followUp.declined = { kind: "ok", total: 1, shown: [{ id: "d", name: "D" }], ids: new Set(["d"]) };
     empty();
@@ -2552,7 +2309,6 @@ describe("owner follow-up cards render with ZERO active entries (Codex P2)", () 
     expect(html).toContain('data-view="responses"');
     expect(html).toContain("Declined the offered times (1)");
   });
-
   it("keeps a direct link to follow-ups when the waiting list is empty", async () => {
     followUp.attention = { kind: "ok", total: 1, shown: [{ id: "a", name: "A" }] };
     empty();
@@ -2564,10 +2320,8 @@ describe("owner follow-up cards render with ZERO active entries (Codex P2)", () 
     expect(followUps).toContain("Needs your attention (1)");
   });
 });
-
 describe("each active invitation shows its exact expiry and the time left", () => {
   const at = (iso: string) => new Date(iso).toISOString();
-
   it("shows the deadline in the studio's zone, the time left, and a summary of the next expiry", async () => {
     scenario.rows = [
       entry({ id: "e-a", status: "invited" }),
@@ -2591,7 +2345,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
     expect(summary).toContain("As of");
     expect((html.match(/data-testid="row-invitation-expiry"/g) ?? []).length).toBe(3);
   });
-
   it("THE SUMMARY IS STUDIO-WIDE: an earlier expiry OFF this page is the next one, and is counted", async () => {
     scenario.rows = [entry({ id: "e-on-page", status: "invited" })];
     scenario.count = 150;
@@ -2615,7 +2368,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
       expect(reads[0]!.filters.some((f) => f[0] === "is" && f[1] === col), col).toBe(true);
     }
   });
-
   it("THE API ROW CEILING: 1000 rows back but an exact count of 1500 shows NO summary, never a partial one", async () => {
     scenario.rows = [entry({ id: "e-on-page", status: "invited" })];
     scenario.count = 1;
@@ -2626,7 +2378,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
     expect(html).not.toContain("invitation-expiry-summary");
     expect(html).toContain("row-invitation-expiry");
   });
-
   it("exactly 1000 live invitations with an exact count of 1000 IS complete and shows the summary", async () => {
     scenario.rows = [entry({ id: "e-on-page", status: "invited" })];
     scenario.count = 1;
@@ -2635,7 +2386,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
     const html = await render({ section: "invited" });
     expect(html).toContain("invitation-expiry-summary");
   });
-
   it("an unreadable exact count shows no summary", async () => {
     scenario.rows = [entry({ id: "e-on-page", status: "invited" })];
     scenario.count = 1;
@@ -2644,7 +2394,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
     const html = await render({ section: "invited" });
     expect(html).not.toContain("invitation-expiry-summary");
   });
-
   it("a FAILED summary read shows no summary, logs once, and leaves the per-row lines", async () => {
     scenario.rows = [entry({ id: "e-on-page", status: "invited" })];
     scenario.count = 1;
@@ -2656,7 +2405,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
     expect(html).toContain("row-invitation-expiry");
     expect(consoleErrors.filter((l) => l.includes("waitlist_invitation_expiry_summary_read_failed"))).toHaveLength(1);
   });
-
   it("a deadline that has passed says so, and is not counted as about to expire", async () => {
     scenario.rows = [entry({ id: "e-old", status: "invited" }), entry({ id: "e-new", status: "invited" })];
     scenario.count = 2;
@@ -2670,7 +2418,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
     expect(visibleText(html)).not.toMatch(/in -|-\d+ min/);
     expect(html).toContain("1 expires within 24 hours");
   });
-
   it("with no open invitation there is no summary line", async () => {
     scenario.rows = [entry({ id: "e-old", status: "invited" })];
     scenario.count = 1;
@@ -2678,7 +2425,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
     const html = await render({ section: "invited" });
     expect(html).not.toContain("invitation-expiry-summary");
   });
-
   it("an UNREADABLE invitation read shows no expiry text at all (never a guess)", async () => {
     scenario.rows = [entry({ id: "e-x", status: "invited" })];
     scenario.count = 1;
@@ -2688,7 +2434,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
     expect(html).not.toContain("invitation-expiry-summary");
     expect(html).toContain("could not be checked");
   });
-
   it("a redeemed entry (no live row) shows no expiry", async () => {
     scenario.rows = [entry({ id: "e-used", status: "invited" })];
     scenario.count = 1;
@@ -2697,7 +2442,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
     const html = await render({ section: "invited" });
     expect(html).not.toContain("row-invitation-expiry");
   });
-
   it("RULE, not spelling: the expiry text is built only from the live read's expires_at", () => {
     const src = readFileSync(
       path.join(process.cwd(), "app/(app)/settings/waitlist/page.tsx"),
@@ -2715,7 +2459,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
     expect(helper).not.toMatch(/issued_at|issuedAt|TTL|setHours|setDate/);
   });
 });
-
 describe("people who declined: the summary count and the declined view", () => {
   beforeEach(() => {
     followUp.scoped = {};
@@ -2740,7 +2483,6 @@ describe("people who declined: the summary count and the declined view", () => {
       { id: "e-b", email: "bo@example.invalid", phone: null },
     ];
   };
-
   it("the summary counts PEOPLE (not invitations), links to the view, and carries no name or contact", async () => {
     seed();
     const html = await render();
@@ -2750,7 +2492,6 @@ describe("people who declined: the summary count and the declined view", () => {
     for (const secret of ["Alex", "Bo Tanaka", "alex@example.invalid", "+14165550100", "bo@example.invalid"]) expect(html, secret).not.toContain(secret);
     expect(html).not.toContain('data-testid="declined-people"');
   });
-
   it("nobody declined: the count says 0 and offers no link", async () => {
     scenario.rows = [entry({ id: "w1", status: "waiting" })];
     scenario.count = 1;
@@ -2758,7 +2499,6 @@ describe("people who declined: the summary count and the declined view", () => {
     expect(html).toContain("0 people have declined.");
     expect(html).not.toContain("declined-view-link");
   });
-
   it("an UNREADABLE decline read says it could not count, never 0", async () => {
     seed();
     scenario.declinedError = { code: "57014" };
@@ -2767,7 +2507,6 @@ describe("people who declined: the summary count and the declined view", () => {
     expect(html).not.toContain("0 people have declined");
     expect(html).not.toContain("declined-view-link");
   });
-
   it("a response cut at the API's 1000-row ceiling (exact count 1500) shows no count, never a partial one", async () => {
     scenario.rows = [entry({ id: "w1", status: "waiting" })];
     scenario.count = 1;
@@ -2777,7 +2516,6 @@ describe("people who declined: the summary count and the declined view", () => {
     expect(html).toContain("we couldn");
     expect(html).not.toMatch(/\d+ people have declined/);
   });
-
   it("the declined view lists each person once: name, when they declined in the studio's zone, and an entry link only where it can land", async () => {
     seed();
     const html = await render({ view: "declined" });
@@ -2790,7 +2528,6 @@ describe("people who declined: the summary count and the declined view", () => {
     expect(html).toContain("Their entry is no longer on the waitlist.");
     expect(html.indexOf("Bo Tanaka")).toBeLessThan(html.indexOf("Alex Rivers"));
   });
-
   it("the three outcomes stay separate: the note names all three, and 'declined' is never said of a passed deadline or a release", async () => {
     seed();
     scenario.rows = [entry({ id: "w1", status: "invited" })];
@@ -2801,7 +2538,6 @@ describe("people who declined: the summary count and the declined view", () => {
     expect((html.match(/data-testid="declined-row"/g) ?? []).length).toBe(2);
     expect(html).not.toContain("Jo Smith");
   });
-
   it("contact details are only inside each person's closed 'Contact details' disclosure, and never in the address", async () => {
     seed();
     const html = await render({ view: "declined" });
@@ -2813,7 +2549,6 @@ describe("people who declined: the summary count and the declined view", () => {
     expect(html).not.toMatch(/<details[^>]*data-testid="declined-contact"[^>]*\sopen/);
     for (const m of outside.matchAll(/href="([^"]*)"/g)) expect(m[1]!, m[1]).not.toMatch(/Alex|Bo%20|alex@|bo@|%40|5550100/);
   });
-
   describe("with the answers gate ON: the page list is not the whole truth", () => {
     const fuRow = (invitationId: string, entryId: string, over: Record<string, unknown> = {}) => ({
       followupId: `f-${invitationId}`, kind: "decline", invitationId, entryId, clientName: "X", openedAt: "2026-08-21T10:00:00.000Z", status: "open",
@@ -2830,7 +2565,6 @@ describe("people who declined: the summary count and the declined view", () => {
       }
     };
     const rowOf = (html: string, id: string) => html.match(new RegExp(`<li[^>]*data-entry-id="${id}"[^>]*data-testid="declined-row"[\\s\\S]*?</li>`))?.[0] ?? "";
-
     it("a CLOSED follow-up whose answers were erased (which the page list leaves out) reads as removed, never 'No answers on record'", async () => {
       seed();
       followUp.scoped = { i3: { kind: "ok", rows: [fuRow("i3", "e-b", { status: "handled", whyNotWork: null, betterTimes: null, answersErasedAt: "2026-09-01T00:00:00.000Z", closedAt: "2026-08-25T00:00:00.000Z" })] } };
@@ -2868,7 +2602,6 @@ describe("people who declined: the summary count and the declined view", () => {
       expect(followUp.scopedCalls).toEqual([]);
     });
   });
-
   describe("ALL recorded declines are reachable by paging, and every per-person read is bounded to ONE page", () => {
     const ids = Array.from({ length: 120 }, (_, i) => `e${String(i).padStart(3, "0")}`);
     const seed120 = () => {
@@ -2889,7 +2622,6 @@ describe("people who declined: the summary count and the declined view", () => {
     };
     const rowsIn = (html: string) => [...html.matchAll(/data-entry-id="(e\d+)" data-testid="declined-row"/g)].map((m) => m[1]!);
     const factIds = () => ((queries.find((q) => q.columns === "id,name,status,joined_at")!.filters.find((f) => f[0] === "in" && f[1] === "id")?.[2] ?? []) as string[]);
-
     it("page 1 of 120 people: the 50 newest, with a Next link; reads are 50 scoped, 50 positions, 50 facts, 50 contacts", async () => {
       seed120();
       const html = await renderGated({ view: "declined" });
@@ -2940,7 +2672,6 @@ describe("people who declined: the summary count and the declined view", () => {
       expect(html).not.toContain("declined-pages");
     });
   });
-
   describe("the entry link opens the page that CONTAINS the entry", () => {
     const seedLinks = (ahead: Record<string, number>) => {
       seed();
@@ -2987,7 +2718,6 @@ describe("people who declined: the summary count and the declined view", () => {
       expect(heads.length).toBe(1);
     });
   });
-
   it("the unreadable-names state says so and still shows the declines", async () => {
     seed();
     scenario.declineEntries = [];
@@ -2995,13 +2725,11 @@ describe("people who declined: the summary count and the declined view", () => {
     expect(html).toContain("A person on the waitlist");
     expect(html).toContain("Their entry could not be read.");
   });
-
   it("with the answers gate off the rows say answers are not collected (not 'none on record')", async () => {
     seed();
     const html = await render({ view: "declined" });
     expect(html).toContain("Answer not collected");
   });
-
   it("an unreadable decline read in the view says so, and never 'nobody declined'", async () => {
     seed();
     scenario.declinedError = { code: "57014" };
@@ -3009,7 +2737,6 @@ describe("people who declined: the summary count and the declined view", () => {
     expect(html).toContain('data-testid="declined-unknown"');
     expect(html).not.toContain("Nobody has declined");
   });
-
   it("a non-owner never reaches the view", async () => {
     seed();
     scenario.role = "practitioner";
@@ -3017,7 +2744,6 @@ describe("people who declined: the summary count and the declined view", () => {
     expect(html).not.toContain("declined-people");
     expect(html).not.toContain("Alex Rivers");
   });
-
   it("reads: owner session only, the studio's scope, and the view is not pulled by any other value", async () => {
     seed();
     await render({ view: "something-else" });
@@ -3029,7 +2755,6 @@ describe("people who declined: the summary count and the declined view", () => {
     expect(read.filters.find((f) => f[0] === "eq" && f[1] === "studio_id")?.[2]).toBe(STUDIO_ID);
     expect(read.filters.some((f) => f[0] === "not" && f[1] === "declined_at")).toBe(true);
   });
-
   it("RULE: a decline comes only from declined_at; the feature sends nothing and writes nothing", () => {
     const read = readFileSync(path.join(process.cwd(), "lib/waitlist/decline-visibility-read.ts"), "utf8");
     const pure = readFileSync(path.join(process.cwd(), "lib/waitlist/decline-visibility.ts"), "utf8");

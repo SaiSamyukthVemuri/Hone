@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
-
 function functionBody(src: string, name: string): string {
   const at = src.indexOf(`function ${name}(`);
   if (at < 0) throw new Error(`function ${name} not found`);
@@ -12,25 +10,21 @@ function functionBody(src: string, name: string): string {
   return next < 0 ? rest : rest.slice(0, next);
 }
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
-
 const PAGE_PATH = "app/(app)/calendar/[id]/page.tsx";
 const PAGE = read(PAGE_PATH);
 const CARD = read("components/appointment-prep-memory-card.tsx");
 const MODEL = read("lib/sessions/appointment-prep-memory.ts");
 const LOADER = read("lib/sessions/last-treatment-loader.ts");
 const SELECTOR = read("lib/sessions/charted-session.ts");
-
 function codeOnly(src: string): string {
   return src
     .split("\n")
     .filter((line) => !/^\s*\/\/|^\s*\{?\/\*|^\s*\*/.test(line))
     .join("\n");
 }
-
 const PAGE_CODE = codeOnly(PAGE);
 const CARD_CODE = codeOnly(CARD);
 const LOADER_CODE = codeOnly(LOADER);
-
 describe("the appointment page uses the SHARED last-treatment authority", () => {
   it("imports and calls the companion loader", () => {
     expect(PAGE).toMatch(
@@ -38,15 +32,12 @@ describe("the appointment page uses the SHARED last-treatment authority", () => 
     );
     expect(PAGE_CODE).toMatch(/loadLastChartedTreatmentForClient\(\{/);
   });
-
   it("passes the appointment's own start as the strict upper bound", () => {
     expect(PAGE_CODE).toMatch(/before: data\.starts_at/);
   });
-
   it("excludes THIS appointment's own linked session by appointment id", () => {
     expect(PAGE_CODE).toMatch(/excludeAppointmentId: id/);
   });
-
   it("builds the view model with the shared pure builder", () => {
     expect(PAGE).toMatch(
       /import \{\s*buildAppointmentPrepMemory/,
@@ -55,7 +46,6 @@ describe("the appointment page uses the SHARED last-treatment authority", () => 
       /buildAppointmentPrepMemory\(\s*prepMemoryInputFromTreatment\(selected\),?\s*\)/,
     );
   });
-
   it("renders the prep card", () => {
     expect(PAGE).toMatch(
       /import \{ AppointmentPrepMemoryCard \} from "@\/components\/appointment-prep-memory-card"/,
@@ -63,7 +53,6 @@ describe("the appointment page uses the SHARED last-treatment authority", () => 
     expect(PAGE_CODE).toMatch(/<AppointmentPrepMemoryCard/);
   });
 });
-
 describe("the duplicate legacy previous-treatment path is GONE, not parallel", () => {
   it("no newest-row previous-treatment query survives", () => {
     expect(PAGE_CODE).not.toMatch(/\.lt\("started_at"/);
@@ -73,7 +62,6 @@ describe("the duplicate legacy previous-treatment path is GONE, not parallel", (
     expect(only).toMatch(/\.select\("id, started_at, modality"\)/);
     expect(only.slice(0, 400)).not.toMatch(/session_notes|next_session_note/);
   });
-
   it("the legacy session_notes column is still surfaced — it has no writer left", () => {
     const MODEL = read("lib/sessions/appointment-prep-memory.ts");
     expect(MODEL).toMatch(
@@ -84,16 +72,13 @@ describe("the duplicate legacy previous-treatment path is GONE, not parallel", (
     );
     expect(LOADER).toMatch(/session_notes, next_session_note/);
   });
-
   it("the page performs no session_blocks read of its own", () => {
     expect(PAGE_CODE).not.toMatch(/from\("session_blocks"\)/);
   });
-
   it("the page no longer attaches structured areas separately", () => {
     expect(PAGE_CODE).not.toMatch(/attachStructuredAreas/);
     expect(PAGE).not.toMatch(/import[\s\S]{0,80}attachStructuredAreas/);
   });
-
   it("the companion loader DELEGATES selection — it does not pick a row itself", () => {
     expect(LOADER_CODE).toMatch(
       /const selected = pickNewestChartedSession\(candidates, bySession\);/,
@@ -111,7 +96,6 @@ describe("the duplicate legacy previous-treatment path is GONE, not parallel", (
       /chartedSessionCandidates\(rows, \{[\s\S]{0,200}excludeAppointmentId: input\.excludeAppointmentId/,
     );
   });
-
   it("no calendar-specific charted-session classifier exists", () => {
     for (const banned of [
       "hasChartedContent",
@@ -126,42 +110,35 @@ describe("the duplicate legacy previous-treatment path is GONE, not parallel", (
       ).not.toContain(banned);
     }
   });
-
   it("no stale comment still claims newest-row behaviour", () => {
     expect(PAGE).not.toMatch(/Most recent non-deleted session that began before/);
     expect(PAGE).toMatch(
       /Appointment preparation uses the same newest-charted-treatment authority/,
     );
   });
-
   it("the removed LastSessionCard is not left behind as dead code", () => {
     expect(PAGE_CODE).not.toMatch(/function LastSessionCard/);
     expect(PAGE_CODE).not.toMatch(/<LastSessionCard/);
   });
 });
-
 describe("the linked-session query is separate and unchanged", () => {
   it("still reads sessions by this appointment id", () => {
     expect(PAGE_CODE).toMatch(/\.eq\("appointment_id", id\)/);
     expect(PAGE_CODE).toMatch(/linkedSession = \(linkedSessionRes\.data \?\? null\)/);
   });
-
   it("the View session affordance still points at the LINKED session", () => {
     expect(PAGE_CODE).toMatch(
       /\/clients\/\$\{clientId\}\/sessions\/\$\{linkedSession\.id\}/,
     );
   });
-
   it("ChartSessionCard still receives the linked session", () => {
     expect(PAGE_CODE).toMatch(/linkedSession=\{linkedSession\}/);
   });
 });
-
 describe("full narrative is rendered WHOLE", () => {
   it("no line clamping anywhere on the card", () => {
     expect(CARD_CODE).not.toMatch(/line-clamp/);
   });
-
   it("no substring truncation of clinical text anywhere in the feature", () => {
     for (const [name, src] of [
       ["card", CARD],
@@ -181,7 +158,6 @@ describe("full narrative is rendered WHOLE", () => {
       expect(code, `${name} must not append an ellipsis`).not.toContain("…");
     }
   });
-
   it("free text is rendered with whitespace-pre-wrap and break-words", () => {
     const preWrap = CARD.match(/whitespace-pre-wrap/g) ?? [];
     expect(preWrap.length).toBeGreaterThanOrEqual(3);
@@ -189,20 +165,17 @@ describe("full narrative is rendered WHOLE", () => {
       expect(m, `"${m}" must also break-words`).toContain("break-words");
     }
   });
-
   it("no fixed-width or horizontal-scroll container is introduced", () => {
     expect(CARD_CODE).not.toMatch(/overflow-x/);
     expect(CARD_CODE).not.toMatch(/whitespace-nowrap/);
     expect(CARD_CODE).not.toMatch(/\bw-\[/);
   });
-
   it("the notes section is never suppressed — the empty state is explicit", () => {
     expect(MODEL).toMatch(/NO_LAST_SESSION_NOTES_COPY/);
     expect(CARD).toMatch(/NO_LAST_SESSION_NOTES_COPY/);
     expect(CARD).toMatch(/data-testid="prep-notes-empty"/);
   });
 });
-
 describe("read-only, RLS-scoped, no service role", () => {
   it("no service-role client anywhere in the feature", () => {
     for (const [name, src] of [
@@ -221,7 +194,6 @@ describe("read-only, RLS-scoped, no service role", () => {
       );
     }
   });
-
   it("the companion loader uses the authenticated user client and is studio-scoped", () => {
     expect(LOADER).toMatch(
       /import \{ createClient \} from "@\/lib\/supabase\/server"/,
@@ -229,18 +201,15 @@ describe("read-only, RLS-scoped, no service role", () => {
     expect(LOADER).toMatch(/\.eq\("studio_id", input\.studioId\)/);
     expect(LOADER).toMatch(/\.eq\("client_id", input\.clientId\)/);
   });
-
   it("the candidate read is BOUNDED — no unbounded client history", () => {
     expect(LOADER).toMatch(/DEFAULT_CHARTED_SESSION_LIMIT/);
     expect(codeOnly(LOADER)).toMatch(/\.limit\(limit\)/);
   });
-
   it("the candidate read pushes the time bound down, so the window is not wasted", () => {
     expect(codeOnly(LOADER)).toMatch(
       /if \(input\.before\) query = query\.lt\("started_at", input\.before\)/,
     );
   });
-
   it("the blocks read stays batched — no N+1 per session, block, area or CLIENT", () => {
     expect(LOADER).toMatch(/\.in\(\s*"session_id",/);
     expect((LOADER_CODE.match(/from\("session_blocks"\)/g) ?? []).length).toBe(2);
@@ -258,7 +227,6 @@ describe("read-only, RLS-scoped, no service role", () => {
     expect(LOADER_CODE).not.toMatch(/from\("session_block_areas"\)/);
     expect(LOADER).toMatch(/structured_areas:session_block_areas\(/);
   });
-
   it("the feature performs no writes", () => {
     for (const src of [CARD, MODEL, LOADER, SELECTOR]) {
       const code = codeOnly(src);
@@ -269,32 +237,27 @@ describe("read-only, RLS-scoped, no service role", () => {
       expect(code).not.toMatch(/\.rpc\(/);
     }
   });
-
   it("the card is presentation only — no client state, no form, no action", () => {
     expect(CARD).not.toMatch(/"use client"/);
     expect(CARD).not.toMatch(/<form/);
     expect(CARD).not.toMatch(/useState|useTransition|action=/);
     expect(CARD).not.toMatch(/console\./);
   });
-
   it("the pure model does no I/O and logs nothing", () => {
     const code = codeOnly(MODEL);
     expect(code).not.toMatch(/console\./);
     expect(code).not.toMatch(/^import .*server-only|createClient|fetch\(/m);
     expect(code).toMatch(/export function buildAppointmentPrepMemory/);
   });
-
   it("no raw database message can reach a log from the new read", () => {
     const code = codeOnly(LOADER);
     expect(code).not.toMatch(/error\.message/);
     expect(code).not.toMatch(/message:/);
   });
-
   it("the page no longer throws a raw DB message for the previous treatment", () => {
     expect(PAGE_CODE).not.toMatch(/Failed to load last session/);
   });
 });
-
 describe("the retired galvanic input is never read", () => {
   it("no surface in this feature reads it", () => {
     for (const [name, code] of [
@@ -309,7 +272,6 @@ describe("the retired galvanic input is never read", () => {
     }
   });
 });
-
 describe("appointment lifecycle, payment and Google Calendar are untouched", () => {
   it("every appointment lifecycle affordance is still present", () => {
     for (const marker of [
@@ -327,20 +289,17 @@ describe("appointment lifecycle, payment and Google Calendar are untouched", () 
       expect(PAGE, `${marker} must survive this change`).toContain(marker);
     }
   });
-
   it("the chart-session forward-link contract is unchanged", () => {
     expect(PAGE_CODE).toMatch(
       /\/clients\/\$\{clientId\}\/sessions\/new\?appointment_id=\$\{encodeURIComponent\(appointmentId\)\}/,
     );
   });
-
   it("no Google Calendar code is referenced by this feature", () => {
     for (const src of [CARD, MODEL, LOADER]) {
       expect(src).not.toMatch(/google|calendar_event|outbox/i);
     }
   });
 });
-
 describe("Sessions 1A / 1B / 1C vocabulary is reused, never forked", () => {
   it("the model imports the shared builders instead of restating them", () => {
     expect(MODEL).toMatch(
@@ -350,7 +309,6 @@ describe("Sessions 1A / 1B / 1C vocabulary is reused, never forked", () => {
       /import \{ formatAreaLabel, resolveBlockAreas \} from "@\/lib\/sessions\/block-areas"/,
     );
   });
-
   it("no display vocabulary is re-derived in the model", () => {
     for (const banned of [
       "Thermolysis",
@@ -367,19 +325,16 @@ describe("Sessions 1A / 1B / 1C vocabulary is reused, never forked", () => {
       ).not.toContain(banned);
     }
   });
-
   it("blockless copy comes from the ONE shared vocabulary", () => {
     expect(MODEL).not.toMatch(/charted as laser passes/);
     expect(CARD).not.toMatch(/charted as laser passes/);
   });
-
   it("the entry narrative is the WHOLE stored column, not the chip-hydration remainder", () => {
     const MEMORY = read("lib/sessions/point-of-care-memory.ts");
     expect(codeOnly(MEMORY)).not.toMatch(/resolveDisplayChips/);
     expect(MEMORY).toMatch(/const note = trimmedOrNull\(e\.comments\);/);
   });
 });
-
 describe("the plan source is decoupled from the treatment source", () => {
   it("the loader scans EVERY candidate for the newest next-visit note", () => {
     expect(LOADER_CODE).toMatch(/function newestPlanOf/);
@@ -389,19 +344,16 @@ describe("the plan source is decoupled from the treatment source", () => {
       /newestPlanOf\((selected|\[selected\])\)/,
     );
   });
-
   it("the page hands that plan to the model, and the card names its origin", () => {
     expect(PAGE_CODE).toMatch(/ownPlan: memory\?\.notes\.forNextVisit\?\.text/);
     expect(CARD_CODE).not.toMatch(/forNextVisitFromLaterVisit/);
   });
 });
-
 describe("a failed read is not a clinical claim of 'no history'", () => {
   it("the loader reports unavailability distinctly from absence", () => {
     expect(LOADER_CODE).toMatch(/unavailable: true/);
     expect(LOADER_CODE).toMatch(/treatment, unavailable: false/);
   });
-
   it("the page renders a DIFFERENT surface for a failed read", () => {
     expect(PAGE_CODE).toMatch(/if \(unavailable && !memory\) \{/);
     expect(PAGE_CODE).toMatch(/data-testid="appointment-prep-unavailable"/);
@@ -409,7 +361,6 @@ describe("a failed read is not a clinical claim of 'no history'", () => {
     expect(PAGE_CODE).toMatch(/No previous treatment charted for this client/);
   });
 });
-
 describe("narrative survives without a charted treatment (final-review P2 #2)", () => {
   it("the loader resolves narrative BEFORE and independently of the block read", () => {
     const companion = LOADER_CODE.slice(
@@ -422,7 +373,6 @@ describe("narrative survives without a charted treatment (final-review P2 #2)", 
     expect(planIdx).toBeLessThan(selectIdx);
     expect(LOADER_CODE).toMatch(/legacySessionNotes: newestLegacyNotesOf\(candidates\)/);
   });
-
   it("narrative is NOT nested inside LastChartedTreatment", () => {
     const start = LOADER_CODE.indexOf("export type LastChartedTreatment");
     const end = LOADER_CODE.indexOf("export type { PrepNarrativeItem }");
@@ -433,36 +383,30 @@ describe("narrative survives without a charted treatment (final-review P2 #2)", 
     expect(t).toMatch(/supersededByEmptySession/);
     expect(t).not.toMatch(/newestPlan|narrative/);
   });
-
   it("every load outcome carries narrative, and only a candidate-read failure has none", () => {
     expect(LOADER_CODE).toMatch(/case "selected":[\s\S]{0,120}unavailable: false, narrative/);
     expect(LOADER_CODE).toMatch(/case "none":[\s\S]{0,200}unavailable: truncated, narrative/);
     expect(LOADER_CODE).toMatch(/const truncated = rows\.length >= limit;/);
     expect(LOADER_CODE).toMatch(/case "unavailable":[\s\S]{0,200}unavailable: true, narrative/);
   });
-
   it("newestPlanOf remains the ONE plan authority", () => {
     expect((LOADER_CODE.match(/next_session_note\?\.trim\(\)/g) ?? []).length).toBe(1);
     expect((LOADER_CODE.match(/function newestPlanOf/g) ?? []).length).toBe(1);
   });
-
   it("a block-read failure is a distinct outcome, never inferred from null", () => {
     expect(LOADER_CODE).toMatch(/status: "unavailable"/);
     expect(LOADER_CODE).toMatch(/status: "none"/);
     expect(LOADER_CODE).not.toMatch(/return \{ treatment, unavailable: false \}/);
   });
-
   it("the shared loader keeps its fail-soft contract for other surfaces", () => {
     expect(LOADER_CODE).toMatch(
       /outcome\.status === "selected" \? outcome\.treatment : null/,
     );
   });
-
   it("the page renders narrative in the unavailable, no-treatment AND card states", () => {
     expect((PAGE_CODE.match(/<PriorNarrative /g) ?? []).length).toBe(3);
     expect(PAGE_CODE).toMatch(/data-testid="prep-prior-narrative"/);
   });
-
   it("ownership is decided by the pure helper, not by JSX position", () => {
     expect(PAGE_CODE).toMatch(/buildPrepProvenanceModel\(\{/);
     expect(PAGE_CODE).not.toMatch(/sessionId !==/);
@@ -473,7 +417,6 @@ describe("narrative survives without a charted treatment (final-review P2 #2)", 
       expect(site, `${site} must render model output`).toMatch(/items=\{external\}/);
     }
   });
-
   it("the card branch renders narrative the card does NOT own", () => {
     const cardIdx = PAGE_CODE.indexOf("<AppointmentPrepMemoryCard");
     expect(cardIdx).toBeGreaterThan(-1);
@@ -481,7 +424,6 @@ describe("narrative survives without a charted treatment (final-review P2 #2)", 
     expect(after).toMatch(/data-testid="appointment-prep-external-narrative"/);
     expect(after).toMatch(/<PriorNarrative items=\{external\} \/>/);
   });
-
   it("chronology is stated in BOTH directions, never one", () => {
     expect(PAGE_CODE).toMatch(/after_selected_treatment/);
     expect(PAGE_CODE).toMatch(/before_selected_treatment/);
@@ -491,19 +433,16 @@ describe("narrative survives without a charted treatment (final-review P2 #2)", 
     expect(block).toMatch(/item\.chronology/);
     expect(block).not.toMatch(/still applies|supersedes|resolved|completed/i);
   });
-
   it("every fallback item is dated — provenance, never a session id", () => {
     expect(PAGE_CODE).toMatch(/data-testid="prep-prior-date"/);
     expect(PAGE_CODE).toMatch(/<FormattedDateTime iso=\{item\.startedAt\}/);
     expect(PAGE_CODE).not.toMatch(/\{item\.sessionId\}/);
   });
-
   it("a note-only row is never called a treatment", () => {
     expect(PAGE_CODE).toMatch(/No previous treatment charted for this client/);
     expect(CARD_CODE).not.toMatch(/PriorNarrative/);
     expect(PAGE_CODE).toMatch(/From another visit/);
   });
-
   it("fallback narrative is full text — pre-wrap, break-words, no clamp", () => {
     const block = functionBody(PAGE_CODE, "PriorNarrative");
     expect(block).toMatch(/item\.text/);

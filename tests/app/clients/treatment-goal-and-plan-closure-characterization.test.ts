@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-
 type Row = Record<string, unknown>;
 const state = vi.hoisted(() => ({ goals: new Map<string, Row>(), practitioner: "prac-A" }));
 vi.mock("server-only", () => ({}));
@@ -25,7 +24,6 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 const form = (status: string) => {
   const f = new FormData();
   f.set("client_id", "c1");
@@ -37,7 +35,6 @@ beforeEach(() => {
   state.goals.clear();
   state.practitioner = "prac-A";
 });
-
 describe("goal save (today's behaviour)", () => {
   it("there is ONE goal row per client: a second save updates it in place instead of adding a row", async () => {
     const { upsertTreatmentGoalAction } = await import("@/app/(app)/clients/[id]/treatment-time-actions");
@@ -45,7 +42,6 @@ describe("goal save (today's behaviour)", () => {
     await upsertTreatmentGoalAction(form("revised"));
     expect(state.goals.size).toBe(1);
   });
-
   it("created_by is REWRITTEN to whoever saved last, so the original author is lost", async () => {
     const { upsertTreatmentGoalAction } = await import("@/app/(app)/clients/[id]/treatment-time-actions");
     await upsertTreatmentGoalAction(form("active"));
@@ -54,7 +50,6 @@ describe("goal save (today's behaviour)", () => {
     await upsertTreatmentGoalAction(form("active"));
     expect(state.goals.get("c1")?.created_by).toBe("prac-B");
   });
-
   it("a goal marked reached can be set back to active and nothing records that it was ever reached", async () => {
     const { upsertTreatmentGoalAction } = await import("@/app/(app)/clients/[id]/treatment-time-actions");
     await upsertTreatmentGoalAction(form("reached"));
@@ -64,14 +59,12 @@ describe("goal save (today's behaviour)", () => {
     expect(row.status).toBe("active");
     expect(Object.keys(row).filter((k) => /history|reached_at|previous|audit/i.test(k))).toEqual([]);
   });
-
   it("an unknown status value is stored as 'active', never as an outcome", async () => {
     const { upsertTreatmentGoalAction } = await import("@/app/(app)/clients/[id]/treatment-time-actions");
     await upsertTreatmentGoalAction(form("completed"));
     expect(state.goals.get("c1")?.status).toBe("active");
   });
 });
-
 const ROOT = path.resolve(__dirname, "../../..");
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of readdirSync(dir)) {
@@ -92,25 +85,21 @@ function fnBody(src: string, name: string): string {
   const next = rest.search(/\nexport (async )?function /);
   return next === -1 ? rest : rest.slice(0, next);
 }
-
 describe("a visit count never closes or advances anything (binding)", () => {
   it("the scan really sees the source and the actions file (not vacuous)", () => {
     expect(SOURCES.length).toBeGreaterThan(300);
     expect(SOURCES.map(rel)).toContain(ACTIONS);
   });
-
   it("outside the plan actions file, no file that mentions suggested_visit_count also writes (update, upsert, insert, rpc)", () => {
     const offenders = SOURCES.filter((f) => rel(f) !== ACTIONS && /suggested_visit_count/.test(code(f)) && /\.(update|upsert|insert|rpc)\(/.test(code(f))).map(rel);
     expect(offenders).toEqual([]);
   });
-
   it("only the plan actions file sets a plan to closed, and only the goal action sets a goal outcome", () => {
     const closers = SOURCES.filter((f) => /from\("treatment_plans"\)[\s\S]{0,200}status:\s*"closed"/.test(code(f))).map(rel);
     expect(closers).toEqual([ACTIONS]);
     const goalWriters = SOURCES.filter((f) => /from\("treatment_goals"\)[\s\S]{0,120}\.(upsert|update|insert)\(/.test(code(f))).map(rel);
     expect(goalWriters).toEqual(["app/(app)/clients/[id]/treatment-time-actions.ts"]);
   });
-
   it("the close action, the stage actions and the goal action never read a visit count", () => {
     const actions = code(path.join(ROOT, ACTIONS));
     for (const fn of ["closeTreatmentPlanAction", "updateTreatmentPlanStageAction", "createTreatmentPlanStageAction", "deleteTreatmentPlanStageAction", "attachChartEntryToPlanAction", "detachChartEntryFromPlanAction"]) {
@@ -118,7 +107,6 @@ describe("a visit count never closes or advances anything (binding)", () => {
     }
     expect(code(path.join(ROOT, "app/(app)/clients/[id]/treatment-time-actions.ts"))).not.toMatch(/suggested_visit_count|visit_count|sessionCount/);
   });
-
   it("no migration creates a trigger on treatment_plans or updates a plan to closed", () => {
     const dir = path.join(ROOT, "supabase/migrations");
     const files = readdirSync(dir).filter((f) => f.endsWith(".sql"));
@@ -130,7 +118,6 @@ describe("a visit count never closes or advances anything (binding)", () => {
     const closers = files.filter((f) => /update\s+(public\.)?treatment_plans\b[^;]{0,300}['"]closed['"]/i.test(flat(f)));
     expect({ triggers, closers }).toEqual({ triggers: [], closers: [] });
   });
-
   // Stated bound: the source scans above match the double-quote spelling `status: "closed"` and the `from("table")` call shape. A different spelling (single
   // quotes, a helper that hides the table name) would escape them, which is why the action-body checks and the migration scan also exist.
 });

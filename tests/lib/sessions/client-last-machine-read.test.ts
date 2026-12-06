@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 const calls: string[] = [];
 let results: Array<{ data: unknown; error: unknown }> = [];
@@ -17,14 +16,11 @@ vi.mock("@/lib/supabase/server", () => ({
     return { from: () => chain };
   },
 }));
-
 import { readClientLastMachine } from "@/lib/sessions/client-last-machine";
-
 beforeEach(() => {
   calls.length = 0;
   results = [];
 });
-
 describe("readClientLastMachine", () => {
   it("a most recent block with NO identity but a legacy mode is the existing xCell workflow", async () => {
     results = [{ data: [{ machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, mode: "thermo" }], error: null }];

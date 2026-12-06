@@ -8,14 +8,12 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let s: SeededStudio;
 let foreign: SeededStudio;
 let aSession: { sessionId: string; blockId: string };
 let bSession: { sessionId: string; blockId: string };
 let aBatch: string;
 let bBatch: string;
-
 async function seedBatch(studioId: string): Promise<string> {
   const id = randomUUID();
   await adminQuery(
@@ -24,7 +22,6 @@ async function seedBatch(studioId: string): Promise<string> {
   );
   return id;
 }
-
 beforeAll(async () => {
   s = await seedStudio("tenant");
   foreign = await seedStudio("tenant-foreign");
@@ -33,11 +30,9 @@ beforeAll(async () => {
   aBatch = await seedBatch(s.studioId);
   bBatch = await seedBatch(foreign.studioId);
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("sessions: client + studio must match", () => {
   it("rejects a session whose client is from another studio (service role)", async () => {
     await expect(
@@ -94,7 +89,6 @@ describe("sessions: client + studio must match", () => {
     expect(r.rowCount).toBe(0);
   });
 });
-
 describe("session_blocks: session + studio must match", () => {
   it("rejects a block whose session is from another studio", async () => {
     await expect(
@@ -112,7 +106,6 @@ describe("session_blocks: session + studio must match", () => {
     expect(r.rowCount).toBe(1);
   });
 });
-
 describe("client_intake_forms + treatment_plans: client + studio must match", () => {
   it("rejects an intake form with a cross-studio client", async () => {
     await expect(
@@ -145,7 +138,6 @@ describe("client_intake_forms + treatment_plans: client + studio must match", ()
     expect(r.rowCount).toBe(1);
   });
 });
-
 describe("imported_treatment_memories: client + import batch must be same-studio", () => {
   it("rejects a cross-studio client", async () => {
     await expect(
@@ -181,7 +173,6 @@ describe("imported_treatment_memories: client + import batch must be same-studio
     ).rejects.toThrow();
   });
 });
-
 describe("electrolysis_entries: attached block must belong to the same session", () => {
   it("rejects an entry whose block is from a different session", async () => {
     await expect(
@@ -210,7 +201,6 @@ describe("electrolysis_entries: attached block must belong to the same session",
     expect(r.rows[0]?.block_id).toBeNull();
   });
 });
-
 describe("exactly one FK relationship per pair (PostgREST embed ambiguity guard)", () => {
   async function fkCount(child: string, parent: string): Promise<number> {
     const r = await adminQuery(
@@ -234,7 +224,6 @@ describe("exactly one FK relationship per pair (PostgREST embed ambiguity guard)
     expect(await fkCount("electrolysis_entries", "sessions")).toBe(1);
   });
 });
-
 describe("RLS regression: cross-studio reads still blocked", () => {
   it("a foreign-studio member cannot read studio A's sessions", async () => {
     const r = await userQuery(

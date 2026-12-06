@@ -1,12 +1,10 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
 const ROOT = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const code = (src: string) =>
   src.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
-
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(join(ROOT, dir))) {
     if (name === "node_modules" || name.startsWith(".")) continue;
@@ -17,7 +15,6 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 const APP_FILES = [...walk("app"), ...walk("lib"), ...walk("components")];
-
 const STAFF_IDENTITY_WRITERS = [
   "app/(app)/clients/new/actions.ts",
   "app/(app)/clients/[id]/actions.ts",
@@ -25,7 +22,6 @@ const STAFF_IDENTITY_WRITERS = [
   "app/(app)/calendar/actions.ts",
   "app/(app)/settings/import/actions.ts",
 ];
-
 describe("every staff identity writer takes its studio from the session, never from the request", () => {
   it.each(STAFF_IDENTITY_WRITERS)("%s", (file) => {
     const src = code(read(file));
@@ -33,7 +29,6 @@ describe("every staff identity writer takes its studio from the session, never f
     expect(src).not.toMatch(/formData\.get\(["']studio/);
     expect(src).not.toMatch(/searchParams[^;]*studio_id/);
   });
-
   it("the profile update, the legal-name write and the quick-create carry the session studio on the write itself", () => {
     const update = code(read("app/(app)/clients/[id]/actions.ts"));
     expect(update).toMatch(/\.update\(\{[\s\S]*?\}\)\s*\.eq\("id", clientId\)\s*\.eq\("studio_id", studio\.id\)/);
@@ -46,12 +41,10 @@ describe("every staff identity writer takes its studio from the session, never f
     expect(code(read("app/(app)/settings/import/actions.ts"))).toMatch(/studio_id: ctx\.studioId/);
   });
 });
-
 describe("legal identity has exactly one writer and no receptionist reader (R4, R5, C-1)", () => {
   const CATALOGUE = ["lib/export/resource-registry.ts"];
   const touching = (needle: RegExp) =>
     APP_FILES.filter((f) => !CATALOGUE.includes(f)).filter((f) => needle.test(code(read(f))));
-
   it("only the explicit legal-name action writes client_legal_identities", () => {
     const writers = APP_FILES.filter((f) => {
       const src = code(read(f));
@@ -59,11 +52,9 @@ describe("legal identity has exactly one writer and no receptionist reader (R4, 
     });
     expect(writers).toEqual(["app/(app)/clients/[id]/legal-identity-actions.ts"]);
   });
-
   it("the receptionist legal-name switch has no caller in the app (it stays hidden)", () => {
     expect(touching(/set_receptionist_legal_name_access|studio_legal_name_access|client_legal_name_access_audit/)).toEqual([]);
   });
-
   it("separates legal-name readers from the receptionist desk and pins every desk RPC to its caller", () => {
     for (const f of touching(/client_legal_identities|can_read_client_legal_identity/)) {
       expect(code(read(f)), f).not.toMatch(/receptionist/i);
@@ -83,7 +74,6 @@ describe("legal identity has exactly one writer and no receptionist reader (R4, 
       "lib/desk/read.ts:receptionist_calendar_v3",
     ]);
   });
-
   it("the receptionist projection reads no legal field and returns the literal Name on file only when both names are blank", () => {
     const rules = code(read("lib/clients/directory-rules.ts"));
     expect(rules).not.toMatch(/legal_/);
@@ -91,7 +81,6 @@ describe("legal identity has exactly one writer and no receptionist reader (R4, 
     expect(rules).toMatch(/blank \? NAME_ON_FILE_LABEL/);
   });
 });
-
 describe("no name value reaches a log, an error or a URL from the identity actions (R8)", () => {
   it.each(["app/(app)/clients/[id]/actions.ts", "app/(app)/clients/[id]/legal-identity-actions.ts"])("%s", (file) => {
     const src = code(read(file));
@@ -101,7 +90,6 @@ describe("no name value reaches a log, an error or a URL from the identity actio
     expect(src).not.toMatch(/redirect\([^)]*(name|legal|preferred)/i);
   });
 });
-
 describe("the session is resolved before any submission is parsed (Insurance P-3)", () => {
   it.each([
     ["app/(app)/clients/[id]/actions.ts", "export async function updateClientAction", /parseBaseline\(/],

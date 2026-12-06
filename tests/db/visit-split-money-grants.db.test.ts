@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, asUser, closePool, seedMember } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 import { splitMoneyFound } from "@/lib/billing/visit-payments-core";
-
 type Q = (t: string, p?: unknown[]) => Promise<{ rows: any[] }>;
 const created: string[] = [];
 async function visit(): Promise<PaymentScenario> {
@@ -18,11 +17,9 @@ afterAll(async () => {
   await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'split_payments' and studio_id = any($1::uuid[])`, [created]).catch(() => undefined);
   await closePool();
 });
-
 const ensure = (s: PaymentScenario) => asUser(s.practitionerUserId, (q) => q(`select * from public.ensure_visit_bill($1,$2,null,null,false)`, [s.studioId, s.appointmentId])).then((r) => r.rows[0]);
 const cash = (s: PaymentScenario, cents: number) =>
   asUser(s.practitionerUserId, (q) => q(`select * from public.record_visit_external_payment($1,$2,'paid_cash',$3,$4,null)`, [s.studioId, s.appointmentId, cents, randomUUID()])).then((r) => r.rows[0]);
-
 type Res = { error?: unknown; data?: unknown };
 async function read(q: Q, text: string, params: unknown[]): Promise<Res> {
   try {
@@ -43,7 +40,6 @@ async function helperAnswer(s: PaymentScenario, session: (fn: (q: Q) => Promise<
   return { refuse: splitMoneyFound({ owner, bill, external, card }), parts: [owner, bill, external, card] };
 }
 const asOwnerSession = (s: PaymentScenario) => (fn: (q: Q) => Promise<Res[]>) => asUser(s.practitionerUserId, fn);
-
 describe("the grants the helper depends on (0393), proved on the migrated chain", () => {
   it("service_role CANNOT read the ledger tables: reading them with it would error for every visit and refuse every repair", async () => {
     for (const t of ["visit_bills", "visit_external_payments"]) {
@@ -53,14 +49,12 @@ describe("the grants the helper depends on (0393), proved on the migrated chain"
     const card = await asRole("service_role", (q) => read(q, `select id from public.payment_charge_attempts limit 1`, []));
     expect(card.error, "the card attempts ARE readable by the service role").toBeUndefined();
   });
-
   it("anon cannot read them either", async () => {
     for (const t of ["visit_bills", "visit_external_payments"]) {
       expect((await asRole("anon", (q) => read(q, `select id from public.${t} limit 1`, []))).error).toBeTruthy();
     }
   });
 });
-
 describe("the answer the helper gets under the real grants", () => {
   it("NO MONEY: the owner's reads all succeed and are empty, so the answer is false (repair allowed)", async () => {
     const s = await visit();
@@ -69,20 +63,17 @@ describe("the answer the helper gets under the real grants", () => {
     expect(a.parts[0].data).toBe(true);
     expect(a.refuse).toBe(false);
   });
-
   it("A LIVE BILL (nothing paid yet): true", async () => {
     const s = await visit();
     await ensure(s);
     expect((await helperAnswer(s, asOwnerSession(s))).refuse).toBe(true);
   });
-
   it("CASH on the bill: true", async () => {
     const s = await visit();
     await ensure(s);
     expect((await cash(s, 5000)).result).toBe("recorded");
     expect((await helperAnswer(s, asOwnerSession(s))).refuse).toBe(true);
   });
-
   it("A SUPERSEDED bill alone (no live bill, no payment, no attempt): false", async () => {
     const s = await visit();
     const bill = await ensure(s);
@@ -100,7 +91,6 @@ describe("the answer the helper gets under the real grants", () => {
     expect(a.parts.every((p) => !p.error)).toBe(true);
     expect(a.refuse).toBe(false);
   });
-
   it("AN ERRORING READ: true (here the visit-ledger read is refused by running it as service_role, which the grants deny)", async () => {
     const s = await visit();
     const [owner, bill] = await asUser(s.practitionerUserId, async (q) => [
@@ -111,7 +101,6 @@ describe("the answer the helper gets under the real grants", () => {
     expect(external.error).toBeTruthy();
     expect(splitMoneyFound({ owner, bill, external, card: { data: [] } })).toBe(true);
   });
-
   it("A NON-OWNER cannot produce false-means-allowed: a colleague and a stranger read zero rows from a visit that HAS money, but is_studio_owner is false, so the answer is true", async () => {
     const s = await visit();
     await ensure(s);

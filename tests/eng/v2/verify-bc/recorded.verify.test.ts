@@ -8,26 +8,21 @@ import { makeFakeRequest, isReadOnlyQuery, routeRest } from "./support/fake-gh.m
 import { WORLDS, FAILING_WORLDS, world, HEAD } from "./support/worlds.mjs";
 import { HOOK_TIMEOUT, cleanupTmp, redirectTmpdir } from "./support/tmp";
 import { timed } from "./support/timing";
-
 redirectTmpdir();
 afterAll(timed("recorded afterAll cleanupTmp", cleanupTmp), HOOK_TIMEOUT);
-
 const V2 = path.resolve(__dirname, "../../../../scripts/eng/v2");
 let collect: any, createReaders: any, POLICY: any, loadLocalCi: any, decide: any;
-
 beforeAll(timed("recorded beforeAll", async () => {
   ({ collect } = await import(path.join(V2, "adapter/collect.mjs")));
   ({ createReaders, POLICY } = await import(path.join(V2, "adapter/internal/github/index.mjs")));
   ({ loadLocalCi } = await import(path.join(V2, "adapter/local-ci.mjs")));
   ({ decide } = await import(path.join(V2, "decision/decide.mjs")));
 }), HOOK_TIMEOUT);
-
 function collectWorld(w: any, log: any[] = []) {
   const readers = createReaders({ request: makeFakeRequest(w, log), policy: POLICY });
   return collect({ prNumber: 800, readers, local: loadLocalCi(), now: () => "2026-10-07T20:00:00Z" });
 }
 const label = (d: any) => (d.decision === "UNKNOWN" ? `UNKNOWN(${d.reasonCodes[0]})` : d.decision);
-
 describe("REC: decide() on evidence the real collector builds from the recorded #800 bodies", { timeout: 120_000 }, () => {
   for (const w of [...WORLDS, ...FAILING_WORLDS]) {
     const want = w.decision === "UNKNOWN" ? `UNKNOWN(${w.reason})` : w.decision;
@@ -62,7 +57,6 @@ describe("REC: decide() on evidence the real collector builds from the recorded 
     expect(decide(b)).toEqual(decide(a));
   });
 });
-
 describe("REC pass 2: the 05A boundary the shepherd relies on (SPEC-05A §5.3 step 0, §5.4 at 738a4537)", { timeout: 120_000 }, () => {
   test("REC-OPTIONS: collect checks every option before any request and never throws; bad options are malformed at stage collect", () => {
     const log: any[] = [];
@@ -88,7 +82,6 @@ describe("REC pass 2: the 05A boundary the shepherd relies on (SPEC-05A §5.3 st
     }
     expect(log, "no request before the options are valid").toEqual([]);
   });
-
   test("REC-HASH-LOCAL: the evidence hash covers the local CI definition (two checkouts never share a hash for different rows)", () => {
     const w = world("ready", "protectedRules", "resolveOpenThread");
     const local = loadLocalCi();
@@ -101,7 +94,6 @@ describe("REC pass 2: the 05A boundary the shepherd relies on (SPEC-05A §5.3 st
     expect(label(decide(b))).toBe("UNKNOWN(ci_definition_mismatch)");
   });
 });
-
 describe("REC final pass: V1's fixed policy is the only policy (SPEC-05A §5.1, §5.3 step 0 at 94db29d3)", { timeout: 120_000 }, () => {
   test("REC-POLICY: createReaders and collect accept V1's policy (omitted or an equal copy) and refuse any other before a request", () => {
     const log: any[] = [];

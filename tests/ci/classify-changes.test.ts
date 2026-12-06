@@ -16,14 +16,11 @@ import {
 } from "../../scripts/browser-groups.mjs";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { scanTestDependencies } from "../../scripts/test-dependencies.mjs";
-
 vi.setConfig({ testTimeout: 60_000 });
-
 type Result = Record<string, boolean | number | string | string[]>;
 const c = (...files: string[]) => classify(files) as Result;
 const tier = (...files: string[]) => c(...files).baselineRiskTier;
 const reasons = (...files: string[]) => c(...files).riskReasons as string[];
-
 describe("classifier — docs-only PRs", () => {
   it("a docs + apply-record change is docs_only and triggers nothing expensive", () => {
     const r = c(
@@ -40,20 +37,17 @@ describe("classifier — docs-only PRs", () => {
     expect(r.browser_core).toBe(false);
     expect(r.full_matrix_required).toBe(false);
   });
-
   it("an apply-record-only change is NEVER a full-matrix trigger", () => {
     const r = c("docs/production/migration-ledger.md");
     expect(r.full_matrix_required).toBe(false);
     expect(r.docs_only).toBe(true);
   });
-
   it("docs plus one code file is NOT docs_only", () => {
     const r = c("docs/x.md", "app/(app)/dashboard/page.tsx");
     expect(r.docs_only).toBe(false);
     expect(r.application).toBe(true);
   });
 });
-
 describe("classifier — database / migration PRs", () => {
   it("a migration runs database + security, not payment/google/mobile", () => {
     const r = c(
@@ -66,41 +60,34 @@ describe("classifier — database / migration PRs", () => {
     expect(r.mobile).toBe(false);
     expect(r.full_matrix_required).toBe(false);
   });
-
   it("a DB integration test counts as database", () => {
     expect(c("tests/db/entry-create-commands.db.test.ts").database).toBe(true);
   });
-
   it("an export-registry edit runs the database lane, not application only", () => {
     const r = c("lib/export/resource-registry.ts");
     expect(r.database).toBe(true);
     expect(r.application).toBe(true);
   });
-
   it("a security guard counts as security", () => {
     expect(c("tests/security/entry-direct-dml-guard.test.ts").security).toBe(true);
   });
 });
-
 describe("classifier — lane-specific PRs", () => {
   it("a payment change runs the payment lane", () => {
     const r = c("app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts");
     expect(r.payment).toBe(true);
     expect(r.google_calendar).toBe(false);
   });
-
   it("a Google Calendar change runs the Google lane", () => {
     const r = c("lib/google-calendar/sync/reconcile.ts");
     expect(r.google_calendar).toBe(true);
     expect(r.payment).toBe(false);
   });
-
   it("a mobile spec runs the mobile lane", () => {
     const r = c("e2e-mobile/completion.spec.ts");
     expect(r.mobile).toBe(true);
     expect(r.payment).toBe(false);
   });
-
   it("an ordinary UI change runs application + browser_core only", () => {
     const r = c("components/sessions/SimplifiedEntryForm.tsx");
     expect(r.application).toBe(true);
@@ -112,7 +99,6 @@ describe("classifier — lane-specific PRs", () => {
     expect(r.full_matrix_required).toBe(false);
   });
 });
-
 describe("classifier — full matrix", () => {
   for (const f of [
     "package.json",
@@ -131,19 +117,16 @@ describe("classifier — full matrix", () => {
       expect(r.mobile).toBe(true);
     });
   }
-
   it("changing CI itself forces the full matrix", () => {
     const r = c(".github/workflows/ci.yml");
     expect(r.ci_workflows).toBe(true);
     expect(r.full_matrix_required).toBe(true);
   });
-
   it("an undetectable diff falls back to the full matrix (fail safe)", () => {
     const r = c();
     expect(r.full_matrix_required).toBe(true);
   });
 });
-
 describe("classifier — output contract", () => {
   it("always emits every documented boolean key", () => {
     const r = c("app/page.tsx");
@@ -166,24 +149,19 @@ describe("classifier — output contract", () => {
     expect(Array.isArray(r.docs_reader_tests), "docs_reader_tests must be a list").toBe(true);
   });
 });
-
 describe("classifier — baseline risk tier", () => {
   it("a docs-only diff is T0", () => {
     expect(tier("docs/production/migration-ledger.md", "README.md")).toBe("T0");
   });
-
   it("ordinary presentational UI is T1", () => {
     expect(tier("components/client-form.tsx")).toBe("T1");
   });
-
   it("a business workflow change is T2", () => {
     expect(tier("lib/booking/slots.ts")).toBe("T2");
   });
-
   it("a migration is T3", () => {
     expect(tier("supabase/migrations/0177_example.sql")).toBe("T3");
   });
-
   for (const [label, file] of [
     ["payment authority", "lib/billing/session-payment-charge.ts"],
     ["security boundary", "lib/security/rls-helpers.ts"],
@@ -200,14 +178,12 @@ describe("classifier — baseline risk tier", () => {
       expect(tier(file)).toBe("T3");
     });
   }
-
   it("escalates money-moving ACTIONS without dragging payment UI to T3", () => {
     expect(tier("app/(app)/quick-checkout-actions.ts")).toBe("T3");
     expect(tier("components/checkout-button.tsx")).toBe("T1");
     expect(tier("components/quick-checkout-modal.tsx")).toBe("T1");
     expect(tier("app/(app)/clients/[id]/personal-notes-actions.ts")).toBe("T2");
   });
-
   it("resolves the highest tier regardless of the order rules matched in", () => {
     const h = highestTier as (t: string[]) => string;
     expect(h(["T1", "T3"])).toBe("T3");
@@ -216,15 +192,12 @@ describe("classifier — baseline risk tier", () => {
     expect(h(["T1", "T2"])).toBe("T2");
     expect(h(["T1", "T1"])).toBe("T1");
   });
-
   it("T1 + T3 resolves to T3 — the highest deterministic tier wins", () => {
     expect(tier("components/client-form.tsx", "supabase/migrations/0177_example.sql")).toBe("T3");
   });
-
   it("T2 + T3 resolves to T3 — the highest deterministic tier wins", () => {
     expect(tier("lib/booking/slots.ts", "lib/security/rls-helpers.ts")).toBe("T3");
   });
-
   it("emits deterministic reasons naming only the winning tier's failure classes", () => {
     const r = reasons("supabase/migrations/0177_example.sql", "lib/billing/session-payment-charge.ts");
     expect(r).toEqual([
@@ -236,7 +209,6 @@ describe("classifier — baseline risk tier", () => {
       "database migration or DB test surface changed",
     ]);
   });
-
   it("reasons never contain a character that would corrupt $GITHUB_OUTPUT", () => {
     for (const rule of ["docs/x.md", "components/a.tsx", "lib/booking/a.ts", "supabase/migrations/1_a.sql", "app/api/cron/x/route.ts", "package.json"]) {
       for (const reason of reasons(rule)) {
@@ -244,7 +216,6 @@ describe("classifier — baseline risk tier", () => {
       }
     }
   });
-
   it("a full-matrix trigger is NOT silently promoted to T3", () => {
     const r = c("package.json");
     expect(r.full_matrix_required).toBe(true);
@@ -252,12 +223,10 @@ describe("classifier — baseline risk tier", () => {
     expect(r.baselineRiskTier).toBe("T2");
     expect(r.riskReasons).toEqual(["shared build or runtime configuration changed"]);
   });
-
   it("an undetectable diff fails safe to T3", () => {
     expect(tier()).toBe("T3");
   });
 });
-
 describe("classifier — conventional nested server actions (review P1-1)", () => {
   it("a colocated app/**/actions.ts is a server-action boundary, not ordinary UI", () => {
     expect(tier("app/(app)/dashboard/actions.ts")).toBe("T2");
@@ -266,7 +235,6 @@ describe("classifier — conventional nested server actions (review P1-1)", () =
     ]);
     expect(tier("app/(app)/notifications/actions.ts")).toBe("T2");
   });
-
   it("a higher deterministic boundary still wins over the nested-action rule", () => {
     expect(tier("app/(auth)/login/actions.ts")).toBe("T3");
     expect(tier("app/admin/studios/[id]/actions.ts")).toBe("T3");
@@ -278,7 +246,6 @@ describe("classifier — conventional nested server actions (review P1-1)", () =
       "public or token-authenticated route changed",
     ]);
   });
-
   it("is anchored to app/ — it does not sweep in fixtures or unrelated modules", () => {
     expect(tier("tests/fixtures/b8-base-f2d4a5aa/calendar-actions.ts.txt")).not.toBe("T2");
     expect(reasons("docs/actions.ts.md")).toEqual([
@@ -286,7 +253,6 @@ describe("classifier — conventional nested server actions (review P1-1)", () =
     ]);
   });
 });
-
 describe("classifier — payment AUTHORITY vs the broad payment lane (review P1-2)", () => {
   const AUTHORITY = [
     "lib/billing/session-payment-charge.ts",
@@ -302,25 +268,21 @@ describe("classifier — payment AUTHORITY vs the broad payment lane (review P1-
     "components/quick-checkout-modal.tsx",
     "components/checkout-button.tsx",
   ];
-
   it.each(AUTHORITY)("%s is payment authority — T3", (f) => {
     expect(tier(f)).toBe("T3");
     expect(reasons(f)).toContain("payment authority path changed");
   });
-
   it.each(PRESENTATION)("%s is presentation — T1, not T3 by filename", (f) => {
     expect(tier(f)).toBe("T1");
     expect(reasons(f)).toEqual([
       "application or interface code with no higher-risk path signal",
     ]);
   });
-
   it("THE REGRESSION: a read-only payment card stays T1 while its CI lane still fires", () => {
     const r = c("components/payment-method-card.tsx");
     expect(r.baselineRiskTier).toBe("T1");
     expect(r.payment, "CI payment lane selection must be unchanged").toBe(true);
   });
-
   it("money-moving actions are caught by what they DO, not by living under a payment path", () => {
     for (const f of [
       "app/(app)/calendar/[id]/manual-fee-actions.ts",
@@ -331,7 +293,6 @@ describe("classifier — payment AUTHORITY vs the broad payment lane (review P1-
     }
     expect(tier("app/(app)/settings/payments/fee-amounts-actions.ts")).toBe("T2");
   });
-
   it.each([
     "app/(app)/quick-checkout-actions.ts",
     "app/(app)/calendar/[id]/manual-fee-actions.ts",
@@ -342,31 +303,26 @@ describe("classifier — payment AUTHORITY vs the broad payment lane (review P1-
   ])("%s selects the fake-payment gate independently of its risk tier", (file) => {
     expect(c(file).payment).toBe(true);
   });
-
   it("does not mistake an unrelated calendar action for payment", () => {
     expect(c("app/(app)/calendar/reschedule-actions.ts").payment).toBe(false);
   });
 });
-
 describe("classifier — mixed diffs still take the highest tier", () => {
   it("T1 + T3 => T3, and only the winning tier's reasons are reported", () => {
     const r = c("components/payment-method-card.tsx", "lib/stripe/account.ts");
     expect(r.baselineRiskTier).toBe("T3");
     expect(r.riskReasons).toEqual(["payment authority path changed"]);
   });
-
   it("T2 + T3 => T3", () => {
     expect(tier("app/(app)/dashboard/actions.ts", "supabase/migrations/0177_x.sql")).toBe("T3");
     expect(tier("lib/booking/slots.ts", "app/api/stripe/webhook/route.ts")).toBe("T3");
   });
-
   it("reason ordering is deterministic and independent of input order", () => {
     const a = c("supabase/migrations/0177_x.sql", "lib/security/x.ts").riskReasons;
     const b = c("lib/security/x.ts", "supabase/migrations/0177_x.sql").riskReasons;
     expect(a).toEqual(b);
   });
 });
-
 type Deps = {
   db: Record<string, string[]>;
   dbDirs?: Record<string, string[]>;
@@ -377,7 +333,6 @@ type Deps = {
 const EMPTY = { db: {}, dbDirs: {}, dbRootWalkers: {}, docReaders: {}, docReaderDirs: {}, docWildcard: [] };
 const scanned = dependenciesFor() as Deps;
 const scan = (root: string) => scanTestDependencies(root, isDocsPath) as Deps;
-
 const tree = (files: Record<string, string>) => {
   const root = mkdtempSync(path.join(tmpdir(), "hone-deps-"));
   const roots = { "docs/README.md": "# docs\n", "lib/keep.ts": "export {};\n", "app/page.tsx": "export {};\n" };
@@ -387,16 +342,13 @@ const tree = (files: Record<string, string>) => {
   }
   return root;
 };
-
 describe("dependency map — computed from the checkout being classified, never committed (#1053 round 4)", () => {
   it("GAP: there is no committed map to go stale", () => {
     expect(existsSync(path.join(REPO_ROOT, "scripts/test-dependencies.json"))).toBe(false);
   });
-
   it("GAP: classify() uses a scan of this checkout by default", () => {
     expect(scanned).toEqual(scan(REPO_ROOT));
   });
-
   it("GAP: a reading test added by ANOTHER change is attributed with no regeneration step", () => {
     const root = tree({ "tests/docs/added-elsewhere.test.ts": 'readFileSync("docs/production/current-state.md", "utf8");\n' });
     try {
@@ -405,7 +357,6 @@ describe("dependency map — computed from the checkout being classified, never 
       rmSync(root, { recursive: true, force: true });
     }
   });
-
   it("GUARD: the real scan finds the known edges, so an empty scan cannot pass quietly", () => {
     expect(scanned.db["lib/waitlist/invite-to-book-adapter.ts"]).toContain(
       "tests/db/waitlist-integration-seams.db.test.ts",
@@ -417,12 +368,10 @@ describe("dependency map — computed from the checkout being classified, never 
       "tests/migrations/0179-actor-fk-integrity.test.ts",
     );
   });
-
   it("GUARD: a path mentioned only in a comment is not an edge", () => {
     expect(scanned.db["lib/practitioner-colors.ts"]).toBeUndefined();
   });
 });
-
 describe("dependency-aware selection — G1: tests/db source contracts", () => {
   it.each([
     "lib/waitlist/invite-to-book-adapter.ts",
@@ -436,7 +385,6 @@ describe("dependency-aware selection — G1: tests/db source contracts", () => {
     expect(c(file).database).toBe(true);
   });
 });
-
 describe("dependency-aware selection — G2: modules DB suites import", () => {
   it.each(["lib/booking/slots.ts", "lib/sessions/charted-session.ts", "lib/google-calendar/sync/operations.ts"])(
     "GAP: %s selects the database lane",
@@ -445,25 +393,21 @@ describe("dependency-aware selection — G2: modules DB suites import", () => {
       expect(c(file).database).toBe(true);
     },
   );
-
   it("GUARD: selecting a lane is not assigning ceremony - the tier is unchanged", () => {
     expect(tier("lib/booking/slots.ts")).toBe("T2");
     expect(tier("lib/waitlist/invite-to-book-adapter.ts")).toBe("T1");
   });
-
   it("GAP: the classifier takes the map as data, so the rule is proved without the real tree", () => {
     const deps: Deps = { db: { "lib/x/y.ts": ["tests/db/y.db.test.ts"] }, docReaders: {} };
     expect((classify(["lib/x/y.ts"], deps) as Result).database).toBe(true);
     expect((classify(["lib/x/y.ts"], { db: {}, docReaders: {} }) as Result).database).toBe(false);
   });
 });
-
 describe("dependency-aware selection — G3: generated DB types and their drift check", () => {
   it.each(["lib/types/database.ts", "scripts/check-db-types.mjs"])("GAP: %s selects the database lane", (file) => {
     expect(c(file).database).toBe(true);
   });
 });
-
 describe("dependency-aware selection — G4: documents read by unit tests", () => {
   it("GAP: a docs-only AGENTS.md change selects docs consistency and names its readers", () => {
     const r = c("AGENTS.md");
@@ -472,7 +416,6 @@ describe("dependency-aware selection — G4: documents read by unit tests", () =
     for (const t of scanned.docReaders["AGENTS.md"]) expect(r.docs_reader_tests).toContain(t);
     expect((r.docs_reader_tests as string[]).some((t) => t.startsWith("tests/openwiki/"))).toBe(true);
   });
-
   it("GAP: a ledger wording change selects the migration test that pins it", () => {
     const r = c("docs/production/migration-ledger.md");
     expect(r.docs_consistency).toBe(true);
@@ -481,7 +424,6 @@ describe("dependency-aware selection — G4: documents read by unit tests", () =
     expect(r.database).toBe(false);
     expect(r.full_matrix_required).toBe(false);
   });
-
   it("a doc no test names runs only the enumerating readers, and stays cheap", () => {
     const r = c("docs/no-test-reads-this-document.md");
     expect(r.docs_only).toBe(true);
@@ -492,7 +434,6 @@ describe("dependency-aware selection — G4: documents read by unit tests", () =
     expect(r.database).toBe(false);
     expect(r.full_matrix_required).toBe(false);
   });
-
   it("G1: every docs-only diff runs the receipt check, record or not (Codex #1216 4401470996)", () => {
     for (const f of ["docs/20_NEW_STUDIO_SETUP_RUNBOOK.md", "docs/production/current-state.md", "README.md"]) {
       const r = c(f);
@@ -504,18 +445,15 @@ describe("dependency-aware selection — G4: documents read by unit tests", () =
     expect(empty.docs_reader_tests).toEqual(["tests/ci/pr-release-receipt.test.ts"]);
     expect(c("docs/20_NEW_STUDIO_SETUP_RUNBOOK.md", "lib/x.ts").docs_only).toBe(false);
   });
-
   it("a non-document change is never a document-reader selection", () => {
     expect(c("components/sessions/SimplifiedEntryForm.tsx").docs_consistency).toBe(false);
   });
-
   it("GUARD: the reader list never contains a character that would corrupt $GITHUB_OUTPUT", () => {
     for (const t of Object.values(scanned.docReaders).flat()) {
       expect(t, `"${t}" would break the "; "-joined output`).not.toMatch(/[\n;]/);
     }
   });
 });
-
 describe("dependency-aware selection — the selector's own files", () => {
   it.each(["scripts/test-dependencies.mjs", "scripts/docs-paths.mjs"])(
     "GAP: %s is selection logic: full matrix, and extended browser coverage",
@@ -526,25 +464,19 @@ describe("dependency-aware selection — the selector's own files", () => {
       expect(selectBrowserGroups([file]).groups).toEqual([EXTENDED]);
     },
   );
-
 });
-
 describe("dependency-aware selection — file count never narrows a lane", () => {
   const NOISE = Array.from({ length: 600 }, (_, i) => `components/noise/presentational-${i}.tsx`);
-
   it("GAP: a DB-dependent file among 600 others still selects the database lane", () => {
     expect(c(...NOISE, "lib/waitlist/invite-to-book-adapter.ts").database).toBe(true);
   });
-
   it("GUARD: a payment file among 600 others still selects the payment lane", () => {
     expect(c(...NOISE, "lib/stripe/account.ts").payment).toBe(true);
   });
-
   it("GUARD: unattributable application code among 600 others still fails safe to extended", () => {
     expect(selectBrowserGroups([...NOISE, "app/(app)/dashboard/page.tsx"]).groups).toEqual([EXTENDED]);
   });
 });
-
 describe("dependency-aware selection — a document is whatever the classifier calls docs (4355376845)", () => {
   it("GAP: docs/roadmap/CAPABILITY_MANIFEST.json selects the migration test that reads it", () => {
     const r = c("docs/roadmap/CAPABILITY_MANIFEST.json");
@@ -552,14 +484,12 @@ describe("dependency-aware selection — a document is whatever the classifier c
     expect(r.docs_consistency).toBe(true);
     expect(r.docs_reader_tests).toContain("tests/migrations/0160-immutable-clinical-lineage.test.ts");
   });
-
   it("GUARD: every reader-map key is documentation by the classifier's own rule", () => {
     for (const doc of Object.keys(scanned.docReaders)) {
       expect(c(doc).docs_only, `${doc} is not docs to the classifier`).toBe(true);
     }
   });
 });
-
 describe("dependency-aware selection — deleting a file a test still reads (4355376850)", () => {
   it("GAP: a deleted document keeps its reader, and its deletion runs that reader", () => {
     const root = tree({
@@ -578,7 +508,6 @@ describe("dependency-aware selection — deleting a file a test still reads (435
       rmSync(root, { recursive: true, force: true });
     }
   });
-
   it("GAP: a deleted DB source contract keeps its DB suite", () => {
     const root = tree({ "tests/db/reads-gone.db.test.ts": 'readFileSync("lib/waitlist/gone-adapter.ts", "utf8");\n' });
     try {
@@ -589,7 +518,6 @@ describe("dependency-aware selection — deleting a file a test still reads (435
       rmSync(root, { recursive: true, force: true });
     }
   });
-
   it("GUARD: a missing path is kept only when it is path-shaped under an attributable root", () => {
     const root = tree({
       "tests/docs/noise.test.ts": [
@@ -609,10 +537,8 @@ describe("dependency-aware selection — deleting a file a test still reads (435
     }
   });
 });
-
 describe("dependency-aware selection — reads through a DIRECTORY CONSTANT (Codex P1 4362833513)", () => {
   const REGISTER = "tests/audits/findings-register-consistency.test.ts";
-
   it.each(["docs/audits/2026-07-30/MASTER_FINDINGS_REGISTER.json", "docs/audits/2026-07-30/MASTER_FINDINGS_REGISTER.csv"])(
     "GAP: %s selects the register consistency test",
     (doc) => {
@@ -621,11 +547,9 @@ describe("dependency-aware selection — reads through a DIRECTORY CONSTANT (Cod
       expect(r.docs_reader_tests).toContain(REGISTER);
     },
   );
-
   it("ANTI-OVERREACH: a document outside that directory does not select it", () => {
     expect(c("docs/production/current-state.md").docs_reader_tests).not.toContain(REGISTER);
   });
-
   it("GAP: a basename that is not statically known makes the test a reader of EVERY file under the directory", () => {
     const root = tree({
       "docs/guides/a.json": "{}\n",
@@ -642,7 +566,6 @@ describe("dependency-aware selection — reads through a DIRECTORY CONSTANT (Cod
       rmSync(root, { recursive: true, force: true });
     }
   });
-
   it("GAP: a basename joined as a LITERAL resolves to that file only, not the whole directory", () => {
     const root = tree({
       "docs/guides/a.json": "{}\n",
@@ -658,7 +581,6 @@ describe("dependency-aware selection — reads through a DIRECTORY CONSTANT (Cod
       rmSync(root, { recursive: true, force: true });
     }
   });
-
   it("GAP: a constant relative to __dirname, and a template use, resolve too", () => {
     const root = tree({
       "docs/guides/a.json": "{}\n",
@@ -670,7 +592,6 @@ describe("dependency-aware selection — reads through a DIRECTORY CONSTANT (Cod
       rmSync(root, { recursive: true, force: true });
     }
   });
-
   it("GUARD: a constant that names no repository directory, or is never used to read, adds nothing", () => {
     const root = tree({
       "tests/docs/none.test.ts": 'const TMP = join(tmpdir(), "scratch");\nconst UNUSED = join(process.cwd(), "docs");\nreadFileSync(join(TMP, f));\n',
@@ -683,7 +604,6 @@ describe("dependency-aware selection — reads through a DIRECTORY CONSTANT (Cod
       rmSync(root, { recursive: true, force: true });
     }
   });
-
   it("GAP (DB lane): a tests/db suite reading lib/ through a directory constant selects the database lane", () => {
     const root = tree({
       "lib/billing/x.ts": "export {};\n",
@@ -696,14 +616,12 @@ describe("dependency-aware selection — reads through a DIRECTORY CONSTANT (Cod
     }
   });
 });
-
 describe("dependency-aware selection — directory readers (4355527598)", () => {
   it("GAP: a brand-new document selects the test that reads every document under docs/", () => {
     const r = c("docs/brand-new-guide.md");
     expect(r.docs_consistency).toBe(true);
     expect(r.docs_reader_tests).toContain("tests/docs/reminder-cadence-truthfulness.test.ts");
   });
-
   it("GUARD (operator decision, option b): no DB suite walks a WHOLE source root, so none is silently unselected", () => {
     const walkers = (scanned as Deps & { dbRootWalkers?: Record<string, string[]> }).dbRootWalkers ?? {};
     expect(walkers).toEqual({});
@@ -711,7 +629,6 @@ describe("dependency-aware selection — directory readers (4355527598)", () => 
     expect(c("components/brand-new-widget.tsx").database).toBe(false);
     expect(c("supabase/schema-snapshot.json").database).toBe(true);
   });
-
   it("GAP: an enumerated literal directory covers every file beneath it, present or future", () => {
     const root = tree({
       "docs/runbooks/one.md": "# one\n",
@@ -730,7 +647,6 @@ describe("dependency-aware selection — directory readers (4355527598)", () => 
       rmSync(root, { recursive: true, force: true });
     }
   });
-
   it("GAP: an enumerating test that touches docs through a VARIABLE reads every document", () => {
     const root = tree({ "tests/docs/root-docs.test.ts": 'readdirSync(ROOT).filter((f) => f.endsWith(".md"));\n' });
     try {
@@ -742,7 +658,6 @@ describe("dependency-aware selection — directory readers (4355527598)", () => 
       rmSync(root, { recursive: true, force: true });
     }
   });
-
   it("GUARD: naming a directory without enumerating is not a directory read", () => {
     const root = tree({
       "tests/db/names-lib.db.test.ts": 'expect(where).toBe("lib");\n',
@@ -759,7 +674,6 @@ describe("dependency-aware selection — directory readers (4355527598)", () => 
     }
   });
 });
-
 describe("the scanner's own CLI", () => {
   it("`node scripts/test-dependencies.mjs` exits 0 and prints the map", () => {
     const run = spawnSync(process.execPath, [path.join(REPO_ROOT, "scripts/test-dependencies.mjs")], {
@@ -772,21 +686,18 @@ describe("the scanner's own CLI", () => {
     expect(map).toEqual(scanned);
   }, 60_000);
 });
-
 describe("classifier - the public booking surface selects every spec that books through it", () => {
   const specsFor = (...files: string[]): string[] => {
     const r = selectBrowserGroups(files) as { groups: string[]; extended: boolean };
     expect(r.extended, "a targeted selection, so the proof is about groups, not 'everything'").toBe(false);
     return specsForGroups(r.groups) as string[];
   };
-
   it("a change to the public booking ACTION selects all audited public-booking specs", () => {
     expect(PUBLIC_BOOKING_SPECS).toHaveLength(25);
     const selected = new Set(specsFor("app/book/[slug]/actions.ts"));
     const missing = PUBLIC_BOOKING_SPECS.filter((s: string) => !selected.has(s));
     expect(missing, "public-booking specs not selected for a change to the action").toEqual([]);
   });
-
   it.each([
     "app/book/[slug]/actions.ts",
     "app/book/[slug]/PublicBookForm.tsx",
@@ -798,19 +709,16 @@ describe("classifier - the public booking surface selects every spec that books 
       expect(selected.has(s), `${s} not selected for ${file}`).toBe(true);
     }
   });
-
   it("the responsive group is selected, which is where mobile-ux lives", () => {
     const r = selectBrowserGroups(["app/book/[slug]/actions.ts"]) as { groups: string[] };
     expect(r.groups).toContain("responsive");
     expect(r.groups).toContain("portal");
   });
-
   it("NEGATIVE CONTROL: a path outside the public booking surface does not pull the three in", () => {
     const selected = new Set(specsFor("app/(app)/calendar/DayColumn.tsx"));
     expect(selected.has("appointment-token-hash.spec.ts")).toBe(false);
     expect(selected.has("mobile-ux.spec.ts")).toBe(false);
   });
-
   it("every listed spec exists and is filed in a group (so naming it selects something real)", () => {
     const filed = new Set(
       Object.values(BROWSER_GROUPS as Record<string, { specs: string[] }>).flatMap((g) => g.specs),
@@ -820,7 +728,6 @@ describe("classifier - the public booking surface selects every spec that books 
       expect(filed.has(s), `${s} is in no browser group`).toBe(true);
     }
   });
-
   it("DRIFT GUARD: every spec that books through the public form is listed", () => {
     const code = (t: string) =>
       t.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
@@ -840,7 +747,6 @@ describe("classifier - the public booking surface selects every spec that books 
       "specs that book through the public form but are not in PUBLIC_BOOKING_SPECS",
     ).toEqual([]);
   });
-
   it("the patterns are the action and the booking helpers, and nothing broader", () => {
     expect((PUBLIC_BOOKING_PATTERNS as RegExp[]).map(String)).toEqual([String(/^app\/book\//), String(/^lib\/booking\//)]);
   });

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { summarizeTreatmentTime } from "@/lib/sessions/treatment-time-summary";
 import { buildTreatmentIntelligence } from "@/lib/sessions/treatment-intelligence";
-
 type B = { id: string; minutes: number | null; hairs: number };
 const four = (): B[] => [
   { id: "a", minutes: 12, hairs: 31 },
@@ -11,7 +10,6 @@ const four = (): B[] => [
   { id: "d", minutes: 15, hairs: 64 },
 ];
 const sum = (bs: B[]) => bs.reduce((t, b) => t + (b.minutes ?? 0), 0);
-
 type Row = { minutes_performed: number | null; started_at: string | null; ended_at: string | null; deleted_at: string | null };
 const timeRows = (bs: B[]): Row[] => bs.map((b) => ({ minutes_performed: b.minutes, started_at: null, ended_at: null, deleted_at: null }));
 const pageTotal = (bs: B[]) => timeRows(bs).reduce((s, b) => s + (b.minutes_performed ?? 0), 0);
@@ -25,13 +23,11 @@ const intel = (bs: B[], extraEntryHairs: number[] = []) =>
       entry_hairs: i === 0 ? [b.hairs, ...extraEntryHairs] : [b.hairs],
     })),
   });
-
 const totalsOf = (bs: B[], extra: number[] = []) => ({
   summary: summarizeTreatmentTime(timeRows(bs)).recordedMinutes,
   page: pageTotal(bs),
   intelligence: intel(bs, extra).overall.minutes,
 });
-
 describe("the visit minutes total always equals the sum of the CURRENT block values (all three readers)", () => {
   it("baseline", () => {
     expect(totalsOf(four())).toEqual({ summary: 57, page: 57, intelligence: 57 });
@@ -66,7 +62,6 @@ describe("the visit minutes total always equals the sum of the CURRENT block val
     expect(summarizeTreatmentTime(rows).recordedMinutes).toBe(45);
   });
 });
-
 describe("the server writes a block's minutes as an ABSOLUTE value (source pin)", () => {
   const src = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts", "utf8");
   it("no read-modify-write of minutes_performed", () => {

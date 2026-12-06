@@ -5,24 +5,19 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { EntrySmsConsent, type SmsConsentView } from "@/components/waitlist/entry-sms-consent";
 import { PRACTITIONER_SMS_CONSENT_SCOPE_TEXT } from "@/lib/waitlist/prospect-sms-consent";
-
 const ENTRY = "33333333-3333-4333-8333-333333333333";
 const action = async () => ({ ok: true as const });
-
 function html(view: SmsConsentView, initialState: { ok: false; message: string } | null = null) {
   return renderToStaticMarkup(
     createElement(EntrySmsConsent, { entryId: ENTRY, entryName: "Ada Lovelace", view, action, initialState }),
   );
 }
-
 const status = (markup: string) =>
   markup.match(/data-testid="sms-consent-status"[^>]*>([^<]*)</)?.[1] ?? null;
-
 describe("the status line says what is on record, and nothing more", () => {
   it("STOP", () => {
     expect(status(html({ kind: "opted_out" }))).toBe("Texts: opted out (replied STOP)");
   });
-
   it("the person's own answer, by where they gave it", () => {
     expect(
       status(html({ kind: "consented", source: "public_form", recordedOnLabel: "Aug 20, 2026", agreedOnLabel: null })),
@@ -31,7 +26,6 @@ describe("the status line says what is on record, and nothing more", () => {
       status(html({ kind: "consented", source: "prospect_link", recordedOnLabel: "Aug 20, 2026", agreedOnLabel: null })),
     ).toBe("Texts: agreed through their waitlist link on Aug 20, 2026");
   });
-
   it("a studio record names the studio, and an unknown day stays unknown", () => {
     expect(
       status(
@@ -44,7 +38,6 @@ describe("the status line says what is on record, and nothing more", () => {
     expect(unknown).toBe("Texts: consent recorded by the studio on Oct 9, 2026 · they agreed on a day not known");
     expect(unknown).not.toMatch(/agreed on Oct 9/);
   });
-
   it("no consent, with and without a number", () => {
     expect(status(html({ kind: "none", recordable: true }))).toBe("Texts: no consent on record");
     expect(status(html({ kind: "none", recordable: false, reason: "no_phone" }))).toBe(
@@ -55,7 +48,6 @@ describe("the status line says what is on record, and nothing more", () => {
     );
   });
 });
-
 describe("the recording form", () => {
   it("is offered ONLY where the command would accept it", () => {
     const offered = html({ kind: "none", recordable: true });
@@ -70,7 +62,6 @@ describe("the recording form", () => {
       expect(html(view), JSON.stringify(view)).not.toContain('data-testid="sms-consent-form"');
     }
   });
-
   it("asks for all three answers, and preselects NONE of them", () => {
     const markup = html({ kind: "none", recordable: true });
     const form = markup.slice(markup.indexOf("<form"), markup.indexOf("</form>"));
@@ -90,36 +81,30 @@ describe("the recording form", () => {
     expect(evidence).not.toMatch(/\bvalue=/);
     expect(form).not.toContain('name="sms_consent_given_on"');
   });
-
   it("the attestation states the exact scope, naming the person", () => {
     const markup = html({ kind: "none", recordable: true });
     expect(markup).toContain(`Ada Lovelace agreed to ${PRACTITIONER_SMS_CONSENT_SCOPE_TEXT}.`);
     expect(markup).toContain("Record SMS consent for Ada Lovelace");
   });
-
   it("is behind a closed disclosure, so a stray tap records nothing", () => {
     const markup = html({ kind: "none", recordable: true });
     expect(markup).toMatch(/<details[^>]*>/);
     expect(markup).not.toMatch(/<details[^>]*\bopen\b/);
   });
-
   it("a refusal is announced inline", () => {
     const markup = html({ kind: "none", recordable: true }, { ok: false, message: "Nothing was recorded." });
     expect(markup).toMatch(/<p[^>]*role="alert"[^>]*>Nothing was recorded\.<\/p>/);
   });
 });
-
 describe("source discipline", () => {
   const SOURCE = readFileSync(
     path.resolve(__dirname, "../../../components/waitlist/entry-sms-consent.tsx"),
     "utf8",
   );
-
   it("the day answer starts unchosen", () => {
     expect(SOURCE).toMatch(/useState<"known" \| "unknown" \| null>\(null\)/);
     expect(SOURCE).not.toMatch(/defaultChecked/);
   });
-
   it("never names a wording version or the public form's acceptance", () => {
     expect(SOURCE).not.toMatch(/waitlist_sms_operational_v1|SMS_OPERATIONAL_CONSENT_LABEL/);
   });

@@ -1,5 +1,4 @@
 import fs from "node:fs";
-
 export function timed<T>(label: string, fn: () => T | Promise<T>): () => Promise<T> {
   return async () => {
     const t0 = Date.now();

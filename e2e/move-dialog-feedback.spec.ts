@@ -2,13 +2,11 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { listMessageIds } from "./helpers/mail";
 import { getE2eServiceId, getOwnerPractitionerId, seedE2eClient, seedE2eStudio, sql } from "./helpers/seed";
-
 const T = 20_000;
 const SETTLE = 400;
 const SLOT = /^\d{1,2}:\d{2} (AM|PM)$/;
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
-
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
   await page.waitForTimeout(SETTLE);
@@ -26,7 +24,6 @@ async function threeStates(page: Page, row: Locator, label: string) {
   expect(pressed, `${label}: pressed differs from hover`).not.toBe(hover);
   await page.mouse.move(1, 1);
 }
-
 async function focusRing(page: Page, row: Locator, label: string) {
   await row.evaluate((e) => (e as HTMLElement).blur());
   const rest = await ring(row);
@@ -36,17 +33,14 @@ async function focusRing(page: Page, row: Locator, label: string) {
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
-
 type Fixture = { studioId: string; apptId: string; clientEmail: string; mailBefore: string[] };
 type Snapshot = { starts_at: string; ends_at: string; status: string; sms: number; sync: number };
-
 const snapshot = async (f: Fixture): Promise<Snapshot> => {
   const [a] = await sql<{ starts_at: string; ends_at: string; status: string }>("select starts_at::text, ends_at::text, status from public.appointments where id = $1", [f.apptId]);
   const [{ n: sms }] = await sql<{ n: string }>("select count(*)::text as n from public.sms_outbound_messages where studio_id = $1", [f.studioId]);
   const [{ n: sync }] = await sql<{ n: string }>("select count(*)::text as n from public.calendar_sync_outbox where studio_id = $1", [f.studioId]);
   return { ...a, sms: Number(sms), sync: Number(sync) };
 };
-
 async function setUp(page: Page): Promise<{ f: Fixture; before: Snapshot }> {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);
@@ -64,21 +58,17 @@ async function setUp(page: Page): Promise<{ f: Fixture; before: Snapshot }> {
   await loginAsOwner(page, seed);
   return { f, before: await snapshot(f) };
 }
-
 const dialogOf = (page: Page) => page.getByRole("dialog", { name: "Move appointment" });
-
 async function openDialog(page: Page, f: Fixture) {
   await page.goto(`/calendar/${f.apptId}`);
   await page.getByRole("button", { name: "Move appointment", exact: true }).first().click();
   await expect(dialogOf(page)).toBeVisible({ timeout: T });
   await expect(dialogOf(page).getByRole("button", { name: SLOT }).first()).toBeVisible({ timeout: T });
 }
-
 async function expectNothingMoved(f: Fixture, before: Snapshot) {
   expect(await snapshot(f), "the appointment's times and status are unchanged and nothing was queued").toEqual(before);
   expect(await listMessageIds(f.clientEmail), "no email reached the client").toEqual(f.mailBefore);
 }
-
 async function walk(page: Page) {
   const { f, before } = await setUp(page);
   await openDialog(page, f);
@@ -111,20 +101,16 @@ async function walk(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, "no horizontal scroll").toBeLessThanOrEqual(0);
 }
-
 test("desktop: the Move appointment dialog's buttons show hover, pressed and focus", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await walk(page);
 });
-
 test("390 px: the Move appointment dialog's buttons show hover, pressed and focus, and the page does not scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await walk(page);
 });
-
 test.describe("on a touch device", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-
   test("the Move appointment dialog's buttons are at least 44px tall where the pointer is coarse", async ({ page }) => {
     const { f, before } = await setUp(page);
     await openDialog(page, f);

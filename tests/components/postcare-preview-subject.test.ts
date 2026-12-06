@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PostcarePreviewModal } from "@/app/(app)/settings/studio/PostcareEditingHelpers";
 import { POSTCARE_PREVIEW_REFERENCE, buildPostcareEmail, postcareOpening } from "@/lib/email/templates/postcare";
-
 function previewText(studioName: string): string {
   const html = renderToStaticMarkup(
     createElement(PostcarePreviewModal, {
@@ -20,7 +19,6 @@ function previewText(studioName: string): string {
   );
   return html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/\s+/g, " ").trim();
 }
-
 function sentSubject(studioName: string): string {
   return buildPostcareEmail({
     bookingReference: POSTCARE_PREVIEW_REFERENCE,
@@ -37,7 +35,6 @@ function sentSubject(studioName: string): string {
     reviewUrl: null,
   }).subject;
 }
-
 describe("postcare preview subject matches the sent subject", () => {
   it("shows exactly the subject the sender uses", () => {
     expect(previewText("Studio Synthetica")).toContain(`Subject: ${sentSubject("Studio Synthetica")}`);
@@ -49,7 +46,6 @@ describe("postcare preview subject matches the sent subject", () => {
     expect(previewText("")).toContain(`Subject: ${sentSubject("your studio")}`);
   });
 });
-
 describe("postcare preview opening matches the sent opening", () => {
   it("shows the email's own opening line", () => {
     const sentBody = buildPostcareEmail({
@@ -65,7 +61,6 @@ describe("postcare preview opening matches the sent opening", () => {
     expect(previewText("Studio Synthetica")).not.toMatch(/client first name|\bHi\b/i);
   });
 });
-
 describe("postcare opening names the studio only", () => {
   const sent = () =>
     buildPostcareEmail({

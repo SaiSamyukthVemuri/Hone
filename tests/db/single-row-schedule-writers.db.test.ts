@@ -8,7 +8,6 @@ import {
   type SynthStudio,
 } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
@@ -19,7 +18,6 @@ const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay();
 const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -41,7 +39,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const dayUpsert = (actor: string, scope: string | null, dow: number, isOpen: boolean, o: string | null, c: string | null) =>
   adminQuery(`select public.upsert_availability_day_locked($1,$2,$3,$4,$5,$6::time,$7::time) r`, [
     B.studioId, actor, scope, dow, isOpen, o, c,
@@ -71,7 +68,6 @@ const book = (actor: string, target: string, start: string) =>
     `select result from public.create_internal_appointment_v2($1,$2,$3,$4,$5,$6::timestamptz,$7,null,null,false)`,
     [B.studioId, actor, target, B.clientId, serviceId, start, hash64()],
   ).then((r) => r.rows[0].result as string);
-
 describe("0150 — functional: locked single-row schedule writers", () => {
   it("studio-wide + practitioner weekday upsert, single + full-week reset", async () => {
     expect(await dayUpsert(owner(), null, 1, true, "08:00", "12:00")).toBe("ok");
@@ -90,7 +86,6 @@ describe("0150 — functional: locked single-row schedule writers", () => {
     );
     expect(rows.rows[0].n).toBe(0);
   });
-
   it("date override upsert/delete (studio-wide by id, practitioner by scope+date)", async () => {
     expect(await overrideUpsert(owner(), null, DATE, true, "10:00", "12:00")).toBe("ok");
     const id = (
@@ -100,7 +95,6 @@ describe("0150 — functional: locked single-row schedule writers", () => {
     expect(await overrideUpsert(owner(), P(1), DATE, false, null, null)).toBe("ok");
     expect(await overrideDelete(owner(), null, P(1), DATE)).toBe("ok");
   });
-
   it("eligibility add/remove is idempotent", async () => {
     expect(await setEligible(owner(), serviceId, P(1), false)).toBe("ok");
     expect(await setEligible(owner(), serviceId, P(1), false)).toBe("ok");
@@ -109,13 +103,11 @@ describe("0150 — functional: locked single-row schedule writers", () => {
     expect(await setEligible(owner(), serviceId, P(1), true)).toBe("ok");
     expect((await adminQuery(`select count(*)::int n from public.service_practitioners where service_id=$1 and practitioner_id=$2`, [serviceId, P(1)])).rows[0].n).toBe(1);
   });
-
   it("deactivation sets active=false; owner + self are protected", async () => {
     expect(await setActive(owner(), P(1), false)).toBe("ok");
     expect((await adminQuery(`select active from public.practitioners where id=$1`, [P(1)])).rows[0].active).toBe(false);
     expect(await setActive(owner(), owner(), false)).toBe("cannot_modify_owner");
   });
-
   it("rejects: non-owner actor, cross-studio/unknown scope, inactive scope, capacity-OFF scope, invalid day/date, unknown studio", async () => {
     expect(await dayUpsert(member(), null, 1, true, "09:00", "17:00")).toBe("not_authorized");
     expect(await dayUpsert(owner(), randomUUID(), 1, true, "09:00", "17:00")).toBe("invalid_practitioner");
@@ -129,7 +121,6 @@ describe("0150 — functional: locked single-row schedule writers", () => {
     );
     expect(other.rows[0].r).toBe("studio_not_found");
   });
-
   it("capacity-OFF scoped write → capacity_disabled; Legacy studio-wide write → ok", async () => {
     await adminQuery(
       `update public.studios set practitioner_capacity_booking_enabled=false, practitioner_capacity_enabled=false where id=$1`,
@@ -139,7 +130,6 @@ describe("0150 — functional: locked single-row schedule writers", () => {
     expect(await dayUpsert(owner(), null, 1, true, "08:00", "12:00")).toBe("ok");
   });
 });
-
 describe("0150 — serialization (booking/move vs. schedule mutation)", () => {
   async function withHold(
     holdSql: string,
@@ -165,7 +155,6 @@ describe("0150 — serialization (booking/move vs. schedule mutation)", () => {
       await c1.end();
     }
   }
-
   it("A: day-close wins first → later booking blocks, then rejects practitioner_closed; no appt", async () => {
     const r = await withHold(
       `select public.upsert_availability_day_locked($1,$2,null,$3,false,null,null)`,
@@ -175,7 +164,6 @@ describe("0150 — serialization (booking/move vs. schedule mutation)", () => {
     expect(r).toBe("practitioner_closed");
     expect((await adminQuery(`select count(*)::int n from public.appointments where studio_id=$1`, [B.studioId])).rows[0].n).toBe(0);
   });
-
   it("B: booking wins first → later day-close blocks, then commits; the appt is intact", async () => {
     const c1 = new Client({ connectionString: resolveLocalDbUrl() });
     await c1.connect();
@@ -205,7 +193,6 @@ describe("0150 — serialization (booking/move vs. schedule mutation)", () => {
       await c1.end();
     }
   });
-
   it("date-override close wins first → booking rejects outside/closed", async () => {
     const r = await withHold(
       `select public.upsert_availability_override_locked($1,$2,null,$3,false,null,null,null)`,
@@ -214,7 +201,6 @@ describe("0150 — serialization (booking/move vs. schedule mutation)", () => {
     );
     expect(r).toBe("practitioner_closed");
   });
-
   it("eligibility removal wins first → booking rejects not_eligible", async () => {
     const r = await withHold(
       `select public.set_service_practitioner_eligibility_locked($1,$2,$3,$4,false)`,
@@ -223,7 +209,6 @@ describe("0150 — serialization (booking/move vs. schedule mutation)", () => {
     );
     expect(r).toBe("not_eligible");
   });
-
   it("deactivation wins first → booking rejects invalid_practitioner", async () => {
     const r = await withHold(
       `select public.set_practitioner_active_locked($1,$2,$3,false)`,
@@ -232,7 +217,6 @@ describe("0150 — serialization (booking/move vs. schedule mutation)", () => {
     );
     expect(r).toBe("invalid_practitioner");
   });
-
   it("two concurrent writes to the SAME availability row → deterministic last value, one row, no deadlock", async () => {
     const r = await withHold(
       `select public.upsert_availability_day_locked($1,$2,null,1,true,'09:00','17:00')`,

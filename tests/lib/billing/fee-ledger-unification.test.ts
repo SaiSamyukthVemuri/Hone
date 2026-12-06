@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const ACTIONS = read("app/(app)/calendar/[id]/manual-fee-actions.ts");
@@ -9,7 +8,6 @@ const ELIG = read("lib/billing/manual-fee-eligibility.ts");
 const EXEC = read("lib/billing/session-payment-charge.ts");
 const MIG = read("supabase/migrations/0083_fee_charge_unification.sql");
 const code = (s: string) => s.split("\n").filter((l) => !/^\s*(--|\/\/)/.test(l)).join("\n");
-
 describe("fees write the canonical ledger only", () => {
   it("prepare inserts payment_charge_attempts with the mapped fee reason", () => {
     expect(code(ACTIONS)).toMatch(/\.from\("payment_charge_attempts"\)\s*\n?\s*\.insert\(/);
@@ -28,7 +26,6 @@ describe("fees write the canonical ledger only", () => {
     expect(ACTIONS).toMatch(/refundPaymentChargeAttempt\(\{/);
   });
 });
-
 describe("executor + RPC accept the three canonical reasons", () => {
   it("executor reason allowlist", () => {
     expect(EXEC).toMatch(/"no_show_fee"/);
@@ -42,7 +39,6 @@ describe("executor + RPC accept the three canonical reasons", () => {
     expect(MIG).not.toMatch(/drop table|delete from|truncate/i);
   });
 });
-
 describe("history + UI", () => {
   it("eligibility reads canonical AND legacy rows so history stays visible", () => {
     expect(ELIG).toMatch(/\.in\("charge_reason", \["no_show_fee", "late_cancellation_fee"\]\)/);

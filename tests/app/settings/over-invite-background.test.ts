@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 type Item = { itemId: string; entryId: string; batchId: string; studioId: string; state: string; reason: string | null; sentCount: number };
 const STUDIO = "22222222-2222-4222-8222-222222222222";
 const OTHER = "99999999-9999-4999-8999-999999999999";
@@ -13,7 +12,6 @@ const h = vi.hoisted(() => ({
   claimThrows: false,
   claimCalls: [] as { batchId: string | null; actorUserId: string | null }[],
 }));
-
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -85,11 +83,9 @@ vi.mock("@/lib/waitlist/over-invite-port", async () => {
   };
 });
 vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void) => { fn(); return 0; }) as never);
-
 import { GET } from "@/app/api/cron/waitlist-invitation-batches/route";
 import { retryFailedDeliveriesAction, sendOverInviteAction } from "@/app/(app)/settings/waitlist/over-invite/actions";
 import { runRounds } from "@/lib/waitlist/over-invite-run";
-
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 function sendForm(count: number, from = 1) {
   const f = new FormData();
@@ -102,13 +98,11 @@ function sendForm(count: number, from = 1) {
 }
 const cron = (auth?: string) => GET(new Request("http://x/api/cron/waitlist-invitation-batches", { headers: auth ? { authorization: auth } : {} }));
 const count = (state: string, reason?: string) => h.items.filter((x) => x.state === state && (reason === undefined || x.reason === reason)).length;
-
 beforeEach(() => {
   h.claimCalls = []; h.items = []; h.replaced = []; h.admitted = []; h.batchSeq = 0; h.failedRows = [];
   h.delivery = () => "accepted";
   process.env.CRON_SECRET = "test-secret-value";
 });
-
 describe("cron route", () => {
   it("refuses an anonymous caller and a wrong secret, and does nothing", async () => {
     h.items.push({ itemId: "i", entryId: "e", batchId: "b", studioId: STUDIO, state: "pending", reason: null, sentCount: 0 });
@@ -126,7 +120,6 @@ describe("cron route", () => {
     expect(Object.keys(await res.json()).sort()).toEqual(["budgetSpent", "claimed", "failed", "ok", "rounds", "sent", "skipped"]);
   });
 });
-
 describe("confirm once, the background route finishes", () => {
   it("60 confirmed with a first round that runs out of budget: the route completes all 60 with no page, each once", async () => {
     await sendOverInviteAction({ state: "idle" }, sendForm(60));
@@ -166,7 +159,6 @@ describe("confirm once, the background route finishes", () => {
     expect(h.items.find((x) => x.itemId === "f0")!.state).toBe("pending");
   });
 });
-
 describe("failures are explicit and never silently retried", () => {
   it("a refused delivery settles failed (delivery_refused) and the route does NOT retry it", async () => {
     h.delivery = (e) => (e === U(1) ? "refused" : "accepted");
@@ -201,7 +193,6 @@ describe("failures are explicit and never silently retried", () => {
     expect(done).toMatchObject({ state: "progress", sent: 1 });
     expect(h.replaced).toEqual([failed.entryId]);
   });
-
   it("a failure after the batch was created says it was saved, never that nothing was sent", async () => {
     h.claimThrows = true;
     const r = await sendOverInviteAction({ state: "idle" }, sendForm(3));
@@ -217,7 +208,6 @@ describe("failures are explicit and never silently retried", () => {
     await retryFailedDeliveriesAction({ state: "idle" }, f);
     expect(h.replaced).toHaveLength(5);
   });
-
   it("the background route claims with neither a batch nor an actor (round-robin across studios)", async () => {
     await sendOverInviteAction({ state: "idle" }, sendForm(2));
     h.claimCalls = [];

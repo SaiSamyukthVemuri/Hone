@@ -5,19 +5,15 @@ import {
   isE2eFakeResendEnabled,
   assertFakeResendNotRequestedInDeployment,
 } from "@/lib/email/e2e-fake-resend";
-
 const env = (o: Record<string, string>): NodeJS.ProcessEnv =>
   o as unknown as NodeJS.ProcessEnv;
-
 describe("fakeResendModeForRecipient — prefix parsing", () => {
   const NO_ENV = env({});
-
   it("defaults to success for an ordinary address", () => {
     expect(fakeResendModeForRecipient("owner-123@harness.local", NO_ENV)).toBe(
       "success",
     );
   });
-
   it("maps the mode prefix before + to the mode", () => {
     expect(fakeResendModeForRecipient("reject+abc@harness.local", NO_ENV)).toBe(
       "reject",
@@ -32,7 +28,6 @@ describe("fakeResendModeForRecipient — prefix parsing", () => {
       "success",
     );
   });
-
   it("is case-insensitive and ignores unknown prefixes", () => {
     expect(fakeResendModeForRecipient("REJECT+x@harness.local", NO_ENV)).toBe(
       "reject",
@@ -41,14 +36,12 @@ describe("fakeResendModeForRecipient — prefix parsing", () => {
       "success",
     );
   });
-
   it("a forcing env mode OVERRIDES the recipient prefix (unit-test posture)", () => {
     const forced = env({ HONE_E2E_FAKE_RESEND_MODE: "throw" });
     expect(fakeResendModeForRecipient("reject+x@harness.local", forced)).toBe(
       "throw",
     );
   });
-
   it("an invalid env mode is ignored (falls back to the prefix)", () => {
     const bad = env({ HONE_E2E_FAKE_RESEND_MODE: "nonsense" });
     expect(fakeResendModeForRecipient("reject+x@harness.local", bad)).toBe(
@@ -57,9 +50,7 @@ describe("fakeResendModeForRecipient — prefix parsing", () => {
     expect(fakeResendModeFromEnv(bad)).toBe("success");
   });
 });
-
 describe("the HOST default, and the precedence around it", () => {
-
   it("applies the host default when the recipient asks for nothing", () => {
     expect(
       fakeResendModeForRecipient(
@@ -68,7 +59,6 @@ describe("the HOST default, and the precedence around it", () => {
       ),
     ).toBe("reject");
   });
-
   it("a recipient PREFIX still wins over the host default", () => {
     expect(
       fakeResendModeForRecipient(
@@ -77,7 +67,6 @@ describe("the HOST default, and the precedence around it", () => {
       ),
     ).toBe("success");
   });
-
   it("the global FORCE still wins over both", () => {
     expect(
       fakeResendModeForRecipient(
@@ -89,7 +78,6 @@ describe("the HOST default, and the precedence around it", () => {
       ),
     ).toBe("throw");
   });
-
   it("an invalid host default is ignored, falling back to success", () => {
     expect(
       fakeResendModeForRecipient(
@@ -98,20 +86,17 @@ describe("the HOST default, and the precedence around it", () => {
       ),
     ).toBe("success");
   });
-
   it("the LIBRARY default is unchanged, so non-lane consumers are unaffected", () => {
     expect(fakeResendModeForRecipient("e2e-client-1@harness.local", env({}))).toBe(
       "success",
     );
   });
 });
-
 describe("fake-Resend fail-closed guards", () => {
   it("is disabled unless the explicit marker is set", () => {
     expect(isE2eFakeResendEnabled(env({}))).toBe(false);
     expect(isE2eFakeResendEnabled(env({ HONE_E2E_FAKE_RESEND: "1" }))).toBe(true);
   });
-
   it("REFUSES in a deployed runtime even if the marker is set", () => {
     const deployed = env({ HONE_E2E_FAKE_RESEND: "1", VERCEL: "1" });
     expect(() => assertFakeResendNotRequestedInDeployment(deployed)).toThrow(

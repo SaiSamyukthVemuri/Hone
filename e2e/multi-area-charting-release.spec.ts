@@ -9,11 +9,8 @@ import {
   bumpSessionBlockUpdatedAt,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.use({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
-
 const T = 20_000;
-
 test("multi-area + probe lot: save, display everywhere, edit-down, conflict, legacy", async ({
   page,
 }) => {
@@ -32,11 +29,9 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
     expiryDate: "2020-01-01",
   });
   await loginAsOwner(page, seed);
-
   const openCharting = async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   };
-
   await test.step("open the compact CTA; add Cheeks + Sideburns", async () => {
     await openCharting();
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
@@ -48,7 +43,6 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
     await expect(page.getByTestId("area-row-Cheeks")).toBeVisible();
     await expect(page.getByTestId("area-row-Sideburns")).toBeVisible();
   });
-
   await test.step("set Left cheeks + Right sideburns", async () => {
     await page.getByTestId("laterality-Cheeks-left").click();
     await page.getByTestId("laterality-Sideburns-right").click();
@@ -61,7 +55,6 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
       "true",
     );
   });
-
   await test.step("select the F3 probe → its sole ACTIVE inventory lot auto-fills (linked, unconfirmed)", async () => {
     await page.getByRole("button", { name: "Sterex", exact: true }).click();
     await page.getByRole("button", { name: "Gold", exact: true }).click();
@@ -70,7 +63,6 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
     await expect(input).toHaveValue("460941", { timeout: T });
     await expect(page.getByTestId("probe-lot-linked")).toBeVisible();
   });
-
   await test.step("save → atomic write: both areas + laterality + probe snapshot", async () => {
     await page.getByTestId("save-treatment-area").click();
     await expect
@@ -82,7 +74,6 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
       })
       .toBe("460941");
   });
-
   await test.step("reload charting → both areas + laterality + probe are shown", async () => {
     await openCharting();
     await expect(
@@ -93,7 +84,6 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
     ).toBeVisible();
     await expect(page.getByText("460941", { exact: false }).first()).toBeVisible();
   });
-
   await test.step("client profile shows BOTH areas (last treatment + memory)", async () => {
     await page.goto(`/clients/${clientId}`);
     await expect(
@@ -103,7 +93,6 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
       page.getByText("Right Sideburns", { exact: false }).first(),
     ).toBeVisible();
   });
-
   await test.step("edit → remove Sideburns → save → Sideburns gone everywhere", async () => {
     await openCharting();
     await page.getByTestId(/^edit-area-/).first().click();
@@ -120,7 +109,6 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
       page.getByText("Left Cheeks", { exact: false }).first(),
     ).toBeVisible();
   });
-
   await test.step("stale concurrent edit → visible conflict, NO data loss", async () => {
     await openCharting();
     await page.getByTestId(/^edit-area-/).first().click();
@@ -133,7 +121,6 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
       .poll(async () => (await getSessionBlockAreas(sessionId)).join(","), { timeout: T })
       .toBe("Cheeks|left");
   });
-
   await test.step("a legacy single-area block still renders its one area", async () => {
     await seedE2eLegacyBlock(seed, sessionId, {
       primaryArea: "Neck",

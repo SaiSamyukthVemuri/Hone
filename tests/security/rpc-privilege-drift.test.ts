@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ENGINE_ONLY_RPCS, rpcPrivilegeDrift } from "./rpc-privilege-drift";
-
 const names = ["has_studio_permission", "some_command", "other_command"];
 const recorded = { has_studio_permission: "-u-D", some_command: "--sD", other_command: "-u-I" };
 const base = { some_command: "--sD", other_command: "-u-I" };
-
 describe("rpcPrivilegeDrift", () => {
   it("exempts exactly one command: the permission engine function", () => {
     expect(ENGINE_ONLY_RPCS).toEqual(["has_studio_permission"]);

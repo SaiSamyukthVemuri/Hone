@@ -1,11 +1,9 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-
 const ROUTE_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 export const STAFF_HELPERS = new Set(["getCurrentPractitionerWithStudio", "requirePractitionerWithStudio"]);
 export const ADMIN_CLIENT_FACTORIES = new Set(["createAdminClient", "createServiceClient"]);
-
 export type Evidence = {
   staffHelper: string[];
   receptionistGuard: boolean;
@@ -17,9 +15,7 @@ export type Evidence = {
   observed: string[];
   calls: string[];
 };
-
 export type PathEntry = { id: string; kind: "action" | "route"; file: string; name: string; evidence: Evidence | null };
-
 function walk(dir: string, accept: (name: string) => boolean, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     if (name === "node_modules" || name.startsWith(".")) continue;
@@ -29,19 +25,16 @@ function walk(dir: string, accept: (name: string) => boolean, out: string[] = []
   }
   return out;
 }
-
 const parse = (file: string, text: string) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
 const hasExport = (n: ts.Node) => ts.canHaveModifiers(n) && (ts.getModifiers(n) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
 const hasDefault = (n: ts.Node) => ts.canHaveModifiers(n) && (ts.getModifiers(n) ?? []).some((m) => m.kind === ts.SyntaxKind.DefaultKeyword);
 const isFunctionLike = (n: ts.Node | undefined): n is ts.ArrowFunction | ts.FunctionExpression => !!n && (ts.isArrowFunction(n) || ts.isFunctionExpression(n));
-
 function calleeName(call: ts.CallExpression): string | null {
   const e = call.expression;
   if (ts.isIdentifier(e)) return e.text;
   if (ts.isPropertyAccessExpression(e)) return e.name.text;
   return null;
 }
-
 const comparesOwner = (n: ts.Node): boolean => {
   let found = false;
   const visit = (x: ts.Node) => {
@@ -55,7 +48,6 @@ const comparesOwner = (n: ts.Node): boolean => {
   visit(n);
   return found;
 };
-
 const refusalKind = (s: ts.Statement): "throws" | "returns" | null => {
   const last = ts.isBlock(s) ? s.statements[s.statements.length - 1] : s;
   if (!last) return null;
@@ -64,7 +56,6 @@ const refusalKind = (s: ts.Statement): "throws" | "returns" | null => {
   if (ts.isExpressionStatement(last) && ts.isCallExpression(last.expression) && ["notFound", "redirect", "forbidden"].includes(calleeName(last.expression) ?? "")) return "throws";
   return null;
 };
-
 const endsInRefusal = (s: ts.Statement): boolean => {
   const last = ts.isBlock(s) ? s.statements[s.statements.length - 1] : s;
   if (!last) return false;
@@ -72,7 +63,6 @@ const endsInRefusal = (s: ts.Statement): boolean => {
   if (ts.isExpressionStatement(last) && ts.isCallExpression(last.expression)) return ["notFound", "redirect", "forbidden"].includes(calleeName(last.expression) ?? "");
   return false;
 };
-
 function topStatements(body: ts.Node): ts.Statement[] {
   if (!ts.isBlock(body)) return [];
   const out: ts.Statement[] = [];
@@ -82,7 +72,6 @@ function topStatements(body: ts.Node): ts.Statement[] {
   }
   return out;
 }
-
 function ownerGuard(body: ts.Node): "throws" | "returns" | null {
   if (!ts.isBlock(body)) return null;
   const refusesNonOwner = (c: ts.Expression): boolean => {
@@ -95,12 +84,10 @@ function ownerGuard(body: ts.Node): "throws" | "returns" | null {
   }
   return null;
 }
-
 const MAX_DEPTH = 3;
 const parsed = new Map<string, ts.SourceFile | null>();
 const fnIndex = new Map<string, Map<string, ts.Node>>();
 const importIndex = new Map<string, Map<string, { file: string; name: string }>>();
-
 function sourceOf(root: string, rel: string): ts.SourceFile | null {
   const key = `${root}\0${rel}`;
   if (parsed.has(key)) return parsed.get(key)!;
@@ -113,7 +100,6 @@ function sourceOf(root: string, rel: string): ts.SourceFile | null {
   parsed.set(key, sf);
   return sf;
 }
-
 function resolveModule(root: string, from: string, spec: string): string | null {
   let base: string;
   if (spec.startsWith("@/")) base = spec.slice(2);
@@ -128,7 +114,6 @@ function resolveModule(root: string, from: string, spec: string): string | null 
   }
   return null;
 }
-
 function functionsOf(root: string, rel: string): Map<string, ts.Node> {
   const key = `${root}\0${rel}`;
   const hit = fnIndex.get(key);
@@ -144,7 +129,6 @@ function functionsOf(root: string, rel: string): Map<string, ts.Node> {
   fnIndex.set(key, map);
   return map;
 }
-
 function importsOf(root: string, rel: string): Map<string, { file: string; name: string }> {
   const key = `${root}\0${rel}`;
   const hit = importIndex.get(key);
@@ -162,7 +146,6 @@ function importsOf(root: string, rel: string): Map<string, { file: string; name:
   importIndex.set(key, map);
   return map;
 }
-
 function lookup(root: string, file: string, name: string): { file: string; node: ts.Node } | null {
   const local = functionsOf(root, file).get(name);
   if (local) return { file, node: local };
@@ -171,9 +154,7 @@ function lookup(root: string, file: string, name: string): { file: string; node:
   const node = functionsOf(root, imp.file).get(imp.name);
   return node ? { file: imp.file, node } : null;
 }
-
 const bodyOf = (node: ts.Node): ts.Node => (ts.isFunctionDeclaration(node) || isFunctionLike(node) ? (node.body ?? node) : node);
-
 function topLevelCalls(body: ts.Node): string[] {
   const names: string[] = [];
   for (const st of topStatements(body)) {
@@ -186,7 +167,6 @@ function topLevelCalls(body: ts.Node): string[] {
   }
   return names;
 }
-
 function startsWithReceptionistGuard(root: string, file: string, body: ts.Node): boolean {
   if (!ts.isBlock(body)) return false;
   const first = body.statements[0];
@@ -199,7 +179,6 @@ function startsWithReceptionistGuard(root: string, file: string, body: ts.Node):
   const imported = importsOf(root, file).get(call.text);
   return imported?.file === "lib/desk/guard.ts" && imported.name === "requireReceptionistWithStudio";
 }
-
 function evidenceOf(root: string, file: string, node: ts.Node, depth = 0, seen: Set<string> = new Set()): Evidence {
   const calls = new Set<string>();
   const observed: string[] = [];
@@ -252,7 +231,6 @@ function evidenceOf(root: string, file: string, node: ts.Node, depth = 0, seen: 
     calls: [...calls].sort(),
   };
 }
-
 function exportsOf(sf: ts.SourceFile, routeFile: boolean): Array<{ name: string; node: ts.Node | null }> {
   const locals = new Map<string, ts.Node>();
   for (const s of sf.statements) {
@@ -287,12 +265,10 @@ function exportsOf(sf: ts.SourceFile, routeFile: boolean): Array<{ name: string;
   }
   return out;
 }
-
 const isUseServer = (sf: ts.SourceFile) => {
   const first = sf.statements[0];
   return !!first && ts.isExpressionStatement(first) && ts.isStringLiteral(first.expression) && first.expression.text === "use server";
 };
-
 export function censusPaths(root: string): PathEntry[] {
   const entries: PathEntry[] = [];
   const files = ["app", "lib", "components"].flatMap((d) => {
@@ -315,9 +291,7 @@ export function censusPaths(root: string): PathEntry[] {
   }
   return entries;
 }
-
 export type RpcCall = { name: string; file: string };
-
 export function censusRpcs(root: string): RpcCall[] {
   const out: RpcCall[] = [];
   for (const d of ["app", "lib", "components"]) {
@@ -344,7 +318,6 @@ export function censusRpcs(root: string): RpcCall[] {
   }
   return out;
 }
-
 export const NOT_STAFF_CLASSES: Record<string, RegExp> = {
   auth: /^app\/\(auth\)\/|^app\/\(app\)\/dashboard\/actions\.ts$/,
   platform_admin: /^app\/admin\/|^app\/api\/admin\//,
@@ -357,12 +330,10 @@ export const NOT_STAFF_CLASSES: Record<string, RegExp> = {
   desk: /^lib\/desk\/choose-actions\.ts$/,
   telemetry: /^app\/(ingest|monitoring)\//,
 };
-
 export function notStaffClass(file: string): string | null {
   for (const [cls, re] of Object.entries(NOT_STAFF_CLASSES)) if (re.test(file)) return cls;
   return null;
 }
-
 export function decisionOf(entry: PathEntry): string {
   const ev = entry.evidence;
   if (!ev) return "unresolved(export has no analysable body)";

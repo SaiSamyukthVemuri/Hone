@@ -1,12 +1,10 @@
 import { handleChargeRefunded } from "@/lib/billing/payment-webhook-reconciliation";
 import Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 type Filter =
   | { kind: "eq"; col: string; val: unknown }
   | { kind: "is"; col: string; val: unknown }
   | { kind: "or"; expr: string };
-
 const db = vi.hoisted(() => ({
   livemode: true,
   refundProviderStatus: "succeeded" as string | null,
@@ -33,22 +31,18 @@ const db = vi.hoisted(() => ({
   paymentReadError: false,
   paymentReadThrows: false,
 }));
-
 vi.mock("@/lib/stripe/server", () => ({
   inferStripeLivemode: () => db.livemode,
 }));
-
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: async (input: Record<string, unknown>) => { db.alerts.push(input); },
 }));
-
 vi.mock("@/lib/email/send-appointment", () => ({
   sendEmailSafely: async (opts: Record<string, unknown>) => {
     db.emails.push(opts);
     return db.sendResult;
   },
 }));
-
 vi.mock("@/lib/stripe/session-payment-stripe", () => ({
   getSessionPaymentStripe: () => ({
     refunds: {
@@ -75,7 +69,6 @@ vi.mock("@/lib/stripe/session-payment-stripe", () => ({
     },
   }),
 }));
-
 function orMatches(row: Record<string, unknown>, expr: string): boolean {
   return expr.split(",").some((term) => {
     const [col, op, raw] = term.split(".");
@@ -86,13 +79,11 @@ function orMatches(row: Record<string, unknown>, expr: string): boolean {
     return row[col] === val;
   });
 }
-
 function allMatch(row: Record<string, unknown>, filters: Filter[]): boolean {
   return filters.every((f) =>
     f.kind === "or" ? orMatches(row, f.expr) : row[f.col] === f.val,
   );
 }
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     async rpc(name: string, args: Record<string, unknown>) {
@@ -139,7 +130,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       const filters: Filter[] = [];
       let op: "select" | "update" = "select";
       let patch: Record<string, unknown> = {};
-
       const q: Record<string, unknown> = {};
       let selected: string[] | null = null;
       q.select = (cols?: string) => {
@@ -165,7 +155,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         filters.push({ kind: "or", expr });
         return q;
       };
-
       const settleUpdate = () => {
         if (db.beforeClaim) {
           const hook = db.beforeClaim;
@@ -183,14 +172,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         db.writes.push({ patch, matched });
         return { data: matched ? [{ id: db.row.id }] : [], error: null };
       };
-
       const project = (row: Record<string, unknown>) => {
         if (!selected) return { ...row };
         const out: Record<string, unknown> = {};
         for (const c of selected) out[c] = row[c];
         return out;
       };
-
       q.maybeSingle = async () => {
         if (table === "payment_charge_attempts") {
           if (db.paymentReadThrows) throw new Error("synthetic private reread failure");
@@ -220,14 +207,11 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 import { refundPaymentChargeAttempt } from "@/lib/billing/payment-refund";
 import { sendPaymentChargeReceipt } from "@/lib/billing/payment-receipt";
-
 const ATTEMPT = "att-1";
 const STUDIO = "studio-1";
 const CLIENT = "client-1";
-
 function seedRow(over: Record<string, unknown> = {}) {
   db.row = {
     id: ATTEMPT,
@@ -257,7 +241,6 @@ function seedRow(over: Record<string, unknown> = {}) {
     ...over,
   };
 }
-
 beforeEach(() => {
   db.livemode = true;
   db.refundProviderStatus = "succeeded";
@@ -297,18 +280,15 @@ beforeEach(() => {
   };
   seedRow();
 });
-
 afterEach(() => {
   vi.clearAllMocks();
 });
-
 const refund = () =>
   refundPaymentChargeAttempt({
     attemptId: ATTEMPT,
     studioId: STUDIO,
     practitionerId: "p-1",
   });
-
 const receiptAutomatic = () =>
   sendPaymentChargeReceipt({
     attemptId: ATTEMPT,
@@ -316,26 +296,21 @@ const receiptAutomatic = () =>
     practitionerId: "p-1",
     claimPolicy: "automatic",
   });
-
 const receiptManual = () =>
   sendPaymentChargeReceipt({
     attemptId: ATTEMPT,
     studioId: STUDIO,
     practitionerId: "p-1",
   });
-
 describe("M: receipt-first — the ordering the first fix left open", () => {
   it("M1 a receipt holding the row blocks the refund claim entirely", async () => {
     seedRow({ receipt_status: "sending" });
-
     const res = await refund();
-
     expect(res.ok).toBe(false);
     expect(res.ok === false && res.outcome).toBe("claim_lost");
     expect(db.stripeRefunds).toHaveLength(0);
     expect(db.row.refund_status).toBeNull();
   });
-
   it("M1b the claim-lost message does not blame a refund that does not exist", async () => {
     seedRow({ receipt_status: "sending" });
     const res = await refund();
@@ -344,87 +319,64 @@ describe("M: receipt-first — the ordering the first fix left open", () => {
     expect(msg).toMatch(/receipt/i);
     expect(msg).toMatch(/refresh/i);
   });
-
   it("M2 the full sequence: receipt claims, refund refused, one email and no refund", async () => {
     const receiptRes = await receiptAutomatic();
     expect(receiptRes.ok).toBe(true);
     expect(db.emails).toHaveLength(1);
     expect(db.row.receipt_status).toBe("sent");
-
     seedRow({ receipt_status: "sending" });
     const refundRes = await refund();
     expect(refundRes.ok === false && refundRes.outcome).toBe("claim_lost");
     expect(db.stripeRefunds).toHaveLength(0);
   });
 });
-
 describe("M: refund-first — the ordering the first fix closed, still closed", () => {
   it("M3 a refund in flight blocks the automatic receipt claim", async () => {
     seedRow({ refund_status: "pending_stripe" });
-
     const res = await receiptAutomatic();
-
     expect(res.ok).toBe(false);
     expect(db.emails).toHaveLength(0);
     expect(db.row.receipt_status).toBeNull();
   });
-
   it("M3b a refund that already SUCCEEDED also blocks the automatic receipt", async () => {
     seedRow({ refund_status: "succeeded", refunded_at: "2026-08-14T11:00:00.000Z" });
-
     const res = await receiptAutomatic();
-
     expect(res.ok).toBe(false);
     expect(db.emails).toHaveLength(0);
   });
-
   it("M3c a FAILED refund also blocks it — the admissible set is NULL only", async () => {
     seedRow({ refund_status: "failed" });
-
     const res = await receiptAutomatic();
-
     expect(res.ok).toBe(false);
     expect(db.emails).toHaveLength(0);
   });
 });
-
 describe("M: the refund's admissible receipt set, state by state", () => {
   it("M4 receipt_status='sent' permits the refund", async () => {
     seedRow({ receipt_status: "sent", receipt_sent_at: "2026-08-14T10:00:05.000Z" });
-
     const res = await refund();
-
     expect(res.ok).toBe(true);
     expect(db.stripeRefunds).toHaveLength(1);
     expect(db.row.refund_status).toBe("succeeded");
   });
-
   it("M5 receipt_status='failed' permits the refund", async () => {
     seedRow({ receipt_status: "failed" });
-
     const res = await refund();
-
     expect(res.ok).toBe(true);
     expect(db.stripeRefunds).toHaveLength(1);
   });
-
   it("M5b receipt_status NULL permits the refund (the ordinary case)", async () => {
     const res = await refund();
-
     expect(res.ok).toBe(true);
     expect(db.stripeRefunds).toHaveLength(1);
   });
-
   it("M5c an unrecognised receipt state is REFUSED, not admitted", async () => {
     seedRow({ receipt_status: "queued_for_retry" });
-
     const res = await refund();
-
     expect(res.ok === false && res.outcome).toBe("claim_lost");
     expect(db.stripeRefunds).toHaveLength(0);
   });
 });
-
 describe("M: the ambiguous-delivery HOLD keeps blocking refunds", () => {
   it("M6 a held ambiguous receipt claim refuses the refund", async () => {
     db.sendResult = {
@@ -432,26 +384,20 @@ describe("M: the ambiguous-delivery HOLD keeps blocking refunds", () => {
       retryable: true,
       error: "Resend timeout after 10000ms",
     };
-
     const receiptRes = await receiptAutomatic();
     expect(receiptRes.ok).toBe(false);
     expect(db.row.receipt_status).toBe("sending");
-
     const refundRes = await refund();
     expect(refundRes.ok === false && refundRes.outcome).toBe("claim_lost");
     expect(db.stripeRefunds).toHaveLength(0);
   });
-
   it("M6b a definitive pre-dispatch failure releases, and the refund may proceed", async () => {
     seedRow({ receipt_status: "failed" });
-
     const res = await refund();
-
     expect(res.ok).toBe(true);
     expect(db.stripeRefunds).toHaveLength(1);
   });
 });
-
 describe("M: true concurrency — never both, whichever arrives first", () => {
   for (const first of ["refund", "receipt"] as const) {
     it(`M7 ${first} first: exactly one side acts, the other is refused`, async () => {
@@ -459,15 +405,12 @@ describe("M: true concurrency — never both, whichever arrives first", () => {
         first === "refund"
           ? ([refund(), receiptAutomatic()] as const)
           : ([receiptAutomatic(), refund()] as const);
-
       const [a, b] = await Promise.all(both);
       const refundRes = first === "refund" ? a : b;
       const receiptRes = first === "refund" ? b : a;
-
       const acted = db.stripeRefunds.length + db.emails.length;
       expect(acted).toBe(1);
       expect([refundRes.ok, receiptRes.ok].filter(Boolean)).toHaveLength(1);
-
       const claims = db.writes.filter(
         (w) =>
           w.patch.refund_status === "pending_stripe" ||
@@ -478,143 +421,104 @@ describe("M: true concurrency — never both, whichever arrives first", () => {
     });
   }
 });
-
 describe("M: manual receipt policy is NOT changed by any of this", () => {
   it("M8 a manual receipt may still claim a 'failed' row", async () => {
     seedRow({ receipt_status: "failed" });
-
     const res = await receiptManual();
-
     expect(res.ok).toBe(true);
     expect(db.emails).toHaveLength(1);
   });
-
   it("M8b a manual receipt is still permitted while a refund is in flight", async () => {
     seedRow({ refund_status: "pending_stripe" });
-
     const res = await receiptManual();
-
     expect(res.ok).toBe(true);
     expect(db.emails).toHaveLength(1);
   });
 });
-
 describe("R1 — an automatic claim refused by refund activity", () => {
   for (const refundStatus of ["pending_stripe", "succeeded", "failed"] as const) {
     it(`R1.${refundStatus} -> blocked_by_refund, and nothing is sent`, async () => {
       seedRow({ refund_status: refundStatus });
-
       const res = await receiptAutomatic();
-
       expect(res.ok).toBe(false);
       expect(res.ok === false && res.reason).toBe("blocked_by_refund");
       expect(db.emails).toHaveLength(0);
       expect(db.row.receipt_status).toBeNull();
     });
   }
-
   it("R1.failed — a FAILED refund blocks it too, and does not resume later", async () => {
     seedRow({ refund_status: "failed" });
-
     const first = await receiptAutomatic();
     expect(first.ok === false && first.reason).toBe("blocked_by_refund");
-
     const second = await receiptAutomatic();
     expect(second.ok === false && second.reason).toBe("blocked_by_refund");
     expect(db.emails).toHaveLength(0);
   });
-
   it("R1.manual — manual recovery is still available on that same row", async () => {
     seedRow({ refund_status: "failed" });
-
     expect((await receiptAutomatic()).ok).toBe(false);
     const manual = await receiptManual();
-
     expect(manual.ok).toBe(true);
     expect(db.emails).toHaveLength(1);
   });
-
   it("R1.message — it does not claim an email is in flight", async () => {
     seedRow({ refund_status: "pending_stripe" });
     const res = await receiptAutomatic();
     const msg = res.ok === false ? res.message : "";
-
     expect(msg).not.toMatch(/in flight/i);
     expect(msg).toMatch(/refund activity/i);
     expect(msg).toMatch(/manually/i);
   });
-
   it("R1.4 receipt_status='sending' still reports in_flight", async () => {
     seedRow({ receipt_status: "sending" });
-
     const res = await receiptAutomatic();
-
     expect(res.ok === false && res.reason).toBe("in_flight");
     expect(db.emails).toHaveLength(0);
   });
-
   it("R1.4b 'sending' wins even when a refund also exists", async () => {
     seedRow({ receipt_status: "sending", refund_status: "pending_stripe" });
-
     const res = await receiptAutomatic();
-
     expect(res.ok === false && res.reason).toBe("in_flight");
   });
-
   it("R1.5 receipt_status='sent' still reports already_sent", async () => {
     seedRow({ receipt_status: "sent", receipt_sent_at: "2026-08-14T10:00:05.000Z" });
-
     const res = await receiptAutomatic();
-
     expect(res.ok === false && res.reason).toBe("already_sent");
     expect(db.emails).toHaveLength(0);
   });
-
   it("R1.5b 'sent' wins over a refund too", async () => {
     seedRow({
       receipt_status: "sent",
       receipt_sent_at: "2026-08-14T10:00:05.000Z",
       refund_status: "succeeded",
     });
-
     const res = await receiptAutomatic();
-
     expect(res.ok === false && res.reason).toBe("already_sent");
   });
-
   it("R1.manual-unchanged — a MANUAL loser is never told blocked_by_refund", async () => {
     seedRow({ receipt_status: "sending", refund_status: "pending_stripe" });
-
     const res = await receiptManual();
-
     expect(res.ok === false && res.reason).toBe("in_flight");
   });
 });
-
 describe("R1 — the post-claim classification, reached by a real race", () => {
   it("a refund that starts between the read and the claim -> blocked_by_refund", async () => {
     db.beforeClaim = () => {
       db.row.refund_status = "pending_stripe";
     };
-
     const res = await receiptAutomatic();
-
     expect(res.ok === false && res.reason).toBe("blocked_by_refund");
     expect(db.emails).toHaveLength(0);
     expect(res.ok === false && res.message).not.toMatch(/in flight/i);
   });
-
   it("another sender that wins in the same gap -> in_flight, not blocked", async () => {
     db.beforeClaim = () => {
       db.row.receipt_status = "sending";
       db.row.refund_status = "pending_stripe";
     };
-
     const res = await receiptAutomatic();
-
     expect(res.ok === false && res.reason).toBe("in_flight");
   });
-
   it("a sender that COMPLETED in the gap -> already_sent", async () => {
     db.beforeClaim = () => {
       db.row.receipt_status = "sent";
@@ -622,25 +526,19 @@ describe("R1 — the post-claim classification, reached by a real race", () => {
       db.row.receipt_email_to = "c@example.com";
       db.row.refund_status = "succeeded";
     };
-
     const res = await receiptAutomatic();
-
     expect(res.ok === false && res.reason).toBe("already_sent");
     expect(res.ok === false && res.emailTo).toBe("c@example.com");
   });
-
   it("MANUAL loses the same race and is still never told blocked_by_refund", async () => {
     db.beforeClaim = () => {
       db.row.receipt_status = "sending";
       db.row.refund_status = "pending_stripe";
     };
-
     const res = await receiptManual();
-
     expect(res.ok === false && res.reason).toBe("in_flight");
   });
 });
-
 describe("PAY-002 provider refund status", () => {
   it.each(["pending", "requires_action", "failed", "canceled", null])(
     "does not complete a refund whose provider status is %s",
@@ -694,7 +592,6 @@ describe("PAY-002 provider refund status", () => {
     expect(db.stripeRefunds).toHaveLength(1);
   });
 });
-
 describe("PAY-002 recorded refund retry evidence", () => {
   it.each(["failed", "canceled", null])("retains an existing provider object (%s) without claiming or calling Stripe", async (status) => {
     seedRow({ refund_status: "failed", stripe_refund_id: "re_recorded",
@@ -723,7 +620,6 @@ describe("PAY-002 recorded refund retry evidence", () => {
     expect(db.row.stripe_refund_id).toBe("re_1");
   });
 });
-
 describe("PAY-002 recorded evidence during provider response", () => {
   it("a terminal SDK error cannot erase a concurrent signed refund object or claim failure certainty", async () => {
     const evidence = { refund_status: "pending_stripe", stripe_refund_status: "pending", stripe_refund_id: "re_concurrent",
@@ -740,7 +636,6 @@ describe("PAY-002 recorded evidence during provider response", () => {
     expect(db.writes.at(-1)?.matched).toBe(false);
   });
 });
-
 describe("refund callback completion wins before action persistence", () => {
   async function completeByCallback() {
   const result = await handleChargeRefunded({
@@ -771,7 +666,6 @@ describe("refund callback completion wins before action persistence", () => {
     expect(db.alerts).toEqual([]);
     expect(db.writes.filter(({ matched }) => !matched)).toHaveLength(1);
   });
-
   it.each([
     ["attempt", { id: "att-other" }], ["studio", { studio_id: "studio-other" }],
     ["client", { client_id: "client-other" }], ["reason", { charge_reason: "late_cancel_fee" }],
@@ -856,5 +750,4 @@ describe("refund callback completion wins before action persistence", () => {
       expect(db.emails).toEqual([]);
     });
   });
-
 });

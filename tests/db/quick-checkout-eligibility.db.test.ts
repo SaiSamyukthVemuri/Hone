@@ -8,7 +8,6 @@ import {
   cleanupPaymentScenario,
 } from "./helpers/payment-seed";
 import type { SessionPaymentEligibility } from "@/lib/billing/session-payment-types";
-
 async function resolve(studioId: string, sessionId: string): Promise<SessionPaymentEligibility> {
   const { getSessionPaymentEligibility } = await import(
     "@/lib/billing/session-payment-eligibility"
@@ -17,11 +16,9 @@ async function resolve(studioId: string, sessionId: string): Promise<SessionPaym
 }
 const reasons = (e: SessionPaymentEligibility) =>
   e.eligible === false ? e.blockingReasons.join(" | ") : "";
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const savedEnv = {
   url: process.env.NEXT_PUBLIC_SUPABASE_URL,
   key: process.env.SUPABASE_SERVICE_ROLE_KEY,
@@ -38,25 +35,20 @@ afterAll(async () => {
   process.env.STRIPE_SECRET_KEY = savedEnv.stripe;
   await closePool();
 });
-
 let studio: SeededStudio;
-
 describe("Stage A — the CI DB lane runs the REAL getSessionPaymentEligibility", () => {
   beforeAll(async () => {
     studio = await seedStudio("qc-elig-smoke");
   });
-
   it("a bare seeded session (no appointment, no card) resolves INELIGIBLE with the real reasons", async () => {
     const { getSessionPaymentEligibility } = await import(
       "@/lib/billing/session-payment-eligibility"
     );
     const { sessionId } = await seedSession(studio);
-
     const elig = await getSessionPaymentEligibility({
       studioId: studio.studioId,
       sessionId,
     });
-
     expect(elig.eligible).toBe(false);
     if (elig.eligible === false) {
       expect(elig.blockingReasons.join(" | ")).toMatch(
@@ -65,7 +57,6 @@ describe("Stage A — the CI DB lane runs the REAL getSessionPaymentEligibility"
       expect(elig.blockingReasons.join(" | ")).toMatch(/card on file/i);
     }
   });
-
   it("a non-existent session resolves INELIGIBLE (studio-scoped, real resolver)", async () => {
     const { getSessionPaymentEligibility } = await import(
       "@/lib/billing/session-payment-eligibility"
@@ -80,7 +71,6 @@ describe("Stage A — the CI DB lane runs the REAL getSessionPaymentEligibility"
     }
   });
 });
-
 describe("Stage C/D — the core eligible fixture proves ELIGIBLE via the real resolver", () => {
   it("seeds the full chain and getSessionPaymentEligibility returns eligible", async () => {
     const s = await seedEligibleQuickCheckoutScenario();
@@ -99,7 +89,6 @@ describe("Stage C/D — the core eligible fixture proves ELIGIBLE via the real r
       await cleanupPaymentScenario(s.studioId);
     }
   });
-
   it("Stage G: the eligible fixture's session is started + clinically empty", async () => {
     const s = await seedEligibleQuickCheckoutScenario();
     try {
@@ -117,7 +106,6 @@ describe("Stage C/D — the core eligible fixture proves ELIGIBLE via the real r
     }
   });
 });
-
 describe("Stage E — variants resolve to the correct state via the real resolver", () => {
   const cases: Array<{ name: string; opts: Parameters<typeof seedQuickCheckoutScenario>[0]; expect: RegExp }> = [
     { name: "no saved card", opts: { withCard: false }, expect: /card on file/i },
@@ -157,7 +145,6 @@ describe("Stage E — variants resolve to the correct state via the real resolve
       }
     });
   }
-
   it("no-session fixture is ineligible (freeform not supported)", async () => {
     const s = await seedQuickCheckoutScenario({ appointmentStatus: "completed", withSession: false });
     try {
@@ -166,7 +153,6 @@ describe("Stage E — variants resolve to the correct state via the real resolve
       await cleanupPaymentScenario(s.studioId);
     }
   });
-
   it("tenancy: a cross-studio caller cannot resolve another studio's session", async () => {
     const a = await seedEligibleQuickCheckoutScenario();
     const b = await seedEligibleQuickCheckoutScenario();
@@ -180,7 +166,6 @@ describe("Stage E — variants resolve to the correct state via the real resolve
     }
   });
 });
-
 describe("Stage F — real DB constraints reject unsafe fixture states", () => {
   it("the active-session-payment uniqueness rejects a second active attempt", async () => {
     const s = await seedEligibleQuickCheckoutScenario({ attempt: "ready" });
@@ -198,7 +183,6 @@ describe("Stage F — real DB constraints reject unsafe fixture states", () => {
       await cleanupPaymentScenario(s.studioId);
     }
   });
-
   it("the reason-shape check rejects a session_payment attempt with a null session", async () => {
     const s = await seedEligibleQuickCheckoutScenario();
     try {
@@ -216,7 +200,6 @@ describe("Stage F — real DB constraints reject unsafe fixture states", () => {
     }
   });
 });
-
 describe("Stage H — dashboard batch state maps correctly + bounded (no N+1)", () => {
   it("a mixed roster yields the correct per-appointment state; query count is constant", async () => {
     const { deriveAppointmentPaymentState } = await import(
@@ -257,7 +240,6 @@ describe("Stage H — dashboard batch state maps correctly + bounded (no N+1)", 
       const hasSession = new Set(sessions.rows.map((r: { appointment_id: string }) => r.appointment_id));
       const state = (id: string) =>
         deriveAppointmentPaymentState(hasSession.has(id), byAppt.get(id) ?? []);
-
       expect(state(base.appointmentId)).toBe("chargeable");
       expect(state(paid.appointmentId)).toBe("paid");
       expect(state(processing.appointmentId)).toBe("processing");
@@ -269,7 +251,6 @@ describe("Stage H — dashboard batch state maps correctly + bounded (no N+1)", 
     }
   });
 });
-
 describe("Stage I — parallel isolation + targeted cleanup", () => {
   it("two runs don't collide, and cleaning run A leaves run B intact", async () => {
     const a = await seedEligibleQuickCheckoutScenario({ label: "iso-a" });
@@ -287,7 +268,6 @@ describe("Stage I — parallel isolation + targeted cleanup", () => {
     }
   });
 });
-
 describe("Stage J — B6 early completion does not change payment eligibility", () => {
   it("an EARLY-completed appointment (completed before ends_at) is eligible", async () => {
     const s = await seedEligibleQuickCheckoutScenario({ label: "b6-early" });
@@ -306,14 +286,12 @@ describe("Stage J — B6 early completion does not change payment eligibility", 
       );
       expect(straddles.rows[0].mid_visit, "fixture must be mid-visit").toBe(true);
       expect(straddles.rows[0].status).toBe("completed");
-
       const elig = await resolve(s.studioId, s.sessionId!);
       expect(elig.eligible, reasons(elig)).toBe(true);
     } finally {
       await cleanupPaymentScenario(s.studioId);
     }
   });
-
   it("the SAME mid-visit appointment left CONFIRMED is refused for lifecycle, not for its clock", async () => {
     const s = await seedEligibleQuickCheckoutScenario({
       label: "b6-confirmed",

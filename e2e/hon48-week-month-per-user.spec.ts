@@ -3,21 +3,15 @@ import { seedE2eClient, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { setupFiveUserTeam, closeTeam, clientNameOf, TZ, type Team, type User } from "./hon48-support/five-user-team";
 import { weekUrl, monthUrl } from "./hon48-support/calendar-urls";
-
 test.describe.configure({ mode: "serial" });
-
 const { defaultBrowserType: _d, ...IPHONE } = devices["iPhone 13"];
 void _d;
-
 const COUNTS: Record<string, number> = { ana: 1, bo: 2, cy: 3, di: 4, ed: 5 };
-
 let t: Team;
 let everyone: string[];
 const clientsOf: Record<string, string[]> = {};
 let lunchNote = "";
-
 const monthCell = (page: Page, day: string) => page.getByRole("link", { name: `Open ${day}`, exact: true });
-
 async function book(u: User, local: string, serviceId: string, day: string = t.day): Promise<{ id: string; name: string }> {
   const { clientId } = await seedE2eClient(t.seed);
   const [row] = await sql<{ id: string }>(
@@ -28,7 +22,6 @@ async function book(u: User, local: string, serviceId: string, day: string = t.d
   );
   return { id: row.id, name: await clientNameOf(t.seed, clientId) };
 }
-
 test.beforeAll(async ({ browser }) => {
   t = await setupFiveUserTeam(browser);
   everyone = t.users.map((u) => u.practitionerId);
@@ -54,11 +47,9 @@ test.beforeAll(async ({ browser }) => {
     [t.seed.studioId, byKey.cy.practitionerId, lunchNote, t.day, TZ],
   );
 });
-
 test.afterAll(async () => {
   await closeTeam(t);
 });
-
 async function dbWeekAndDay(u: User): Promise<{ week: number; day: number }> {
   const [r] = await sql<{ week: number; day: number }>(
     "select " +
@@ -69,13 +60,11 @@ async function dbWeekAndDay(u: User): Promise<{ week: number; day: number }> {
   );
   return r;
 }
-
 async function monthCellTotal(page: Page, day: string): Promise<number> {
   const count = monthCell(page, day).locator("[data-month-count]");
   await expect(count).toBeVisible({ timeout: 20_000 });
   return Number(await count.innerText());
 }
-
 test("the seeded database holds what the spec claims (the control the views are judged against)", async () => {
   for (const u of t.users) {
     const db = await dbWeekAndDay(u);
@@ -83,13 +72,11 @@ test("the seeded database holds what the spec claims (the control the views are 
     expect(db.week, `${u.key} week count in the database`).toBeGreaterThanOrEqual(COUNTS[u.key]);
   }
 });
-
 for (const key of Object.keys(COUNTS)) {
   test(`${key}: Week and Month, filtered to their own calendar, show exactly their bookings (desktop)`, async () => {
     const u = t.users.find((x) => x.key === key)!;
     const page = t.contexts[t.users.indexOf(u)].page;
     const db = await dbWeekAndDay(u);
-
     await page.goto(weekUrl(t.day, [u.practitionerId]));
     const main = page.getByRole("main");
     await expect(main).toContainText(/appointments?/i, { timeout: 20_000 });
@@ -105,7 +92,6 @@ for (const key of Object.keys(COUNTS)) {
       new RegExp(`Lunch · Only (?!${cy.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`),
     );
     expect(weekText, `${key}: a block's private note is not in the visible text of the Week`).not.toContain(lunchNote);
-
     await page.goto(monthUrl(t.day, [u.practitionerId]));
     expect(await monthCellTotal(page, t.day), `${key}: the Month day cell accounts for every one of their bookings that day`).toBe(db.day);
     await expect(
@@ -114,7 +100,6 @@ for (const key of Object.keys(COUNTS)) {
     ).toHaveCount(1);
   });
 }
-
 test("the crowded day shows all five appointments in the selected Month agenda", async () => {
   const ed = t.users.find((u) => u.key === "ed")!;
   const page = t.contexts[t.users.indexOf(ed)].page;
@@ -128,14 +113,12 @@ test("the crowded day shows all five appointments in the selected Month agenda",
   for (const name of clientsOf.ed) await expect(agenda).toContainText(name);
   await expect(agenda.getByRole("link", { name: "Open day calendar" })).toHaveAttribute("href", new RegExp(`day=${t.day}`));
 });
-
 test("everyone selected: the Week and Month totals are the sum of the five", async () => {
   const owner = t.contexts[0].page;
   const sum = Object.values(COUNTS).reduce((a, b) => a + b, 0);
   await owner.goto(monthUrl(t.day, everyone));
   expect(await monthCellTotal(owner, t.day)).toBe(sum);
 });
-
 test("a date that is the 1st of a month: the Month grid cell is read, not the toolbar's Day tab", async () => {
   const [m] = await sql<{ first: string }>(
     "select (date_trunc('month', $1::date) + interval '1 month')::date::text as first",
@@ -149,7 +132,6 @@ test("a date that is the 1st of a month: the Month grid cell is read, not the to
   await expect(monthCell(owner, m.first), "exactly one grid cell is named for the 1st").toHaveCount(1);
   expect(await monthCellTotal(owner, m.first), "the 1st's own cell accounts for its one booking").toBe(1);
 });
-
 async function phone(browser: import("@playwright/test").Browser): Promise<Page> {
   const ctx = await browser.newContext({ ...IPHONE });
   try {
@@ -161,12 +143,10 @@ async function phone(browser: import("@playwright/test").Browser): Promise<Page>
     throw e;
   }
 }
-
 async function noSideScroll(page: Page, what: string) {
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(over, `${what}: the page must not scroll sideways at phone width`).toBeLessThanOrEqual(1);
 }
-
 test("phone: Month for one practitioner shows their own day total and fits the screen", async ({ browser }) => {
   const page = await phone(browser);
   try {
@@ -183,7 +163,6 @@ test("phone: Month for one practitioner shows their own day total and fits the s
     await page.context().close();
   }
 });
-
 test("phone: Week for one practitioner opens on the day and names their own clients, not anyone else's", async ({ browser }) => {
   const page = await phone(browser);
   try {

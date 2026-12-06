@@ -1,18 +1,14 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
 const ROOT = path.resolve(__dirname, "../..");
-
 const EXEMPTION_DECL =
   /^\s*(?:export\s+)?(?:const|let|var)\s+((?=[A-Z0-9_]*(?:EXEMPT|WAIVE|NOT_[A-Z]+_(?:MONEY|PAYMENT|CLINICAL)))[A-Z][A-Z0-9_]*)\b/gm;
 const MUTATORS = ["add", "push", "concat", "unshift", "splice"] as const;
 const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const names = (haystack: string, token: string) => new RegExp(`(?<![\\w$])${escapeRe(token)}(?![\\w$])`).test(haystack);
 const MARKER = /^\s*\/\/\s*exemption-db-pair:\s*(.+)$/gm;
-
 export type Source = { path: string; text: string };
-
 export function declaredEntries(
   text: string,
   declAt: number,
@@ -69,7 +65,6 @@ export function declaredEntries(
   const foreign = residue.replace(/newSet(?:<\w+>)?|asconst/g, "");
   return { entries, foreign };
 }
-
 export function pairingViolations(
   testSources: Source[],
   readDbTest: (rel: string) => string | null,
@@ -148,7 +143,6 @@ export function pairingViolations(
   }
   return out;
 }
-
 function listTests(dir: string): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir)) {
@@ -158,59 +152,48 @@ function listTests(dir: string): string[] {
   }
   return out;
 }
-
 const readDb = (rel: string) => {
   const full = path.join(ROOT, rel);
   return existsSync(full) ? readFileSync(full, "utf8") : null;
 };
-
 const REPO_SOURCES: Source[] = listTests(path.join(ROOT, "tests/migrations"))
   .filter((f) => !f.endsWith("exemption-db-pairing.test.ts"))
   .map((f) => ({ path: path.relative(ROOT, f), text: readFileSync(f, "utf8") }));
-
 describe("G6(a) every migration-test exemption list is paired with a real-function DB test", () => {
   it("the repository's exemption lists are all paired", () => {
     expect(pairingViolations(REPO_SOURCES, readDb)).toEqual([]);
   });
-
   it("DISCOVERY: the guard still finds the 0214 exemption, so it cannot pass by scanning nothing", () => {
     const found = REPO_SOURCES.filter((s) => [...s.text.matchAll(EXEMPTION_DECL)].length > 0).map(
       (s) => s.path,
     );
     expect(found).toContain("tests/migrations/0214-history-init-source-contract.test.ts");
   });
-
   const DB_OK = `await init(); // initialize_thing\n// covers widgets`;
   const decl = (marker: string) => ({
     path: "tests/migrations/x.test.ts",
     text: `${marker}\nconst EXEMPT = ["widgets"];`,
   });
   const MARK = "// exemption-db-pair: tests/db/x.db.test.ts | initialize_thing | widgets";
-
   it("CONTROL: a fully paired list passes", () => {
     expect(pairingViolations([decl(MARK)], () => DB_OK)).toEqual([]);
   });
-
   it("CONTROL: an exemption with no marker is a violation", () => {
     expect(pairingViolations([decl("")], () => DB_OK).join()).toMatch(/no exemption-db-pair marker/);
   });
-
   it("CONTROL: a marker pointing at a missing DB test is a violation", () => {
     expect(pairingViolations([decl(MARK)], () => null).join()).toMatch(/does not exist/);
   });
-
   it("CONTROL: a DB test that never names the real function is a violation", () => {
     expect(pairingViolations([decl(MARK)], () => "covers widgets").join()).toMatch(
       /never names the real function/,
     );
   });
-
   it("CONTROL: a DB test that never exercises an exempted entry is a violation", () => {
     expect(pairingViolations([decl(MARK)], () => "initialize_thing").join()).toMatch(
       /never exercises the exempted entry widgets/,
     );
   });
-
   it("CONTROL: an entry appended to the list without updating the marker is a violation", () => {
     const appended = {
       path: "tests/migrations/x.test.ts",
@@ -227,12 +210,10 @@ describe("G6(a) every migration-test exemption list is paired with a real-functi
       /never exercises the exempted entry new_money_table_without_db_coverage/,
     );
   });
-
   it("CONTROL: a marker entry the list no longer holds is a stale marker", () => {
     const stale = { path: "tests/migrations/x.test.ts", text: `${MARK}, gone_entry\nconst EXEMPT = ["widgets"];` };
     expect(pairingViolations([stale], () => `${DB_OK} gone_entry`).join()).toMatch(/gone_entry.*stale marker/);
   });
-
   it("CONTROL: entries are read across lines, Set forms and comments", () => {
     const multi = {
       path: "tests/migrations/x.test.ts",
@@ -240,7 +221,6 @@ describe("G6(a) every migration-test exemption list is paired with a real-functi
     };
     expect(pairingViolations([multi], () => DB_OK).join()).toMatch(/list holds sneaky/);
   });
-
   it.each([
     ["a spread", `const EXEMPT = ["widgets", ...OTHER];`],
     ["an identifier element", `const EXEMPT = ["widgets", OTHER];`],
@@ -252,7 +232,6 @@ describe("G6(a) every migration-test exemption list is paired with a real-functi
     const src = { path: "tests/migrations/x.test.ts", text: `${MARK}\n${init}` };
     expect(pairingViolations([src], () => DB_OK).join()).toMatch(/more than string literals/);
   });
-
   it.each([
     ["new Set with a generic", `const EXEMPT = new Set<string>(["widgets"]);`],
     ["as const", `const EXEMPT = ["widgets"] as const;`],
@@ -261,7 +240,6 @@ describe("G6(a) every migration-test exemption list is paired with a real-functi
     const src = { path: "tests/migrations/x.test.ts", text: `${MARK}\n${init}` };
     expect(pairingViolations([src], () => DB_OK)).toEqual([]);
   });
-
   it.each([
     ["add", `EXEMPT.add("sneaky");`],
     ["push", `EXEMPT.push("sneaky");`],
@@ -273,28 +251,23 @@ describe("G6(a) every migration-test exemption list is paired with a real-functi
     const src = { path: "tests/migrations/x.test.ts", text: `${MARK}\nconst EXEMPT = new Set(["widgets"]);\n${stmt}` };
     expect(pairingViolations([src], () => DB_OK).join()).toMatch(/can grow after its initializer/);
   });
-
   it("CONTROL: a reassigned let list is a violation, and an unrelated longer name is not", () => {
     const re = { path: "tests/migrations/x.test.ts", text: `${MARK}\nlet EXEMPT = ["widgets"];\nEXEMPT = [...EXEMPT, "sneaky"];` };
     expect(pairingViolations([re], () => DB_OK).join()).toMatch(/reassigned after its declaration/);
     const other = { path: "tests/migrations/x.test.ts", text: `${MARK}\nlet EXEMPT = ["widgets"];\nEXEMPT_NOTE.add("y");` };
     expect(pairingViolations([other], () => DB_OK)).toEqual([]);
   });
-
   it("CONTROL: the DB test must name the entry as a whole token, not as part of a longer one", () => {
     expect(pairingViolations([decl(MARK)], () => "initialize_thing\nmy_widgetsy").join()).toMatch(/never exercises the exempted entry widgets/);
   });
-
   it("CONTROL: a list the guard cannot read as string literals fails instead of passing", () => {
     const opaque = { path: "tests/migrations/x.test.ts", text: `${MARK}\nconst EXEMPT = computeExemptions();` };
     expect(pairingViolations([opaque], () => DB_OK).join()).toMatch(/cannot read its entries/);
   });
-
   it("CONTROL: a marker pointing at a source-contract test (not a DB test) is a violation", () => {
     const m = "// exemption-db-pair: tests/migrations/x.test.ts | initialize_thing | widgets";
     expect(pairingViolations([decl(m)], () => DB_OK).join()).toMatch(/not a tests\/db/);
   });
-
   it("CONTROL: a marker far above the list does not cover it", () => {
     const far = { path: "tests/migrations/x.test.ts", text: `${MARK}\n${"//\n".repeat(400)}const EXEMPT = ["widgets"];` };
     expect(pairingViolations([far], () => DB_OK).join()).toMatch(/no exemption-db-pair marker/);

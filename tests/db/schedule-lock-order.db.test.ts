@@ -3,7 +3,6 @@ import { Client } from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
@@ -13,7 +12,6 @@ const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay();
 const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -40,7 +38,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 async function seedAppt(practitionerId: string, start: string, durMin = 30) {
   const end = new Date(new Date(start).getTime() + durMin * 60_000).toISOString();
   const r = await adminQuery(
@@ -57,7 +54,6 @@ const countAt = (practitionerId: string, start: string) =>
     `select count(*)::int n from public.appointments where practitioner_id=$1 and starts_at=$2::timestamptz`,
     [practitionerId, start],
   ).then((r) => r.rows[0].n as number);
-
 describe("Item 4 — booking vs. reassignment into the same target slot", () => {
   it("overlap: reassign A->P2@10:00 wins, a concurrent P2@10:00 booking loses with 23P01 (no deadlock)", async () => {
     const a = await seedAppt(P(1), T("10:00"));
@@ -92,7 +88,6 @@ describe("Item 4 — booking vs. reassignment into the same target slot", () => 
       await c2.end();
     }
   });
-
   it("disjoint: reassign A->P2@10:00 and a P2@11:00 booking BOTH commit (advisory serializes, no false conflict)", async () => {
     const a = await seedAppt(P(1), T("10:00"));
     const c1 = new Client({ connectionString: resolveLocalDbUrl() });

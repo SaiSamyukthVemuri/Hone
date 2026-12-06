@@ -1,20 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const practitioner = { id: "prac-1", role: "owner", active: true };
 const studio = { id: "studio-1", timezone: "America/Toronto" };
-
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({ practitioner, studio }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: async () => {} }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
-
 const attemptLookup: {
   row: { session_id: string | null; currency?: string | null } | null;
   error: unknown;
 } = { row: { session_id: "sess-1", currency: "cad" }, error: null };
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from: () => {
@@ -30,13 +26,11 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 let repriced: unknown = {
   ok: true,
   result: { kind: "resolved", amountCents: 12_000, serviceName: "Electrolysis" },
   appointmentId: "appt-1",
 };
-
 vi.mock("@/lib/billing/authoritative-session-payment", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   return {
@@ -44,19 +38,15 @@ vi.mock("@/lib/billing/authoritative-session-payment", async (importOriginal) =>
     getAuthoritativeSessionPaymentAmount: async () => repriced,
   };
 });
-
 const runCharge = vi.fn(async (_args: Record<string, unknown>) => ({
   ok: true as const,
   outcome: "charged" as const,
   attemptId: "attempt-1",
 }));
-
 vi.mock("@/lib/billing/session-payment-charge", () => ({
   runSessionPaymentCharge: (args: Record<string, unknown>) => runCharge(args),
 }));
-
 import { executeSessionPaymentChargeAction } from "@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions";
-
 function form(shownCurrency: string | null = "cad"): FormData {
   const fd = new FormData();
   fd.set("attempt_id", "attempt-1");
@@ -66,7 +56,6 @@ function form(shownCurrency: string | null = "cad"): FormData {
   fd.set("session_id", "sess-FROM-BROWSER");
   return fd;
 }
-
 beforeEach(() => {
   runCharge.mockClear();
   attemptLookup.row = { session_id: "sess-1", currency: "cad" };
@@ -84,7 +73,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks();
 });
-
 describe("execution requires a currently authoritative CHARGEABLE price", () => {
   it("E1 attempt-row DB error -> blocked, runner never called", async () => {
     attemptLookup.row = null;
@@ -94,7 +82,6 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
     expect(res).toMatchObject({ outcome: "blocked" });
     expect(runCharge).toHaveBeenCalledTimes(0);
   });
-
   it("E1b a read ERROR blocks even when a row IS returned", async () => {
     attemptLookup.row = { session_id: "sess-1", currency: "cad" };
     attemptLookup.error = { message: "boom" };
@@ -103,21 +90,18 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
     expect(res).toMatchObject({ outcome: "blocked" });
     expect(runCharge).toHaveBeenCalledTimes(0);
   });
-
   it("E2 attempt row unavailable / no trusted session_id -> blocked, runner never called", async () => {
     attemptLookup.row = { session_id: null, currency: "cad" };
     const res = await executeSessionPaymentChargeAction(form());
     expect(res.ok).toBe(false);
     expect(res).toMatchObject({ outcome: "blocked" });
     expect(runCharge).toHaveBeenCalledTimes(0);
-
     runCharge.mockClear();
     attemptLookup.row = null;
     const res2 = await executeSessionPaymentChargeAction(form());
     expect(res2.ok).toBe(false);
     expect(runCharge).toHaveBeenCalledTimes(0);
   });
-
   it("E3 authoritative load ok:false -> blocked, runner never called", async () => {
     for (const kind of [
       "session_not_found",
@@ -132,7 +116,6 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
       expect(runCharge, kind).toHaveBeenCalledTimes(0);
     }
   });
-
   it("E4 free -> blocked with no-payment-required copy, runner never called", async () => {
     repriced = {
       ok: true,
@@ -151,7 +134,6 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
     );
     expect(runCharge).toHaveBeenCalledTimes(0);
   });
-
   it("E5 missing_service -> blocked, runner never called", async () => {
     repriced = {
       ok: true,
@@ -163,7 +145,6 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
     expect(res).toMatchObject({ outcome: "blocked" });
     expect(runCharge).toHaveBeenCalledTimes(0);
   });
-
   it("E6 missing_price -> blocked, runner never called", async () => {
     repriced = {
       ok: true,
@@ -175,7 +156,6 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
     expect(res).toMatchObject({ outcome: "blocked" });
     expect(runCharge).toHaveBeenCalledTimes(0);
   });
-
   it("E7 ambiguous_custom_pricing -> blocked, runner never called", async () => {
     repriced = {
       ok: true,
@@ -191,13 +171,11 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
     expect(res).toMatchObject({ outcome: "blocked" });
     expect(runCharge).toHaveBeenCalledTimes(0);
   });
-
   it("E8 resolved -> the already-prepared attempt is allowed through", async () => {
     const res = await executeSessionPaymentChargeAction(form());
     expect(runCharge).toHaveBeenCalledTimes(1);
     expect(res.ok).toBe(true);
   });
-
   it("E9 a resolved price that DIFFERS from the prepared amount is not substituted", async () => {
     repriced = {
       ok: true,
@@ -220,7 +198,6 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
     expect(args.attemptId).toBe("attempt-1");
     expect(args.studioId).toBe("studio-1");
   });
-
   it("the repriced session comes from the ATTEMPT ROW, never the browser field", async () => {
     const seen: string[] = [];
     repriced = {
@@ -235,7 +212,6 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
     expect(seen).toEqual([]);
   });
 });
-
 describe("execute confirms the persisted attempt currency", () => {
   it("C1 USD attempt, USD shown: runs (control)", async () => {
     attemptLookup.row = { session_id: "sess-1", currency: "usd" };

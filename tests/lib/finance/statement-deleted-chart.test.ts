@@ -1,13 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 import { readMoneyForAppointments } from "@/lib/finance/statement-money-read";
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const A = "22222222-2222-4222-8222-222222222222";
 const ATT = "33333333-3333-4333-8333-333333333333";
 const SESSION = "44444444-4444-4444-8444-444444444444";
-
 function fake(tables: Record<string, Array<Record<string, unknown>>>) {
   return { from(t: string) {
     const eqs: Array<[string, unknown]> = []; const ins: Array<[string, readonly unknown[]]> = [];
@@ -27,7 +24,6 @@ const tables = (liveChart: boolean) => ({
   payment_refunds: [{ appointment_id: A, attempt_id: ATT, amount_cents: 4000, currency: "cad", status: "succeeded", legacy: false, kind: "payment_reversal", studio_id: STUDIO }],
   payment_refund_reviews: [], payment_charge_attempts: [card], appointment_settlements: [], manual_fee_charge_attempts: [],
 });
-
 describe("a live card whose chart was soft-deleted stays in the statement", () => {
   it("the card line and its $40 refund are still read (Collected $100, Refunded $40)", async () => {
     const r = await readMoneyForAppointments(fake(tables(false)), STUDIO, [A]);

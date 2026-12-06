@@ -4,9 +4,7 @@ import type {
   FinalizeResult,
   ProvisioningStore,
 } from "@/lib/sms/provisioning";
-
 export type Membership = { userId: string; studioId: string; role: "owner" | "practitioner" };
-
 export type Row = {
   id: string;
   studioId: string;
@@ -22,33 +20,24 @@ export type Row = {
   claimAt: number;
   leaseGeneration: number;
 };
-
 export class InMemoryProvisioningStore implements ProvisioningStore {
   rows: Row[] = [];
   private seq = 0;
   now = 0;
   readonly leaseMs = 5 * 60 * 1000;
   readonly fenceCalls: Array<{ generation: number; phoneNumber: string; granted: boolean }> = [];
-
   loseFinalizeResponse = false;
-
   failFinalizeWithoutCommitting = false;
-
   failReturns: FailResult | null = null;
-
   failReturnsFinalize: FinalizeResult | null = null;
-
   constructor(private readonly members: Membership[]) {}
-
   private nextKey(): string {
     this.seq += 1;
     return `hone-sms-${this.seq.toString(16).padStart(32, "0")}`;
   }
-
   live(studioId: string): Row | undefined {
     return this.rows.find((r) => r.studioId === studioId && r.status !== "released");
   }
-
   async claim(input: {
     studioId: string;
     actorUserId: string;
@@ -63,11 +52,9 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
       senderStatus: null,
       leaseGeneration: null,
     });
-
     if (!/^[A-Z]{2}$/.test(input.country)) return refuse("invalid_input");
     const number = input.phoneNumber.trim();
     if (!/^\+[1-9][0-9]{7,14}$/.test(number)) return refuse("invalid_input");
-
     const member = this.members.find(
       (m) => m.studioId === input.studioId && m.userId === input.actorUserId,
     );
@@ -76,7 +63,6 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
       return refuse(studioExists ? "not_a_member" : "studio_not_found");
     }
     if (member.role !== "owner") return refuse("not_owner");
-
     const existing = this.live(input.studioId);
     if (!existing) {
       const row: Row = {
@@ -103,7 +89,6 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
         leaseGeneration: row.leaseGeneration,
       };
     }
-
     if (
       existing.claimedPhoneNumber !== null &&
       existing.claimedPhoneNumber !== number
@@ -116,7 +101,6 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
         leaseGeneration: null,
       };
     }
-
     if (existing.status === "active") {
       return {
         result: "already_active",
@@ -126,7 +110,6 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
         leaseGeneration: existing.leaseGeneration,
       };
     }
-
     if (existing.status === "provisioning") {
       if (this.now - existing.claimAt < this.leaseMs) {
         return {
@@ -147,7 +130,6 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
         leaseGeneration: existing.leaseGeneration,
       };
     }
-
     if (existing.status === "off" || existing.status === "selecting" || existing.status === "error") {
       existing.status = "provisioning";
       existing.claimedPhoneNumber ??= number;
@@ -161,7 +143,6 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
         leaseGeneration: existing.leaseGeneration,
       };
     }
-
     return {
       result: "not_claimable",
       senderId: existing.id,
@@ -170,7 +151,6 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
       leaseGeneration: null,
     };
   }
-
   async renewLease(input: {
     studioId: string;
     claimKey: string;
@@ -193,7 +173,6 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
     if (granted && row) row.claimAt = this.now;
     return granted;
   }
-
   async finalize(input: {
     studioId: string;
     claimKey: string;
@@ -210,7 +189,6 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
     );
     if (!row) return "claim_not_found";
     if (row.leaseGeneration !== input.leaseGeneration) return "lease_lost";
-
     if (row.status === "active") {
       return row.phoneNumberSid === input.phoneNumberSid &&
         row.messagingServiceSid === input.messagingServiceSid &&
@@ -227,20 +205,17 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
     ) {
       return "conflict";
     }
-
     row.phoneNumber ??= input.phoneNumber;
     row.phoneNumberSid ??= input.phoneNumberSid;
     row.messagingServiceSid ??= input.messagingServiceSid;
     row.provisionedAt ??= "2026-01-01T00:00:00.000Z";
     if (input.testOk) row.lastTestOkAt = "2026-01-01T00:00:00.000Z";
-
     const ready =
       row.phoneNumber !== null &&
       row.phoneNumberSid !== null &&
       row.messagingServiceSid !== null &&
       row.provisionedAt !== null &&
       row.lastTestOkAt !== null;
-
     if (ready) {
       row.status = "active";
       row.lastErrorCode = null;
@@ -250,7 +225,6 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
     if (this.loseFinalizeResponse) return "invalid_input";
     return "provisioned_untested";
   }
-
   async fail(input: {
     studioId: string;
     claimKey: string;

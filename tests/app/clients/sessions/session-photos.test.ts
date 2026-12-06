@@ -1,14 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
 const ROOT = process.cwd();
 const DIR = "app/(app)/clients/[id]/sessions/[sessionId]";
 const read = (f: string) => readFileSync(join(ROOT, DIR, f), "utf8");
-
 describe("session photos: the Photos tab's trust boundary", () => {
   const helper = read("session-photos.ts");
-
   it("reads under RLS, scoped to studio + client + this session, unarchived", () => {
     expect(helper).toMatch(/import "server-only";/);
     expect(helper).toMatch(/const supabase = await createClient\(\);/);
@@ -21,7 +18,6 @@ describe("session photos: the Photos tab's trust boundary", () => {
       expect(helper).toMatch(f);
     }
   });
-
   it("validates each path BEFORE signing, drops failures, uses the shared 60 s TTL", () => {
     const validate = helper.indexOf("validateTreatmentImagePath({");
     const sign = helper.indexOf("createSignedUrl(");
@@ -31,24 +27,20 @@ describe("session photos: the Photos tab's trust boundary", () => {
     expect(helper).toMatch(/TREATMENT_IMAGE_SIGNED_URL_TTL_SECONDS/);
     expect(helper).toMatch(/\.filter\(\(p\): p is SessionPhoto => p !== null\)/);
   });
-
   it("labels areas exactly as the Photos tab does, including 0128 structured areas", () => {
     expect(helper).toMatch(/getSessionBlockAreasByBlockIds\(/);
     expect(helper).toMatch(/structured_areas:/);
     expect(helper).toMatch(/treatmentPhotoAreaLabel\(r\.session_block_id, block\)/);
   });
 });
-
 describe("session photos on the chart page", () => {
   const page = read("page.tsx");
   const section = read("SessionPhotos.tsx");
-
   it("the read is INSIDE the page's one parallel wave, never its own serial await", () => {
     expect(page).toMatch(/const \[\n\s*sessionPhotos,\n\s*lastEntry,/);
     expect(page).toMatch(/timed\("session-chart\.photos", \(\) =>\n\s*signedSessionPhotos\(/);
     expect(page).not.toMatch(/await signedSessionPhotos/);
   });
-
   it("is read-only: no server action, no form, no click handler, links to the Photos tab", () => {
     expect(section).not.toMatch(/use server|<form|onClick|from "\.\/actions"/);
     expect(section).not.toMatch(/images\/actions"|getTreatmentImageSignedUrlAction/);
@@ -57,21 +49,17 @@ describe("session photos on the chart page", () => {
     expect(section).toMatch(/if \(photos\.length === 0\) return null;/);
     expect(page).toMatch(/<SessionPhotos clientId=\{id\} photos=\{sessionPhotos\} \/>/);
   });
-
   it("the link back to Photos is on the 44px touch floor", () => {
     expect(section).toMatch(/className="inline-flex min-h-\[44px\] items-center/);
   });
 });
-
 describe("session photos: Codex P1 4301862700 / P2 4301862702", () => {
   const helper = read("session-photos.ts");
   const section = read("SessionPhotos.tsx");
-
   it("loads EAGERLY: no lazy request that could outlive the 60 s URL", () => {
     expect(section).not.toMatch(/loading="lazy"/);
     expect(section).toMatch(/Photo unavailable\. Reload to view\./);
   });
-
   it("signs the grid derivative only AFTER the original, and falls back to it", () => {
     const original = helper.indexOf("createSignedUrl(r.storage_path");
     const derivative = helper.indexOf("createSignedUrl(thumbPath");
@@ -88,16 +76,13 @@ describe("session photos: Codex P1 4301862700 / P2 4301862702", () => {
     expect(section).not.toMatch(/loading="lazy"/);
   });
 });
-
 describe("0232: visit photos are grouped by capture stage in STACKED sections", () => {
   const helper = read("session-photos.ts");
   const section = read("SessionPhotos.tsx");
-
   it("the read carries capture_stage, normalised to before | after | null", () => {
     expect(helper).toMatch(/practitioner_note, capture_stage, session_blocks/);
     expect(helper).toMatch(/r\.capture_stage === "before" \|\| r\.capture_stage === "after" \? r\.capture_stage : null/);
   });
-
   it("groups Before, After, Other in that order, hides empty groups, and keeps one grid when nothing is labelled", () => {
     expect(section).toMatch(/\{ key: "before", heading: "Before" \},\s*\{ key: "after", heading: "After" \},\s*\{ key: null, heading: "Other" \},/);
     expect(section).toMatch(/if \(inGroup\.length === 0\) return null;/);

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const PAGE = read("app/(app)/clients/[id]/page.tsx");
@@ -11,7 +10,6 @@ const INFO = read("components/session-performer-line.tsx");
 const TABBAR = read("lib/clients/profile-tabs.ts");
 const CAL = read("app/(app)/calendar/page.tsx");
 const DAY = read("app/(app)/calendar/DayColumn.tsx");
-
 describe("2. unified history", () => {
   it("timeline labels: Needs charting, Upcoming, History, Cancelled and no-shows", () => {
     for (const l of ['"Needs charting"', '"Upcoming"', '"History"', '"Cancelled and no-shows"'])
@@ -23,7 +21,6 @@ describe("2. unified history", () => {
     expect(PAGE).toMatch(/Sessions without an appointment/);
   });
 });
-
 describe("3. Last session shows per-area settings (shared component)", () => {
   it("client page renders AreaSummaries (settings/probe/tolerance per area)", () => {
     expect(PAGE).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
@@ -33,7 +30,6 @@ describe("3. Last session shows per-area settings (shared component)", () => {
     expect(SUM).toMatch(/Tolerance/);
   });
 });
-
 describe("4. one free-text box in charting", () => {
   it("Treatment observations & skin response box appears once; tolerance remains (PR #199: per-area for-next-visit is gone)", () => {
     expect(FORM.match(/\{OBSERVATIONS_RESPONSE_HEADING\}/g)?.length).toBe(1);
@@ -47,7 +43,6 @@ describe("4. one free-text box in charting", () => {
     expect(FORM).toMatch(/reactionNotes: draft\.reactionNotes\.trim\(\) \|\| null/);
   });
 });
-
 describe("5. session price display", () => {
   it("PR #198: no price UI at all in the session header", () => {
     expect(INFO).not.toMatch(/Add session price/);
@@ -58,7 +53,6 @@ describe("5. session price display", () => {
     expect(PAGE).toMatch(/AddPricingForm|client_pricing|Pricing/);
   });
 });
-
 describe("6. Messages tab", () => {
   it("tab exists; overview has no messages; tab renders the card", () => {
     expect(TABBAR).toMatch(/\{ value: "messages", label: "Messages" \}/);
@@ -67,7 +61,6 @@ describe("6. Messages tab", () => {
     expect(PAGE.slice(PAGE.indexOf('{activeTab === "messages"'))).toMatch(/<PortalMessagesCard/);
   });
 });
-
 describe("7. overview order", () => {
   it("pinned notes, then allergies, then skin; pricing later", () => {
     const o = PAGE.slice(PAGE.indexOf('{activeTab === "overview"'), PAGE.indexOf('{activeTab === "messages"'));
@@ -81,7 +74,6 @@ describe("7. overview order", () => {
     expect(pricing).toBeGreaterThan(skin);
   });
 });
-
 describe("8. calendar day separation", () => {
   it("stronger vertical separators + strong today tint retained", () => {
     expect(CAL).toMatch(/border-l border-neutral-300/);

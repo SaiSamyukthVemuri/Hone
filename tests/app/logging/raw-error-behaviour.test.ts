@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pagedSource, type PagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
-
 const HOSTILE =
   "duplicate key value violates unique constraint: Key (email)=(synthetic.person@example.test) " +
   "phone +1 604 555 0184 https://example.test/portal?token=abc123 " +
   "5b0f7a52-3c1d-4c8e-9a52-0b3f6a1d2e44";
 const LEAK = /synthetic\.person|example\.test|604 555|abc123|5b0f7a52|duplicate key|socket hang up|scan failed or incomplete/i;
-
 type Admin = { from: (table: string) => unknown; rpc: (fn: string, args?: unknown) => unknown };
 const hold: { admin: () => Admin; clientSource: PagedSource; prospectSource: PagedSource; validSignature: boolean } = {
   admin: () => {
@@ -16,7 +14,6 @@ const hold: { admin: () => Admin; clientSource: PagedSource; prospectSource: Pag
   prospectSource: pagedSource(() => []),
   validSignature: true,
 };
-
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => hold.admin() }));
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: vi.fn(() => Promise.resolve()),
@@ -26,7 +23,6 @@ vi.mock("@/lib/sms/twilio", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/twilio")>();
   return { ...real, validateTwilioFormRequest: () => hold.validSignature };
 });
-
 let errors: string[] = [];
 let spy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -39,11 +35,9 @@ afterEach(() => {
   spy.mockRestore();
   vi.restoreAllMocks();
 });
-
 const logged = () => errors.join("\n");
 const lines = () => errors.map((e) => JSON.parse(e) as Record<string, unknown>);
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
 describe("database error -> its code only (portal messages for the practitioner view)", () => {
   const failing = (error: unknown): Admin => ({
     rpc: () => undefined,
@@ -51,7 +45,6 @@ describe("database error -> its code only (portal messages for the practitioner 
       select: () => ({ eq: () => ({ eq: () => ({ order: () => Promise.resolve({ data: null, error }) }) }) }),
     }),
   });
-
   it("logs the SQLSTATE and no part of the message, and still returns []", async () => {
     const { getPortalMessagesForPractitionerView } = await import("@/lib/portal-messages/queries");
     hold.admin = () => failing({ code: "42501", message: HOSTILE, details: HOSTILE, hint: HOSTILE });
@@ -60,7 +53,6 @@ describe("database error -> its code only (portal messages for the practitioner 
     expect(lines()[0]).toMatchObject({ event: "portal_messages_for_practitioner_failed", code: "42501" });
     expect(logged()).not.toMatch(LEAK);
   });
-
   it("a code that is not a SQLSTATE or PostgREST code is logged as 'unknown', never as text", async () => {
     const { getPortalMessagesForPractitionerView } = await import("@/lib/portal-messages/queries");
     hold.admin = () => failing({ code: HOSTILE, message: HOSTILE });
@@ -69,7 +61,6 @@ describe("database error -> its code only (portal messages for the practitioner 
     expect(logged()).not.toMatch(LEAK);
   });
 });
-
 describe("practitioner notification writer: a returned database error and a thrown one", () => {
   const input = {
     studioId: "studio-1",
@@ -81,7 +72,6 @@ describe("practitioner notification writer: a returned database error and a thro
     clientId: "client-1",
     href: "/calendar",
   } as never;
-
   it("a returned error: the line carries the code only", async () => {
     const { recordPractitionerNotification } = await import("@/lib/notifications/practitioner-notifications");
     hold.admin = () => ({
@@ -94,7 +84,6 @@ describe("practitioner notification writer: a returned database error and a thro
     expect(failedLine).toMatchObject({ code: "23505" });
     expect(logged()).not.toMatch(LEAK);
   });
-
   it("a thrown error: the line carries a closed class, not the message", async () => {
     const { recordPractitionerNotification } = await import("@/lib/notifications/practitioner-notifications");
     hold.admin = () => ({
@@ -107,7 +96,6 @@ describe("practitioner notification writer: a returned database error and a thro
     expect(threwLine).toMatchObject({ err_class: "network" });
     expect(logged()).not.toMatch(LEAK);
   });
-
   it("a thrown string is 'non_error' and its text is never logged", async () => {
     const { recordPractitionerNotification } = await import("@/lib/notifications/practitioner-notifications");
     hold.admin = () => ({ rpc: () => undefined, from: () => ({ insert: () => Promise.reject(HOSTILE) }) });
@@ -117,12 +105,10 @@ describe("practitioner notification writer: a returned database error and a thro
     expect(logged()).not.toMatch(LEAK);
   });
 });
-
 describe("Twilio inbound STOP webhook", () => {
   type Row = { id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null };
   const row: Row = { id: "c1", studio_id: "s1", phone: "+16475551234", sms_opted_out_at: null };
   const state = { updateError: null as unknown, auditError: null as unknown };
-
   beforeEach(() => {
     process.env.TWILIO_AUTH_TOKEN = "token";
     hold.validSignature = true;
@@ -144,14 +130,12 @@ describe("Twilio inbound STOP webhook", () => {
           : Promise.resolve({ data: null, error: null }),
     });
   });
-
   const stopRequest = () =>
     new Request("https://hone.care/api/twilio/inbound-sms", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "sig" },
       body: new URLSearchParams({ From: "+16475551234", To: "+15550001111", Body: "STOP", MessageSid: "SM1" }).toString(),
     }) as never;
-
   it("THROWN: a request body that cannot be read logs a closed class, not the message", async () => {
     const { POST } = await import("@/app/api/twilio/inbound-sms/route");
     const req = {
@@ -164,7 +148,6 @@ describe("Twilio inbound STOP webhook", () => {
     expect(lines()[0]).toMatchObject({ event: "twilio_inbound_body_read_failed", errorClass: "network" });
     expect(logged()).not.toMatch(LEAK);
   });
-
   it("THROWN: a client scan that fails is logged as a class; the route's own wording and the transport text stay out", async () => {
     const { POST } = await import("@/app/api/twilio/inbound-sms/route");
     hold.clientSource = pagedSource(() => [row], { throws: () => true });
@@ -174,7 +157,6 @@ describe("Twilio inbound STOP webhook", () => {
     expect(scan).not.toHaveProperty("error");
     expect(logged()).not.toMatch(LEAK);
   });
-
   it("DATABASE: an opt-out write error logs the SQLSTATE only", async () => {
     const { POST } = await import("@/app/api/twilio/inbound-sms/route");
     state.updateError = { code: "42501", message: HOSTILE, details: HOSTILE };
@@ -183,7 +165,6 @@ describe("Twilio inbound STOP webhook", () => {
     expect(lines().find((l) => l.event === "twilio_inbound_client_optout_failed")).toMatchObject({ code: "42501" });
     expect(logged()).not.toMatch(LEAK);
   });
-
   it("DATABASE: an audit insert error logs the SQLSTATE only", async () => {
     const { POST } = await import("@/app/api/twilio/inbound-sms/route");
     state.auditError = { code: "23514", message: HOSTILE };
@@ -191,7 +172,6 @@ describe("Twilio inbound STOP webhook", () => {
     expect(lines().find((l) => l.event === "twilio_inbound_audit_insert_failed")).toMatchObject({ code: "23514" });
     expect(logged()).not.toMatch(LEAK);
   });
-
   it("DATABASE: a code that is free text becomes 'unknown'", async () => {
     const { POST } = await import("@/app/api/twilio/inbound-sms/route");
     state.updateError = { code: HOSTILE, message: HOSTILE };
@@ -200,7 +180,6 @@ describe("Twilio inbound STOP webhook", () => {
     expect(logged()).not.toMatch(LEAK);
   });
 });
-
 describe("rate-limit backend outage alarm", () => {
   const saved: Record<string, string | undefined> = {};
   beforeEach(() => {
@@ -217,7 +196,6 @@ describe("rate-limit backend outage alarm", () => {
     vi.doUnmock("@upstash/redis");
     vi.doUnmock("@upstash/ratelimit");
   });
-
   async function outage(thrown: unknown) {
     vi.doMock("@upstash/redis", () => ({ Redis: class {} }));
     vi.doMock("@upstash/ratelimit", () => {
@@ -235,7 +213,6 @@ describe("rate-limit backend outage alarm", () => {
     const result = await limitMobileVerificationIp("start", { headers: new Headers({ "x-forwarded-for": "203.0.113.9" }) });
     expect(result).toEqual({ allowed: true });
   }
-
   it("a network failure is logged as 'network', with the SDK's text left out", async () => {
     await outage(Object.assign(new Error(HOSTILE), { code: "ECONNRESET" }));
     const alarm = lines().find((l) => l.event === "ratelimit_backend_unavailable");
@@ -243,7 +220,6 @@ describe("rate-limit backend outage alarm", () => {
     expect(alarm).not.toHaveProperty("error");
     expect(logged()).not.toMatch(LEAK);
   });
-
   it("any other thrown error is 'error'; a thrown string is 'non_error'", async () => {
     await outage(new Error(HOSTILE));
     expect(lines().find((l) => l.event === "ratelimit_backend_unavailable")).toMatchObject({ errorClass: "error" });
@@ -255,7 +231,6 @@ describe("rate-limit backend outage alarm", () => {
     expect(logged()).not.toMatch(LEAK);
   });
 });
-
 describe("card-on-file batch lookup (the one site whose structure changed)", () => {
   it("a returned database error logs its SQLSTATE only", async () => {
     const { getCardOnFileStatuses } = await import("@/lib/payment-methods/card-on-file");
@@ -272,7 +247,6 @@ describe("card-on-file batch lookup (the one site whose structure changed)", () 
     expect(lines()[0]).not.toHaveProperty("errorClass");
     expect(logged()).not.toMatch(LEAK);
   });
-
   it("a thrown failure logs the fixed 'unavailable' code and a closed class, never the message", async () => {
     const { getCardOnFileStatuses } = await import("@/lib/payment-methods/card-on-file");
     hold.admin = () => {
@@ -283,7 +257,6 @@ describe("card-on-file batch lookup (the one site whose structure changed)", () 
     expect(logged()).not.toMatch(LEAK);
   });
 });
-
 describe("Stripe webhook: the error stored with a released claim", () => {
   it("is a bounded label, not the handler's free-text message (source contract)", async () => {
     const { readFileSync } = await import("node:fs");
@@ -292,7 +265,6 @@ describe("Stripe webhook: the error stored with a released claim", () => {
     expect(src).not.toMatch(/p_error: err instanceof Error \? err\.message/);
   });
 });
-
 describe("team removal failure line (the one site whose fallback logic changed)", () => {
   it("logs the database code when the call errored, else the RPC's own result string, else 'unknown'", async () => {
     const { readFileSync } = await import("node:fs");
@@ -301,10 +273,8 @@ describe("team removal failure line (the one site whose fallback logic changed)"
     expect(src).not.toMatch(/dbErrorCode\(error\) \?\?/);
   });
 });
-
 describe("failing-RPC result codes still reach the log when there is no error object (N1)", () => {
   const read = async (file: string) => (await import("node:fs")).readFileSync(file, "utf8");
-
   it("no `dbErrorCode(...) ??` survives anywhere in app/ or lib/ (a dead fallback)", async () => {
     const { readdirSync, statSync, readFileSync } = await import("node:fs");
     const hits: string[] = [];
@@ -319,28 +289,23 @@ describe("failing-RPC result codes still reach the log when there is no error ob
     walk("lib");
     expect(hits).toEqual([]);
   });
-
   it("pattern 1, RPC returning a string: availability saves log the result string", async () => {
     const src = await read("app/(app)/settings/availability/actions.ts");
     expect([...src.matchAll(/"rpc", failureCode\(error, data\)\)/g)]).toHaveLength(3);
   });
-
   it("pattern 2, a command result variable: portal rebook logs the command result, then 'no_result'", async () => {
     const src = await read("app/portal/rebook-actions.ts");
     expect(src).toContain("code: failureCode(rpcErr, commandResult),");
     expect(src).toContain('code: failureCode(rpcErr, commandResult, "no_result"),');
   });
-
   it("pattern 3, a first-row result code: waitlist manual entry and legacy import log it", async () => {
     const src = await read("app/(app)/settings/waitlist/profile-actions.ts");
     expect([...src.matchAll(/failureCode\(error, code\)/g)]).toHaveLength(2);
   });
-
   it("pattern 4, a property of the returned row: the post-care settle failure logs settled.result", async () => {
     const src = await read("app/(app)/calendar/actions.ts");
     expect(src).toContain("code: failureCode(settleErr, settled?.result),");
   });
-
   it("pattern 5, no result exists to log: a failed read logs its code only when there is an error, else null", async () => {
     const src = await read("app/portal/rebook-actions.ts");
     expect(src).toContain("code: studioErr ? dbErrorCode(studioErr) : null,");

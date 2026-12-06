@@ -5,11 +5,9 @@ import { buildDaySlots } from "@/lib/booking/slots";
 import { resolveCalendarDayAvailability, resolvePractitionerDayAvailability } from "@/lib/calendar/day-availability";
 import type { AppointmentWithPractitionerColor, RecurringBreakOccurrenceWithRule } from "@/lib/booking/queries";
 import type { StudioAvailabilityDefault, StudioAvailabilityOverride, StudioTimedBlock } from "@/lib/types/database";
-
 const TZ = "America/Los_Angeles";
 const DATE = "2026-11-17";
 const TUE = 2;
-
 const P = ["p-ana", "p-bo", "p-cy", "p-di", "p-ed"] as const;
 const PRACTITIONERS = [
   { id: P[0], display_name: "Synthetic Ana", color: "teal" },
@@ -18,7 +16,6 @@ const PRACTITIONERS = [
   { id: P[3], display_name: "Synthetic Di", color: "sky" },
   { id: P[4], display_name: "Synthetic Ed", color: "rose" },
 ];
-
 let seq = 0;
 function appt(practitionerId: string | null, startIso: string, minutes = 60, status = "confirmed") {
   const id = `a${++seq}`;
@@ -58,14 +55,12 @@ function ovr(practitionerId: string | null, date: string, open: boolean, from: s
     practitioner_id: practitionerId,
   } as unknown as StudioAvailabilityOverride & { practitioner_id: string | null };
 }
-
 const DEFAULTS = [
   def(null, TUE, true, "09:00:00", "17:00:00"),
   def(P[1], TUE, true, "12:00:00", "20:00:00"),
   def(P[2], TUE, false, null, null),
 ];
 const OVERRIDES = [ovr(P[3], DATE, true, "10:00:00", "14:00:00")];
-
 function build(over: Partial<Parameters<typeof buildTeamDay>[0]> = {}) {
   return buildTeamDay({
     date: DATE, dayOfWeek: TUE, tz: TZ, practitioners: PRACTITIONERS,
@@ -78,7 +73,6 @@ const col = (day: ReturnType<typeof build>, id: string | null) => {
   expect(c, `column ${id}`).toBeDefined();
   return c!;
 };
-
 describe("buildTeamDay: columns and attribution", () => {
   it("puts simultaneous appointments for different practitioners each in its own column", () => {
     const same = [P[0], P[1], P[3], P[4]].map((id) => appt(id, "2026-11-17T18:00:00Z"));
@@ -89,18 +83,15 @@ describe("buildTeamDay: columns and attribution", () => {
     }
     expect(day.columns.flatMap((c) => c.appts)).toHaveLength(4);
   });
-
   it("gives every working practitioner a column in roster order, header coloured by their own colour", () => {
     const day = build();
     expect(day.columns.map((c) => c.practitionerId)).toEqual([P[0], P[1], P[3], P[4]]);
     expect(col(day, P[0])).toMatchObject({ name: "Synthetic Ana", headerBgClass: "bg-teal-700", headerTextClass: "text-white", colorLabel: "Teal" });
     expect(col(day, P[4]).headerBgClass).toBe("bg-rose-700");
   });
-
   it("names an off-all-day practitioner as not working instead of drawing an empty column", () => {
     expect(build().notWorking).toEqual([{ practitionerId: P[2], name: "Synthetic Cy" }]);
   });
-
   it("still gives an off-day practitioner a column when they hold an appointment that day", () => {
     const a = appt(P[2], "2026-11-17T19:00:00Z");
     const day = build({ appointments: [a] });
@@ -108,7 +99,6 @@ describe("buildTeamDay: columns and attribution", () => {
     expect(col(day, P[2]).closedDay).toBe(true);
     expect(day.notWorking).toEqual([]);
   });
-
   it("hides cancelled appointments, keeps completed and no-show", () => {
     const cancelled = appt(P[0], "2026-11-17T18:00:00Z", 60, "cancelled");
     const noShow = appt(P[0], "2026-11-17T19:00:00Z", 60, "no_show");
@@ -116,14 +106,12 @@ describe("buildTeamDay: columns and attribution", () => {
     const day = build({ appointments: [cancelled, noShow, completed] });
     expect(col(day, P[0]).appts.map((x) => x.id)).toEqual([noShow.id, completed.id]);
   });
-
   it("keeps an appointment held by someone outside the active roster in a column of its own", () => {
     const a = appt("p-former", "2026-11-17T18:00:00Z");
     const day = build({ appointments: [a] });
     expect(col(day, "p-former")).toMatchObject({ active: false, name: "Joined p-former", availability: null });
     expect(col(day, "p-former").appts.map((x) => x.id)).toEqual([a.id]);
   });
-
   it("keeps an appointment with no practitioner in an Unassigned column", () => {
     const a = appt(null, "2026-11-17T18:00:00Z");
     const day = build({ appointments: [a] });
@@ -132,7 +120,6 @@ describe("buildTeamDay: columns and attribution", () => {
     for (const c of day.columns.filter((x) => x.practitionerId !== null)) expect(c.appts).toEqual([]);
   });
 });
-
 describe("buildTeamDay: individual off-time per column", () => {
   it("resolves each practitioner's own hours: studio default, personal default, date override", () => {
     const day = build();
@@ -140,7 +127,6 @@ describe("buildTeamDay: individual off-time per column", () => {
     expect(col(day, P[1]).availability).toEqual({ isOpen: true, openTime: "12:00", closeTime: "20:00" });
     expect(col(day, P[3]).availability).toEqual({ isOpen: true, openTime: "10:00", closeTime: "14:00" });
   });
-
   it("puts a scoped block or break only in its own column and a studio-wide one in every column", () => {
     const sterilization = brk(P[1], "2026-11-17T21:00:00Z", "2026-11-17T21:30:00Z", "Sterilization");
     const own = block(P[3], "2026-11-17T19:00:00Z", "2026-11-17T20:00:00Z");
@@ -151,19 +137,16 @@ describe("buildTeamDay: individual off-time per column", () => {
     expect(col(day, P[3]).timedBlocks.map((b) => b.id)).toEqual([own.id, studioWide.id]);
     for (const id of [P[0], P[1], P[4]]) expect(col(day, id).timedBlocks.map((b) => b.id)).toEqual([studioWide.id]);
   });
-
   it("matches the shared resolver for a practitioner with no personal rows (inherits the studio)", () => {
     expect(resolvePractitionerDayAvailability({ date: DATE, dayOfWeek: TUE, defaults: DEFAULTS, overrides: OVERRIDES, practitionerId: P[4], capacityEnabled: true }))
       .toEqual({ availability: { isOpen: true, openTime: "09:00", closeTime: "17:00" }, closedDay: false });
   });
-
   it("leaves hours unknown (no tint, still a column) when no row applies", () => {
     const day = build({ defaults: [], overrides: [] });
     expect(day.columns).toHaveLength(5);
     for (const c of day.columns) expect(c.availability).toBeNull();
   });
 });
-
 describe("buildTeamDay: America/Los_Angeles date boundaries", () => {
   it("keeps a late-evening appointment that crosses UTC midnight on its local date", () => {
     const late = appt(P[1], "2026-11-18T05:00:00Z");
@@ -174,14 +157,12 @@ describe("buildTeamDay: America/Los_Angeles date boundaries", () => {
     });
     expect(next.columns.flatMap((c) => c.appts)).toEqual([]);
   });
-
   it("excludes the previous local evening even though it is the same UTC date", () => {
     const previousEvening = appt(P[0], "2026-11-17T07:30:00Z", 30);
     const midnight = appt(P[0], "2026-11-17T08:00:00Z", 30);
     const day = build({ appointments: [previousEvening, midnight] });
     expect(col(day, P[0]).appts.map((x) => x.id)).toEqual([midnight.id]);
   });
-
   it("uses the PDT offset across the spring-forward date", () => {
     const a = appt(P[0], "2026-03-09T03:00:00Z");
     const day = buildTeamDay({
@@ -191,7 +172,6 @@ describe("buildTeamDay: America/Los_Angeles date boundaries", () => {
     expect(col(day, P[0]).appts.map((x) => x.id)).toEqual([a.id]);
   });
 });
-
 describe("buildTeamDay: column counts the layout depends on", () => {
   const open = (id: string) => def(id, TUE, true, "09:00:00", "17:00:00");
   const closed = (id: string) => def(id, TUE, false, null, null);
@@ -200,38 +180,32 @@ describe("buildTeamDay: column counts the layout depends on", () => {
       date: DATE, dayOfWeek: TUE, tz: TZ, practitioners: roster,
       appointments, timedBlocks: [], recurringBreaks: [], defaults, overrides: [], capacityEnabled: true,
     });
-
   it("one active practitioner: one column, with their hours", () => {
     const day = run([PRACTITIONERS[0]], [open(P[0])]);
     expect(day.columns.map((c) => c.practitionerId)).toEqual([P[0]]);
     expect(day.notWorking).toEqual([]);
     expect(day.columns[0].availability?.isOpen).toBe(true);
   });
-
   it("one working of three active: one column, the other two listed as not working", () => {
     const day = run(PRACTITIONERS.slice(0, 3), [open(P[1]), closed(P[0]), closed(P[2])]);
     expect(day.columns.map((c) => c.practitionerId)).toEqual([P[1]]);
     expect(day.notWorking.map((n) => n.practitionerId)).toEqual([P[0], P[2]]);
   });
-
   it("nobody working: no columns (the page shows its empty state) and everyone listed", () => {
     const day = run(PRACTITIONERS.slice(0, 3), PRACTITIONERS.slice(0, 3).map((p) => closed(p.id)));
     expect(day.columns).toEqual([]);
     expect(day.notWorking).toHaveLength(3);
   });
-
   it("a practitioner who is off but holds an appointment still gets their column", () => {
     const day = run(PRACTITIONERS.slice(0, 2), [closed(P[0]), closed(P[1])], [appt(P[0], "2026-11-17T18:00:00Z")]);
     expect(day.columns.map((c) => c.practitionerId)).toEqual([P[0]]);
   });
-
   it("five working: five columns", () => {
     const day = run(PRACTITIONERS, PRACTITIONERS.map((p) => open(p.id)));
     expect(day.columns).toHaveLength(5);
     expect(day.notWorking).toEqual([]);
   });
 });
-
 describe("buildTeamDay: capacity OFF reads studio-wide hours only (parity with the week grid and slots.ts)", () => {
   const SOLO = [PRACTITIONERS[0]];
   const conflicting = {
@@ -243,7 +217,6 @@ describe("buildTeamDay: capacity OFF reads studio-wide hours only (parity with t
       date: DATE, dayOfWeek: TUE, tz: TZ, practitioners: SOLO,
       appointments: [], timedBlocks: [], recurringBreaks: [], ...conflicting, capacityEnabled, ...over,
     });
-
   it("personal CLOSED, studio OPEN: capacity OFF keeps the column open with the studio hours", () => {
     const day = run(false);
     expect(day.columns.map((c) => c.practitionerId)).toEqual([P[0]]);
@@ -251,13 +224,11 @@ describe("buildTeamDay: capacity OFF reads studio-wide hours only (parity with t
     expect(day.columns[0].availability).toEqual({ isOpen: true, openTime: "09:00", closeTime: "17:00" });
     expect(day.columns[0].closedDay).toBe(false);
   });
-
   it("the same rows with capacity ON still honour the personal closure (unchanged behaviour)", () => {
     const day = run(true);
     expect(day.columns).toEqual([]);
     expect(day.notWorking.map((n) => n.practitionerId)).toEqual([P[0]]);
   });
-
   it("personal OPEN, studio CLOSED: capacity OFF keeps booking's window closed (the column shows own hours)", () => {
     const day = run(false, {
       defaults: [def(null, TUE, false, null, null), def(P[0], TUE, true, "10:00:00", "12:00:00")],
@@ -268,14 +239,12 @@ describe("buildTeamDay: capacity OFF reads studio-wide hours only (parity with t
     expect(day.columns[0].hours.window).toEqual({ isOpen: true, openTime: "10:00", closeTime: "12:00" });
     expect(day.notWorking).toEqual([]);
   });
-
   it("a personal date override is ignored too (studio override wins, else studio weekday)", () => {
     const day = run(false, {
       overrides: [ovr(P[0], DATE, false, null, null), ovr(null, DATE, true, "11:00:00", "15:00:00")],
     });
     expect(day.columns[0].availability).toEqual({ isOpen: true, openTime: "11:00", closeTime: "15:00" });
   });
-
   it("agrees with the week grid's resolver for every conflicting case, capacity OFF", () => {
     for (const rows of [
       conflicting,
@@ -293,7 +262,6 @@ describe("buildTeamDay: capacity OFF reads studio-wide hours only (parity with t
       expect(column).toEqual({ availability: week.availability, closedDay: week.closedDay });
     }
   });
-
   it("the slot engine's OFF branch reads studio-wide rows only (the rule this mirrors)", () => {
     const slots = readFileSync("lib/booking/slots.ts", "utf8");
     const off = slots.slice(slots.indexOf("  } else {\n    // OFF: studio-wide window only."));
@@ -302,7 +270,6 @@ describe("buildTeamDay: capacity OFF reads studio-wide hours only (parity with t
     expect(off.slice(0, 600)).not.toMatch(/practitionerId/);
   });
 });
-
 describe("buildTeamDay: capacity OFF draws studio-wide blocks and breaks only (parity with 0137 and slots.ts)", () => {
   const SOLO = [PRACTITIONERS[0]];
   const hours = [def(null, TUE, true, "09:00:00", "17:00:00")];
@@ -318,19 +285,16 @@ describe("buildTeamDay: capacity OFF draws studio-wide blocks and breaks only (p
       appointments: [], timedBlocks: [scopedBlock, wideBlock], recurringBreaks: [scopedBreak, wideBreak],
       defaults: hours, overrides: [], capacityEnabled,
     }).columns[0];
-
   it("capacity OFF: the scoped block and break are not drawn; the studio-wide ones are", () => {
     const c = run(false);
     expect(c.timedBlocks.map((b) => b.id)).toEqual([wideBlock.id]);
     expect(c.recurringBreaks.map((b) => b.id)).toEqual([wideBreak.id]);
   });
-
   it("capacity ON: scoped and studio-wide are both drawn (unchanged)", () => {
     const c = run(true);
     expect(c.timedBlocks.map((b) => b.id)).toEqual([scopedBlock.id, wideBlock.id]);
     expect(c.recurringBreaks.map((b) => b.id)).toEqual([scopedBreak.id, wideBreak.id]);
   });
-
   it("the slot engine offers the time under the reservations 0137 writes for each case", () => {
     const offers = (reservations: Array<{ starts_at: string; ends_at: string }>) =>
       buildDaySlots({ dateStr: DATE, tz: TZ, duration: 60, buffer: 0, openTime: "09:00", closeTime: "17:00", reservations })
@@ -338,7 +302,6 @@ describe("buildTeamDay: capacity OFF draws studio-wide blocks and breaks only (p
     expect(offers([])).toBe(true);
     expect(offers([{ starts_at: START, ends_at: END }])).toBe(false);
   });
-
   it("0137 keeps a scoped source dormant when capacity is off (the rule this mirrors)", () => {
     const sql = readFileSync("supabase/migrations/0137_scoped_blocks_and_breaks.sql", "utf8");
     const scoped = sql.slice(sql.indexOf("if p_practitioner_id is not null then"));
@@ -346,7 +309,6 @@ describe("buildTeamDay: capacity OFF draws studio-wide blocks and breaks only (p
     expect(scoped.slice(0, 600)).toMatch(/if public\.studio_capacity_enabled\(p_studio_id\) then/);
   });
 });
-
 describe("buildTeamDay: each column shows the practitioner's own hours, capacity on or off", () => {
   const ROSTER = PRACTITIONERS.slice(0, 4);
   const STUDIO = { isOpen: true, openTime: "09:00", closeTime: "17:00" };
@@ -366,7 +328,6 @@ describe("buildTeamDay: each column shows the practitioner's own hours, capacity
       date: DATE, dayOfWeek: TUE, tz: TZ, practitioners: ROSTER,
       appointments: [], timedBlocks: [boBlock, wideBlock], recurringBreaks: [boBreak], ...rows, capacityEnabled, ...over,
     });
-
   it("capacity OFF: each column's hours are that practitioner's own, different per column", () => {
     const day = run(false);
     expect(col(day, P[0]).hours).toEqual({ window: STUDIO, source: "studio" });
@@ -374,7 +335,6 @@ describe("buildTeamDay: each column shows the practitioner's own hours, capacity
     expect(col(day, P[2]).hours).toEqual({ window: { isOpen: true, openTime: "07:00", closeTime: "13:00" }, source: "own" });
     expect(col(day, P[3]).hours).toEqual({ window: { isOpen: false, openTime: null, closeTime: null }, source: "own" });
   });
-
   it("capacity OFF: the tint stays the window booking uses, and the column says so where they differ", () => {
     const day = run(false);
     for (const id of [P[0], P[1], P[2], P[3]]) {
@@ -384,13 +344,11 @@ describe("buildTeamDay: each column shows the practitioner's own hours, capacity
     expect(col(day, P[0]).bookingFollowsStudioHours).toBe(false);
     for (const id of [P[1], P[2], P[3]]) expect(col(day, id).bookingFollowsStudioHours).toBe(true);
   });
-
   it("capacity OFF: someone off by their own row but bookable by the studio's keeps a column", () => {
     const day = run(false);
     expect(day.columns.map((c) => c.practitionerId)).toEqual([P[0], P[1], P[2], P[3]]);
     expect(day.notWorking).toEqual([]);
   });
-
   it("capacity OFF: someone working by their own row on a studio-closed day keeps a column, tinted closed", () => {
     const day = run(false, {
       defaults: [def(null, TUE, false, null, null), def(P[1], TUE, true, "12:00:00", "20:00:00")],
@@ -401,7 +359,6 @@ describe("buildTeamDay: each column shows the practitioner's own hours, capacity
     expect(col(day, P[1]).availability).toEqual({ isOpen: false, openTime: null, closeTime: null });
     expect(col(day, P[1]).bookingFollowsStudioHours).toBe(true);
   });
-
   it("capacity OFF: their own block and break are drawn in their column only, apart from the ones booking applies", () => {
     const day = run(false);
     expect(col(day, P[1]).timedBlocks.map((b) => b.id)).toEqual([wideBlock.id]);
@@ -413,7 +370,6 @@ describe("buildTeamDay: each column shows the practitioner's own hours, capacity
       expect(col(day, id).unenforcedRecurringBreaks).toEqual([]);
     }
   });
-
   it("capacity ON: hours and the booking window are the same, nothing is unenforced", () => {
     const day = run(true);
     for (const c of day.columns) {
@@ -427,13 +383,11 @@ describe("buildTeamDay: each column shows the practitioner's own hours, capacity
     expect(col(day, P[1]).timedBlocks.map((b) => b.id)).toEqual([boBlock.id, wideBlock.id]);
     expect(day.notWorking.map((n) => n.practitionerId)).toEqual([P[3]]);
   });
-
   it("a studio date override beats a personal weekday row, and is labelled the studio's", () => {
     const day = run(false, { overrides: [ovr(null, DATE, true, "10:00:00", "16:00:00")] });
     expect(col(day, P[1]).hours).toEqual({ window: { isOpen: true, openTime: "10:00", closeTime: "16:00" }, source: "studio" });
     expect(col(day, P[1]).bookingFollowsStudioHours).toBe(false);
   });
-
   it("no row at all: hours unknown, and nothing is claimed about booking", () => {
     const day = run(false, { defaults: [], overrides: [] });
     for (const c of day.columns) {

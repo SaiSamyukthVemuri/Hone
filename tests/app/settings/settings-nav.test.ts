@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/booking/new-client-admission", () => ({
   getNewClientAdmissionMode: async () => ({ ok: true, mode: "open", source: "persisted" }),
@@ -11,17 +10,14 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/waitlist/operator-queue-presence", () => ({
   hasActiveWaitlistEntries: async () => false,
 }));
-
 import { resolveSettingsNav, type SettingsNavEntry } from "@/lib/settings/nav";
 import { SETTINGS_NAV } from "@/lib/settings/nav-registry";
 import type { Studio } from "@/lib/types/database";
-
 const studio = { id: "s", slug: "x" } as unknown as Studio;
 const hrefs = async (role: "owner" | "practitioner") =>
   (await resolveSettingsNav(SETTINGS_NAV, { role, studio })).flatMap((i) =>
     i.children.length ? i.children.map((c) => c.href) : [i.href],
   );
-
 describe("settings nav registry", () => {
   it("an owner sees every studio view, including Marketing & analytics", async () => {
     const owner = await hrefs("owner");
@@ -54,7 +50,6 @@ describe("settings nav registry", () => {
       expect(owner).toContain(h);
     }
   });
-
   it("a practitioner is never handed an owner-only view", async () => {
     const practitioner = await hrefs("practitioner");
     for (const h of [
@@ -81,7 +76,6 @@ describe("settings nav registry", () => {
     expect(practitioner).toContain("/settings/profile");
     expect(practitioner.filter((h) => h.startsWith("/settings/forms"))).toEqual([]);
   });
-
   it("HON-44: a practitioner gets no Forms & postcare group; the owner keeps all three views", async () => {
     const items = await resolveSettingsNav(SETTINGS_NAV, { role: "practitioner", studio });
     expect(items.find((i) => i.id === "forms")).toBeUndefined();
@@ -92,7 +86,6 @@ describe("settings nav registry", () => {
       "forms-cancellation-policy",
     ]);
   });
-
   it("a group opens at its first visible view", async () => {
     const owner = await resolveSettingsNav(SETTINGS_NAV, { role: "owner", studio });
     const forms = owner.find((i) => i.id === "forms");
@@ -100,19 +93,16 @@ describe("settings nav registry", () => {
     const practitioner = await resolveSettingsNav(SETTINGS_NAV, { role: "practitioner", studio });
     expect(practitioner.find((i) => i.id === "forms")).toBeUndefined();
   });
-
   it("with no Calendar slot, a practitioner has no Calendar group (no placeholder)", async () => {
     const practitioner = await resolveSettingsNav(SETTINGS_NAV, { role: "practitioner", studio });
     expect(practitioner.find((i) => i.id === "calendar")).toBeUndefined();
   });
-
   it("flat pages have no dropdown", async () => {
     const owner = await resolveSettingsNav(SETTINGS_NAV, { role: "owner", studio });
     for (const id of ["team", "availability", "services", "machines", "consent", "import", "data"]) {
       expect(owner.find((i) => i.id === id)?.children).toEqual([]);
     }
   });
-
   it("every view route sits under its group's base, and routes are unique", async () => {
     const owner = await resolveSettingsNav(SETTINGS_NAV, { role: "owner", studio });
     const seen: string[] = [];
@@ -124,7 +114,6 @@ describe("settings nav registry", () => {
     }
     expect(new Set(seen).size).toBe(seen.length);
   });
-
   it("every old-hash redirect lands on a real rail route", async () => {
     const { SETTINGS_HASH_REDIRECTS } = await import("@/lib/settings/redirects");
     const owner = new Set(await hrefs("owner"));
@@ -132,7 +121,6 @@ describe("settings nav registry", () => {
       expect(owner.has(target), `#${hash} -> ${target}`).toBe(true);
     }
   });
-
   it("entry ids and hrefs are unique", () => {
     const ids = SETTINGS_NAV.map((e) => e.id);
     const paths = SETTINGS_NAV.map((e) => e.href);
@@ -140,7 +128,6 @@ describe("settings nav registry", () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 });
-
 describe("resolveSettingsNav", () => {
   const entry = (over: Partial<SettingsNavEntry>): SettingsNavEntry => ({
     id: "e",
@@ -151,7 +138,6 @@ describe("resolveSettingsNav", () => {
     order: 1,
     ...over,
   });
-
   it("a visibleWhen that throws hides the entry (fails closed)", async () => {
     const out = await resolveSettingsNav(
       [
@@ -165,7 +151,6 @@ describe("resolveSettingsNav", () => {
     );
     expect(out).toEqual([]);
   });
-
   it("visibleWhen is not consulted for a role the static list excludes", async () => {
     const visibleWhen = vi.fn(async () => true);
     const out = await resolveSettingsNav([entry({ roles: ["owner"], visibleWhen })], {
@@ -175,7 +160,6 @@ describe("resolveSettingsNav", () => {
     expect(out).toEqual([]);
     expect(visibleWhen).not.toHaveBeenCalled();
   });
-
   it("orders by group, then order, then registry position", async () => {
     const out = await resolveSettingsNav(
       [

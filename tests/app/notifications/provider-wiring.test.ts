@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-
 type Effect = { deps: readonly unknown[] | undefined; cleanup: (() => void) | void };
 const rt = vi.hoisted(() => {
   const state = {
@@ -15,7 +14,6 @@ const rt = vi.hoisted(() => {
   };
   return state;
 });
-
 vi.mock("react", async (orig) => {
   const actual = await orig<typeof import("react")>();
   const same = (a: readonly unknown[] | undefined, b: readonly unknown[] | undefined) =>
@@ -59,19 +57,15 @@ vi.mock("react", async (orig) => {
     },
   };
 });
-
 import { createElement, type ReactNode } from "react";
 import { NotificationsProvider, useNotificationsLive } from "@/app/(app)/NotificationsProvider";
-
 type Props = { initialPersistedUnread: number; computedUnread: number; renderRevision: number };
 let latest: { unread: number; arrivals: readonly string[] } | null = null;
 let props: Props;
-
 function Probe(): ReactNode {
   latest = useNotificationsLive();
   return null;
 }
-
 function renderOnce() {
   rt.idx = 0;
   rt.eIdx = 0;
@@ -82,7 +76,6 @@ function renderOnce() {
   });
   latest = el.props.value;
 }
-
 function flush() {
   for (let guard = 0; guard < 20; guard++) {
     renderOnce();
@@ -93,7 +86,6 @@ function flush() {
   }
   throw new Error("render did not settle");
 }
-
 function mount(p: Props) {
   props = p;
   flush();
@@ -106,7 +98,6 @@ function unmount() {
   for (const e of rt.effects) if (e && typeof e.cleanup === "function") e.cleanup();
   rt.effects.length = 0;
 }
-
 const VIEWER = "0123456789abcdef";
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 type Pending = { init: RequestInit; resolve: (res: unknown) => void; reject: (e: unknown) => void };
@@ -116,7 +107,6 @@ let listeners: Record<string, Array<() => void>> = {};
 let visibility: "visible" | "hidden" = "visible";
 let store: Record<string, string> = {};
 let ignoreAbort = false;
-
 const answer = (unread: number, ids: string[] = []) => ({ status: 200, type: "basic", json: async () => ({ unread, ids, viewer: VIEWER }) });
 async function respond(res: unknown, which = 0) {
   const p = pending.splice(which, 1)[0];
@@ -125,7 +115,6 @@ async function respond(res: unknown, which = 0) {
   flush();
 }
 const fire = (type: string) => (listeners[type] ?? []).slice().forEach((f) => f());
-
 beforeEach(() => {
   vi.useFakeTimers();
   rt.slots.length = 0;
@@ -176,9 +165,7 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-
 const START: Props = { initialPersistedUnread: 0, computedUnread: 0, renderRevision: 1 };
-
 describe("the request the provider sends", () => {
   it("asks for the summary with no cache, same-origin credentials and a MANUAL redirect, and a signal it can abort", async () => {
     mount(START);
@@ -188,7 +175,6 @@ describe("the request the provider sends", () => {
     expect(fetchCalls[0].init).toMatchObject({ cache: "no-store", credentials: "same-origin", redirect: "manual" });
     expect(fetchCalls[0].init.signal).toBeInstanceOf(AbortSignal);
   });
-
   it("an opaque redirect is a signed-out answer: exactly three requests, then NO focus event or timer sends another", async () => {
     mount(START);
     await vi.advanceTimersByTimeAsync(0);
@@ -210,7 +196,6 @@ describe("the request the provider sends", () => {
     expect(latest?.unread).toBe(0);
   });
 });
-
 describe("the server's number wins (a fresh render reaches the machine)", () => {
   it("0 -> a poll says 5 -> a render brings 0 AGAIN with a new revision: the bells show 0, not 5", async () => {
     mount(START);
@@ -224,7 +209,6 @@ describe("the server's number wins (a fresh render reaches the machine)", () => 
     rerender({ initialPersistedUnread: 0, renderRevision: 2 });
     expect(latest?.unread).toBe(0);
   });
-
   it("the SAME revision again (a plain re-render) does not overwrite a polled count", async () => {
     mount(START);
     await vi.advanceTimersByTimeAsync(0);
@@ -237,13 +221,11 @@ describe("the server's number wins (a fresh render reaches the machine)", () => 
     rerender({ computedUnread: 1 });
     expect(latest?.unread).toBe(5);
   });
-
   it("the computed overdue count is added to the persisted count and never dropped", async () => {
     mount({ ...START, initialPersistedUnread: 2, computedUnread: 3 });
     expect(latest?.unread).toBe(5);
   });
 });
-
 describe("each probe carries the generation it STARTED under", () => {
   it("a render during a request drops that request's late answer: the count stays at the render's number", async () => {
     mount(START);
@@ -257,7 +239,6 @@ describe("each probe carries the generation it STARTED under", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(latest?.unread).toBe(0);
   });
-
   it("after a render the poller is NOT dead: the next probe is accepted (a constant generation would be ignored forever)", async () => {
     mount(START);
     await vi.advanceTimersByTimeAsync(0);
@@ -270,7 +251,6 @@ describe("each probe carries the generation it STARTED under", () => {
     flush();
     expect(latest?.unread).toBe(2);
   });
-
   it("a probe started AFTER a render is judged by that render's generation (the answer is read against the generation it started under)", async () => {
     mount(START);
     await vi.advanceTimersByTimeAsync(0);
@@ -284,7 +264,6 @@ describe("each probe carries the generation it STARTED under", () => {
     expect(latest?.unread).toBe(0);
   });
 });
-
 describe("a superseded or hidden-tab answer is dropped by the provider itself", () => {
   it("hiding the tab aborts the request in flight; its late answer changes nothing", async () => {
     mount(START);
@@ -300,7 +279,6 @@ describe("a superseded or hidden-tab answer is dropped by the provider itself", 
     await respond(answer(7, [ID(1)]), 0).catch(() => {});
     expect(latest?.unread).toBe(0);
   });
-
   it("a request that never answers is aborted at the timeout and counted as a transient failure, not a stuck poller", async () => {
     mount(START);
     await vi.advanceTimersByTimeAsync(0);
@@ -310,7 +288,6 @@ describe("a superseded or hidden-tab answer is dropped by the provider itself", 
     expect(latest?.unread).toBe(0);
   });
 });
-
 describe("the provider drops an answer whose request was superseded, even when the abort loses the race", () => {
   it("hide then return starts a NEW request; the OLD request's late answer must not be taken as the new one's", async () => {
     ignoreAbort = true;
@@ -331,7 +308,6 @@ describe("the provider drops an answer whose request was superseded, even when t
     expect(latest?.unread).toBe(1);
   });
 });
-
 describe("arrivals", () => {
   it("ids that arrive after the first answer are exposed once each, newest last, and the first answer only primes", async () => {
     mount(START);
@@ -348,7 +324,6 @@ describe("arrivals", () => {
     expect(latest?.arrivals).toEqual([ID(3)]);
   });
 });
-
 describe("one wiring spelling that no behaviour can tell apart (a tripwire, not proof)", () => {
   it("the probed event carries the generation the probe STARTED under, passed in from the effect, never read from state at answer time", () => {
     const src = readFileSync("app/(app)/NotificationsProvider.tsx", "utf8");
@@ -357,7 +332,6 @@ describe("one wiring spelling that no behaviour can tell apart (a tripwire, not 
     expect(src).toMatch(/jitter: Math\.random\(\), generation \}\)/);
   });
 });
-
 describe("cleanup", () => {
   it("unmount aborts the request in flight and removes every listener, so nothing keeps polling", async () => {
     mount(START);

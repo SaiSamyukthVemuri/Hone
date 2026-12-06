@@ -6,11 +6,8 @@ import {
   getSavedBlockSetup,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
 const T = 20_000;
-
 async function expectNoHorizontalOverflow(page: Page) {
   const [scrollW, clientW] = await page.evaluate(() => [
     document.documentElement.scrollWidth,
@@ -21,7 +18,6 @@ async function expectNoHorizontalOverflow(page: Page) {
     `page must not scroll horizontally (scrollWidth ${scrollW} vs clientWidth ${clientW})`,
   ).toBeLessThanOrEqual(clientW);
 }
-
 test("collapse CTA, no-write open/cancel, one-block save, merged observation+reaction chips, multiline notes @390px", async ({
   page,
 }) => {
@@ -29,7 +25,6 @@ test("collapse CTA, no-write open/cancel, one-block save, merged observation+rea
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
-
   await test.step("A1: zero-block session shows the compact CTA, NOT the full form", async () => {
     await page.goto(url);
     await expect(page.getByTestId("add-settings-block-cta")).toBeVisible({
@@ -40,7 +35,6 @@ test("collapse CTA, no-write open/cancel, one-block save, merged observation+rea
     ).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
   });
-
   await test.step("A2: open then Cancel → returns to the CTA and writes NO block", async () => {
     await page.getByTestId("add-settings-block-cta").click();
     await expect(
@@ -50,33 +44,26 @@ test("collapse CTA, no-write open/cancel, one-block save, merged observation+rea
     await expect(page.getByTestId("add-settings-block-cta")).toBeVisible();
     expect(await getSessionBlockCount(sessionId)).toBe(0);
   });
-
   await test.step("A3/B/C: open, fill the ONE merged chip box (observation + reaction) + multiline notes, save → exactly ONE block", async () => {
     await page.getByTestId("add-settings-block-cta").click();
     await expect(
       page.getByText(/Areas treated with these settings/i),
     ).toBeVisible({ timeout: T });
     await page.getByRole("button", { name: "Chin", exact: true }).click();
-
     await expect(
       page.getByText("Treatment observations & skin response"),
     ).toBeVisible();
     await expect(page.getByText("Client / skin response")).toHaveCount(0);
-
     await page.getByTestId("obs-chip-Dehydrated follicles").click();
     await page.getByTestId("obs-chip-Coarse hair").click();
     await page.getByTestId("obs-chip-Mild redness").click();
-
     await page
       .getByTestId("additional-notes")
       .fill("line one\nline two\nline three");
-
     await expectNoHorizontalOverflow(page);
-
     await page.getByTestId("save-treatment-area").click();
     await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(1);
   });
-
   await test.step("reload + DB: all three picks (incl. the reaction) persist to observation_chips; reaction_type stays NULL; notes round-trip exactly", async () => {
     const saved = await getSavedBlockSetup(sessionId);
     const chips = (saved?.entry as { observation_chips?: string[] } | null)
@@ -89,7 +76,6 @@ test("collapse CTA, no-write open/cancel, one-block save, merged observation+rea
     const comments = (saved?.entry as { comments?: string } | null)?.comments ?? "";
     expect(comments.replace(/\r\n/g, "\n")).toBe("line one\nline two\nline three");
   });
-
   await test.step("edit the saved block: all three chips reload PRESSED (multi-select); Cancel does not mutate it", async () => {
     await page.goto(url);
     await page.getByTestId(/^edit-area-/).first().click();

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const S = "11111111-1111-4111-8111-111111111111";
 const C = "33333333-3333-4333-8333-333333333333";
 const G = "55555555-5555-4555-8555-555555555555";
@@ -18,14 +17,12 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 const { loadNoteDrafts } = await import("@/lib/note-drafts/load-drafts");
-
 beforeEach(() => {
   result.value = { data: [], error: null };
   result.throws = false;
   result.calls = 0;
   process.env.HONE_NOTE_DRAFTS_STUDIO_IDS = S;
 });
-
 describe("loadNoteDrafts", () => {
   it("an ERRORING read is `unavailable`, never an empty list", async () => {
     result.value = { data: null, error: { message: "boom" } };

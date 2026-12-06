@@ -1,12 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const ROOTS = ["app", "components", "lib"];
-
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
@@ -16,7 +13,6 @@ function sourceFiles(dir: string): string[] {
   }
   return out;
 }
-
 const parsed = new Map<string, ts.SourceFile>();
 function parse(file: string): ts.SourceFile {
   let sf = parsed.get(file);
@@ -26,7 +22,6 @@ function parse(file: string): ts.SourceFile {
   }
   return sf;
 }
-
 function hasDirective(sf: ts.SourceFile, directive: string): boolean {
   for (const statement of sf.statements) {
     if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) {
@@ -36,7 +31,6 @@ function hasDirective(sf: ts.SourceFile, directive: string): boolean {
   }
   return false;
 }
-
 function resolveImport(fromFile: string, specifier: string): string | null {
   let base: string;
   if (specifier.startsWith("@/")) base = path.join(REPO_ROOT, specifier.slice(2));
@@ -48,7 +42,6 @@ function resolveImport(fromFile: string, specifier: string): string | null {
   }
   return null;
 }
-
 function serverActionBindings(file: string, sf: ts.SourceFile): Set<string> {
   const names = new Set<string>();
   for (const statement of sf.statements) {
@@ -66,7 +59,6 @@ function serverActionBindings(file: string, sf: ts.SourceFile): Set<string> {
   }
   return names;
 }
-
 function discardedCalls(
   sf: ts.SourceFile,
   actions: ReadonlySet<string>,
@@ -90,9 +82,7 @@ function discardedCalls(
   visit(sf);
   return found;
 }
-
 const FILES = ROOTS.flatMap((root) => sourceFiles(path.join(REPO_ROOT, root)));
-
 function scan() {
   const bindingsByFile = new Map<string, Set<string>>();
   const violations: string[] = [];
@@ -107,14 +97,11 @@ function scan() {
   }
   return { bindingsByFile, violations };
 }
-
 describe("SENTRY-FETCH-01 — Server Action promises are never discarded", () => {
   const { bindingsByFile, violations } = scan();
-
   it("no module discards the promise of a Server Action call", () => {
     expect(violations).toEqual([]);
   });
-
   it("the scan actually reaches the call sites it protects (anti-vacuity)", () => {
     expect(
       [...(bindingsByFile.get("app/(app)/dashboard/onboarding/OnboardingSurface.tsx") ?? [])].sort(),
@@ -128,7 +115,6 @@ describe("SENTRY-FETCH-01 — Server Action promises are never discarded", () =>
     expect(bindingsByFile.get("app/(app)/GlobalSearch.tsx")).toEqual(new Set(["globalSearchAction"]));
     expect(bindingsByFile.size).toBeGreaterThan(40);
   });
-
   it("the detector flags exactly the discarding spellings (anti-vacuity)", () => {
     const sample = ts.createSourceFile(
       "sample.tsx",

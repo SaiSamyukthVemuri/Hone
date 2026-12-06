@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 type MaybeSingleResult = { data: unknown; error: unknown };
 function makeSupabaseMock(result: MaybeSingleResult) {
   const filters: Record<string, unknown> = {};
@@ -17,7 +16,6 @@ function makeSupabaseMock(result: MaybeSingleResult) {
   const from = vi.fn(() => builder);
   return { client: { from }, from, filters };
 }
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(),
 }));
@@ -26,14 +24,11 @@ import {
   assertSessionForClient,
   SessionLineageError,
 } from "@/lib/sessions/session-lineage";
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const CLIENT_A = "22222222-2222-2222-2222-222222222222";
 const CLIENT_B = "33333333-3333-3333-3333-333333333333";
 const SESSION = "44444444-4444-4444-4444-444444444444";
-
 afterEach(() => vi.clearAllMocks());
-
 describe("assertSessionForClient", () => {
   it("resolves when the session belongs to the studio AND client", async () => {
     const mock = makeSupabaseMock({ data: { id: SESSION }, error: null });
@@ -47,7 +42,6 @@ describe("assertSessionForClient", () => {
     expect(mock.filters.client_id).toBe(CLIENT_A);
     expect(mock.filters["is:deleted_at"]).toBeNull();
   });
-
   it("rejects a same-studio WRONG-CLIENT session (no row) with a generic error", async () => {
     const mock = makeSupabaseMock({ data: null, error: null });
     vi.mocked(createClient).mockResolvedValue(mock.client as never);
@@ -58,7 +52,6 @@ describe("assertSessionForClient", () => {
       assertSessionForClient(STUDIO, CLIENT_B, SESSION),
     ).rejects.toThrow("Treatment session not found.");
   });
-
   it("rejects on a DB error generically (never leaks the provider message)", async () => {
     const mock = makeSupabaseMock({
       data: null,
@@ -72,7 +65,6 @@ describe("assertSessionForClient", () => {
       assertSessionForClient(STUDIO, CLIENT_A, SESSION),
     ).rejects.not.toThrow(/secret db internals/);
   });
-
   it("rejects missing args without touching the DB", async () => {
     const mock = makeSupabaseMock({ data: { id: SESSION }, error: null });
     vi.mocked(createClient).mockResolvedValue(mock.client as never);
@@ -88,7 +80,6 @@ describe("assertSessionForClient", () => {
     expect(mock.from).not.toHaveBeenCalled();
   });
 });
-
 const BLOCK_ACTIONS = readFileSync(
   join(
     process.cwd(),
@@ -100,26 +91,22 @@ const SESSION_ACTIONS = readFileSync(
   join(process.cwd(), "app/(app)/clients/[id]/sessions/[sessionId]/actions.ts"),
   "utf8",
 );
-
 describe("block-actions.ts enforces full client lineage (PR #286)", () => {
   it("imports the shared assertSessionForClient helper", () => {
     expect(BLOCK_ACTIONS).toMatch(
       /import \{ assertSessionForClient \} from "@\/lib\/sessions\/session-lineage"/,
     );
   });
-
   it("no longer defines or calls the studio-only assertSessionInStudio", () => {
     expect(BLOCK_ACTIONS).not.toMatch(/async function assertSessionInStudio/);
     expect(BLOCK_ACTIONS).not.toMatch(/await assertSessionInStudio\(/);
   });
-
   it("validates session∈client at every charting action (7 call sites, all with input.clientId)", () => {
     const calls = BLOCK_ACTIONS.match(
       /await assertSessionForClient\(studio\.id, input\.clientId, input\.sessionId\)/g,
     );
     expect(calls?.length).toBe(7);
   });
-
   it("every block-actions server action gates on assertSessionForClient", () => {
     const actionNames = [
       "createSessionBlockAction",
@@ -138,13 +125,11 @@ describe("block-actions.ts enforces full client lineage (PR #286)", () => {
       );
     }
   });
-
   it("block + entry writes stay scoped by the (client-validated) session_id", () => {
     expect(BLOCK_ACTIONS).toMatch(/session_id: input\.sessionId/);
     expect(BLOCK_ACTIONS).toMatch(/\.eq\("session_id", input\.sessionId\)/);
   });
 });
-
 describe("session-level actions.ts remains client-aware (regression)", () => {
   it("entry add/delete still validate session∈client via assertSessionVisible", () => {
     expect(SESSION_ACTIONS).toMatch(/\.eq\("client_id", clientId\)/);

@@ -6,19 +6,15 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { bookAppointment, loginAsOwner } from "./helpers/flows";
-
 test.describe.configure({ mode: "serial" });
-
 const instant = (v: string | Date): number => new Date(v).getTime();
 const futureYmd = (offset: number) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(
     new Date(Date.now() + offset * 86_400_000),
   );
-
 let seed: E2eSeed;
 let clientId: string;
 let apptId: string;
-
 type MoveControl = { delayMs: number; abort: boolean; count: number };
 async function installMoveInterceptor(page: Page): Promise<MoveControl> {
   const ctrl: MoveControl = { delayMs: 0, abort: false, count: 0 };
@@ -35,7 +31,6 @@ async function installMoveInterceptor(page: Page): Promise<MoveControl> {
   });
   return ctrl;
 }
-
 async function ownerPage(browser: Browser, viewport: { width: number; height: number }, touch: boolean) {
   const ctx = await browser.newContext({ viewport, hasTouch: touch, ...(touch ? { deviceScaleFactor: 3 } : {}) });
   const page = await ctx.newPage();
@@ -43,7 +38,6 @@ async function ownerPage(browser: Browser, viewport: { width: number; height: nu
   await loginAsOwner(page, seed);
   return { ctx, page, ctrl };
 }
-
 async function openCustomReady(page: Page, date: string, time: string) {
   await page.goto(`/calendar/${apptId}`);
   const dialog = page.getByRole("dialog", { name: "Move appointment" });
@@ -55,12 +49,10 @@ async function openCustomReady(page: Page, date: string, time: string) {
   await dialog.getByRole("checkbox").check();
   return dialog;
 }
-
 async function expectNoPageOverflow(page: Page, label: string) {
   const w = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
   expect(w.s, `${label}: no horizontal overflow`).toBeLessThanOrEqual(w.c);
 }
-
 test("mobile Move submit: footer stays painted, immediate disabled 'Moving…', no duplicate, recovers on failure", async ({ browser }) => {
   await test.step("seed + book one confirmed appointment", async () => {
     const ctx = await browser.newContext();
@@ -73,24 +65,19 @@ test("mobile Move submit: footer stays painted, immediate disabled 'Moving…', 
     apptId = appts[0].id;
     await ctx.close();
   });
-
   await test.step("iPhone: pending state is immediate + footer never disappears; exactly one move", async () => {
     const { ctx, page, ctrl } = await ownerPage(browser, { width: 390, height: 844 }, true);
     const before = await getAppointmentsForClient(seed.studioId, clientId);
     const prevStart = before.find((a) => a.id === apptId)!.starts_at;
-
     const dialog = await openCustomReady(page, futureYmd(400), "05:00");
     const confirm = dialog.getByRole("button", { name: /Move appointment|Moving appointment/ });
     const keep = dialog.getByRole("button", { name: "Keep current time" });
     const footer = confirm.locator("xpath=..");
     const vp = page.viewportSize()!;
-
     await expect(confirm).toHaveText(/^Move appointment$/);
     await expect(confirm).toBeEnabled();
-
     ctrl.delayMs = 2500;
     await confirm.click();
-
     await expect(confirm).toBeVisible();
     await expect(confirm).toHaveText(/Moving appointment/);
     await expect(confirm).toBeDisabled();
@@ -98,7 +85,6 @@ test("mobile Move submit: footer stays painted, immediate disabled 'Moving…', 
     await expect(keep).toBeVisible();
     await expect(keep).toBeDisabled();
     await expect(dialog).toBeVisible();
-
     for (let i = 0; i < 4; i++) {
       const b = (await confirm.boundingBox())!;
       expect(b, `frame ${i}: submit button has a box`).toBeTruthy();
@@ -111,13 +97,10 @@ test("mobile Move submit: footer stays painted, immediate disabled 'Moving…', 
       expect(f.height, `frame ${i}: footer height not collapsed`).toBeGreaterThan(0);
       await page.waitForTimeout(400);
     }
-
     await confirm.dispatchEvent("click");
     await page.waitForTimeout(100);
-
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
     expect(ctrl.count, "exactly one move request was issued").toBe(1);
-
     const after = await getAppointmentsForClient(seed.studioId, clientId);
     expect(after).toHaveLength(before.length);
     const moved = after.find((a) => a.id === apptId)!;
@@ -125,19 +108,15 @@ test("mobile Move submit: footer stays painted, immediate disabled 'Moving…', 
     expect(instant(moved.starts_at)).not.toBe(instant(prevStart));
     await ctx.close();
   });
-
   await test.step("failure path: aborted move keeps the footer, re-enables the button, retains input, allows retry", async () => {
     const { ctx, page, ctrl } = await ownerPage(browser, { width: 390, height: 844 }, true);
     const before = await getAppointmentsForClient(seed.studioId, clientId);
     const prevStart = before.find((a) => a.id === apptId)!.starts_at;
-
     const dialog = await openCustomReady(page, futureYmd(402), "23:15");
     const confirm = dialog.getByRole("button", { name: /Move appointment|Moving appointment/ });
     const footer = confirm.locator("xpath=..");
-
     ctrl.abort = true;
     await confirm.click();
-
     await expect(footer).toBeVisible();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("alert")).toBeVisible();
@@ -146,7 +125,6 @@ test("mobile Move submit: footer stays painted, immediate disabled 'Moving…', 
     await expect(dialog.locator('input[type="time"]')).toHaveValue("23:15");
     await expect(dialog.getByRole("checkbox")).toBeChecked();
     expect(ctrl.count, "exactly one (failed) request was issued").toBe(1);
-
     ctrl.abort = false;
     await confirm.click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
@@ -155,7 +133,6 @@ test("mobile Move submit: footer stays painted, immediate disabled 'Moving…', 
     expect(instant(after.find((a) => a.id === apptId)!.starts_at)).not.toBe(instant(prevStart));
     await ctx.close();
   });
-
   for (const [label, vp, touch] of [
     ["iPhone portrait", { width: 390, height: 844 }, true],
     ["tablet portrait", { width: 820, height: 1180 }, true],

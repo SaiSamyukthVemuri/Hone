@@ -7,16 +7,13 @@ import {
   REQUIRED_REVOKES,
   BLANKET_FUNCTION_GRANT,
 } from "./helpers/grant-posture";
-
 const VERSION = "0232";
 const FILE = "supabase/migrations/0232_treatment_image_capture_stage.sql";
 const sql = readFileSync(FILE, "utf8");
 const EXECUTABLE = sql.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ");
 const TOP_LEVEL = EXECUTABLE.replace(/\$\$[\s\S]*?\$\$/g, " <body> ");
-
 const COMMAND = "set_treatment_image_capture_stage";
 const COMMAND_ARGS = "uuid, uuid, text";
-
 describe("0232 sits correctly in the migration sequence", () => {
   it("is present exactly once, above the photo table and actor it builds on", () => {
     const versions = migrationVersions();
@@ -25,7 +22,6 @@ describe("0232 sits correctly in the migration sequence", () => {
     expect(versions, "treatment_image_actor(studio) is 0178's").toContain("0178");
   });
 });
-
 describe("0232's transaction and shape", () => {
   it("opens its own transaction and arms lock_timeout inside it", () => {
     expect(sql).toMatch(/^begin;/m);
@@ -33,7 +29,6 @@ describe("0232's transaction and shape", () => {
     expect(sql.trimEnd().endsWith("commit;")).toBe(true);
     expect(sql.indexOf("set local lock_timeout")).toBeGreaterThan(sql.indexOf("begin;"));
   });
-
   it("adds ONE nullable, two-valued column and writes no rows", () => {
     expect(TOP_LEVEL).toMatch(
       /alter table public\.treatment_images\s+add column if not exists capture_stage text\s+constraint treatment_images_capture_stage_check\s+check \(capture_stage in \('before', 'after'\)\);/,
@@ -46,7 +41,6 @@ describe("0232's transaction and shape", () => {
     expect(TOP_LEVEL).not.toMatch(/\bupdate public\./i);
     expect(TOP_LEVEL).not.toMatch(/\bcreate table\b/i);
   });
-
   it("adds exactly ONE trigger, and leaves the pinned 0168 commands alone", () => {
     const triggers = TOP_LEVEL.match(/\bcreate (or replace )?trigger\b/gi) ?? [];
     expect(triggers).toHaveLength(1);
@@ -73,7 +67,6 @@ describe("0232's transaction and shape", () => {
     }
   });
 });
-
 describe("0232 visit-only cleanup: Codex 4309998087", () => {
   it("repairs sessionless inserts as well as updates through the same trigger", () => {
     const trigger = TOP_LEVEL.match(
@@ -86,15 +79,12 @@ describe("0232 visit-only cleanup: Codex 4309998087", () => {
     );
   });
 });
-
 describe("0232's command", () => {
   const body = sql.slice(sql.indexOf(`create or replace function public.${COMMAND}(`));
-
   it("is SECURITY DEFINER with an empty search_path and resolves the actor per studio", () => {
     expect(body).toMatch(/security definer\s+set search_path = ''/);
     expect(body).toMatch(/from public\.treatment_image_actor\(v_studio\) a;/);
   });
-
   it("reads only the client's current photo, and discloses scope only after the actor", () => {
     expect(body).toMatch(/t\.client_id = p_client_id\s+and t\.deleted_at is null;/);
     const actor = body.indexOf("treatment_image_actor(v_studio)");
@@ -103,7 +93,6 @@ describe("0232's command", () => {
     expect(scope).toBeGreaterThan(actor);
     expect(body).toMatch(/'Only a photo from a visit can be marked before or after\.'/);
   });
-
   it("refuses a photo on a legacy finalized/void session BEFORE any write, and revives no retired path (0159)", () => {
     const retired = body.indexOf("if v_record in ('finalized', 'void') then");
     expect(retired).toBeGreaterThan(body.indexOf("treatment_image_actor(v_studio)"));
@@ -113,7 +102,6 @@ describe("0232's command", () => {
       expect(EXECUTABLE, r).not.toMatch(new RegExp(r));
     }
   });
-
   it("writes only capture_stage, on the same scoped row", () => {
     expect(body).toMatch(
       /update public\.treatment_images t\s+set capture_stage = p_stage\s+where t\.id = p_image_id\s+and t\.studio_id = v_studio\s+and t\.client_id = p_client_id\s+and t\.deleted_at is null/,
@@ -122,13 +110,11 @@ describe("0232's command", () => {
     expect(body).not.toMatch(/\bstorage\./i);
   });
 });
-
 describe("0232's grant posture (CLAUDE.md §5; clinical-rpc-grant-guard)", () => {
   it("the command is revoked from all four by name, then granted to authenticated ONLY", () => {
     expect(revokedRoles(EXECUTABLE, COMMAND, COMMAND_ARGS)).toEqual(REQUIRED_REVOKES);
     expect(grantedRoles(EXECUTABLE, COMMAND, COMMAND_ARGS)).toEqual(["authenticated"]);
   });
-
   it("carries no blanket function grant", () => {
     expect(EXECUTABLE).not.toMatch(BLANKET_FUNCTION_GRANT);
   });

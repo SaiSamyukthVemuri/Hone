@@ -9,12 +9,10 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let s: SeededStudio;
 let member: { userId: string; practitionerId: string };
 let foreign: SeededStudio;
 let noStudioUserId: string;
-
 beforeAll(async () => {
   s = await seedStudio("inviteonly");
   member = await seedMember(s, "inviteonly-member");
@@ -25,11 +23,9 @@ beforeAll(async () => {
     `inviteonly-nostudio-${noStudioUserId.slice(0, 8)}@harness.local`,
   ]);
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("a no-studio authenticated user cannot bootstrap access", () => {
   it("cannot INSERT a studio (no INSERT policy on studios)", async () => {
     await expect(
@@ -41,7 +37,6 @@ describe("a no-studio authenticated user cannot bootstrap access", () => {
       ),
     ).rejects.toThrow(/row-level security/i);
   });
-
   it("cannot INSERT a practitioner to add themselves to an existing studio", async () => {
     await expect(
       userQuery(
@@ -55,7 +50,6 @@ describe("a no-studio authenticated user cannot bootstrap access", () => {
       // policy layer to be rejected by it.
     ).rejects.toMatchObject({ code: "42501" });
   });
-
   it("cannot INSERT a pending invitation for any studio", async () => {
     await expect(
       userQuery(
@@ -66,7 +60,6 @@ describe("a no-studio authenticated user cannot bootstrap access", () => {
       ),
     ).rejects.toThrow(/row-level security/i);
   });
-
   it("sees no studio, practitioner, or invitation rows (cross-studio default-deny)", async () => {
     await asUser(noStudioUserId, async (q) => {
       const studios = await q(`select id from public.studios`);
@@ -78,7 +71,6 @@ describe("a no-studio authenticated user cannot bootstrap access", () => {
     });
   });
 });
-
 describe("a non-owner member cannot create memberships or escalate", () => {
   it("cannot INSERT a practitioner — now refused by PRIVILEGE, not RLS", async () => {
     await expect(
@@ -91,7 +83,6 @@ describe("a non-owner member cannot create memberships or escalate", () => {
       ),
     ).rejects.toMatchObject({ code: "42501" });
   });
-
   it("cannot INSERT an invitation (owner-only)", async () => {
     await expect(
       userQuery(
@@ -102,7 +93,6 @@ describe("a non-owner member cannot create memberships or escalate", () => {
       ),
     ).rejects.toThrow(/row-level security/i);
   });
-
   it("cannot escalate their own role to owner — now a hard error, not a silent no-op", async () => {
     await expect(
       userQuery(
@@ -111,7 +101,6 @@ describe("a non-owner member cannot create memberships or escalate", () => {
         [member.practitionerId],
       ),
     ).rejects.toMatchObject({ code: "42501" });
-
     const after = await adminQuery(
       `select role from public.practitioners where id = $1`,
       [member.practitionerId],
@@ -119,7 +108,6 @@ describe("a non-owner member cannot create memberships or escalate", () => {
     expect(after.rows[0].role).toBe("practitioner");
   });
 });
-
 describe("the supported invited-owner flow still works (positive controls)", () => {
   it("an owner CAN write an invitation in their own studio; a foreign owner cannot", async () => {
     const ok = await userQuery(
@@ -129,7 +117,6 @@ describe("the supported invited-owner flow still works (positive controls)", () 
       [s.studioId, `invited-${randomUUID().slice(0, 8)}@example.com`],
     );
     expect(ok.rowCount).toBe(1);
-
     await expect(
       userQuery(
         foreign.userId,
@@ -139,7 +126,6 @@ describe("the supported invited-owner flow still works (positive controls)", () 
       ),
     ).rejects.toThrow(/row-level security/i);
   });
-
   it("an invited first sign-in provisions NOTHING from the trigger; explicit acceptance links it", async () => {
     const studioId = s.studioId;
     const email = `inviteflow-${randomUUID().slice(0, 8)}@harness.local`;
@@ -159,7 +145,6 @@ describe("the supported invited-owner flow still works (positive controls)", () 
       [email],
     );
     expect(afterSignin.rows[0].n).toBe(0);
-
     await adminQuery(`select public.admin_accept_pending_invitation($1)`, [
       userId,
     ]);

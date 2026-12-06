@@ -1,15 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-
 const { createElement, act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ReceptionistActiveForm } = await import("@/app/(app)/settings/team/ReceptionistActiveForm");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const mounts: HTMLElement[] = [];
 afterEach(() => { mounts.splice(0).forEach((m) => m.remove()); });
-
 function mountRow(announce: boolean) {
   const action = vi.fn(async (_fd: FormData) => undefined);
   function Team() {
@@ -30,12 +27,10 @@ function mountRow(announce: boolean) {
   act(() => createRoot(host).render(createElement(Team)));
   return host;
 }
-
 async function reactivate(host: HTMLElement) {
   await act(async () => { host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
   await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
 }
-
 describe("ReceptionistActiveForm: the Reactivate confirmation survives the row swap", () => {
   it("is announced in the live region after the row is replaced by the Deactivate control", async () => {
     const host = mountRow(true);

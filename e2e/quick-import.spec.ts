@@ -10,9 +10,7 @@ import {
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
-
 const IMPORT = "/settings/import";
-
 async function loginNoStudio(page: Page, email: string): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("I am using my invited email address").check();
@@ -22,7 +20,6 @@ async function loginNoStudio(page: Page, email: string): Promise<void> {
   const link = await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen });
   await page.goto(link);
 }
-
 test.describe("Quick Import access control", () => {
   test("anonymous users hitting the import route are redirected to /login", async ({
     page,
@@ -30,7 +27,6 @@ test.describe("Quick Import access control", () => {
     await page.goto(IMPORT);
     await page.waitForURL(/\/login/, { timeout: 20_000 });
   });
-
   test("a signed-in no-studio user is gated to /no-access", async ({ page }) => {
     const { email } = await seedNoStudioAuthUser();
     await loginNoStudio(page, email);
@@ -38,27 +34,22 @@ test.describe("Quick Import access control", () => {
     await page.waitForURL(/\/no-access/, { timeout: 20_000 });
   });
 });
-
 test.describe("an ordinary studio owner gets an informational surface only", () => {
   test("the page is truthful and exposes no executable import control", async ({
     page,
   }) => {
     const seed = await seedE2eStudio();
     await loginAsOwner(page, seed);
-
     await page.goto(IMPORT);
     await expect(
       page.getByRole("heading", { name: "Import clients and history", level: 2 }),
     ).toBeVisible({ timeout: 20_000 });
-
     await expect(
       page.getByRole("heading", { name: /Import is currently operator-assisted/i }),
     ).toBeVisible();
-
     const support = page.getByRole("link", { name: "Contact support" });
     await expect(support).toBeVisible();
     await expect(support).toHaveAttribute("href", /^mailto:support@hone\.care/);
-
     await expect(page.locator("#import-text")).toHaveCount(0);
     await expect(page.getByRole("combobox", { name: /source/i })).toHaveCount(0);
     await expect(
@@ -66,10 +57,8 @@ test.describe("an ordinary studio owner gets an informational surface only", () 
     ).toHaveCount(0);
     await expect(page.getByRole("button", { name: /import/i })).toHaveCount(0);
     await expect(page.locator("main button[disabled]")).toHaveCount(0);
-
     await expect(page.getByText("What to have ready")).toBeVisible();
     await expect(page.getByText(/client_name/)).toBeVisible();
-
     const overflow = await page.evaluate(
       () =>
         document.documentElement.scrollWidth -
@@ -77,7 +66,6 @@ test.describe("an ordinary studio owner gets an informational surface only", () 
     );
     expect(overflow).toBeLessThanOrEqual(1);
   });
-
   test("the settings tab still leads here, so migration help stays findable", async ({
     page,
   }) => {
@@ -91,18 +79,14 @@ test.describe("an ordinary studio owner gets an informational surface only", () 
     ).toBeVisible();
   });
 });
-
 const OPERATOR_EMAIL = "e2e@harness.local";
-
 async function seedOperatorOwnedStudio(): Promise<E2eSeed> {
   const seed = await seedE2eStudio();
-
   const existing = await sql<{ id: string }>(
     `select id::text as id from auth.users where lower(email) = lower($1)`,
     [OPERATOR_EMAIL],
   );
   const userId = existing[0]?.id ?? (await createLocalAuthUser(OPERATOR_EMAIL));
-
   await sql(
     `update public.practitioners set active = false
       where lower(email) = lower($1)`,
@@ -117,19 +101,16 @@ async function seedOperatorOwnedStudio(): Promise<E2eSeed> {
   );
   return seed;
 }
-
 test.describe("a platform operator who owns the studio gets the real island", () => {
   test("the import UI renders and a preview runs — with zero writes", async ({
     page,
   }) => {
     const seed = await seedOperatorOwnedStudio();
     await loginByMagicLink(page, OPERATOR_EMAIL);
-
     await page.goto(IMPORT);
     await expect(
       page.getByRole("heading", { name: "Import clients and history", level: 2 }),
     ).toBeVisible({ timeout: 20_000 });
-
     await expect(page.getByText(/Operator-assisted import\./).first()).toBeVisible();
     await expect(
       page.getByRole("heading", { name: /Import is currently operator-assisted/i }),
@@ -137,12 +118,10 @@ test.describe("a platform operator who owns the studio gets the real island", ()
     await expect(
       page.getByRole("link", { name: "Contact support" }),
     ).toHaveCount(0);
-
     await expect(page.locator("#import-text")).toHaveCount(1);
     await expect(
       page.getByRole("button", { name: /copy template/i }),
     ).toBeVisible();
-
     const tsv = [
       "client_name\temail\ttreatment_area\tlast_visit_date",
       `Maya Operator ${seed.runId}\tmaya-op-${seed.runId}@example.com\tUpper lip\t2024-11-02`,
@@ -151,7 +130,6 @@ test.describe("a platform operator who owns the studio gets the real island", ()
     ].join("\n");
     await page.locator("#import-text").fill(tsv);
     await page.getByRole("button", { name: /preview import/i }).click();
-
     const groupRows = page
       .locator("li")
       .filter({ hasText: `Operator ${seed.runId}` });
@@ -163,11 +141,9 @@ test.describe("a platform operator who owns the studio gets the real island", ()
       page.getByText(`Jordan Operator ${seed.runId}`).first(),
     ).toBeVisible();
     await expect(page.getByText(/Upper lip/).first()).toBeVisible();
-
     await expect(
       page.getByRole("button", { name: /confirm import/i }),
     ).toBeVisible();
-
     const [batches] = await sql<{ n: number }>(
       `select count(*)::int as n from public.import_batches where studio_id = $1`,
       [seed.studioId],

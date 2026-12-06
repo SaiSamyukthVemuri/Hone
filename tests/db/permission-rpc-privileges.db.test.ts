@@ -2,9 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { RPC_NAMES, RPC_PRIVILEGES } from "../security/permission-coverage.registry";
 import { rpcPrivilegeDrift } from "../security/rpc-privilege-drift";
 import { adminQuery, closePool } from "./helpers/harness";
-
 afterAll(closePool);
-
 export async function readRpcPrivileges(names: readonly string[]): Promise<Record<string, string>> {
   const { rows } = await adminQuery(
     `select n.name,
@@ -20,22 +18,18 @@ export async function readRpcPrivileges(names: readonly string[]): Promise<Recor
   );
   return Object.fromEntries(rows.map((r: { name: string; grants: string }) => [r.name, r.grants]));
 }
-
 describe("database commands the app calls: who can run them", () => {
   it("records a privilege string for exactly the commands the app calls", () => {
     expect(Object.keys(RPC_PRIVILEGES).sort()).toEqual([...RPC_NAMES].sort());
   });
-
   it("matches the privileges the database really grants, and every command exists", async () => {
     const live = await readRpcPrivileges(RPC_NAMES);
     const drift = rpcPrivilegeDrift(RPC_NAMES, live, RPC_PRIVILEGES);
     expect(drift).toEqual([]);
   });
-
   it("reads a name that has no function as ABSENT, never as a function nobody can run", async () => {
     expect(await readRpcPrivileges(["zz_no_such_command_for_the_privileges_test"])).toEqual({ zz_no_such_command_for_the_privileges_test: "ABSENT" });
   });
-
   it("lets anonymous callers run none of them", () => {
     expect(Object.entries(RPC_PRIVILEGES).filter(([, g]) => g.split(",").some((x) => x[0] === "a")).map(([n]) => n)).toEqual([]);
   });

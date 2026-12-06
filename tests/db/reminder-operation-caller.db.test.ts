@@ -3,9 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import { adminQuery, closePool, seedStudio } from "@/tests/db/helpers/harness";
-
 vi.mock("server-only", () => ({}));
-
 const sdk = vi.hoisted(() => ({ send: vi.fn(), shared: null as unknown }));
 vi.mock("@/lib/email/client", async (orig) => {
   const actual = await orig<typeof import("@/lib/email/client")>();
@@ -20,13 +18,11 @@ vi.mock("@/lib/email/client", async (orig) => {
     },
   };
 });
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
 const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
-
 let has0247 = false;
 beforeAll(async () => {
   const r = await adminQuery("select count(*)::int as n from pg_proc where proname = 'inspect_appointment_email_operation'");
@@ -40,7 +36,6 @@ afterAll(async () => {
   vi.unstubAllEnvs();
   await closePool();
 });
-
 async function fixture(label: string) {
   const studio = await seedStudio(label);
   await adminQuery("update public.clients set email='synthetic@harness.local' where id=$1 and studio_id=$2", [studio.clientId, studio.studioId]);
@@ -51,26 +46,22 @@ async function fixture(label: string) {
     [studio.studioId, studio.practitionerId, studio.clientId, digest(`${studio.studioId}:${label}`)])).rows[0].id as string;
   return { studio, appointmentId };
 }
-
 describe("operation caller against the sealed 0247 authority", () => {
   it("sends once, settles the reminder, and a second call cannot send it again", async () => {
     if (!has0247) return;
     const { sendAppointmentReminderOperation } = await import("@/lib/email/send-appointment");
     sdk.send.mockClear();
     const { studio, appointmentId } = await fixture("op-caller-once");
-
     const first = await sendAppointmentReminderOperation(admin, studio.studioId, appointmentId, "reminder_24h");
     expect(first.kind).not.toBe("held");
     expect(first).toMatchObject({ observation: { kind: "accepted" } });
     expect(sdk.send).toHaveBeenCalledTimes(1);
     const sent = await adminQuery("select reminder_24h_sent_at from public.appointments where id=$1 and studio_id=$2", [appointmentId, studio.studioId]);
     expect(sent.rows[0].reminder_24h_sent_at, "an accepted send settles the reminder").not.toBeNull();
-
     const second = await sendAppointmentReminderOperation(admin, studio.studioId, appointmentId, "reminder_24h");
     expect(second).toEqual({ kind: "held" });
     expect(sdk.send, "no second SDK call").toHaveBeenCalledTimes(1);
   });
-
   it("an ineligible (cancelled) appointment is held and nothing reaches the provider", async () => {
     if (!has0247) return;
     const { sendAppointmentReminderOperation } = await import("@/lib/email/send-appointment");

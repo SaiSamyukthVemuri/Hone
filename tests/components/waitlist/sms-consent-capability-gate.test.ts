@@ -9,10 +9,8 @@ import { CompleteProfilePanel } from "@/components/waitlist/complete-profile-pan
 import { emptyJoinProfileDraft } from "@/lib/waitlist/join-profile";
 import { joinCollectionNotice } from "@/lib/waitlist/join-copy";
 import type { StoredWaitlistProfile } from "@/lib/waitlist/join-profile";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const src = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
-
 const STORED: StoredWaitlistProfile = {
   firstName: null,
   lastName: null,
@@ -22,10 +20,8 @@ const STORED: StoredWaitlistProfile = {
   treatmentAreaIds: null,
   availabilityPreference: null,
 };
-
 const CONSENT_BLOCK = "waitlist-sms-consent";
 const CONSENT_INPUT = "waitlist-field-sms-consent";
-
 describe("the consent control appears only when the binding can honour a STOP", () => {
   it("ProfileFields renders NO consent control when the capability is false", () => {
     const html = renderToStaticMarkup(
@@ -39,7 +35,6 @@ describe("the consent control appears only when the binding can honour a STOP", 
     expect(html).not.toContain(CONSENT_BLOCK);
     expect(html).not.toContain(CONSENT_INPUT);
   });
-
   it("ProfileFields renders it when the capability is true", () => {
     const html = renderToStaticMarkup(
       createElement(ProfileFields, {
@@ -52,7 +47,6 @@ describe("the consent control appears only when the binding can honour a STOP", 
     expect(html).toContain(CONSENT_BLOCK);
     expect(html).toContain(CONSENT_INPUT);
   });
-
   it("the rest of the profile still renders when consent is withheld", () => {
     const html = renderToStaticMarkup(
       createElement(ProfileFields, {
@@ -70,7 +64,6 @@ describe("the consent control appears only when the binding can honour a STOP", 
       expect(html, field).toContain(field);
     }
   });
-
   it("a draft already carrying consent cannot smuggle the control back", () => {
     const html = renderToStaticMarkup(
       createElement(ProfileFields, {
@@ -84,7 +77,6 @@ describe("the consent control appears only when the binding can honour a STOP", 
     expect(html).not.toContain(CONSENT_INPUT);
   });
 });
-
 describe("both shipped surfaces pass the capability through", () => {
   for (const [name, render] of [
     [
@@ -114,24 +106,19 @@ describe("both shipped surfaces pass the capability through", () => {
     it(`${name} withholds the control when the capability is false`, () => {
       expect(render(false)).not.toContain(CONSENT_INPUT);
     });
-
     it(`${name} offers it when the capability is true`, () => {
       expect(render(true)).toContain(CONSENT_INPUT);
     });
   }
 });
-
 describe("the disclosure enumerates only what is actually collected", () => {
   const TEXT_CLAUSE = "whether you agreed to text messages";
-
   it("omits the consent clause when the question is not asked", () => {
     expect(joinCollectionNotice(false)).not.toContain(TEXT_CLAUSE);
   });
-
   it("includes it when the question IS asked", () => {
     expect(joinCollectionNotice(true)).toContain(TEXT_CLAUSE);
   });
-
   it("both wordings still enumerate the fields that are always collected", () => {
     for (const on of [true, false]) {
       const notice = joinCollectionNotice(on);
@@ -141,7 +128,6 @@ describe("the disclosure enumerates only what is actually collected", () => {
       expect(notice, `${on}: purpose`).toContain("to manage this waitlist");
     }
   });
-
   for (const [name, render] of [
     [
       "WaitlistJoinForm",
@@ -173,7 +159,6 @@ describe("the disclosure enumerates only what is actually collected", () => {
     });
   }
 });
-
 describe("the capability cannot be acquired by omission", () => {
   it("every surface declares the prop as REQUIRED, not defaulted", () => {
     for (const file of [
@@ -193,7 +178,6 @@ describe("the capability cannot be acquired by omission", () => {
       );
     }
   });
-
   it("the control lives behind the gate, not beside it", () => {
     const text = src("components/waitlist/profile-fields.tsx");
     const gate = text.indexOf("{collectsSmsConsent && (");

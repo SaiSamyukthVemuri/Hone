@@ -4,25 +4,20 @@ import {
   resolveStudioSmsSender,
   studioSenderAllowsSend,
 } from "@/lib/sms/studio-sender";
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const SID = "MG0123456789abcdef0123456789abcdef";
-
 function client(rpc: ReturnType<typeof vi.fn>): SupabaseClient {
   return { rpc } as unknown as SupabaseClient;
 }
-
 function returning(data: unknown, error: unknown = null) {
   return vi.fn().mockResolvedValue({ data, error });
 }
-
 describe("the happy path resolves the STUDIO's own identity", () => {
   it("returns the active sender's messaging service", async () => {
     const rpc = returning([{ messaging_service_sid: SID }]);
     const r = await resolveStudioSmsSender(client(rpc), STUDIO);
     expect(r).toEqual({ ok: true, messagingServiceSid: SID });
   });
-
   it("asks 0194's command, not the table", async () => {
     const rpc = returning([{ messaging_service_sid: SID }]);
     await resolveStudioSmsSender(client(rpc), STUDIO);
@@ -31,7 +26,6 @@ describe("the happy path resolves the STUDIO's own identity", () => {
       p_studio_id: STUDIO,
     });
   });
-
   it("passes the studio through unchanged — no defaulting, no widening", async () => {
     const other = "22222222-2222-4222-8222-222222222222";
     const rpc = returning([{ messaging_service_sid: SID }]);
@@ -39,21 +33,18 @@ describe("the happy path resolves the STUDIO's own identity", () => {
     expect(rpc.mock.calls[0]![1]).toEqual({ p_studio_id: other });
   });
 });
-
 describe("NO ACTIVE SENDER is a configuration fact, not an error", () => {
   it("refuses with no_active_sender on zero rows", async () => {
     const rpc = returning([]);
     const r = await resolveStudioSmsSender(client(rpc), STUDIO);
     expect(r).toEqual({ ok: false, reason: "no_active_sender" });
   });
-
   it("does not report it as a read failure", async () => {
     const rpc = returning([]);
     const r = await resolveStudioSmsSender(client(rpc), STUDIO);
     expect(r.ok === false && r.reason).not.toBe("read_failed");
   });
 });
-
 describe("AMBIGUITY is refused, never resolved by guessing", () => {
   it("refuses when two senders are active", async () => {
     const rpc = returning([
@@ -63,7 +54,6 @@ describe("AMBIGUITY is refused, never resolved by guessing", () => {
     const r = await resolveStudioSmsSender(client(rpc), STUDIO);
     expect(r).toEqual({ ok: false, reason: "ambiguous_active_sender" });
   });
-
   it("NEVER picks the first row", async () => {
     const rpc = returning([
       { messaging_service_sid: SID },
@@ -74,21 +64,18 @@ describe("AMBIGUITY is refused, never resolved by guessing", () => {
     expect(JSON.stringify(r)).not.toContain(SID);
   });
 });
-
 describe("unreadable answers fail closed", () => {
   it("refuses on an RPC error", async () => {
     const rpc = returning(null, { message: "boom" });
     const r = await resolveStudioSmsSender(client(rpc), STUDIO);
     expect(r).toEqual({ ok: false, reason: "read_failed" });
   });
-
   it("refuses a non-array shape rather than reading it as 'no sender'", async () => {
     for (const shape of [null, undefined, {}, "MG123", 0]) {
       const r = await resolveStudioSmsSender(client(returning(shape)), STUDIO);
       expect(r, JSON.stringify(shape)).toEqual({ ok: false, reason: "read_failed" });
     }
   });
-
   it("refuses an active row whose identity is blank or missing", async () => {
     for (const sid of [null, undefined, "", "   ", 42]) {
       const r = await resolveStudioSmsSender(
@@ -98,7 +85,6 @@ describe("unreadable answers fail closed", () => {
       expect(r, JSON.stringify(sid)).toEqual({ ok: false, reason: "read_failed" });
     }
   });
-
   it("does not ask the database about a missing studio id", async () => {
     for (const bad of ["", "   "]) {
       const rpc = returning([{ messaging_service_sid: SID }]);
@@ -108,7 +94,6 @@ describe("unreadable answers fail closed", () => {
     }
   });
 });
-
 describe("NO PLATFORM FALLBACK — the S3 law", () => {
   it("never yields a sender from the environment when the studio has none", async () => {
     const prevService = process.env.TWILIO_MESSAGING_SERVICE_SID;
@@ -130,7 +115,6 @@ describe("NO PLATFORM FALLBACK — the S3 law", () => {
       else process.env.TWILIO_FROM_NUMBER = prevFrom;
     }
   });
-
   it("exposes a sid ONLY on ok:true", async () => {
     const refusals = [
       await resolveStudioSmsSender(client(returning([])), STUDIO),
@@ -145,7 +129,6 @@ describe("NO PLATFORM FALLBACK — the S3 law", () => {
     }
   });
 });
-
 describe("the send gate cannot be passed by a truthy object", () => {
   it("allows send only for ok:true", async () => {
     const good = await resolveStudioSmsSender(
@@ -154,7 +137,6 @@ describe("the send gate cannot be passed by a truthy object", () => {
     );
     expect(studioSenderAllowsSend(good)).toBe(true);
   });
-
   it("refuses every refusal, though each is a truthy object", async () => {
     for (const data of [[], null, [{ messaging_service_sid: "" }]]) {
       const r = await resolveStudioSmsSender(client(returning(data)), STUDIO);
@@ -163,7 +145,6 @@ describe("the send gate cannot be passed by a truthy object", () => {
     }
   });
 });
-
 describe("this module cannot send", () => {
   it("performs exactly one RPC and no other call on the client", async () => {
     const rpc = returning([{ messaging_service_sid: SID }]);

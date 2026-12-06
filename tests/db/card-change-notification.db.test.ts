@@ -6,12 +6,10 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let s: SeededStudio;
 const RUN = randomUUID().slice(0, 8);
 const ACCT = { test: `acct_ccn_test_${RUN}`, live: `acct_ccn_live_${RUN}` };
 const CUS = { test: `cus_ccn_test_${RUN}`, live: `cus_ccn_live_${RUN}` };
-
 beforeAll(async () => {
   s = await seedStudio("card-change-notif");
   for (const [acct, mode, cus] of [
@@ -31,11 +29,9 @@ beforeAll(async () => {
     );
   }
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 async function insertCard(
   mode: boolean,
   setupIntent: string,
@@ -66,7 +62,6 @@ async function insertCard(
     ],
   );
 }
-
 async function sameModeCount(mode: boolean): Promise<number> {
   const { rows } = await adminQuery(
     `select count(*)::int as n from public.client_payment_methods
@@ -75,7 +70,6 @@ async function sameModeCount(mode: boolean): Promise<number> {
   );
   return rows[0].n as number;
 }
-
 async function insertNotification(params: {
   dedupeKey: string | null;
   eventType: string;
@@ -105,14 +99,12 @@ async function insertNotification(params: {
     return { code, id: null };
   }
 }
-
 describe("added-vs-replaced determination (same-mode payment-method count)", () => {
   it("first card in a mode => count 1 => card_added", async () => {
     expect(await sameModeCount(false)).toBe(0);
     await insertCard(false, "seti_ccn_add1", "active");
     expect(await sameModeCount(false)).toBe(1);
   });
-
   it("a replacement (prior retired + new active) => count 2 => card_replaced", async () => {
     await adminQuery(
       `update public.client_payment_methods
@@ -123,7 +115,6 @@ describe("added-vs-replaced determination (same-mode payment-method count)", () 
     await insertCard(false, "seti_ccn_add2", "active", "mastercard", "5454");
     expect(await sameModeCount(false)).toBe(2);
   });
-
   it("mode separation: a live-mode card does NOT change the test-mode count, and vice versa", async () => {
     const testBefore = await sameModeCount(false);
     await insertCard(true, "seti_ccn_live1", "active");
@@ -131,7 +122,6 @@ describe("added-vs-replaced determination (same-mode payment-method count)", () 
     expect(await sameModeCount(false)).toBe(testBefore);
   });
 });
-
 describe("dedupe_key partial unique index (SetupIntent business-operation idempotency)", () => {
   it("two notifications with the SAME (studio, dedupe_key) => second hits 23505 (deduped)", async () => {
     const dedupeKey = `stripe:setup_intent:test:seti_${randomUUID().slice(0, 8)}`;
@@ -144,7 +134,6 @@ describe("dedupe_key partial unique index (SetupIntent business-operation idempo
     });
     expect(first.code).toBeNull();
     expect(first.id).toBeTruthy();
-
     const second = await insertNotification({
       dedupeKey,
       eventType: "card_added",
@@ -154,7 +143,6 @@ describe("dedupe_key partial unique index (SetupIntent business-operation idempo
     });
     expect(second.code).toBe("23505");
   });
-
   it("a DIFFERENT SetupIntent => a distinct notification is allowed", async () => {
     const a = await insertNotification({
       dedupeKey: `stripe:setup_intent:test:seti_${randomUUID().slice(0, 8)}`,
@@ -174,7 +162,6 @@ describe("dedupe_key partial unique index (SetupIntent business-operation idempo
     expect(b.code).toBeNull();
     expect(a.id).not.toBe(b.id);
   });
-
   it("NULL dedupe_key rows are unaffected (existing writers can insert freely)", async () => {
     const n1 = await insertNotification({
       dedupeKey: null,
@@ -194,7 +181,6 @@ describe("dedupe_key partial unique index (SetupIntent business-operation idempo
     expect(n2.code).toBeNull();
     expect(n1.id).not.toBe(n2.id);
   });
-
   it("the length CHECK rejects an over-long dedupe key", async () => {
     const tooLong = "stripe:" + "x".repeat(300);
     const r = await insertNotification({
@@ -207,7 +193,6 @@ describe("dedupe_key partial unique index (SetupIntent business-operation idempo
     expect(r.code).toBe("23514");
   });
 });
-
 describe("a card_added notification is studio-wide with a safe body", () => {
   it("practitioner_id is null (studio-wide) and body holds only name + brand + last4", async () => {
     const dedupeKey = `stripe:setup_intent:test:seti_${randomUUID().slice(0, 8)}`;
@@ -220,7 +205,6 @@ describe("a card_added notification is studio-wide with a safe body", () => {
       href: `/clients/${s.clientId}?tab=billing`,
     });
     expect(ins.code).toBeNull();
-
     const { rows } = await adminQuery(
       `select practitioner_id, event_type, title, body, href, client_id
        from public.practitioner_notifications where id = $1`,

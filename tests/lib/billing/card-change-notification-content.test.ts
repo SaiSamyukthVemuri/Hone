@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildCardChangeNotification } from "@/lib/billing/card-change-notification";
-
 const CLIENT_ID = "11111111-1111-1111-1111-111111111111";
-
 describe("buildCardChangeNotification — first add (card_added)", () => {
   const out = buildCardChangeNotification({
     clientName: "Jane Doe",
@@ -11,21 +9,17 @@ describe("buildCardChangeNotification — first add (card_added)", () => {
     isReplacement: false,
     clientId: CLIENT_ID,
   });
-
   it("uses the added event type + title", () => {
     expect(out.eventType).toBe("card_added");
     expect(out.title).toBe("Card added on file");
   });
-
   it("body is exactly '<name> added <brand> ending in <last4>.'", () => {
     expect(out.body).toBe("Jane Doe added visa ending in 4242.");
   });
-
   it("href deep-links to the client's overview tab", () => {
     expect(out.href).toBe(`/clients/${CLIENT_ID}?tab=billing`);
   });
 });
-
 describe("buildCardChangeNotification — replacement (card_replaced)", () => {
   const out = buildCardChangeNotification({
     clientName: "Jane Doe",
@@ -34,23 +28,19 @@ describe("buildCardChangeNotification — replacement (card_replaced)", () => {
     isReplacement: true,
     clientId: CLIENT_ID,
   });
-
   it("uses the replaced event type + title", () => {
     expect(out.eventType).toBe("card_replaced");
     expect(out.title).toBe("Card replaced on file");
   });
-
   it("body is exactly '<name> replaced the card on file with <brand> ending in <last4>.'", () => {
     expect(out.body).toBe(
       "Jane Doe replaced the card on file with mastercard ending in 4444.",
     );
   });
-
   it("href deep-links to the client's overview tab", () => {
     expect(out.href).toBe(`/clients/${CLIENT_ID}?tab=billing`);
   });
 });
-
 describe("privacy — body/title/href carry only name + brand + last4", () => {
   const FORBIDDEN = [
     "4242424242424242", // full PAN
@@ -65,7 +55,6 @@ describe("privacy — body/title/href carry only name + brand + last4", () => {
     "jane@example.com", // email
     "+15555550123", // phone
   ];
-
   for (const isReplacement of [false, true]) {
     it(`no forbidden field appears (isReplacement=${isReplacement})`, () => {
       const out = buildCardChangeNotification({

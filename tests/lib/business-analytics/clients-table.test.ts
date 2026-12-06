@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
-
 import { rankClientsTable, type ClientTableFigure } from "@/lib/business-analytics/clients-table";
-
 const fig = (id: string, over: Partial<ClientTableFigure> = {}): ClientTableFigure => ({ clientId: id, periodVisits: 1, periodPaidCents: 1000, lifetimePaidCents: 5000, averageGapDays: null, lastVisitDate: "2026-11-01", firstVisitDate: "2026-01-01", hasNextBooking: false, beyondUsual: false, ...over });
 const names = (o: Record<string, string>) => ({ ok: true as const, names: new Map(Object.entries(o)) });
 const run = (figures: ClientTableFigure[], over: Partial<Parameters<typeof rankClientsTable>[0]> = {}) =>
   rankClientsTable({ figures, lookup: names({ a: "Ana", b: "Ben", c: "Cy" }), sort: "spend", chip: "all", page: 1, lifetimeFailure: null, ...over });
 const val = (r: ReturnType<typeof run>) => (r.available ? r.value : null);
-
 describe("rankClientsTable", () => {
   it("a client with no completed visit in the period is neither a row nor counted as seen", () => {
     const t = val(run([fig("a"), fig("b", { periodVisits: 0 })]));

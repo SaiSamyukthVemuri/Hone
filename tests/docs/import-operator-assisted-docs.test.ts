@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
 const SMOKE = readFileSync(path.join(ROOT, "docs/12_SMOKE_TESTS.md"), "utf8");
 const LIMITS = readFileSync(
   path.join(ROOT, "docs/production/known-limitations.md"),
   "utf8",
 );
-
 function smokeSection(): string {
   const lines = SMOKE.split("\n");
   const start = lines.findIndex((l) => l.startsWith("## Quick Import smoke"));
@@ -17,7 +15,6 @@ function smokeSection(): string {
   const offset = rest.findIndex((l) => l.startsWith("## "));
   return lines.slice(start, offset === -1 ? undefined : start + 1 + offset).join("\n");
 }
-
 function part(section: string, headingFragment: string): string {
   const lines = section.split("\n");
   const start = lines.findIndex(
@@ -30,19 +27,16 @@ function part(section: string, headingFragment: string): string {
     .slice(start, offset === -1 ? undefined : start + 1 + offset)
     .join("\n");
 }
-
 const SECTION = smokeSection();
 const OWNER_PART = part(SECTION, "Ordinary studio owner");
 const OPERATOR_PART = part(SECTION, "Platform operator");
 const ROOT_FIX_PART = part(SECTION, "Root fix still pending");
-
 const EXECUTABLE_CONTROLS = [
   "Copy template",
   "Preview import",
   "Confirm import",
   "paste box",
 ];
-
 describe("the Quick Import smoke section is structurally current", () => {
   it("has all three parts, and they are real (the extractor is not lying)", () => {
     expect(SECTION.length).toBeGreaterThan(2000);
@@ -59,7 +53,6 @@ describe("the Quick Import smoke section is structurally current", () => {
     expect(OWNER_PART.length + OPERATOR_PART.length + ROOT_FIX_PART.length)
       .toBeLessThanOrEqual(SECTION.length);
   });
-
   it("the ordinary-owner part states the contract that is actually enforced", () => {
     expect(OWNER_PART).toMatch(/informational/i);
     expect(OWNER_PART).toMatch(/operator-assisted/i);
@@ -70,7 +63,6 @@ describe("the Quick Import smoke section is structurally current", () => {
     expect(OWNER_PART).toMatch(/before the first statement/i);
   });
 });
-
 describe("the ordinary-owner part never describes a self-service run", () => {
   it("names no executable control except to say it is absent", () => {
     let checked = 0;
@@ -92,7 +84,6 @@ describe("the ordinary-owner part never describes a self-service run", () => {
       "the ordinary-owner part names none of the executable controls, so this guard is vacuous",
     ).toBeGreaterThanOrEqual(3);
   });
-
   it("contains no step-arrow workflow chain", () => {
     for (const re of [
       /Copy template\s*(→|->)/,
@@ -107,7 +98,6 @@ describe("the ordinary-owner part never describes a self-service run", () => {
     }
     expect(/(→|->)\s*\*{0,2}Confirm import/.test(OPERATOR_PART)).toBe(true);
   });
-
   it("does not resurrect the retired 'Coming this week' promise", () => {
     let idx = SECTION.indexOf("Coming this week");
     let seen = 0;
@@ -125,7 +115,6 @@ describe("the ordinary-owner part never describes a self-service run", () => {
     expect(seen, "expected the retired promise to be named as retired").toBe(1);
   });
 });
-
 describe("the operator part is honest about what it still is", () => {
   it("carries the non-atomic warning, not just the happy path", () => {
     expect(OPERATOR_PART).toMatch(/not atomic/i);
@@ -134,13 +123,11 @@ describe("the operator part is honest about what it still is", () => {
     expect(OPERATOR_PART).toMatch(/skip/i);
     expect(OPERATOR_PART).toMatch(/deliberate|supervised|real migration/i);
   });
-
   it("is explicit that operator standing is required, with no service role", () => {
     expect(OPERATOR_PART).toMatch(/ADMIN_EMAILS/);
     expect(OPERATOR_PART).toMatch(/no service role/i);
   });
 });
-
 describe("the root fix is recorded as still pending, in both places", () => {
   it("the smoke section says self-service stays disabled until it ships", () => {
     expect(ROOT_FIX_PART).toMatch(/staged/i);
@@ -149,7 +136,6 @@ describe("the root fix is recorded as still pending, in both places", () => {
     expect(ROOT_FIX_PART).toMatch(/attach-to-existing/i);
     expect(ROOT_FIX_PART).toMatch(/L24/);
   });
-
   it("known-limitations still carries L24 and does not claim it is fixed", () => {
     expect(LIMITS).toMatch(/## L24 —/);
     const l24 = LIMITS.slice(LIMITS.indexOf("## L24 —"));

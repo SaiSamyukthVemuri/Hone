@@ -8,9 +8,7 @@ import {
 } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { ensureLastVisitDetailsOpen, closeLastVisitDetails } from "./helpers/last-visit-details";
-
 const T = 15_000;
-
 async function expectLineOnClosedRow(page: Page, shot: string) {
   const toggles = page.getByRole("button", { name: /^Last visit details for / });
   await expect(toggles.first()).toBeVisible({ timeout: T });
@@ -33,11 +31,9 @@ async function expectLineOnClosedRow(page: Page, shot: string) {
   expect(overflow).toBeLessThanOrEqual(0);
   if (process.env.LT_SHOTS_DIR) await page.screenshot({ path: `${process.env.LT_SHOTS_DIR}/${shot}.png`, fullPage: true });
 }
-
 for (const width of [1280, 390]) {
   test.describe(`at ${width}px, details CLOSED`, () => {
     test.use({ viewport: { width, height: width === 390 ? 844 : 900 } });
-
     test(`owner sees Last treatment on the closed row`, async ({ page }) => {
       const seed = await seedE2eStudio();
       await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
@@ -45,7 +41,6 @@ for (const width of [1280, 390]) {
       await page.goto("/dashboard");
       await expectLineOnClosedRow(page, `owner-${width}`);
     });
-
     test(`practitioner sees Last treatment on the closed row`, async ({ page }) => {
       const seed = await seedE2eStudio();
       const { clientId } = await seedE2eDashboardMemoryClient(seed, { cautionNote: null });

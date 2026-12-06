@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab } from "@/lib/clients/profile-tabs";
-
 const owner = { isOwner: true };
 const member = { isOwner: false };
-
 describe("legacy and current ?tab= values all resolve", () => {
   it.each([
     ["overview", "overview", undefined],
@@ -27,7 +25,6 @@ describe("legacy and current ?tab= values all resolve", () => {
     }
   });
 });
-
 describe("billing is owner-only", () => {
   it("an owner opens it", () => {
     expect(resolveProfileTab("billing", owner)).toEqual({ tab: "billing", denied: false });
@@ -47,7 +44,6 @@ describe("billing is owner-only", () => {
     for (const r of ["member", "practitioner", "receptionist", "", null, undefined, "OWNER"]) expect(canViewClientBilling(r as string | null)).toBe(false);
   });
 });
-
 describe("legacy values are redirected, with no anchor (nothing scrolls)", () => {
   it("only consultation and personal are legacy", () => {
     expect(isLegacyProfileTab("consultation")).toBe(true);

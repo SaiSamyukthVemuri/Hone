@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-
 const calls: string[] = [];
 vi.mock("@/app/(app)/calendar/[id]/manual-fee-actions", () => {
   const f = (name: string) => async () => { calls.push(name); return { ok: false as const, error: "not called" }; };
@@ -17,12 +16,10 @@ vi.mock("@/components/formatted-date-time", async () => {
   return { FormattedDateTime: (p: { iso: string | null }) => react.createElement("time", { "data-iso": p.iso ?? "" }, p.iso ?? "") };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
-
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { ManualFeeChargeCard } = await import("@/app/(app)/calendar/[id]/ManualFeeChargeCard");
 const { projectFeeEligibility } = await import("@/lib/billing/manual-fee-card-view");
-
 const CARD = { id: "pm-1", brand: "visa", last4: "4242", exp_month: 1, exp_year: 2030, status: "active" };
 function attempt(over: Record<string, unknown> = {}) {
   return {
@@ -59,7 +56,6 @@ function render(attempts: unknown[], mode: "eligible" | "blocked" = "blocked", i
   return renderToStaticMarkup(createElement(ManualFeeChargeCard as never, props as never));
 }
 const LC = { charge_type: "late_cancel" };
-
 describe("ready: the owner is told what will be charged, and the button shows amount and type", () => {
   const html = render([attempt({ ...LC })]);
   it("owner copy names the saved fixed amount and the type", () => {
@@ -71,7 +67,6 @@ describe("ready: the owner is told what will be charged, and the button shows am
     expect(html).toContain("Charge late cancellation fee ($50.00 CAD)");
   });
 });
-
 describe("states that must NOT offer a charge or a retry", () => {
   const noControls = (html: string) => {
     expect(html).not.toContain("Charge late cancellation fee");
@@ -113,7 +108,6 @@ describe("states that must NOT offer a charge or a retry", () => {
     expect(html).toContain("Charge failed.");
   });
 });
-
 describe("E1: Close declined attempt is offered only where it can apply", () => {
   const declined = { ...LC, status: "failed", failure_code: "card_declined", stripe_payment_intent_id: "pi_x" };
   it("a failed attempt holding a PaymentIntent that is not yet proven canceled: unclear panel WITH the close control, and still no charge control", () => {
@@ -139,7 +133,6 @@ describe("E1: Close declined attempt is offered only where it can apply", () => 
     expect(render([attempt({ ...LC, status: "weird", stripe_payment_intent_id: "pi_x" })])).not.toContain("fee-close-declined");
   });
 });
-
 describe("E1: after Close declined attempt and a refresh, the replacement fee can be prepared", () => {
   const PREPARE = "Prepare manual fee charge";
   const renderLate = (attempts: unknown[], mode: "eligible" | "blocked", isOwner = true) => {
@@ -187,7 +180,6 @@ describe("E1: after Close declined attempt and a refresh, the replacement fee ca
     expect(renderLate([attempt({ ...LC, status: "succeeded", charged_at: "2026-11-01T10:05:00.000Z" })], "eligible")).not.toContain(PREPARE);
   });
 });
-
 describe("C1: a fee of the OTHER type that holds the appointment means the card never offers Prepare", () => {
   const PREPARE = "Prepare manual fee charge";
   const ONE_FEE = "Only one manual fee can be taken per appointment";
@@ -229,7 +221,6 @@ describe("C1: a fee of the OTHER type that holds the appointment means the card 
     expect(renderWithOther({ status: "cancelled", cancelled_at: "2026-11-01T10:01:00.000Z" })).toContain(PREPARE);
   });
 });
-
 describe("charge history lists every attempt: amount, type, status, time, refund", () => {
   const rows = [
     attempt({ id: "a", ...LC, status: "succeeded", amount_cents: 5000, charged_at: "2026-11-02T10:00:00.000Z", refund_status: "succeeded", refund_amount_cents: 5000, stripe_refund_status: "succeeded", refunded_at: "2026-11-03T09:00:00.000Z" }),
@@ -258,7 +249,6 @@ describe("charge history lists every attempt: amount, type, status, time, refund
     expect(failedRow).not.toContain("fee-history-refund");
   });
 });
-
 describe("refund status on a charged fee (shared R1 logic)", () => {
   const charged = (over: Record<string, unknown>) => render([attempt({ ...LC, status: "succeeded", charged_at: "2026-11-02T10:00:00.000Z", ...over })]);
   it("a never-refunded charge offers the refund button", () => {
@@ -281,13 +271,11 @@ describe("refund status on a charged fee (shared R1 logic)", () => {
     expect(html).not.toContain("Refund charge");
   });
 });
-
 describe("the card never calls an action while rendering", () => {
   it("rendering fires no charge, refund or prepare", () => {
     expect(calls).toEqual([]);
   });
 });
-
 describe("F3: 'nothing was taken' only where the provider fact supports it", () => {
   const cancelled = { status: "failed", failure_code: "requires_action_canceled", stripe_status: "canceled" };
   it("a requires_action cancel WITH the PaymentIntent and no capture says nothing was taken", () => {
@@ -310,7 +298,6 @@ describe("F3: 'nothing was taken' only where the provider fact supports it", () 
     expect(html).not.toContain("no money moved");
   });
 });
-
 describe("F1: the client receives no provider identifier", () => {
   const rich = attempt({
     ...LC, status: "succeeded", stripe_payment_intent_id: "pi_SECRET1", stripe_charge_id: "ch_SECRET2", charged_at: "2026-11-01T10:05:00.000Z",
@@ -333,7 +320,6 @@ describe("F1: the client receives no provider identifier", () => {
     expect(html).toContain("Refunded");
   });
 });
-
 describe("F2: a non-owner is never shown the Refund button", () => {
   const refundable = attempt({ ...LC, status: "succeeded", amount_cents: 5000, charged_at: "2026-11-01T10:05:00.000Z" });
   it("owner sees Refund charge; a non-owner projection does not", () => {

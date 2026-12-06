@@ -13,7 +13,6 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 export function uidOnlyPolicy(expr: string): boolean {
   const e = expr.toLowerCase().replace(/\s+/g, " ");
   if (!/auth\.uid\(\)/.test(e)) return false;
@@ -21,11 +20,9 @@ export function uidOnlyPolicy(expr: string): boolean {
   const rest = e.replace(/\(?\s*(?:select\s+)?auth\.uid\(\)(?:\s+as\s+uid)?\s*\)?\s+is\s+not\s+null/g, "");
   return !/auth\.uid\(\)/.test(rest);
 }
-
 export function uidOnlyPolicyRow(qual: string | null | undefined, withCheck: string | null | undefined): boolean {
   return (!!qual && uidOnlyPolicy(qual)) || (!!withCheck && uidOnlyPolicy(withCheck));
 }
-
 export function uidBareTerm(expr: string): boolean {
   const e = expr.toLowerCase().replace(/\s+/g, " ");
   return /\(?\s*(?:select\s+)?auth\.uid\(\)(?:\s+as\s+uid)?\s*\)?\s+is\s+not\s+null/.test(e);
@@ -33,7 +30,6 @@ export function uidBareTerm(expr: string): boolean {
 export function uidBareTermRow(qual: string | null | undefined, withCheck: string | null | undefined): boolean {
   return (!!qual && uidBareTerm(qual)) || (!!withCheck && uidBareTerm(withCheck));
 }
-
 async function scanUidOnly(run: (sql: string) => Promise<{ rows: J[] }>): Promise<{ strict: string[]; bare: string[] }> {
   const { rows } = await run(
     `select schemaname||'.'||tablename||' '||policyname||' ['||cmd||']' p, qual, with_check
@@ -47,26 +43,21 @@ async function scanUidOnly(run: (sql: string) => Promise<{ rows: J[] }>): Promis
     bare: rows.filter((r) => uidBareTermRow(r.qual, r.with_check)).map((r) => r.p as string),
   };
 }
-
 function assertOwnedLocalPair(): void {
   assertLoopbackPair(resolveLocalDbUrl(), apiUrlInForce(process.env, VALIDATED_API_URL));
 }
-
 const INSERT_CONSTRAINT = /^err:23[0-9A-Z]{3}$/;
 const insertUnclassified = (v: string) => !!v && !v.startsWith("ok:") && v !== "err:42501" && !INSERT_CONSTRAINT.test(v);
-
 type J = Record<string, any>;
 let A: SeededStudio;
 let M: { userId: string; practitionerId: string };
 let S: string;
 const real: J = {};
-
 async function newUser(label: string): Promise<string> {
   const id = randomUUID();
   await adminQuery("insert into auth.users (id,email) values ($1,$2)", [id, `${label}-${id.slice(0, 8)}@harness.local`]);
   return id;
 }
-
 async function outcome(q: (t: string, p?: unknown[]) => Promise<any>, sql: string): Promise<string> {
   await q("savepoint probe");
   try {
@@ -78,11 +69,9 @@ async function outcome(q: (t: string, p?: unknown[]) => Promise<any>, sql: strin
     return "err:" + ((e as { code?: string }).code ?? "?");
   }
 }
-
 async function asJwt<T>(userId: string, fn: (q: (t: string, p?: unknown[]) => Promise<any>) => Promise<T>): Promise<T> {
   return asUser(userId, (q) => fn(q as any));
 }
-
 beforeAll(async () => {
   A = await seedStudio("nsu");
   M = await seedMember(A, "nsu-m");
@@ -94,7 +83,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 async function functionCensus() {
   const fns = (
     await adminQuery(
@@ -145,7 +133,6 @@ async function functionCensus() {
   }
   return rows;
 }
-
 async function tableCensus() {
   const tables = (
     await adminQuery(
@@ -211,7 +198,6 @@ async function firstCol(sch: string, t: string): Promise<string> {
     )
   ).rows[0].c as string;
 }
-
 async function storageCensus() {
   const buckets = (await adminQuery(`select id, public, file_size_limit, allowed_mime_types from storage.buckets order by 1`)).rows;
   const pol = (
@@ -225,7 +211,6 @@ async function storageCensus() {
     localObjectPolicies: pol.map((p: J) => ({ name: p.policyname, cmd: p.cmd, roles: p.roles, qual: String(p.qual).slice(0, 200) })),
   };
 }
-
 async function ownIdentityCensus() {
   const fns = (
     await adminQuery(
@@ -301,20 +286,16 @@ async function ownIdentityCensus() {
   }
   return results;
 }
-
 let report: J = {};
-
 describe("no-studio authenticated user: what can be reached", () => {
   it("builds the census (functions, tables, storage)", async () => {
     const fns = await functionCensus();
     const tables = await tableCensus();
     const storage = await storageCensus();
     const ownIdentity = await ownIdentityCensus();
-
     expect(fns.length, "census saw too few functions to be meaningful").toBeGreaterThan(40);
     expect(fns.filter((f) => f.memberDiffers).length, "a member must reach functions the stranger cannot, or the probe proves nothing").toBeGreaterThan(5);
     expect(tables.length).toBeGreaterThan(80);
-
     const reachableFns = fns.filter((f) => f.strangerOk);
     const rowsSeen = (v: string) => /"n":"?([1-9]\d*)/.test(v);
     const wroteRows = (v: string) => v.startsWith("ok:") && !/:0$/.test(v) && !/:$/.test(v);
@@ -503,7 +484,6 @@ describe("no-studio authenticated user: what can be reached", () => {
     if (out) writeFileSync(out, JSON.stringify(report, null, 1));
     console.log(`NO-STUDIO CENSUS counts: ${JSON.stringify(report.counts)}`);
   });
-
   it("service_practitioners has no INSERT policy for authenticated/public, and an owner insert is refused by RLS, not by a later constraint (V-2)", async () => {
     const pol = (
       await adminQuery(
@@ -544,14 +524,12 @@ describe("no-studio authenticated user: what can be reached", () => {
     ).toBe(true);
     expect(message).toMatch(/row-level security/);
   });
-
   it("every own-identity RPC raises, or leaves no row owned by a no-studio user", () => {
     expect(report.ownIdentity.length, "the own-identity family must be non-empty or this proves nothing").toBeGreaterThan(2);
     const bad = report.ownIdentity.filter((r: J) => /^(LEAK|CHECK-ERROR)/.test(String(r.verdict)));
     expect(bad, "own-identity RPCs that keep data for a user with no studio, or a check that could not run").toEqual([]);
     expect(report.ownIdentity.some((r: J) => r.verdict === "ok-no-owned-rows"), "no own-identity call ran to the leak check").toBe(true);
   });
-
   it("the auth.uid()-only detector can fire, and does not fire on real membership checks", () => {
     for (const bad of ["auth.uid() IS NOT NULL", "(auth.uid() IS NOT NULL)", "( SELECT auth.uid() AS uid) IS NOT NULL"]) {
       expect(uidOnlyPolicy(bad), bad).toBe(true);
@@ -560,7 +538,6 @@ describe("no-studio authenticated user: what can be reached", () => {
       expect(uidOnlyPolicy(ok), ok).toBe(false);
     }
   });
-
   it("USING and WITH CHECK are judged separately: a mixed pair is flagged (Z-1)", () => {
     expect(uidOnlyPolicyRow("auth.uid() IS NOT NULL", "(user_id = auth.uid())")).toBe(true);
     expect(uidOnlyPolicyRow("(user_id = auth.uid())", "auth.uid() IS NOT NULL")).toBe(true);
@@ -571,7 +548,6 @@ describe("no-studio authenticated user: what can be reached", () => {
     expect(uidBareTermRow("(user_id = auth.uid())", "( SELECT auth.uid() AS uid) IS NOT NULL")).toBe(true);
     expect(uidBareTermRow("user_id = auth.uid()", "is_studio_member(studio_id)")).toBe(false);
   });
-
   it("the census scan flags a REAL scratch policy `using (auth.uid() is not null)` (created and rolled back inside the test) (Z-3)", async () => {
     assertOwnedLocalPair();
     const c = new Client({ connectionString: resolveLocalDbUrl() });
@@ -596,14 +572,12 @@ describe("no-studio authenticated user: what can be reached", () => {
     const gone = (await adminQuery("select to_regclass('public.zz_census_scratch') t")).rows[0].t;
     expect(gone, "the scratch table must not survive the rollback").toBeNull();
   });
-
   it("payment_charge_attempts and stripe_account_provisioning_attempts have NO authenticated INSERT policy (RLS default-deny)", () => {
     const by = Object.fromEntries(report.insertResolved.map((r: J) => [r.table, r.verdict]));
     for (const t of ["public.payment_charge_attempts", "public.stripe_account_provisioning_attempts"]) {
       expect(by[t], t).toBe("no-insert-policy(RLS default-deny)");
     }
   });
-
   it("insert outcomes: a class-23 code of any kind is recognised; an unknown code is listed, never ignored", () => {
     for (const c of ["err:23502", "err:23503", "err:23505", "err:23514", "err:23P01"]) expect(INSERT_CONSTRAINT.test(c), c).toBe(true);
     for (const c of ["err:42501", "err:22P02", "err:42P01", "err:0A000"]) expect(INSERT_CONSTRAINT.test(c), c).toBe(false);
@@ -612,11 +586,9 @@ describe("no-studio authenticated user: what can be reached", () => {
     expect(insertUnclassified("err:23P01")).toBe(false);
     expect(insertUnclassified('ok:[]:1')).toBe(false);
   });
-
   it("no table leaks a row or accepts an update/delete for a no-studio user (fixture-independent)", () => {
     expect(report.tableLeaks, "a no-studio user saw rows in a table without a literal-true SELECT policy, or an UPDATE/DELETE landed").toEqual([]);
   });
-
   it("pins the reachable set (skipped in report mode)", () => {
     if (process.env.HONE_CENSUS_REPORT === "1") return;
     const names = [
@@ -638,7 +610,6 @@ describe("no-studio authenticated user: what can be reached", () => {
     expect(names.filter(inScope), "reachable-by-a-no-studio-user set changed; review every added item").toEqual(PINNED.filter(inScope).sort());
   });
 });
-
 const PINNED: string[] = [
   "fn graphql_public.graphql(\"operationName\" text, query text, variables jsonb, extensions jsonb)",
   "fn public.appointment_transition_allowed(p_old_status text, p_new_status text)",
@@ -730,7 +701,6 @@ const PINNED: string[] = [
   "insert-resolved public.service_practitioners no-insert-policy(RLS default-deny)",
   "insert-resolved public.stripe_account_provisioning_attempts no-insert-policy(RLS default-deny)"
 ];
-
 describe("S4: the settlement and admission-mode commands refuse a no-studio user at the membership/role check", () => {
   type Call = { name: string; args: string; ownerCode: string; layers: Array<{ label: string; re: RegExp }>; scalar?: boolean; noControl?: boolean; coreAlsoRefuses?: boolean };
   const CALLS: Call[] = [
@@ -781,7 +751,6 @@ describe("S4: the settlement and admission-mode commands refuse a no-studio user
       await client.end();
     }
   };
-
   for (const c of CALLS) {
     it(`${c.name}: a stranger is refused by the membership/role check, the owner is not`, async () => {
       const stranger = await run(S, c);
@@ -793,7 +762,6 @@ describe("S4: the settlement and admission-mode commands refuse a no-studio user
         expect(owner).not.toMatch(/^invalid/);
       }
     });
-
     it(`${c.name}: scratch copies with the check(s) removed no longer refuse the stranger (can fail)`, async () => {
       const owner = c.layers.find((l) => l.label === "owner")!;
       const membership = c.layers.find((l) => l.label === "membership");
@@ -811,7 +779,6 @@ describe("S4: the settlement and admission-mode commands refuse a no-studio user
     });
   }
 });
-
 describe("S5: the 0298 dismissal functions refuse a no-studio user at the ownership check and leak nothing", () => {
   const KEY = "unpaid:s5-probe";
   const REFUSED = JSON.stringify({ ok: false, code: "refused" });
@@ -852,7 +819,6 @@ describe("S5: the 0298 dismissal functions refuse a no-studio user at the owners
       await c.end();
     }
   };
-
   it("the stranger gets exactly {ok:false, code:refused} for a real, a random and a NULL studio, and no studio id is echoed", async () => {
     await withTx(async (c) => {
       await as(c, S);
@@ -866,7 +832,6 @@ describe("S5: the 0298 dismissal functions refuse a no-studio user at the owners
       }
     });
   });
-
   it("an item the owner dismissed is not visible to the stranger, and the stranger's restores change nothing", async () => {
     await withTx(async (c) => {
       await as(c, A.userId);
@@ -886,7 +851,6 @@ describe("S5: the 0298 dismissal functions refuse a no-studio user at the owners
       expect(JSON.stringify(after.rows[0].r), "the stranger's restores left the owner's dismissal in place").toContain(KEY);
     });
   });
-
   it("a member who is not an owner is refused the same way; the owner is not (control)", async () => {
     await withTx(async (c) => {
       for (const f of FNS) {
@@ -897,7 +861,6 @@ describe("S5: the 0298 dismissal functions refuse a no-studio user at the owners
       }
     });
   });
-
   it("the owner of a DIFFERENT studio, calling with this studio's id, is refused and leaves no event", async () => {
     const B = await seedStudio("nsu-other-owner");
     await withTx(async (c) => {
@@ -909,7 +872,6 @@ describe("S5: the 0298 dismissal functions refuse a no-studio user at the owners
       }
     });
   });
-
   for (const f of FNS) {
     it(`${f.name}: a scratch copy without the ownership check no longer refuses the stranger (can fail)`, async () => {
       const def = (await adminQuery(`select pg_get_functiondef(p.oid) d from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname=$1`, [f.name])).rows[0].d as string;
@@ -926,7 +888,6 @@ describe("S5: the 0298 dismissal functions refuse a no-studio user at the owners
       if (f.name === "dismiss_attention_item") expect(out.added, "the stranger's dismissal is written once the check is gone").toBe(1);
       await withTx(async (c) => { await as(c, S); expect(await call(c, f, A.studioId)).toBe(REFUSED); });
     });
-
     it(`${f.name}: not executable by anon, public or service_role`, async () => {
       const r = await adminQuery(
         `select has_function_privilege('anon', p.oid, 'execute') a, has_function_privilege('service_role', p.oid, 'execute') s, has_function_privilege('authenticated', p.oid, 'execute') u,

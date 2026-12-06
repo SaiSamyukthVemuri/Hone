@@ -5,7 +5,6 @@ import {
   type ClinicalNoteExportSource,
 } from "@/lib/export/clinical-notes";
 import { rowsToCsv } from "@/lib/csv";
-
 function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -57,7 +56,6 @@ function parseCsv(text: string): string[][] {
   }
   return rows;
 }
-
 const MAPS = {
   clientNameById: new Map([
     ["client-1", "Avery Stone"],
@@ -68,7 +66,6 @@ const MAPS = {
     ["prac-2", "Sam Ellis"],
   ]),
 };
-
 function note(over: Partial<ClinicalNoteExportSource> = {}): ClinicalNoteExportSource {
   return {
     id: "note-1",
@@ -83,7 +80,6 @@ function note(over: Partial<ClinicalNoteExportSource> = {}): ClinicalNoteExportS
     ...over,
   };
 }
-
 function roundTrip(
   notes: ReadonlyArray<ClinicalNoteExportSource>,
 ): Record<string, string>[] {
@@ -97,14 +93,12 @@ function roundTrip(
     Object.fromEntries(header.map((h, i) => [h, cells[i]])),
   );
 }
-
 describe("clinical notes export — both kinds are present and distinct", () => {
   it("(1) a consultation note is exported", () => {
     const [row] = roundTrip([note({ kind: "consultation" })]);
     expect(row.kind).toBe("consultation");
     expect(row.body).toBe("Initial consultation. Discussed expectations.");
   });
-
   it("(2) a skin/hair analysis is exported", () => {
     const [row] = roundTrip([
       note({ id: "note-2", kind: "skin_hair_analysis", body: "Fitzpatrick III." }),
@@ -112,7 +106,6 @@ describe("clinical notes export — both kinds are present and distinct", () => 
     expect(row.kind).toBe("skin_hair_analysis");
     expect(row.body).toBe("Fitzpatrick III.");
   });
-
   it("(3) the two kinds stay distinct rows — neither absorbs the other", () => {
     const rows = roundTrip([
       note({ id: "a", kind: "consultation", body: "consult body" }),
@@ -127,7 +120,6 @@ describe("clinical notes export — both kinds are present and distinct", () => 
     expect(rows.find((r) => r.id === "b")!.body).toBe("analysis body");
   });
 });
-
 describe("clinical notes export — history, not a snapshot", () => {
   it("(4) every revision is retained, not just the newest", () => {
     const rows = roundTrip([
@@ -138,7 +130,6 @@ describe("clinical notes export — history, not a snapshot", () => {
     expect(rows).toHaveLength(3);
     expect(rows.map((r) => r.body)).toEqual(["third", "second", "first"]);
   });
-
   it("(5) supersession lineage survives, so the chain is reconstructable", () => {
     const rows = roundTrip([
       note({ id: "v3", supersedes_note_id: "v2" }),
@@ -157,7 +148,6 @@ describe("clinical notes export — history, not a snapshot", () => {
     }
     expect(chain).toEqual(["v3", "v2", "v1"]);
   });
-
   it("occurred_at and created_at are BOTH exported — backdating stays visible", () => {
     const [row] = roundTrip([
       note({
@@ -170,7 +160,6 @@ describe("clinical notes export — history, not a snapshot", () => {
     expect(row.occurred_at).not.toBe(row.created_at);
   });
 });
-
 describe("clinical notes export — safe serialization of free text", () => {
   it("(6) commas, quotes and newlines round-trip byte-exactly", () => {
     const nasty =
@@ -178,7 +167,6 @@ describe("clinical notes export — safe serialization of free text", () => {
     const [row] = roundTrip([note({ body: nasty })]);
     expect(row.body).toBe(nasty);
   });
-
   it("a formula-triggering note body is neutralized but still readable", () => {
     const evil = '=HYPERLINK("http://evil","click")';
     const csv = rowsToCsv(
@@ -191,7 +179,6 @@ describe("clinical notes export — safe serialization of free text", () => {
     expect(first[bodyIdx]).not.toBe(evil);
     expect(first[bodyIdx].startsWith("'=")).toBe(true);
   });
-
   it("areas serialize losslessly and never leak into the next column", () => {
     const [row] = roundTrip([
       note({ areas: ["upper_lip", "chin"], body: "body, with comma" }),
@@ -200,7 +187,6 @@ describe("clinical notes export — safe serialization of free text", () => {
     expect(row.body).toBe("body, with comma");
     expect(row.occurred_at).toBe("2026-08-01T10:00:00.000Z");
   });
-
   it("a multi-line body does not break the row count", () => {
     const rows = roundTrip([
       note({ id: "a", body: "line one\nline two\nline three" }),
@@ -210,7 +196,6 @@ describe("clinical notes export — safe serialization of free text", () => {
     expect(rows[0].body.split("\n")).toHaveLength(3);
   });
 });
-
 describe("clinical notes export — attribution and honesty", () => {
   it("author and client are resolved to readable names beside their IDs", () => {
     const [row] = roundTrip([
@@ -221,20 +206,17 @@ describe("clinical notes export — attribution and honesty", () => {
     expect(row.practitioner_id).toBe("prac-2");
     expect(row.practitioner_display_name).toBe("Sam Ellis");
   });
-
   it("an unresolvable author keeps the ID and blanks the name — never drops the row", () => {
     const rows = roundTrip([note({ practitioner_id: "prac-gone" })]);
     expect(rows).toHaveLength(1);
     expect(rows[0].practitioner_id).toBe("prac-gone");
     expect(rows[0].practitioner_display_name).toBe("");
   });
-
   it("(9) no rows in means a header-only file — never a fake empty row", () => {
     const csv = rowsToCsv(CLINICAL_NOTES_CSV_HEADERS, buildClinicalNoteExportRows([], MAPS));
     expect(csv).toBe(`${CLINICAL_NOTES_CSV_HEADERS.join(",")}\n`);
     expect(parseCsv(csv)).toHaveLength(1);
   });
-
   it("(8) the builder filters NOTHING — the table has no soft-delete to honour", () => {
     const input = [
       note({ id: "a" }),
@@ -245,7 +227,6 @@ describe("clinical notes export — attribution and honesty", () => {
     expect(out).toHaveLength(input.length);
     expect(out.map((r) => r.id)).toEqual(["a", "b", "c"]);
   });
-
   it("row order is preserved exactly as queried", () => {
     const rows = roundTrip([
       note({ id: "x", occurred_at: "2026-08-03T00:00:00.000Z" }),

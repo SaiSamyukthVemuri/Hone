@@ -1,5 +1,4 @@
 export const ENGINE_ONLY_RPCS: readonly string[] = ["has_studio_permission"];
-
 export function rpcPrivilegeDrift(
   names: readonly string[],
   live: Readonly<Record<string, string>>,

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { buildTreatmentTimeLine, treatmentTimeFirstName } from "@/lib/treatment-time/format";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
-
 type Result = { data: { name?: string; preferred_name?: string | null } | null; error: { code?: string; message?: string } | null };
 function fakeAdmin(results: Result[]) {
   const calls: { select: string; eq: [string, string][] }[] = [];
@@ -28,7 +27,6 @@ const lineFor = async (admin: unknown, stored: string) =>
     client: await loadTreatmentTimeNameFields(admin, "studio-1", "client-1", stored),
     context: { sessionCount: 0, totalMinutes: 0 },
   });
-
 describe("the rendered treatment-time sentence", () => {
   it("carries the preferred name, never the stored first word, when a preferred name exists", async () => {
     const { admin } = fakeAdmin([{ data: { preferred_name: "Fern" }, error: null }]);
@@ -74,7 +72,6 @@ describe("the rendered treatment-time sentence", () => {
     );
   });
 });
-
 describe("the helper itself", () => {
   it("takes identity fields, so a stored first word cannot be passed in", () => {
     expect(treatmentTimeFirstName({ name: "Quillon Sentinel", preferred_name: "Fern" })).toBe("Fern");
@@ -86,7 +83,6 @@ describe("the helper itself", () => {
     expect(buildTreatmentTimeLine({ enabled: false, client: { name: "Q" }, context: { sessionCount: 0, totalMinutes: 0 } })).toBeNull();
   });
 });
-
 describe("every path that builds the sentence names the client through the loader", () => {
   const code = (p: string) => readFileSync(p, "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
   const PATHS: [string, string, string][] = [

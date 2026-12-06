@@ -1,12 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 import { NAMED_LIST_SIZE, rankNamedClients, usableName, type ClientFigure, type NameLookup, type NamedClients } from "@/lib/business-analytics/named-clients";
 import { NAME_CHUNK, readClientNames } from "@/lib/business-analytics/server/client-names-read";
 import { namedClientsCap } from "@/lib/business-analytics/copy";
 import { compareClients, type ClientRow, type RankBy } from "@/lib/business-analytics/visit-metrics";
-
 const fig = (id: string, visits: number, paid: number | null, gap: number | null): ClientFigure => ({ clientId: id, periodVisits: visits, periodPaidCents: paid, averageGapDays: gap });
 const lookup = (ids: readonly string[], nameOf: (id: string) => string = (id) => `Name ${id}`): NameLookup => ({ ok: true, names: new Map(ids.map((id) => [id, nameOf(id)])) });
 const rank = (figures: ClientFigure[], over: Partial<Parameters<typeof rankNamedClients>[0]> = {}): NamedClients => {
@@ -17,7 +14,6 @@ const rank = (figures: ClientFigure[], over: Partial<Parameters<typeof rankNamed
 const names = (rows: ReadonlyArray<{ name: string }>) => rows.map((r) => r.name);
 const spenders = (v: NamedClients) => (v.spenders.available ? v.spenders.value : []);
 const returns = (v: NamedClients) => (v.frequentReturns.available ? v.frequentReturns.value : []);
-
 describe("top spenders: order and ties", () => {
   it("orders by money kept, largest first", () => {
     const v = rank([fig("a", 1, 5000, null), fig("b", 1, 9000, null), fig("c", 1, 7000, null)]);
@@ -47,7 +43,6 @@ describe("top spenders: order and ties", () => {
     expect(v.highestSpend?.periodPaidCents).toBe(9000);
   });
 });
-
 describe("most visits and most frequent returns", () => {
   it("most visits: by visits, then money, then name", () => {
     const v = rank([fig("a", 2, 100, null), fig("b", 3, 100, null), fig("c", 2, 900, null)]);
@@ -80,7 +75,6 @@ describe("most visits and most frequent returns", () => {
     expect(spenders(v)).toHaveLength(1);
   });
 });
-
 describe("who is listed, and the cap", () => {
   it("lists at most five clients per list and says how many were seen", () => {
     const f = Array.from({ length: 9 }, (_, i) => fig(`c${i}`, 1, 1000 + i, 10 + i));
@@ -131,7 +125,6 @@ describe("who is listed, and the cap", () => {
     expect(Object.keys(spenders(v)[0]).sort()).toEqual(["averageGapDays", "name", "periodPaidCents", "periodVisits", "rowKey"]);
   });
 });
-
 function fakeSupabase(rowsFor: (ids: string[], select: string) => Array<{ id: string; name: string | null; preferred_name?: string | null }>, fail = false, missingPreferred = false) {
   const calls: Array<{ table: string; select: string; eq: Array<[string, unknown]>; is: Array<[string, unknown]>; inIds: string[] }> = [];
   const client = {
@@ -150,7 +143,6 @@ function fakeSupabase(rowsFor: (ids: string[], select: string) => Array<{ id: st
   };
   return { client: client as never, calls };
 }
-
 describe("the names-only read", () => {
   it("asks only for id and name, in this studio, archived excluded IN THE QUERY, and only for the ids it was given", async () => {
     const f = fakeSupabase((ids) => ids.map((id) => ({ id, name: `N ${id}` })));
@@ -185,7 +177,6 @@ describe("the names-only read", () => {
     expect(r.ok && r.names.size).toBe(0);
   });
 });
-
 describe("the name shown is the app's display name, never the legal name", () => {
   it("a client with a preferred name shows it, and the stored name is not shown", async () => {
     const f = fakeSupabase(() => [{ id: "a", name: "Legal Lastname", preferred_name: "Rowan Example" }]);
@@ -216,7 +207,6 @@ describe("the name shown is the app's display name, never the legal name", () =>
     expect(f.calls).toHaveLength(1);
   });
 });
-
 describe("the last tiebreak is the client id, so the order never depends on the order the rows arrive in", () => {
   const row = (clientId: string): ClientRow => ({ clientId, name: "Same Name", periodVisits: 2, periodPaidCents: 500, lifetimePaidCents: 500, averageGapDays: 9, lastVisitDate: "2026-11-01" });
   for (const by of ["spend", "visits", "interval", "lifetime", "last_visit", "name"] as RankBy[]) {

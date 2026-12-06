@@ -1,10 +1,8 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
-
 afterAll(async () => {
   await closePool();
 });
-
 const COMMANDS: Record<string, { overloads: number; serviceRole: boolean }> = {
   create_treatment_image_metadata: { overloads: 1, serviceRole: false },
   archive_treatment_image: { overloads: 1, serviceRole: false },
@@ -26,7 +24,6 @@ const COMMANDS: Record<string, { overloads: number; serviceRole: boolean }> = {
   set_next_session_note: { overloads: 1, serviceRole: false },
   whole_session_copy_source_descriptor: { overloads: 1, serviceRole: true },
 };
-
 const HELPERS = [
   "assert_session_writable",
   "session_actor_practitioner",
@@ -38,7 +35,6 @@ const HELPERS = [
   "_whole_session_copy_source_id",
   "_whole_session_copy_fingerprint",
 ];
-
 type Row = {
   proname: string;
   args: string;
@@ -49,7 +45,6 @@ type Row = {
   service_role: boolean;
   public_exec: boolean;
 };
-
 async function read(names: string[]): Promise<Row[]> {
   const r = await adminQuery(
     `select p.proname,
@@ -71,7 +66,6 @@ async function read(names: string[]): Promise<Row[]> {
   );
   return r.rows as Row[];
 }
-
 describe("LINT-CLINICAL: the 20 flagged signatures, read from the catalog", () => {
   it("exist with exactly the expected overloads (a new or dropped-and-recreated overload is noticed)", async () => {
     const rows = await read(Object.keys(COMMANDS));
@@ -82,7 +76,6 @@ describe("LINT-CLINICAL: the 20 flagged signatures, read from the catalog", () =
     }
     expect(rows.length).toBe(20);
   });
-
   it("every one is SECURITY DEFINER with a pinned search_path that does not include public", async () => {
     for (const row of await read(Object.keys(COMMANDS))) {
       const label = `${row.proname}(${row.args})`;
@@ -92,7 +85,6 @@ describe("LINT-CLINICAL: the 20 flagged signatures, read from the catalog", () =
       expect(sp, `${label}: a DEFINER function must not resolve names through public`).not.toMatch(/public/);
     }
   });
-
   it("authenticated holds EXECUTE; PUBLIC and anon hold none", async () => {
     for (const row of await read(Object.keys(COMMANDS))) {
       const label = `${row.proname}(${row.args})`;
@@ -101,7 +93,6 @@ describe("LINT-CLINICAL: the 20 flagged signatures, read from the catalog", () =
       expect(row.anon, `${label}: anon`).toBe(false);
     }
   });
-
   it("service_role holds EXECUTE on exactly the four KNOWN older functions (LINT-CLIN-001), and on no other", async () => {
     const holding = (await read(Object.keys(COMMANDS)))
       .filter((r) => r.service_role)
@@ -120,7 +111,6 @@ describe("LINT-CLINICAL: the 20 flagged signatures, read from the catalog", () =
     ]);
   });
 });
-
 describe("LINT-CLINICAL: the internal helpers are not callable by any client role", () => {
   it("authenticated, anon and PUBLIC cannot execute any helper, so no command can be driven half-way", async () => {
     const rows = await read(HELPERS);
@@ -133,7 +123,6 @@ describe("LINT-CLINICAL: the internal helpers are not callable by any client rol
     }
   });
 });
-
 describe("LINT-CLINICAL: the schema the gates rely on", () => {
   it("anon and authenticated cannot CREATE in public (is_studio_member runs with search_path=public)", async () => {
     const r = await adminQuery(

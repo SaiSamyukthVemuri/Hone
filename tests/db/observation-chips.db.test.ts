@@ -7,22 +7,18 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let studio: SeededStudio;
 let sessionId: string;
 let blockId: string;
-
 beforeAll(async () => {
   studio = await seedStudio("observation-chips");
   const s = await seedSession(studio);
   sessionId = s.sessionId;
   blockId = s.blockId;
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("electrolysis_entries.observation_chips (migration 0108)", () => {
   it("defaults to [] when not provided — legacy/additive rows stay valid", async () => {
     const id = randomUUID();
@@ -37,7 +33,6 @@ describe("electrolysis_entries.observation_chips (migration 0108)", () => {
     );
     expect(rows[0].observation_chips).toEqual([]);
   });
-
   it("stores a chip array and round-trips it; comments preserved separately (not overwritten)", async () => {
     const id = randomUUID();
     await adminQuery(
@@ -53,7 +48,6 @@ describe("electrolysis_entries.observation_chips (migration 0108)", () => {
     expect(rows[0].observation_chips).toEqual(["Coarse hair", "Erythema"]);
     expect(rows[0].comments).toBe("client was chatty");
   });
-
   it("rejects a non-array jsonb value via the array CHECK", async () => {
     await expect(
       adminQuery(

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const root = path.resolve(__dirname, "../../../");
 const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 const codeOnly = (src: string) =>
@@ -9,18 +8,15 @@ const codeOnly = (src: string) =>
     .split("\n")
     .filter((l) => !/^\s*\/\//.test(l) && !/^\s*\{\/\*/.test(l))
     .join("\n");
-
 const ACTIONS = read("app/(app)/clients/[id]/images/actions.ts");
 const MANAGER = read("app/(app)/clients/[id]/images/TreatmentImagesManager.tsx");
 const MANAGER_CODE = codeOnly(MANAGER);
 const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
 const TYPES = read("lib/types/database.ts");
-
 describe("updateTreatmentImageNoteAction", () => {
   const START = ACTIONS.indexOf("export async function updateTreatmentImageNoteAction");
   const END = ACTIONS.indexOf("export async function archiveTreatmentImageAction");
   const ACTION = ACTIONS.slice(START, END);
-
   it("exists and caps the note at 1000 characters", () => {
     expect(START).toBeGreaterThan(-1);
     const CONST = read("app/(app)/clients/[id]/images/note-constants.ts");
@@ -28,17 +24,14 @@ describe("updateTreatmentImageNoteAction", () => {
     expect(ACTION).toMatch(/trimmed\.length > TREATMENT_NOTE_MAX_LENGTH/);
     expect(ACTION).toMatch(/Note is too long/);
   });
-
   it("uses the RLS client (createClient) — never the service-role admin", () => {
     expect(ACTION).toMatch(/const supabase = await createClient\(\)/);
     expect(ACTION).not.toMatch(/createAdminClient/);
   });
-
   it("trims and stores whitespace-only as NULL", () => {
     expect(ACTION).toMatch(/input\.note\.trim\(\)/);
     expect(ACTION).toMatch(/trimmed\.length > 0 \? trimmed : null/);
   });
-
   it("saves the note through the 0168 command, with the same scoping enforced in-DB", () => {
     expect(ACTION).toMatch(/rpc\("set_treatment_image_note"/);
     expect(ACTION).toMatch(/p_image_id: input\.imageId/);
@@ -46,7 +39,6 @@ describe("updateTreatmentImageNoteAction", () => {
     expect(ACTION).toMatch(/p_note: value/);
     expect(ACTION).not.toMatch(/p_studio_id/);
     expect(ACTION).toMatch(/if \(!data\)/);
-
     const MIGRATION = readFileSync(
       path.join(process.cwd(), "supabase/migrations/0168_treatment_image_write_commands.sql"),
       "utf8",
@@ -61,7 +53,6 @@ describe("updateTreatmentImageNoteAction", () => {
     expect(body).toMatch(/t\.client_id = p_client_id/);
     expect(body).toMatch(/t\.deleted_at is null/);
   });
-
   it("returns generic errors and revalidates the images path; no token/PII log", () => {
     expect(ACTION).toMatch(/Treatment photo not found\./);
     expect(ACTION).toMatch(/Could not save the note/);
@@ -69,7 +60,6 @@ describe("updateTreatmentImageNoteAction", () => {
     expect(ACTION).not.toMatch(/console\.|recordOpsAlert/);
   });
 });
-
 describe("types + query carry practitioner_note (read-only)", () => {
   it("TreatmentImage type gains practitioner_note", () => {
     expect(TYPES).toMatch(/practitioner_note: string \| null;/);
@@ -79,7 +69,6 @@ describe("types + query carry practitioner_note (read-only)", () => {
     expect(PAGE).toMatch(/note: m\.practitioner_note \?\? null/);
   });
 });
-
 describe("note UI on card + modal", () => {
   it("PhotoNoteEditor shows the note text + Add note / Edit note", () => {
     expect(MANAGER).toMatch(/function PhotoNoteEditor/);
@@ -100,7 +89,6 @@ describe("note UI on card + modal", () => {
     expect(MANAGER).toMatch(/note=\{modal\.note\}/);
   });
 });
-
 describe("scope guard: no upload/sanitizer/storage/signed-url/archive/attach change", () => {
   it("does not touch the sanitizer, storage path build, signing, archive, or attach", () => {
     for (const src of [MANAGER_CODE, PAGE]) {

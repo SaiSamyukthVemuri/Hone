@@ -3,15 +3,12 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { adminQuery, adminTx, closePool, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
-
 const root = join(__dirname, "..", "..", "supabase");
 const up = readFileSync(join(root, "migrations", "0375_client_identification_photo_store.sql"), "utf8");
 const down = readFileSync(join(root, "rollbacks", "0375_client_identification_photo_store.down.sql"), "utf8");
-
 const TABLES = [...up.matchAll(/^create table public\.(\w+)/gm)].map((m) => m[1]);
 const FUNCTIONS = [...up.matchAll(/^create or replace function public\.(\w+)\(/gm)].map((m) => m[1]);
 const TRIGGERS_ON_CLIENTS = ["client_id_photo_on_client_archive", "clients_portrait_pointer_frozen"];
-
 const q = async (t: string, p: unknown[] = []) => (await adminQuery(t, p)).rows as any[];
 const n = async (t: string, p: unknown[] = []) => Number((await q(t, p))[0].n);
 const tableCount = () => n(`select count(*)::int n from pg_tables where schemaname='public' and tablename = any($1)`, [TABLES]);
@@ -25,17 +22,14 @@ const publicCanRun = async () =>
   n(`select count(*)::int n from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where p.oid='public.set_client_portrait(uuid,uuid,uuid)'::regprocedure and a.grantee=0 and a.privilege_type='EXECUTE'`);
 const evidenceRows = () =>
   n(`select ((select count(*) from public.client_id_photo_consents) + (select count(*) from public.client_id_photo_audit) + (select count(*) from public.studio_client_id_photo_switch_log))::int n`);
-
 async function runDown(confirm?: string): Promise<void> {
   await adminTx(async (query) => {
     if (confirm !== undefined) await query(`select set_config('hone.confirm_destroy_consent_evidence', $1, true)`, [confirm]);
     await query(down);
   });
 }
-
 let A: SeededStudio;
 let wording: { version: string; sha: string };
-
 async function seedConsentAndPhoto(): Promise<{ clientId: string; path: string }> {
   const clientId = randomUUID();
   await q(`insert into public.clients (id, studio_id, name) values ($1,$2,'Client roundtrip')`, [clientId, A.studioId]);
@@ -45,7 +39,6 @@ async function seedConsentAndPhoto(): Promise<{ clientId: string; path: string }
   await userQuery(A.userId, `select public.set_client_id_photo($1,$2,20000,512,512)`, [clientId, path]);
   return { clientId, path };
 }
-
 beforeAll(async () => {
   A = await seedStudio("idphoto-rt");
   await q(`select public.approve_client_id_photo_wording('v1.1')`);
@@ -53,24 +46,20 @@ beforeAll(async () => {
   expect(cur.rows, "an approved wording is current for the owner").toHaveLength(1);
   wording = { version: cur.rows[0].version, sha: cur.rows[0].wording_sha256 };
 });
-
 afterAll(async () => {
   if ((await tableCount()) !== TABLES.length) await q(up);
   await closePool();
 });
-
 describe("0375 down file: what it covers", () => {
   it("the up creates seven tables and twenty-one functions, so the counts below are not vacuous", () => {
     expect(TABLES).toHaveLength(7);
     expect(FUNCTIONS).toHaveLength(21);
   });
 });
-
 async function drainStoreOnly(): Promise<void> {
   await q(`delete from public.client_id_photos`);
   await q(`delete from public.client_id_photo_pending_object_deletions`);
 }
-
 describe("0375 up / down / up", () => {
   it("down REFUSES while a stored photo exists, destroying nothing, even when the session confirms", async () => {
     const { clientId } = await seedConsentAndPhoto();
@@ -81,7 +70,6 @@ describe("0375 up / down / up", () => {
     expect(await n(`select count(*)::int n from public.client_id_photos where client_id=$1`, [clientId])).toBe(1);
     expect(await triggerCount()).toBe(2);
   });
-
   it("down REFUSES while a storage object is still queued for deletion, destroying nothing, even when the session confirms", async () => {
     await q(`delete from public.client_id_photos`);
     expect(await n(`select count(*)::int n from public.client_id_photo_pending_object_deletions`)).toBeGreaterThan(0);
@@ -89,7 +77,6 @@ describe("0375 up / down / up", () => {
     expect(await tableCount()).toBe(7);
     expect((await functionNames()).size).toBe(21);
   });
-
   it("with the store drained but consent evidence present, down REFUSES unless the session confirms with exactly 'yes'", async () => {
     await drainStoreOnly();
     expect(await evidenceRows(), "there is consent evidence to protect").toBeGreaterThan(0);
@@ -103,7 +90,6 @@ describe("0375 up / down / up", () => {
     expect(await triggerCount()).toBe(2);
     expect(await evidenceRows(), "nothing was destroyed by a refusal").toBe(before);
   });
-
   it("with the session's confirmation, down drops the seven tables, the twenty-one functions and both triggers, leaves the setter revoked from EVERY role, and up re-applies", async () => {
     await drainStoreOnly();
     expect(await evidenceRows()).toBeGreaterThan(0);
@@ -128,7 +114,6 @@ describe("0375 up / down / up", () => {
     expect(w, "the wording is seeded again").toHaveLength(1);
     expect(w[0].approved_at, "and UNAPPROVED, as the migration seeds it").toBeNull();
   });
-
   it("with no consent evidence at all (fresh tables), down needs no confirmation, and up re-applies", async () => {
     expect(await evidenceRows(), "the previous case left the tables empty").toBe(0);
     try {

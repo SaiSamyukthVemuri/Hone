@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 import { machineDraftHasEntries } from "@/lib/machines/pending-setup";
-
 describe("machineDraftHasEntries", () => {
   it("no report at all is no draft", () => {
     expect(machineDraftHasEntries(null)).toBe(false);
@@ -17,7 +15,6 @@ describe("machineDraftHasEntries", () => {
     expect(machineDraftHasEntries({ groups: [], blocking: "Enter a value for Current." })).toBe(true);
   });
 });
-
 describe("the host form's dirty flag", () => {
   const FORM = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");
   const dirty = FORM.slice(FORM.indexOf("  const dirty ="), FORM.indexOf("  // THE LEAVE PROMPT"));
@@ -41,7 +38,6 @@ describe("the host form's dirty flag", () => {
     expect(FORM).toMatch(/setDraftRef\.current\(\(d\) => \{[^]*?return cleared\(d\);/);
   });
 });
-
 describe("switching to a native machine parks the legacy entries and returning restores them", () => {
   const FORM = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");
   it("parks before clearing, restores on any non-native kind (legacy xCell or no machine), and Blend/Galvanic select (never toggle off) while MultiPlex is chosen; Thermolysis stays the pressed mode under it", () => {

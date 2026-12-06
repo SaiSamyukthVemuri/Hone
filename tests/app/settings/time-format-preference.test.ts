@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -12,7 +11,6 @@ const CAL_PAGE = read("app/(app)/calendar/page.tsx");
 const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
 const DASH = read("app/(app)/dashboard/page.tsx");
 const BLOCKS = read("app/(app)/settings/availability/TimedBlocksSection.tsx");
-
 describe("centralized helper (no ad-hoc formatting)", () => {
   it("exposes resolveTimeFormat + formatTimeForStudio + TimeFormat", () => {
     expect(HELPER).toMatch(/export type TimeFormat = "12h" \| "24h"/);
@@ -21,7 +19,6 @@ describe("centralized helper (no ad-hoc formatting)", () => {
     expect(HELPER).toMatch(/time_format_preference === "24h" \? "24h" : "12h"/);
   });
 });
-
 describe("settings UI + save", () => {
   it("form offers a 12h/24h choice and submits time_format", () => {
     expect(STUDIO_FORM).toMatch(/12-hour · 2:30 PM/);
@@ -35,7 +32,6 @@ describe("settings UI + save", () => {
     expect(STUDIO_ACTION).toMatch(/PGRST204|42703|time_format_preference/);
   });
 });
-
 describe("practitioner-facing surfaces use the preference", () => {
   it("calendar threads timeFormat into DayColumn + month labels", () => {
     expect(CAL_PAGE).toMatch(/resolveTimeFormat\(studio\)/);

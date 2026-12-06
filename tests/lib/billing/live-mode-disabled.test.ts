@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -11,7 +10,6 @@ function codeOnly(src: string): string {
     .filter((l) => !/^\s*\/\//.test(l) && !/^\s*--/.test(l))
     .join("\n");
 }
-
 const STRIPE_SERVER_CODE = codeOnly(read("lib/stripe/server.ts"));
 const CHARGE = read("lib/billing/session-payment-charge.ts");
 const CHARGE_CODE = codeOnly(CHARGE);
@@ -28,9 +26,7 @@ const MIG_0101 = codeOnly(
   read("supabase/migrations/0101_live_payment_charge_attempts_db_readiness.sql"),
 );
 const STRIPE_GATE_SCRIPT = read("scripts/check-stripe-gates.mjs");
-
 const MONEY_PATHS = { CHARGE_CODE, REFUND_CODE, RECEIPT_CODE, WEBHOOK_CODE, PREPARE, FEE_PREPARE };
-
 describe("Layer 1: Stripe key/env gate still requires explicit live opt-in", () => {
   it("assertStripeKeyAllowed requires STRIPE_ALLOW_LIVE_MODE === 'true' before a live key", () => {
     expect(STRIPE_SERVER_CODE).toMatch(/export function assertStripeKeyAllowed/);
@@ -55,7 +51,6 @@ describe("Layer 1: Stripe key/env gate still requires explicit live opt-in", () 
     expect(KEY_SHAPE_CODE).toMatch(/\["rk_test_", \{ mode: "test", kind: "restricted" \}\]/);
   });
 });
-
 describe("Layer 2: runtime money-path guards are env-gated, not hardcoded false", () => {
   it("the charge path uses inferStripeLivemode() + a mode-consistency row guard", () => {
     expect(CHARGE_CODE).toMatch(/const livemode = inferStripeLivemode\(\)/);
@@ -98,7 +93,6 @@ describe("Layer 2: runtime money-path guards are env-gated, not hardcoded false"
     }
   });
 });
-
 describe("Layer 3: DB is live-capable via 0101 (dormancy is now env/runtime)", () => {
   it("0101 replaced the livemode-false CHECK with the account-requiring CHECK", () => {
     expect(MIG_0101).toMatch(
@@ -115,7 +109,6 @@ describe("Layer 3: DB is live-capable via 0101 (dormancy is now env/runtime)", (
     expect(MIG_0101).not.toMatch(/stripe_livemode <> false/);
   });
 });
-
 describe("Layer 4: webhook processes only deployment-mode events", () => {
   it("shouldIgnoreLiveModeEvent compares event.livemode to inferStripeLivemode()", () => {
     expect(WEBHOOK_CODE).toMatch(/function shouldIgnoreLiveModeEvent/);
@@ -129,7 +122,6 @@ describe("Layer 4: webhook processes only deployment-mode events", () => {
     expect(WEBHOOK_CODE).not.toMatch(/attempt\.stripe_livemode !== false/);
   });
 });
-
 describe("static Stripe gates remain 1/1/0/0", () => {
   const rule = (name: string) =>
     new RegExp(

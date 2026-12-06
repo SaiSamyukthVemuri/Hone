@@ -14,9 +14,7 @@ import {
   sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 const T = 20_000;
-
 for (const mode of [
   { name: "dense mouse week", width: 1280, coarse: false },
   { name: "coarse tablet week", width: 768, coarse: true },
@@ -24,7 +22,6 @@ for (const mode of [
 ]) {
   test.describe("five coincident practitioner cards — " + mode.name, () => {
     test.use({ viewport: { width: mode.width, height: 900 }, hasTouch: mode.coarse });
-
     test("normal selection opens each own client and practitioner without creating a session", async ({ page }) => {
       const seed = await seedE2eStudio();
       const tz = "America/Los_Angeles";
@@ -185,7 +182,6 @@ for (const mode of [
       expect(await readAppointments()).toEqual(before);
       expect(await readSessions()).toEqual([]);
     });
-
     test("adjacent short appointment and timed block remain selectable by normal input", async ({ page }) => {
       const seed = await seedE2eStudio();
       const tz = "America/Los_Angeles";
@@ -315,19 +311,16 @@ for (const mode of [
     });
   });
 }
-
 const TZ = "America/Toronto";
 const SUNDAY = "2026-08-09";
 const MONDAY = "2026-08-10";
 const SATURDAY = "2026-08-15";
 const NEXT_SUNDAY = "2026-08-16";
 const MIDWEEK = "2026-08-12";
-
 function edt(date: string, hhmm: string): string {
   const [h, m] = hhmm.split(":").map(Number);
   return new Date(`${date}T${String(h + 4).padStart(2, "0")}:${String(m).padStart(2, "0")}:00.000Z`).toISOString();
 }
-
 async function seedWeek(seed: Awaited<ReturnType<typeof seedE2eStudio>>) {
   await setStudioTimezone(seed.studioId, TZ);
   const practitionerId = await getOwnerPractitionerId(seed.studioId);
@@ -338,7 +331,6 @@ async function seedWeek(seed: Awaited<ReturnType<typeof seedE2eStudio>>) {
       [seed.studioId, seed.clientName, seed.clientEmail],
     )
   )[0].id;
-
   const mk = async (date: string, hhmm: string) =>
     seedConfirmedAppointment(
       seed.studioId,
@@ -347,7 +339,6 @@ async function seedWeek(seed: Awaited<ReturnType<typeof seedE2eStudio>>) {
       edt(date, hhmm),
       edt(date, `${String(Number(hhmm.split(":")[0]) + 1).padStart(2, "0")}:00`),
     );
-
   return {
     clientId,
     sundayAppt: await mk(SUNDAY, "09:00"),
@@ -355,20 +346,17 @@ async function seedWeek(seed: Awaited<ReturnType<typeof seedE2eStudio>>) {
     nextSundayAppt: await mk(NEXT_SUNDAY, "11:00"),
   };
 }
-
 async function openWeek(page: Page, anchor: string) {
   await page.goto(`/calendar?view=week&week=${anchor}`);
   await expect(page.getByTestId("week-day-header").first()).toBeVisible({
     timeout: T,
   });
 }
-
 async function headerDates(page: Page): Promise<string[]> {
   return page
     .getByTestId("week-day-header")
     .evaluateAll((els) => els.map((e) => e.getAttribute("data-date") ?? ""));
 }
-
 async function headerWeekdayLabels(page: Page): Promise<string[]> {
   return page
     .getByTestId("week-day-header")
@@ -376,12 +364,10 @@ async function headerWeekdayLabels(page: Page): Promise<string[]> {
       els.map((e) => (e.firstElementChild?.textContent ?? "").trim()),
     );
 }
-
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 function weekdayOf(dateStr: string): string {
   return DOW[new Date(`${dateStr}T12:00:00Z`).getUTCDay()];
 }
-
 test.describe("practitioner calendar — week starts Sunday", () => {
   test("a midweek date opens the Sunday→Saturday week, with the data range to match", async ({
     page,
@@ -390,7 +376,6 @@ test.describe("practitioner calendar — week starts Sunday", () => {
     const seeded = await seedWeek(seed);
     await loginAsOwner(page, seed);
     await openWeek(page, MIDWEEK);
-
     await test.step("the seven columns run Sunday → Saturday", async () => {
       const dates = await headerDates(page);
       expect(dates).toHaveLength(7);
@@ -399,7 +384,6 @@ test.describe("practitioner calendar — week starts Sunday", () => {
       expect(dates.map(weekdayOf)).toEqual(DOW);
       expect(await headerWeekdayLabels(page)).toEqual(DOW);
     });
-
     await test.step("the SUNDAY appointment is in the FIRST column", async () => {
       const sundayCol = page.locator(
         `[data-testid="week-day-column"][data-date="${SUNDAY}"]`,
@@ -409,7 +393,6 @@ test.describe("practitioner calendar — week starts Sunday", () => {
         timeout: T,
       });
     });
-
     await test.step("the MONDAY appointment is in the SECOND column, not the first", async () => {
       const cols = page.getByTestId("week-day-column");
       expect(
@@ -424,7 +407,6 @@ test.describe("practitioner calendar — week starts Sunday", () => {
           .first(),
       ).toBeVisible();
     });
-
     await test.step("the FOLLOWING Sunday is NOT in this week's grid", async () => {
       expect(await headerDates(page)).not.toContain(NEXT_SUNDAY);
       await expect(
@@ -435,7 +417,6 @@ test.describe("practitioner calendar — week starts Sunday", () => {
       expect(seeded.nextSundayAppt.length).toBeGreaterThan(0);
     });
   });
-
   test("Next week advances to the FOLLOWING Sunday and picks up its appointment", async ({
     page,
   }) => {
@@ -443,15 +424,12 @@ test.describe("practitioner calendar — week starts Sunday", () => {
     await seedWeek(seed);
     await loginAsOwner(page, seed);
     await openWeek(page, MIDWEEK);
-
     expect((await headerDates(page))[0]).toBe(SUNDAY);
-
     await page.getByRole("link", { name: "Next", exact: true }).first().click();
     await page.waitForURL(`**/calendar?week=${NEXT_SUNDAY}`, { timeout: T });
     await expect(page.getByTestId("week-day-header").first()).toBeVisible({
       timeout: T,
     });
-
     const dates = await headerDates(page);
     expect(dates[0]).toBe(NEXT_SUNDAY);
     expect(dates.map(weekdayOf)).toEqual(DOW);
@@ -462,7 +440,6 @@ test.describe("practitioner calendar — week starts Sunday", () => {
         .first(),
     ).toBeVisible({ timeout: T });
     expect(dates).not.toContain(SUNDAY);
-
     await test.step("Previous week returns to the original Sunday, without drift", async () => {
       await page
         .getByRole("link", { name: "Previous", exact: true })

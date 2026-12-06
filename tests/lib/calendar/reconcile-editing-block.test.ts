@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { reconcileEditingBlock } from "@/lib/calendar/reconcile-editing-block";
-
 const b = (id: string, updated_at: string, note = "") => ({ id, updated_at, note });
-
 describe("reconcileEditingBlock", () => {
   it("nothing open stays nothing", () => {
     expect(reconcileEditingBlock(null, [b("a", "t1")])).toBeNull();
@@ -22,7 +20,6 @@ describe("reconcileEditingBlock", () => {
     expect(reconcileEditingBlock(b("a", "t1"), [b("z", "t1")])).toBeNull();
   });
 });
-
 describe("both stale-result handlers are reconciled (desktop day column and mobile day view)", () => {
   const DAY = readFileSync("app/(app)/calendar/DayColumn.tsx", "utf8");
   const MOBILE = readFileSync("app/(app)/calendar/CalendarMobileDayView.tsx", "utf8");

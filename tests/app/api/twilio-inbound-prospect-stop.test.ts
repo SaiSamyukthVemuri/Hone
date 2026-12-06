@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { candidateRows, pagedSource, type PagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
-
 type Row = { id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null };
-
 const h: {
   clients: Row[];
   prospects: Row[];
@@ -27,12 +24,10 @@ const h: {
   clientUpdates: [], suppressCalls: [], audits: [],
   failClientUpdate: false, failClientScan: false, failProspectScan: false, failProspectSuppress: false,
 };
-
 vi.mock("@/lib/sms/twilio", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/twilio")>();
   return { ...real, validateTwilioFormRequest: () => h.validSignature };
 });
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -72,9 +67,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { POST } = await import("@/app/api/twilio/inbound-sms/route");
-
 function post(body: Record<string, string>) {
   return POST(
     new Request("https://hone.care/api/twilio/inbound-sms", {
@@ -87,9 +80,7 @@ function post(body: Record<string, string>) {
     }) as never,
   );
 }
-
 const stop = (from: string, to = "+15550001111") => post({ From: from, To: to, Body: "STOP", MessageSid: "SM1" });
-
 beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
   h.clients = [];
@@ -107,11 +98,9 @@ beforeEach(() => {
   h.clientSource = pagedSource(() => h.clients, { fail: (i) => h.failClientScan || i === h.clientPageFail });
   h.prospectSource = pagedSource(() => h.prospects, { fail: (i) => h.failProspectScan || i === h.prospectPageFail });
 });
-
 const P = (id: string, studio: string, phone: string | null, out: string | null = null): Row => ({
   id, studio_id: studio, phone, sms_opted_out_at: out,
 });
-
 describe("a prospect-only phone is suppressed", () => {
   it("stamps the prospect row and audits it as a waitlist entry", async () => {
     h.prospects = [P("e1", "s1", "647-555-1234")];
@@ -123,7 +112,6 @@ describe("a prospect-only phone is suppressed", () => {
     expect(audit?.metadata.suppression_scope).toBe("phone_wide");
   });
 });
-
 describe("the client path is unchanged", () => {
   it("a client-only phone still suppresses exactly as before", async () => {
     h.clients = [P("c1", "s1", "+16475551234")];
@@ -134,7 +122,6 @@ describe("the client path is unchanged", () => {
     expect(h.audits.find((a) => a.entity_id === "c1")?.entity_type).toBe("client");
   });
 });
-
 describe("one human, two record types", () => {
   it("the same phone as client AND prospect suppresses BOTH", async () => {
     h.clients = [P("c1", "s1", "647 555 1234")];
@@ -145,21 +132,18 @@ describe("one human, two record types", () => {
     expect(h.suppressCalls[0].ids).toEqual(["e1"]);
   });
 });
-
 describe("suppression stays phone-wide across studios", () => {
   it("prospect rows in different studios are all suppressed", async () => {
     h.prospects = [P("e1", "s1", "+16475551234"), P("e2", "s2", "6475551234")];
     await stop("+16475551234");
     expect(h.suppressCalls[0].ids.sort()).toEqual(["e1", "e2"]);
   });
-
   it("the sender the STOP arrived on cannot narrow it", async () => {
     h.prospects = [P("e1", "s1", "+16475551234"), P("e2", "s2", "+16475551234")];
     await stop("+16475551234", "+15559998888");
     expect(h.suppressCalls[0].ids.sort()).toEqual(["e1", "e2"]);
   });
 });
-
 describe("retries are harmless", () => {
   it("an already-opted-out prospect is not re-stamped or re-audited", async () => {
     h.prospects = [P("e1", "s1", "+16475551234", "2026-09-01T00:00:00.000Z")];
@@ -168,7 +152,6 @@ describe("retries are harmless", () => {
     expect(h.suppressCalls).toEqual([]);
     expect(h.audits).toEqual([]);
   });
-
   it("a mixed retry only touches the row that was missed", async () => {
     h.prospects = [
       P("e1", "s1", "+16475551234", "2026-09-01T00:00:00.000Z"),
@@ -179,7 +162,6 @@ describe("retries are harmless", () => {
     expect(h.audits.map((a) => a.entity_id)).toEqual(["e2"]);
   });
 });
-
 describe("matching is by phone, not by string", () => {
   for (const stored of ["+16475551234", "647-555-1234", "(647) 555 1234", "1 647 555 1234"]) {
     it(`stored as ${JSON.stringify(stored)} still matches an inbound +1 number`, async () => {
@@ -188,7 +170,6 @@ describe("matching is by phone, not by string", () => {
       expect(h.suppressCalls[0]?.ids).toEqual(["e1"]);
     });
   }
-
   it("an unrelated phone is untouched", async () => {
     h.prospects = [P("e1", "s1", "+16470000000")];
     h.clients = [P("c1", "s1", "+16470000000")];
@@ -197,14 +178,12 @@ describe("matching is by phone, not by string", () => {
     expect(h.clientUpdates).toEqual([]);
     expect(h.audits).toEqual([]);
   });
-
   it("a prospect with no stored phone is never matched", async () => {
     h.prospects = [P("e1", "s1", null)];
     await stop("+16475551234");
     expect(h.suppressCalls).toEqual([]);
   });
 });
-
 describe("authentication and intent gate every write", () => {
   it("an invalid signature produces ZERO writes of either kind", async () => {
     h.validSignature = false;
@@ -216,7 +195,6 @@ describe("authentication and intent gate every write", () => {
     expect(h.suppressCalls).toEqual([]);
     expect(h.audits).toEqual([]);
   });
-
   it("a non-STOP message produces zero suppression writes", async () => {
     h.clients = [P("c1", "s1", "+16475551234")];
     h.prospects = [P("e1", "s1", "+16475551234")];
@@ -227,7 +205,6 @@ describe("authentication and intent gate every write", () => {
     expect(h.audits).toEqual([]);
   });
 });
-
 describe("an unprotected prospect earns a retry", () => {
   it("a failed prospect scan returns 500 so Twilio asks again", async () => {
     h.failProspectScan = true;
@@ -235,14 +212,12 @@ describe("an unprotected prospect earns a retry", () => {
     const res = await stop("+16475551234");
     expect(res.status).toBe(500);
   });
-
   it("a failed prospect stamp returns 500", async () => {
     h.failProspectSuppress = true;
     h.prospects = [P("e1", "s1", "+16475551234")];
     const res = await stop("+16475551234");
     expect(res.status).toBe(500);
   });
-
   it("a client failure does not deny a prospect the protection", async () => {
     h.failClientUpdate = true;
     h.clients = [P("c1", "s1", "+16475551234")];
@@ -252,7 +227,6 @@ describe("an unprotected prospect earns a retry", () => {
     expect(h.suppressCalls[0].ids).toEqual(["e1"]);
   });
 });
-
 describe("neither record type can be starved by the other's failure", () => {
   it("a failed CLIENT SCAN still suppresses the prospect", async () => {
     h.failClientScan = true;
@@ -263,7 +237,6 @@ describe("neither record type can be starved by the other's failure", () => {
     expect(h.audits.map((a) => a.entity_id)).toEqual(["e1"]);
   });
 });
-
 describe("a suppression that landed is always recorded", () => {
   it("audits the successful subset BEFORE returning the retryable 500", async () => {
     h.failClientUpdate = true;
@@ -274,7 +247,6 @@ describe("a suppression that landed is always recorded", () => {
     expect(h.suppressCalls[0].ids).toEqual(["e1"]);
     expect(h.audits.map((a) => a.entity_id)).toEqual(["e1"]);
   });
-
   it("the audit survives the reverse partial failure too", async () => {
     h.failProspectSuppress = true;
     h.clients = [P("c1", "s1", "+16475551234")];
@@ -285,7 +257,6 @@ describe("a suppression that landed is always recorded", () => {
     expect(h.audits.map((a) => a.entity_id)).toEqual(["c1"]);
   });
 });
-
 describe("the route holds no second suppression rule", () => {
   it("uses the shared selector and passes no studio or sender to it", async () => {
     const src = await import("node:fs").then((fs) =>
@@ -295,7 +266,6 @@ describe("the route holds no second suppression rule", () => {
       (m) => m[1],
     );
     expect(callSites.length, "both record types go through the shared selector").toBe(2);
-
     for (const args of callSites) {
       expect(args, "no studio scoping reaches the selector").not.toMatch(/studio/i);
       expect(args, "the inbound To never reaches the selector").not.toMatch(/\bto\b/);
@@ -303,10 +273,8 @@ describe("the route holds no second suppression rule", () => {
     }
   });
 });
-
 describe("a STOP is recorded however many rows precede the match", () => {
   const FROM = "+14165557777";
-
   it("a CLIENT whose number is row 1,500 of 2,000 clients with a phone is opted out", async () => {
     h.clients = candidateRows(2000, "c", { sms_opted_out_at: null }, { 1500: { phone: "(416) 555-7777" } }) as Row[];
     const res = await stop(FROM);
@@ -314,14 +282,12 @@ describe("a STOP is recorded however many rows precede the match", () => {
     expect(h.clientUpdates).toEqual([{ id: "c-001500" }]);
     expect(h.clientSource.requests).toBe(3);
   });
-
   it("a PROSPECT whose number is row 1,200 of 1,300 prospect candidates is suppressed", async () => {
     h.prospects = candidateRows(1300, "p", { sms_opted_out_at: null }, { 1200: { phone: "416.555.7777" } }) as Row[];
     const res = await stop(FROM);
     expect(res.status).toBe(200);
     expect(h.suppressCalls.map((c) => c.ids)).toEqual([["p-001200"]]);
   });
-
   it("a failed SECOND page of the client scan is a failed scan: 500, so Twilio retries", async () => {
     h.clients = candidateRows(1500, "c", { sms_opted_out_at: null });
     h.clientPageFail = 1;
@@ -329,7 +295,6 @@ describe("a STOP is recorded however many rows precede the match", () => {
     expect(res.status).toBe(500);
     expect(h.clientUpdates).toEqual([]);
   });
-
   it("a failed SECOND page of the prospect scan is a failed scan: 500", async () => {
     h.prospects = candidateRows(1500, "p", { sms_opted_out_at: null });
     h.prospectPageFail = 1;
@@ -337,7 +302,6 @@ describe("a STOP is recorded however many rows precede the match", () => {
     expect(res.status).toBe(500);
     expect(h.suppressCalls).toEqual([]);
   });
-
   it("control: a match on the first page still opts out exactly as before", async () => {
     h.clients = candidateRows(10, "c", { sms_opted_out_at: null }, { 4: { phone: "+1 416 555 7777" } }) as Row[];
     const res = await stop(FROM);
@@ -345,16 +309,13 @@ describe("a STOP is recorded however many rows precede the match", () => {
     expect(h.clientUpdates).toEqual([{ id: "c-000004" }]);
   });
 });
-
 describe("MSG-007 success-path log privacy", () => {
   const FROM = "+16045550199";
   const TO = "+15550001111";
-
   async function capture() {
     const { captureConsole, expectMinimumNecessary } = await import("@/tests/lib/sms/helpers/log-capture");
     return { logs: captureConsole(), expectMinimumNecessary };
   }
-
   it("a processed STOP logs counts and the SID, never the sender", async () => {
     h.clients = [{ id: "c1", studio_id: "s1", phone: "604-555-0199", sms_opted_out_at: null }];
     h.prospects = [P("p1", "s1", "604-555-0199")];
@@ -366,7 +327,6 @@ describe("MSG-007 success-path log privacy", () => {
       expect.objectContaining({ event: "twilio_inbound_stop_processed", matchedCount: 1, messageSid: "SM1" }),
     );
   });
-
   it("a non-STOP message logs only that it arrived, never sender, recipient or body", async () => {
     const { logs, expectMinimumNecessary } = await capture();
     const res = await post({ From: FROM, To: TO, Body: "running late, sorry", MessageSid: "SM2" });
@@ -376,7 +336,6 @@ describe("MSG-007 success-path log privacy", () => {
       expect.objectContaining({ event: "twilio_inbound_non_stop", messageSid: "SM2" }),
     );
   });
-
   it("a STOP with no usable digits logs no fragment of what was sent", async () => {
     const { logs, expectMinimumNecessary } = await capture();
     const res = await post({ From: "ab-cd-ef-gh", To: TO, Body: "STOP", MessageSid: "SM3" });
@@ -388,7 +347,6 @@ describe("MSG-007 success-path log privacy", () => {
     );
   });
 });
-
 describe("STOP-family keywords record the opt-out and return an EMPTY response", () => {
   for (const word of ["STOP", "stop", " Stop ", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"]) {
     it(`"${word.trim()}" stamps the matching rows and sends no <Message>`, async () => {
@@ -403,13 +361,11 @@ describe("STOP-family keywords record the opt-out and return an EMPTY response",
       expect(h.suppressCalls.length).toBeGreaterThan(0);
     });
   }
-
   it("a STOP with no usable digits is also an empty response", async () => {
     const res = await post({ From: "ab-cd-ef-gh", To: "+15550001111", Body: "STOP", MessageSid: "SM10" });
     expect(res.status).toBe(200);
     expect(await res.text()).not.toContain("<Message>");
   });
-
   it("a failed opt-out write is still a failure (not an empty 200), so Twilio retries", async () => {
     h.clients = [{ id: "c1", studio_id: "s1", phone: "604-555-0199", sms_opted_out_at: null }];
     h.failClientUpdate = true;

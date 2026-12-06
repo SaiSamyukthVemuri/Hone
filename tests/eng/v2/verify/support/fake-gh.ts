@@ -1,9 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- recorded child environments are untyped JSON */
-
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
 export interface FakeGhKit {
   root: string;
   make(name: string, answer: string): string;
@@ -11,7 +9,6 @@ export interface FakeGhKit {
   clear(): void;
   cleanup(): void;
 }
-
 export function fakeGhKit(): FakeGhKit {
   const root = mkdtempSync(path.join(os.tmpdir(), "verify-05a-gh-"));
   const rec = path.join(root, "record.jsonl");
@@ -36,14 +33,12 @@ export function fakeGhKit(): FakeGhKit {
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   };
 }
-
 export const DEDICATED = `ghp_${"V".repeat(36)}`;
 export const OPERATOR = `gho_${"O".repeat(36)}`;
 export const REST_REQ = {
   label: "candidate-runs",
   rest: "repos/SaiSamyukthVemuri/Hone/actions/workflows/289443461/runs?head_sha=958b9d536e055e746499262cdc1a740e13501bf2&event=pull_request&per_page=100",
 };
-
 export function withProcessEnv<T>(vars: Record<string, string>, f: () => T): T {
   const saved: Record<string, string | undefined> = {};
   for (const [k, v] of Object.entries(vars)) {
@@ -59,7 +54,6 @@ export function withProcessEnv<T>(vars: Record<string, string>, f: () => T): T {
     }
   }
 }
-
 export function primitiveRows(kit: FakeGhKit, jsonDir: string) {
   return {
     "PT-no-dedicated-token": (createPrimitive: any): string | null => {

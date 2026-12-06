@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const CONSTRUCT_EVENT = vi.fn();
 const RECORD_OPS_ALERT = vi.fn(async () => {});
 const HANDLERS = {
@@ -8,7 +7,6 @@ const HANDLERS = {
   handleChargeRefunded: vi.fn(async () => ({ handled: "charge_refunded" })),
   handleChargeDisputeCreated: vi.fn(async () => ({ handled: "dispute" })),
 };
-
 vi.mock("@/lib/stripe/server", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/stripe/server")>()),
   getStripe: () => ({ webhooks: { constructEvent: CONSTRUCT_EVENT }, paymentMethods: { retrieve: vi.fn() } }),
@@ -19,11 +17,9 @@ vi.mock("@/lib/billing/payment-webhook-reconciliation", async (importActual) => 
   ...(await importActual<typeof import("@/lib/billing/payment-webhook-reconciliation")>()),
   ...HANDLERS,
 }));
-
 type Result = { data: unknown; error: unknown };
 const ADMIN = { current: null as ReturnType<typeof makeAdmin> | null };
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ADMIN.current!.admin }));
-
 function makeAdmin() {
   const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const writes: Array<{ table: string; op: string }> = [];
@@ -52,7 +48,6 @@ function makeAdmin() {
   };
   return { admin, rpcCalls, writes };
 }
-
 function event(type: string) {
   return { id: "evt_1", type, account: "acct_1", livemode: false, created: 1_700_000_000, data: { object: { id: "obj_1", livemode: false } } };
 }
@@ -63,7 +58,6 @@ async function callRoute() {
 const names = () => ADMIN.current!.rpcCalls.map((c) => c.name);
 const call = (name: string) => ADMIN.current!.rpcCalls.find((c) => c.name === name);
 const ENV = "HONE_PAYMENT_WEBHOOK_MAINTENANCE";
-
 let logged: string[] = [];
 beforeEach(() => {
   vi.resetModules();
@@ -79,7 +73,6 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
 });
-
 const GATED = [
   ["payment_intent.payment_failed", "handlePaymentIntentPaymentFailed"],
   ["charge.refunded", "handleChargeRefunded"],
@@ -88,7 +81,6 @@ const UNGATED = [
   ["payment_intent.succeeded", "handlePaymentIntentSucceeded"],
   ["charge.dispute.created", "handleChargeDisputeCreated"],
 ] as const;
-
 describe("flag ON (HONE_PAYMENT_WEBHOOK_MAINTENANCE=1)", () => {
   it.each(GATED)("%s: 500, claim released, NO handler, NO write, never marked processed", async (type, handler) => {
     process.env[ENV] = "1";
@@ -102,7 +94,6 @@ describe("flag ON (HONE_PAYMENT_WEBHOOK_MAINTENANCE=1)", () => {
     const release = call("release_stripe_event_claim_with_error");
     expect(release?.args).toEqual({ p_event_id: "evt_1", p_claim_token: "claim-1", p_error: `payment_webhook_maintenance_deferred:${type}` });
   });
-
   it.each(GATED)("%s: an expected deferral pages nobody; it leaves one structural log line", async (type) => {
     process.env[ENV] = "1";
     CONSTRUCT_EVENT.mockReturnValue(event(type));
@@ -113,7 +104,6 @@ describe("flag ON (HONE_PAYMENT_WEBHOOK_MAINTENANCE=1)", () => {
     expect(lines[0]).toContain(type);
     expect(lines[0]).not.toMatch(/studio-1|acct_1|obj_1/);
   });
-
   it.each(UNGATED)("%s: untouched by the flag (its handler runs, processed, 200)", async (type, handler) => {
     process.env[ENV] = "1";
     CONSTRUCT_EVENT.mockReturnValue(event(type));
@@ -123,7 +113,6 @@ describe("flag ON (HONE_PAYMENT_WEBHOOK_MAINTENANCE=1)", () => {
     expect(names()).toContain("mark_stripe_event_processed");
     expect(names()).not.toContain("release_stripe_event_claim_with_error");
   });
-
   it("setup_intent.succeeded is untouched: it never reaches the maintenance deferral", async () => {
     process.env[ENV] = "1";
     CONSTRUCT_EVENT.mockReturnValue({ ...event("setup_intent.succeeded"), data: { object: { id: "seti_1", metadata: {} } } });
@@ -131,7 +120,6 @@ describe("flag ON (HONE_PAYMENT_WEBHOOK_MAINTENANCE=1)", () => {
     expect(call("release_stripe_event_claim_with_error")?.args.p_error ?? "").not.toMatch(/maintenance/);
     expect(logged.some((l) => l.includes("stripe_webhook_maintenance_deferred"))).toBe(false);
   });
-
   it("the flag is read per request, not at module load", async () => {
     CONSTRUCT_EVENT.mockReturnValue(event("charge.refunded"));
     const mod = await import("@/app/api/stripe/webhook/route");
@@ -145,7 +133,6 @@ describe("flag ON (HONE_PAYMENT_WEBHOOK_MAINTENANCE=1)", () => {
     expect((await post()).status).toBe(200);
   });
 });
-
 describe("flag OFF: today's behaviour", () => {
   it.each([undefined, "", "0", "true", "on", "yes", " 1", "1 ", "01", "TRUE"])("value %j is OFF", async (value) => {
     if (value !== undefined) process.env[ENV] = value;

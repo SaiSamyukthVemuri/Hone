@@ -7,7 +7,6 @@ import {
   UnapprovedReceiptCopyError,
   type ReceiptFacts,
 } from "@/lib/billing/receipt-document";
-
 type GoldenCase = { subject: string; html: string; text: string };
 const GOLDEN = JSON.parse(
   readFileSync(
@@ -15,7 +14,6 @@ const GOLDEN = JSON.parse(
     "utf8",
   ),
 ) as Record<string, GoldenCase>;
-
 const CASES: Record<string, Parameters<typeof buildPaymentReceiptEmail>[0]> = {
   test_full: {
     studioName: "Willow Physio", studioContactEmail: "hello@willow.test", clientName: "Dana Reed",
@@ -54,10 +52,8 @@ const CASES: Record<string, Parameters<typeof buildPaymentReceiptEmail>[0]> = {
     stripeChargeId: null, last4: null, livemode: false,
   },
 };
-
 const collapseInterTag = (html: string): string =>
   html.replace(/>\s+</g, "><").replace(/\s+/g, " ").trim();
-
 describe("the refactor changed no rendered byte of the approved email", () => {
   it.each(Object.keys(CASES))("%s: subject and text are byte-identical", (key) => {
     const got = buildPaymentReceiptEmail(CASES[key]!);
@@ -65,20 +61,17 @@ describe("the refactor changed no rendered byte of the approved email", () => {
     expect(got.subject).toBe(want.subject);
     expect(got.text).toBe(want.text);
   });
-
   it.each(["live_full", "live_no_last4", "escaping"])(
     "%s: the APPROVED LIVE html is byte-identical",
     (key) => {
       expect(buildPaymentReceiptEmail(CASES[key]!).html).toBe(GOLDEN[key]!.html);
     },
   );
-
   it.each(Object.keys(CASES))("%s: html is identical once inter-tag whitespace collapses", (key) => {
     expect(collapseInterTag(buildPaymentReceiptEmail(CASES[key]!).html)).toBe(
       collapseInterTag(GOLDEN[key]!.html),
     );
   });
-
   it("the ONLY raw html difference anywhere is whitespace, and only in TEST-mode rows", () => {
     const differing: string[] = [];
     for (const key of Object.keys(CASES)) {
@@ -90,7 +83,6 @@ describe("the refactor changed no rendered byte of the approved email", () => {
     }
     expect(differing.sort()).toEqual(["empty_names", "test_full", "test_no_charge_no_contact"]);
   });
-
   it("ANTI-VACUITY: the fixture is real, and a changed fact would fail", () => {
     expect(Object.keys(GOLDEN)).toHaveLength(6);
     expect(GOLDEN.live_full!.subject).toBe(
@@ -101,7 +93,6 @@ describe("the refactor changed no rendered byte of the approved email", () => {
     expect(mutated.text).not.toBe(GOLDEN.live_full!.text);
   });
 });
-
 describe("the wording matches the 2026-07-04 approval record", () => {
   const live = buildReceiptDocument({
     studioName: "Willow Physio", studioContactEmail: null, clientName: "Dana",
@@ -109,7 +100,6 @@ describe("the wording matches the 2026-07-04 approval record", () => {
     paidAt: new Date("2026-03-04T15:09:00Z"), livemode: true,
     settlement: { kind: "card", last4: "4242", stripePaymentIntentId: "pi_1", stripeChargeId: "ch_1" },
   });
-
   it("renders the approved live strings verbatim", () => {
     expect(live.lead).toBe(
       "This receipt confirms that a card payment was processed by Willow Physio.",
@@ -126,14 +116,12 @@ describe("the wording matches the 2026-07-04 approval record", () => {
     expect(live.subject).toBe("Receipt from Willow Physio: Session payment $125.00 CAD");
     expect(live.headline).toBe("Receipt");
   });
-
   it("makes no tax-invoice claim, no refund promise, no merchant-of-record claim", () => {
     const all = [live.lead, live.taxDisclaimer, live.supportLine, live.platformNote ?? ""].join(" ");
     expect(all).not.toMatch(/tax receipt|official invoice/i);
     expect(all).not.toMatch(/we will refund|guaranteed refund|refund will be/i);
     expect(all).toContain("not the treatment provider or merchant of record");
   });
-
   it("the live detail block carries the card last-4 and NO Stripe ids", () => {
     const labels = live.detailRows.map((r) => r.label);
     expect(labels).toEqual(["Studio", "Amount", "Reason", "Date", "Payment method"]);
@@ -142,7 +130,6 @@ describe("the wording matches the 2026-07-04 approval record", () => {
     expect(values).not.toContain("pi_1");
     expect(values).not.toContain("ch_1");
   });
-
   it("a missing last-4 degrades to the neutral fallback, never blocks, never a full PAN", () => {
     const doc = buildReceiptDocument({
       studioName: "W", studioContactEmail: null, clientName: "D", reasonLabel: "Session payment",
@@ -152,7 +139,6 @@ describe("the wording matches the 2026-07-04 approval record", () => {
     expect(doc.detailRows.find((r) => r.label === "Payment method")?.value).toBe("Card on file");
   });
 });
-
 describe("settlement is a discriminant, and unapproved live copy is refused", () => {
   const externalFacts = (livemode: boolean): ReceiptFacts => ({
     studioName: "Willow Physio", studioContactEmail: null, clientName: "Dana",
@@ -160,16 +146,13 @@ describe("settlement is a discriminant, and unapproved live copy is refused", ()
     paidAt: new Date("2026-03-04T15:09:00Z"), livemode,
     settlement: { kind: "external", method: "paid_cash" },
   });
-
   it("the shape admits cash / e-transfer / other external", () => {
     const doc = buildReceiptDocument(externalFacts(false));
     expect(doc.detailRows.find((r) => r.label === "Payment method")?.value).toBe("Paid · cash");
   });
-
   it("REFUSES to build a LIVE external receipt — that copy has no approval", () => {
     expect(() => buildReceiptDocument(externalFacts(true))).toThrow(UnapprovedReceiptCopyError);
   });
-
   it("reuses the repo's settlement vocabulary rather than inventing one", async () => {
     const { EXTERNALLY_COLLECTED_METHODS, SETTLEMENT_BADGE_LABEL } = await import(
       "@/lib/billing/settlement-types"
@@ -181,7 +164,6 @@ describe("settlement is a discriminant, and unapproved live copy is refused", ()
       expect(value).not.toBe("Paid");
     }
   });
-
   it("NO RUNTIME PATH constructs an external receipt yet", () => {
     const src = readFileSync(
       join(process.cwd(), "lib/email/templates/payment-receipt.ts"),
@@ -193,7 +175,6 @@ describe("settlement is a discriminant, and unapproved live copy is refused", ()
     expect(sender).not.toContain('kind: "external"');
   });
 });
-
 describe("USD receipt currency follows the recorded payment", () => {
   it.each([
     { currencyCode: "usd", expected: "$75.50 USD", livemode: false },

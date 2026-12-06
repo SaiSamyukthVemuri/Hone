@@ -7,7 +7,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 const FILTER_SQL = `
   select id, expiry_date
   from public.record_keeping_sterile_items
@@ -17,13 +16,10 @@ const FILTER_SQL = `
     and expiry_date <= $2
   order by expiry_date asc
 `;
-
 const TODAY = "2026-07-02";
 const HORIZON = "2026-08-01";
-
 let a: SeededStudio;
 let b: SeededStudio;
-
 const ids = {
   expired: randomUUID(), // before today → in horizon
   today: randomUUID(), // == today → in horizon
@@ -34,7 +30,6 @@ const ids = {
   discardedExpired: randomUUID(), // expired BUT discarded → EXCLUDED
 };
 const bId = randomUUID();
-
 async function insertSterile(
   studio: SeededStudio,
   id: string,
@@ -48,7 +43,6 @@ async function insertSterile(
     [id, studio.studioId, expiry, discarded],
   );
 }
-
 beforeAll(async () => {
   a = await seedStudio("rk-expiring-a");
   b = await seedStudio("rk-expiring-b");
@@ -61,11 +55,9 @@ beforeAll(async () => {
   await insertSterile(a, ids.discardedExpired, "2026-06-01", "2026-06-20");
   await insertSterile(b, bId, "2026-06-01");
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("getExpiringSterileItems filter on the real migrated DB (RLS-scoped)", () => {
   it("returns expired + today + within-horizon (incl. the horizon boundary), asc by expiry", async () => {
     const res = await asUser(a.userId, (q) =>
@@ -74,28 +66,24 @@ describe("getExpiringSterileItems filter on the real migrated DB (RLS-scoped)", 
     const got = res.rows.map((r) => r.id);
     expect(got).toEqual([ids.expired, ids.today, ids.soon, ids.boundary]);
   });
-
   it("excludes rows with no expiry_date", async () => {
     const res = await asUser(a.userId, (q) =>
       q(FILTER_SQL, [a.studioId, HORIZON]),
     );
     expect(res.rows.map((r) => r.id)).not.toContain(ids.noExpiry);
   });
-
   it("excludes an EXPIRED item once it is recorded as discarded (0182)", async () => {
     const res = await asUser(a.userId, (q) =>
       q(FILTER_SQL, [a.studioId, HORIZON]),
     );
     expect(res.rows.map((r) => r.id)).not.toContain(ids.discardedExpired);
   });
-
   it("POSITIVE CONTROL: the identically-expired UNdiscarded item still warns", async () => {
     const res = await asUser(a.userId, (q) =>
       q(FILTER_SQL, [a.studioId, HORIZON]),
     );
     expect(res.rows.map((r) => r.id)).toContain(ids.expired);
   });
-
   it("NEGATIVE CONTROL: the row still EXISTS and is readable — discard is not deletion", async () => {
     const res = await asUser(a.userId, (q) =>
       q(
@@ -108,7 +96,6 @@ describe("getExpiringSterileItems filter on the real migrated DB (RLS-scoped)", 
     expect(res.rowCount).toBe(1);
     expect(res.rows[0].date_discarded).not.toBeNull();
   });
-
   it("a CLEARED discard restores the warning (undiscard is reversible, 0182)", async () => {
     await adminQuery(
       "update public.record_keeping_sterile_items set date_discarded = null where id = $1",
@@ -118,7 +105,6 @@ describe("getExpiringSterileItems filter on the real migrated DB (RLS-scoped)", 
       q(FILTER_SQL, [a.studioId, HORIZON]),
     );
     expect(back.rows.map((r) => r.id)).toContain(ids.discardedExpired);
-
     await adminQuery(
       "update public.record_keeping_sterile_items set date_discarded = '2026-06-20' where id = $1",
       [ids.discardedExpired],
@@ -128,20 +114,17 @@ describe("getExpiringSterileItems filter on the real migrated DB (RLS-scoped)", 
     );
     expect(gone.rows.map((r) => r.id)).not.toContain(ids.discardedExpired);
   });
-
   it("excludes a future expiry beyond the horizon", async () => {
     const res = await asUser(a.userId, (q) =>
       q(FILTER_SQL, [a.studioId, HORIZON]),
     );
     expect(res.rows.map((r) => r.id)).not.toContain(ids.future);
   });
-
   it("is studio-scoped: never returns another studio's expired item (RLS + filter)", async () => {
     const res = await asUser(a.userId, (q) =>
       q(FILTER_SQL, [a.studioId, HORIZON]),
     );
     expect(res.rows.map((r) => r.id)).not.toContain(bId);
-
     const rls = await asUser(a.userId, (q) =>
       q(
         "select id from public.record_keeping_sterile_items where id = $1",
@@ -150,7 +133,6 @@ describe("getExpiringSterileItems filter on the real migrated DB (RLS-scoped)", 
     );
     expect(rls.rowCount).toBe(0);
   });
-
   it("studio B sees its own expired row but none of A's", async () => {
     const res = await asUser(b.userId, (q) =>
       q(FILTER_SQL, [b.studioId, HORIZON]),

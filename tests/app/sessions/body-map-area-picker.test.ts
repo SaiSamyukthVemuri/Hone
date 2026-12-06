@@ -7,21 +7,17 @@ import {
   zoneForArea,
 } from "@/lib/sessions/body-zones";
 import { AREA_REGIONS } from "@/lib/constants";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const COMPONENT = read("components/body-map-area-picker.tsx");
 const FORM = read(
   "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx",
 );
 const AREA_PICKER = read("components/area-picker.tsx");
 const PLAN_CARD = read("components/treatment-plans-card.tsx");
-
 describe("BODY_ZONES map onto existing canonical area keys (no invented areas)", () => {
   const canonical = new Set(AREA_REGIONS.flatMap((g) => g.areas));
-
   it("covers the broad body zones", () => {
     expect(BODY_ZONES.map((z) => z.id)).toEqual([
       "face",
@@ -33,7 +29,6 @@ describe("BODY_ZONES map onto existing canonical area keys (no invented areas)",
       "other",
     ]);
   });
-
   it("every body-map area is a real AREA_REGIONS key", () => {
     for (const z of BODY_ZONES) {
       for (const area of z.areas) {
@@ -42,14 +37,12 @@ describe("BODY_ZONES map onto existing canonical area keys (no invented areas)",
       }
     }
   });
-
   it("the zones collectively cover every canonical area (nothing dropped)", () => {
     const mapped = new Set(BODY_ZONES.flatMap((z) => z.areas));
     for (const area of canonical) {
       expect(mapped.has(area)).toBe(true);
     }
   });
-
   it("zoneForArea routes canonical, custom, and empty values", () => {
     expect(zoneForArea("Upper lip")).toBe("face");
     expect(zoneForArea("Underarms")).toBe("arms");
@@ -59,7 +52,6 @@ describe("BODY_ZONES map onto existing canonical area keys (no invented areas)",
     expect(zoneForArea("   ")).toBeNull();
   });
 });
-
 describe("body-map component is a schematic picker, not an image/canvas", () => {
   it("renders an inline SVG with clickable zones that set the area", () => {
     expect(COMPONENT).toMatch(/<svg/);
@@ -67,7 +59,6 @@ describe("body-map component is a schematic picker, not an image/canvas", () => 
     expect(COMPONENT).toMatch(/aria-pressed/);
     expect(COMPONENT).toMatch(/onChange\(area\)/);
   });
-
   it("adds no image storage / upload / canvas / drawing / OCR / AI", () => {
     expect(COMPONENT).not.toMatch(/type="file"/);
     expect(COMPONENT).not.toMatch(/FileReader|multipart\/form-data/);
@@ -75,21 +66,17 @@ describe("body-map component is a schematic picker, not an image/canvas", () => 
     expect(COMPONENT).not.toMatch(/tesseract|createWorker|\bOCR\b/i);
     expect(COMPONENT).not.toMatch(/<img|background-image|url\(/);
   });
-
   it("references no Jane CDN/thumbnail asset URL", () => {
     expect(COMPONENT).not.toMatch(/jane\.app/i);
     expect(COMPONENT).not.toMatch(/\/thumbs\//i);
   });
 });
-
 const EDITOR = read("components/multi-area-editor.tsx");
-
 describe("charting form uses the multi-area editor with the shared AreaPicker", () => {
   it("mounts the MultiAreaEditor and the editor uses the AreaPicker to add areas", () => {
     expect(FORM).toMatch(/<MultiAreaEditor/);
     expect(EDITOR).toMatch(/<AreaPicker/);
   });
-
   it("adding an area never replaces prior selections", () => {
     expect(EDITOR).toMatch(/commitAreaToSet\(value,/);
     expect(EDITOR).toMatch(/onChange\(\[\.\.\.result\.value\]\)/);
@@ -98,7 +85,6 @@ describe("charting form uses the multi-area editor with the shared AreaPicker", 
     );
   });
 });
-
 describe("PR #279 (item 2): a sub-area no longer floods the whole zone", () => {
   it("underarms maps to the Arms zone (the source of the confusion)", () => {
     expect(zoneForArea("Underarms")).toBe("arms");
@@ -116,13 +102,11 @@ describe("PR #279 (item 2): a sub-area no longer floods the whole zone", () => {
     expect(EDITOR).toMatch(/formatAreaLabel/);
   });
 });
-
 describe("treatment-plan editor is unaffected (body map is charting-only)", () => {
   it("the treatment-plan card does NOT use the charting-only body map", () => {
     expect(PLAN_CARD).not.toMatch(/BodyMapAreaPicker|body-map-area-picker/);
     expect(PLAN_CARD).toMatch(/MultiAreaPicker|AreaPicker/);
   });
-
   it("the shared AreaPicker does not import the body map", () => {
     expect(AREA_PICKER).not.toMatch(/body-map-area-picker|BodyMapAreaPicker/);
   });

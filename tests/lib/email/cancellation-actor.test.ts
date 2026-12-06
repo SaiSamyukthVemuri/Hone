@@ -7,10 +7,8 @@ import {
   cancellationActorSummary,
   type CancellationActorRole,
 } from "@/lib/email/templates/appointment";
-
 const TZ = "America/Toronto";
 const STARTS = new Date("2026-07-21T17:30:00Z");
-
 function studioFacing(
   overrides: Partial<Parameters<typeof buildCancellationEmail>[0]> = {},
 ) {
@@ -30,7 +28,6 @@ function studioFacing(
     ...overrides,
   });
 }
-
 describe("cancellationActorRoleLabel", () => {
   it("maps every role to a human label (no internal enum leaks)", () => {
     expect(cancellationActorRoleLabel("client")).toBe("Client");
@@ -39,7 +36,6 @@ describe("cancellationActorRoleLabel", () => {
     expect(cancellationActorRoleLabel("system")).toBe("System");
   });
 });
-
 describe("cancellationActorSummary: name with role, or role-only fallback", () => {
   it("renders '<name> (<Role>)' when a display name is present", () => {
     expect(cancellationActorSummary("Chloe Vemuri LE", "client")).toBe(
@@ -55,7 +51,6 @@ describe("cancellationActorSummary: name with role, or role-only fallback", () =
     expect(cancellationActorSummary(undefined, "owner")).toBe("Studio owner");
   });
 });
-
 describe("practitioner-facing cancellation email: the reported example", () => {
   const out = studioFacing();
   it("subject says who cancelled by role, without name, service or date", () => {
@@ -75,7 +70,6 @@ describe("practitioner-facing cancellation email: the reported example", () => {
     expect(out.html).toContain("90 minute session (90 min)");
   });
 });
-
 describe("actor role is attributed correctly for every path", () => {
   const cases: Array<{
     role: CancellationActorRole;
@@ -117,7 +111,6 @@ describe("actor role is attributed correctly for every path", () => {
     });
   }
 });
-
 describe("missing-name fallback", () => {
   it("renders 'Cancelled by: <Role>' and a role-worded subject when no name is available", () => {
     const out = studioFacing({ actorName: null, actorRole: "client" });
@@ -131,7 +124,6 @@ describe("missing-name fallback", () => {
     expect(out.subject).toMatch(/^Appointment cancelled by the practitioner · /);
   });
 });
-
 describe("safety: no IDs, tokens, raw audit JSON, or notes", () => {
   it("renders only display fields", () => {
     const out = studioFacing({ actorName: "Hone", actorRole: "system" });
@@ -146,19 +138,16 @@ describe("safety: no IDs, tokens, raw audit JSON, or notes", () => {
     expect(out.text).toContain("Cancelled by: Studio owner");
   });
 });
-
 describe("wiring guard: actor is derived server-side, never from the request", () => {
   const read = (rel: string) =>
     readFileSync(path.resolve(__dirname, "../../..", rel), "utf8");
   const PUBLIC = read("app/cancel/[token]/actions.ts");
   const PRACT = read("app/(app)/calendar/actions.ts");
-
   it("public token cancel: actorRole 'client', name from the server-resolved client record", () => {
     expect(PUBLIC).toMatch(/actorRole:\s*"client"/);
     expect(PUBLIC).toMatch(/actorName:\s*apptClient\?\.name/);
     expect(PUBLIC).not.toMatch(/actorName:\s*(formData|reasonValue|noteValue|p_note)/);
   });
-
   it("practitioner cancel: actor is the authenticated practitioner (client-facing name, never the email), role from the live row", () => {
     expect(PRACT).toMatch(/actorName:\s*clientFacingPractitionerName\(practitioner\)/);
     expect(PRACT).not.toMatch(/actorName:\s*[^\n]*practitioner\.email/);

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -9,13 +8,11 @@ const BASE = "app/(app)/clients/[id]/sessions/[sessionId]";
 const SIMPLE = read(`${BASE}/simplified-entry-form.tsx`);
 const FORM = read(`${BASE}/block-setup-form.tsx`);
 const ENTRY_ROW = read("components/entry-row.tsx");
-
 describe("SimplifiedEntryForm parity with BlockSetupForm (Chloe)", () => {
   it("(1) labels the pulse control exactly 'Thermolysis pulse count'", () => {
     expect(SIMPLE).toMatch(/>Thermolysis pulse count</);
     expect(SIMPLE).not.toMatch(/>Pulse count</);
   });
-
   it("(2) the pulse control is structurally INSIDE the thermolysis section", () => {
     const thermoStart = SIMPLE.indexOf('block.mode === "thermo" || block.mode === "blend"');
     const galvStart = SIMPLE.indexOf('block.mode === "galv" || block.mode === "blend"');
@@ -27,18 +24,15 @@ describe("SimplifiedEntryForm parity with BlockSetupForm (Chloe)", () => {
     const thermoBlock = SIMPLE.slice(thermoStart, pulse);
     expect(thermoBlock).not.toMatch(/Galvanic mA|Units of lye/);
   });
-
   it("(3) no standalone `mode !== \"galv\"` pulse section remains", () => {
     expect(SIMPLE).not.toMatch(/block\.mode !== "galv" && \(/);
   });
-
   it("(4) uses the unified heading + helper, with no separate reaction section", () => {
     expect(SIMPLE).toMatch(/\{OBSERVATIONS_RESPONSE_HEADING\}/);
     expect(SIMPLE).toMatch(/\{OBSERVATIONS_RESPONSE_HELPER\}/);
     expect(SIMPLE).not.toMatch(/TREATMENT_OBSERVATIONS_HEADING|CLIENT_RESPONSE_HEADING/);
     expect(SIMPLE).not.toMatch(/REACTION_TYPES\.map/);
   });
-
   it("(5) Additional notes is large: rows={8} + min-h-[12rem], resizable, full-width", () => {
     const notes = SIMPLE.slice(SIMPLE.indexOf("ADDITIONAL_NOTES_HEADING"));
     expect(notes).toMatch(/rows=\{8\}/);
@@ -47,7 +41,6 @@ describe("SimplifiedEntryForm parity with BlockSetupForm (Chloe)", () => {
     expect(notes).toMatch(/w-full/);
   });
 });
-
 describe("PicoBlend precision — native input constraints accept the exact values", () => {
   it("(6) galvanic mA uses step='0.01' in BOTH forms (accepts 0.74)", () => {
     expect(FORM).toMatch(/Galvanic mA[\s\S]{0,200}?step="0\.01"/);
@@ -57,7 +50,6 @@ describe("PicoBlend precision — native input constraints accept the exact valu
     expect(FORM).toMatch(/Thermolysis duration \(s\)[\s\S]{0,300}?step="0\.001"/);
     expect(SIMPLE).toMatch(/Thermolysis duration \(s\)[\s\S]{0,300}?step="0\.001"/);
   });
-
   it("(7b) the simplified-form server action parses fractional readings as DECIMALS (not parseInt), so 0.733 / 0.74 never truncate", () => {
     const ACTIONS = read(`${BASE}/actions.ts`);
     expect(ACTIONS).toMatch(
@@ -67,7 +59,6 @@ describe("PicoBlend precision — native input constraints accept the exact valu
     expect(ACTIONS).not.toMatch(/pickInteger\(formData\.get\("thermolysis_duration_seconds"\)/);
   });
 });
-
 describe("(9) historical galvanic intensity is not shown as a current galvanic %", () => {
   it("entry-row no longer pushes galvanic_intensity_percent into the Galvanic line", () => {
     expect(ENTRY_ROW).not.toMatch(/galvanicParts\.push\(`\$\{entry\.galvanic_intensity_percent\}%`\)/);
@@ -78,17 +69,14 @@ describe("(9) historical galvanic intensity is not shown as a current galvanic %
     expect(SIMPLE).not.toMatch(/<span[^>]*>Galvanic intensity %<\/span>/);
   });
 });
-
 describe("(P1-1) galvanic intensity is retired from every current write surface", () => {
   const ACTIONS = read(`${BASE}/actions.ts`);
   const BLOCK_ACTIONS = read(`${BASE}/block-actions.ts`);
-
   it("(6) no current UI renders, hydrates, or sends the deprecated field", () => {
     expect(FORM).not.toMatch(/galvanicIntensityPercent/);
     expect(SIMPLE).not.toMatch(/galvanicIntensityPercent/);
     expect(SIMPLE).not.toMatch(/fd\.set\("galvanic_intensity_percent"/);
   });
-
   it("server is authoritative: new entries store NULL; updates omit the column (preserve history)", () => {
     const MIGRATION = read("supabase/migrations/0166_session_block_electrolysis_commands.sql");
     expect(MIGRATION).not.toMatch(/p_galvanic_intensity_percent/);

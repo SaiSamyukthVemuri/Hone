@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const state = vi.hoisted(() => ({
   created: 0,
   calls: [] as Array<[string, ...unknown[]]>,
   result: { data: null as unknown, error: null as unknown },
 }));
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     state.created += 1;
@@ -24,18 +22,14 @@ vi.mock("@/lib/supabase/server", () => ({
     return proxy;
   },
 }));
-
 import { getDisinfectantRecordForNotice } from "@/lib/record-keeping/queries";
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const REC = "22222222-2222-4222-8222-222222222222";
-
 beforeEach(() => {
   state.created = 0;
   state.calls = [];
   state.result = { data: null, error: null };
 });
-
 describe("getDisinfectantRecordForNotice", () => {
   it("reads exactly one record, scoped to the studio and to not-discarded", async () => {
     state.result = { data: { id: REC, studio_id: STUDIO, date_discarded: null }, error: null };

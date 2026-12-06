@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-
 const TABLE_READ = /\.from\(\s*["'`]new_client_waitlist_entries["'`]\s*\)/g;
 export const stripComments = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
 const ROOTS = ["app", "lib", "components"];
@@ -37,7 +36,6 @@ const found = (): Record<string, number> => {
   }
   return r;
 };
-
 describe("readers of the waitlist entry table", () => {
   it("are exactly the known ones, with their counts (16 reads in 13 files today)", () => {
     expect(found()).toEqual(KNOWN);

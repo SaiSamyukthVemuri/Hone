@@ -1,10 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-
 const read = (rel: string) => readFileSync(rel, "utf8");
 const LAYOUT = read("app/(app)/layout.tsx");
 const CLUSTER = read("app/(app)/HeaderCluster.tsx");
-
 describe("app shell header contract", () => {
   it("each once-per-page provider is mounted exactly once, in the layout, and not in the cluster", () => {
     for (const provider of ["NotificationsProvider", "SearchProvider"]) {
@@ -12,7 +10,6 @@ describe("app shell header contract", () => {
       expect(CLUSTER, `${provider} must not be inside HeaderCluster`).not.toContain(`<${provider}`);
     }
   });
-
   it("both providers wrap the header, so they sit above both header containers", () => {
     const header = LAYOUT.indexOf("<header");
     const closeHeader = LAYOUT.indexOf("</header>");
@@ -21,7 +18,6 @@ describe("app shell header contract", () => {
       expect(LAYOUT.indexOf(`</${provider}>`), `${provider} closes after the header`).toBeGreaterThan(closeHeader);
     }
   });
-
   it("the cluster renders each control once per header mode, and the layout renders the cluster once", () => {
     expect(LAYOUT.match(/<HeaderCluster[\s>]/g) ?? []).toHaveLength(1);
     for (const control of ["<GlobalSearch", "<NotificationsBell"]) {

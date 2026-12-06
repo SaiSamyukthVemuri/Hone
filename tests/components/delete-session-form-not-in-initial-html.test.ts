@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-
 const src = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/DeleteSessionForm.tsx", "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
-
 describe("DeleteSessionForm is not in the initial HTML", () => {
   it("starts closed, and returns the open button (no <form>) before any <form is reached", () => {
     expect(src).toMatch(/const \[open, setOpen\] = useState\(false\)/);

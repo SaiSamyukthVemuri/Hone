@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const MOVE = readFileSync(
   join(process.cwd(), "app/(app)/calendar/move-appointment-actions.ts"),
   "utf8",
 );
-
 describe("move action — routes through move_or_reassign_appointment (0143)", () => {
   it("calls the new command and no longer calls the legacy time-only RPC", () => {
     expect(MOVE).toMatch(/\.rpc\("move_or_reassign_appointment"/);

@@ -3,14 +3,11 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
 vi.setConfig({ testTimeout: 60_000 });
-
 const ROOT = path.resolve(__dirname, "../..");
 const CI_YML = readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
-
 function stepScript(name: string): string {
   const start = CI_YML.indexOf(`- name: ${name}`);
   expect(start, `step "${name}" not found in ci.yml`).toBeGreaterThan(-1);
@@ -23,7 +20,6 @@ function stepScript(name: string): string {
   }
   return kept.join("\n");
 }
-
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, {
     cwd,
@@ -37,12 +33,10 @@ function git(cwd: string, ...args: string[]): string {
     },
   }).trim();
 }
-
 function write(dir: string, file: string, text: string) {
   mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
   writeFileSync(path.join(dir, file), text);
 }
-
 function repoWithMerge() {
   const dir = mkdtempSync(path.join(tmpdir(), "hone-push-diff-"));
   dirs.push(dir);
@@ -63,7 +57,6 @@ function repoWithMerge() {
   const sha = git(dir, "rev-parse", "HEAD");
   return { dir, before, sha };
 }
-
 function runStep(dir: string, vars: { event: string; sha: string; before: string }): string[] {
   const script = stepScript("Collect changed files")
     .split("${{ github.event_name }}").join(vars.event)
@@ -75,7 +68,6 @@ function runStep(dir: string, vars: { event: string; sha: string; before: string
   execFileSync("bash", ["-c", script], { cwd: dir, stdio: "pipe" });
   return readFileSync(path.join(dir, "changed.txt"), "utf8").split("\n").filter(Boolean).sort();
 }
-
 function classify(dir: string): Record<string, string> {
   const outFile = path.join(dir, "github-output.txt");
   writeFileSync(outFile, "");
@@ -92,9 +84,7 @@ function classify(dir: string): Record<string, string> {
       .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
   );
 }
-
 const SHIPPED = ["app/ingest/route.ts", "docs/03_SECURITY_AND_PRIVACY.md"];
-
 describe("push: a production merge lists what it SHIPPED", () => {
   it("CONTROL: the old command lists only the shared doc, which the classifier calls DOCS-ONLY (lanes skipped)", () => {
     const { dir, sha } = repoWithMerge();
@@ -108,7 +98,6 @@ describe("push: a production merge lists what it SHIPPED", () => {
     expect(c.docs_only).toBe("true");
     expect(c.full_matrix_required).toBe("false");
   });
-
   it("with `before` = the previous production tip: the merge's full first-parent diff, classified as application", () => {
     const { dir, before, sha } = repoWithMerge();
     expect(runStep(dir, { event: "push", sha, before })).toEqual(SHIPPED);
@@ -116,7 +105,6 @@ describe("push: a production merge lists what it SHIPPED", () => {
     expect(c.docs_only).toBe("false");
     expect(c.application).toBe("true");
   });
-
   for (const [label, before] of [
     ["empty (a non-push event)", ""],
     ["all zeros (a new or recreated branch)", "0000000000000000000000000000000000000000"],
@@ -128,7 +116,6 @@ describe("push: a production merge lists what it SHIPPED", () => {
       expect(classify(dir).full_matrix_required).toBe("true");
     });
   }
-
   it("a NEW-BRANCH push of several commits (app code first, docs-only tip) runs the FULL matrix (Codex P2 4305052075)", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-push-diff-newbranch-"));
     dirs.push(dir);
@@ -147,7 +134,6 @@ describe("push: a production merge lists what it SHIPPED", () => {
     expect(runStep(dir, { event: "push", sha, before: "0000000000000000000000000000000000000000" })).toEqual([]);
     expect(classify(dir).full_matrix_required).toBe("true");
   });
-
   it("a FORCE-PUSH (`before` is a real commit but NOT an ancestor of the pushed sha) runs the FULL matrix", () => {
     const { dir, sha } = repoWithMerge();
     git(dir, "checkout", "-q", "-b", "abandoned", `${sha}^1^1`);
@@ -159,7 +145,6 @@ describe("push: a production merge lists what it SHIPPED", () => {
     expect(runStep(dir, { event: "push", sha, before })).toEqual([]);
     expect(classify(dir).full_matrix_required).toBe("true");
   });
-
   it("a root commit (no parent) yields an EMPTY list, which the classifier fails SAFE to the full matrix", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-push-diff-root-"));
     dirs.push(dir);
@@ -171,7 +156,6 @@ describe("push: a production merge lists what it SHIPPED", () => {
     expect(runStep(dir, { event: "push", sha, before: "" })).toEqual([]);
     expect(classify(dir).full_matrix_required).toBe("true");
   });
-
   const REAL_MERGES = [
     { sha: "6acea261a8840b4b7ae026f4f181f31b6dc976e6", pr: "#912", shipping: "app/monitoring/route.ts", full: "true" },
     { sha: "62ff27b286ea335605342e57067b0c6a05a1a8e5", pr: "#891", shipping: "lib/observability/sentry-scrub.ts", full: "false" },
@@ -212,7 +196,6 @@ describe("push: a production merge lists what it SHIPPED", () => {
       expect(c.full_matrix_required).toBe(m.full);
     });
   }
-
   it("(d) required checks are preserved: every job id and stable name is still present", () => {
     for (const [id, name] of [
       ["changes", "changed-path detection"],
@@ -228,7 +211,6 @@ describe("push: a production merge lists what it SHIPPED", () => {
       expect(CI_YML, `name ${name}`).toContain(`    name: ${name}\n`);
     }
   });
-
   it("the pull_request branch is unchanged (merge-base..head), and no executable line uses git show", () => {
     const step = stepScript("Collect changed files");
     expect(step).toContain('MB="$(git merge-base "$BASE" "$HEAD_SHA" 2>/dev/null || echo "$BASE")"');

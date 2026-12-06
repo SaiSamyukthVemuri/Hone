@@ -1,8 +1,6 @@
 export type CalLayoutConstants = { minColumnPx: number; singleColumnMaxPx: number | null; railPx: number; source: string };
-
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-
 export async function loadCalLayoutConstants(): Promise<CalLayoutConstants> {
   const own = path.resolve(process.cwd(), "lib/calendar/team-day-layout.ts");
   const src = process.env.CAL_CONSTANTS_SOURCE ?? (existsSync(own) ? own : undefined);

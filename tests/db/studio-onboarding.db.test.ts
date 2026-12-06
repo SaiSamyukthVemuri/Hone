@@ -10,21 +10,17 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let studioA: SeededStudio;
 let studioB: SeededStudio;
 let memberA: { userId: string; practitionerId: string };
-
 beforeAll(async () => {
   studioA = await seedStudio("onboarding-a");
   studioB = await seedStudio("onboarding-b");
   memberA = await seedMember(studioA, "onboarding-member");
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("studio_onboarding — owner write / member read", () => {
   it("the owner can INSERT and SELECT their studio's row", async () => {
     await userQuery(
@@ -41,7 +37,6 @@ describe("studio_onboarding — owner write / member read", () => {
     expect(read.rows).toHaveLength(1);
     expect(read.rows[0].current_step).toBe("service");
   });
-
   it("the owner can UPDATE their row and updated_at stays >= created_at", async () => {
     await userQuery(
       studioA.userId,
@@ -61,7 +56,6 @@ describe("studio_onboarding — owner write / member read", () => {
       new Date(read.rows[0].created_at).getTime(),
     );
   });
-
   it("a NON-owner member can SELECT but cannot INSERT or UPDATE", async () => {
     const read = await userQuery(
       memberA.userId,
@@ -69,7 +63,6 @@ describe("studio_onboarding — owner write / member read", () => {
       [studioA.studioId],
     );
     expect(read.rows).toHaveLength(1);
-
     const memberUpdate = await userQuery(
       memberA.userId,
       `update public.studio_onboarding set current_step = 'booking' where studio_id = $1`,
@@ -81,7 +74,6 @@ describe("studio_onboarding — owner write / member read", () => {
       [studioA.studioId],
     );
     expect(unchanged.rows[0].current_step).not.toBe("booking");
-
     await expect(
       userQuery(
         memberA.userId,
@@ -90,7 +82,6 @@ describe("studio_onboarding — owner write / member read", () => {
       ),
     ).rejects.toThrow(/row-level security|permission denied/i);
   });
-
   it("an owner of ANOTHER studio cannot see or write this studio's row", async () => {
     const read = await userQuery(
       studioB.userId,
@@ -98,7 +89,6 @@ describe("studio_onboarding — owner write / member read", () => {
       [studioA.studioId],
     );
     expect(read.rows).toHaveLength(0);
-
     await expect(
       userQuery(
         studioB.userId,
@@ -108,7 +98,6 @@ describe("studio_onboarding — owner write / member read", () => {
       ),
     ).rejects.toThrow(/row-level security|permission denied/i);
   });
-
   it("no browser role may DELETE (revoked; teardown is parent CASCADE only)", async () => {
     await expect(
       userQuery(
@@ -118,7 +107,6 @@ describe("studio_onboarding — owner write / member read", () => {
       ),
     ).rejects.toThrow(/permission denied|row-level security/i);
   });
-
   it("CHECK constraints reject invalid status / welcome_email_status", async () => {
     await expect(
       adminQuery(
@@ -128,7 +116,6 @@ describe("studio_onboarding — owner write / member read", () => {
     ).rejects.toThrow(/check constraint|violates/i);
   });
 });
-
 describe("studio_onboarding — parent CASCADE", () => {
   it("deleting the studio tears down its onboarding row", async () => {
     const s = await seedStudio("onboarding-cascade");
@@ -145,7 +132,6 @@ describe("studio_onboarding — parent CASCADE", () => {
     expect(read.rows).toHaveLength(0);
   });
 });
-
 describe("onboarding_v2_enabled — operator-controlled flag", () => {
   it("an authenticated OWNER cannot flip the flag (guard raises 42501)", async () => {
     await expect(
@@ -156,7 +142,6 @@ describe("onboarding_v2_enabled — operator-controlled flag", () => {
       ),
     ).rejects.toThrow(/operator-controlled|insufficient_privilege|42501/i);
   });
-
   it("service-role CAN set the flag (operator/provisioning path)", async () => {
     await adminQuery(
       `update public.studios set onboarding_v2_enabled = true where id = $1`,
@@ -168,7 +153,6 @@ describe("onboarding_v2_enabled — operator-controlled flag", () => {
     );
     expect(read.rows[0].onboarding_v2_enabled).toBe(true);
   });
-
   it("an owner UPDATE that does NOT change the flag still succeeds", async () => {
     await expect(
       userQuery(
@@ -179,7 +163,6 @@ describe("onboarding_v2_enabled — operator-controlled flag", () => {
     ).resolves.toBeDefined();
   });
 });
-
 async function enableFlag(studioId: string): Promise<void> {
   await adminQuery(
     `update public.studios set onboarding_v2_enabled = true where id = $1`,
@@ -200,7 +183,6 @@ async function adminCelebrate(userId: string, studioId: string): Promise<boolean
   );
   return r.rows[0].t === true;
 }
-
 describe("0140 — completion command is trusted-server-only + atomic", () => {
   it("anon / authenticated-member / authenticated-owner direct RPC are all DENIED", async () => {
     const s = await seedStudio("complete-deny");
@@ -227,7 +209,6 @@ describe("0140 — completion command is trusted-server-only + atomic", () => {
       ]),
     ).rejects.toThrow(/permission denied|not allowed|42501/i);
   });
-
   it("the trusted adapter owner call SUCCEEDS", async () => {
     const s = await seedStudio("complete-ok");
     await enableFlag(s.studioId);
@@ -239,7 +220,6 @@ describe("0140 — completion command is trusted-server-only + atomic", () => {
     expect(row.rows[0].status).toBe("completed");
     expect(row.rows[0].completed_at).not.toBeNull();
   });
-
   it("a FORGED user/studio pairing fails (user is not an active owner)", async () => {
     const s = await seedStudio("complete-forge");
     await enableFlag(s.studioId);
@@ -251,7 +231,6 @@ describe("0140 — completion command is trusted-server-only + atomic", () => {
       ]),
     ).rejects.toThrow(/not an active owner|42501/i);
   });
-
   it("flag OFF fails even for the real owner via the trusted adapter", async () => {
     const s = await seedStudio("complete-flagoff");
     await expect(
@@ -261,7 +240,6 @@ describe("0140 — completion command is trusted-server-only + atomic", () => {
       ]),
     ).rejects.toThrow(/not enabled|42501/i);
   });
-
   it("two CONCURRENT trusted calls -> exactly one transition, one stamp, one 'done'", async () => {
     const s = await seedStudio("complete-race");
     await enableFlag(s.studioId);
@@ -280,7 +258,6 @@ describe("0140 — completion command is trusted-server-only + atomic", () => {
       (row.rows[0].completed_steps as string[]).filter((x) => x === "done"),
     ).toHaveLength(1);
   });
-
   it("a repeat completion returns false and does NOT move completed_at", async () => {
     const s = await seedStudio("complete-repeat");
     await enableFlag(s.studioId);
@@ -297,7 +274,6 @@ describe("0140 — completion command is trusted-server-only + atomic", () => {
     expect(second.rows[0].completed_at).toStrictEqual(first.rows[0].completed_at);
   });
 });
-
 describe("0140 — lifecycle fields are protected from direct browser writes", () => {
   async function seedInProgress(): Promise<SeededStudio> {
     const s = await seedStudio("guard");
@@ -309,7 +285,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
     );
     return s;
   }
-
   it("owner direct INSERT seeding completed_at is REJECTED", async () => {
     const s = await seedStudio("guard-insert-completed");
     await expect(
@@ -321,7 +296,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
       ),
     ).rejects.toThrow(/trusted-server-only|42501/i);
   });
-
   it("owner direct UPDATE setting completed_at is REJECTED", async () => {
     const s = await seedInProgress();
     await expect(
@@ -332,7 +306,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
       ),
     ).rejects.toThrow(/trusted-server-only|42501/i);
   });
-
   it("owner direct UPDATE to status='completed' is REJECTED", async () => {
     const s = await seedInProgress();
     await expect(
@@ -343,7 +316,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
       ),
     ).rejects.toThrow(/trusted-server-only|42501/i);
   });
-
   it("owner direct UPDATE setting celebrated_at is REJECTED", async () => {
     const s = await seedInProgress();
     await expect(
@@ -354,7 +326,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
       ),
     ).rejects.toThrow(/trusted-server-only|42501/i);
   });
-
   it("owner direct write adding the 'done' completion marker is REJECTED", async () => {
     const s = await seedInProgress();
     await expect(
@@ -367,7 +338,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
       ),
     ).rejects.toThrow(/trusted-server-only|42501/i);
   });
-
   it("owner direct INSERT forging welcome_email_status='sent' is REJECTED", async () => {
     const s = await seedStudio("guard-we-insert-sent");
     await expect(
@@ -379,7 +349,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
       ),
     ).rejects.toThrow(/trusted-server-only|42501/i);
   });
-
   it("owner direct INSERT forging welcome_email_status='sending' is REJECTED", async () => {
     const s = await seedStudio("guard-we-insert-sending");
     await expect(
@@ -391,7 +360,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
       ),
     ).rejects.toThrow(/trusted-server-only|42501/i);
   });
-
   it("owner direct INSERT providing an attempt id / attempted / sent timestamp is REJECTED", async () => {
     const s = await seedStudio("guard-we-insert-attempt");
     await expect(
@@ -404,7 +372,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
       ),
     ).rejects.toThrow(/trusted-server-only|42501/i);
   });
-
   it("owner direct UPDATE changing welcome_email_status is REJECTED", async () => {
     const s = await seedInProgress();
     await expect(
@@ -415,7 +382,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
       ),
     ).rejects.toThrow(/trusted-server-only|42501/i);
   });
-
   it("owner direct UPDATE setting / replacing / clearing welcome_email_attempt_id is REJECTED", async () => {
     const a = await seedInProgress();
     await expect(
@@ -435,7 +401,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
       ),
     ).rejects.toThrow(/trusted-server-only|42501/i);
   });
-
   it("owner direct UPDATE changing welcome_email_last_attempted_at is REJECTED", async () => {
     const s = await seedInProgress();
     await expect(
@@ -446,7 +411,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
       ),
     ).rejects.toThrow(/trusted-server-only|42501/i);
   });
-
   it("owner direct UPDATE changing welcome_email_last_sent_at is REJECTED", async () => {
     const s = await seedInProgress();
     await expect(
@@ -457,7 +421,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
       ),
     ).rejects.toThrow(/trusted-server-only|42501/i);
   });
-
   it("the guard exception carries NO lifecycle value / email / id (role only)", async () => {
     const s = await seedInProgress();
     let msg = "";
@@ -475,7 +438,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
     expect(msg).not.toContain(s.studioId);
     expect(msg).not.toMatch(/@/);
   });
-
   it("normal wizard navigation writes STILL succeed (current_step / skip / dismiss / reopen)", async () => {
     const s = await seedInProgress();
     await expect(
@@ -498,7 +460,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
       ),
     ).resolves.toBeDefined();
   });
-
   it("the trusted completion + celebration commands write the protected fields fine", async () => {
     const s = await seedStudio("guard-trusted");
     await enableFlag(s.studioId);
@@ -512,7 +473,6 @@ describe("0140 — lifecycle fields are protected from direct browser writes", (
     expect(row.rows[0].completed_at).not.toBeNull();
     expect(row.rows[0].celebrated_at).not.toBeNull();
   });
-
   it("celebration is service-role only + owner/flag gated (browser + forged/flag-off denied)", async () => {
     const s = await seedStudio("celebrate-deny");
     await enableFlag(s.studioId);

@@ -10,7 +10,6 @@ import {
   resetFakeStripeLedger,
   cleanupFakeStripeFiles,
 } from "@/lib/stripe/e2e-fake-ledger";
-
 const RUN = () => `run-${randomUUID().replace(/-/g, "").slice(0, 12)}`;
 const savedEnv = { ...process.env };
 function enableFake(runId: string) {
@@ -28,7 +27,6 @@ beforeEach(() => {
 afterEach(() => {
   process.env = { ...savedEnv };
 });
-
 const call = (over = {}) => ({
   method: "pi_create" as const,
   idempotencyKey: "hone:session_payment:att1:v1",
@@ -39,7 +37,6 @@ const call = (over = {}) => ({
   replay: false,
   ...over,
 });
-
 describe("ledger is fail-closed (guard required for every op)", () => {
   it("append/read/config/cleanup all throw when fake mode is OFF", () => {
     const r = RUN();
@@ -67,7 +64,6 @@ describe("ledger is fail-closed (guard required for every op)", () => {
     expect(readFakeOutcome(RUN(), "sel")).toBe("success");
   });
 });
-
 describe("path safety", () => {
   it("uses only tmpdir + the validated run id (no traversal)", () => {
     const r = RUN();
@@ -82,7 +78,6 @@ describe("path safety", () => {
     }
   });
 });
-
 describe("append + read + behaviour", () => {
   it("records a call with only test-safe fields; roundtrips", () => {
     const r = RUN();
@@ -107,7 +102,6 @@ describe("append + read + behaviour", () => {
       cleanupFakeStripeFiles(r);
     }
   });
-
   it("behaviour config: default success; per-selector decline; clear resets", () => {
     const r = RUN();
     enableFake(r);
@@ -124,7 +118,6 @@ describe("append + read + behaviour", () => {
     }
   });
 });
-
 describe("run isolation + cleanup", () => {
   it("one run cannot read another run's ledger; cleanup is run-scoped", () => {
     const a = RUN();

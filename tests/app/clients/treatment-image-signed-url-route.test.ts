@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const OTHER_STUDIO = "99999999-9999-9999-9999-999999999999";
 const CLIENT = "22222222-2222-2222-2222-222222222222";
@@ -9,7 +8,6 @@ const PRACT = "44444444-4444-4444-4444-444444444444";
 const IMG = "33333333-3333-3333-3333-333333333333";
 const PATH = `${STUDIO}/${CLIENT}/${IMG}.png`;
 const THUMB = `${STUDIO}/${CLIENT}/${IMG}.thumb.webp`;
-
 type Row = {
   id: string;
   studio_id: string;
@@ -22,7 +20,6 @@ let table: Row[] = [];
 let signedIn = true;
 let practitioner = true;
 const signed: string[] = [];
-
 const alerts = vi.hoisted(() => ({ calls: [] as unknown[] }));
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: vi.fn(async (a: unknown) => {
@@ -73,9 +70,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   })),
 }));
-
 import { GET } from "@/app/api/clients/[clientId]/images/[imageId]/signed-url/route";
-
 function row(over: Partial<Row> = {}): Row {
   return {
     id: IMG,
@@ -87,7 +82,6 @@ function row(over: Partial<Row> = {}): Row {
     ...over,
   };
 }
-
 async function call(clientId = CLIENT, imageId = IMG, variant: string | null = "thumb") {
   const q = variant === null ? "" : `?variant=${variant}`;
   const res = await GET(new NextRequest(`http://localhost/api/clients/${clientId}/images/${imageId}/signed-url${q}`), {
@@ -95,7 +89,6 @@ async function call(clientId = CLIENT, imageId = IMG, variant: string | null = "
   });
   return { res, status: res.status, text: await res.text() };
 }
-
 beforeEach(() => {
   table = [row()];
   signedIn = true;
@@ -103,7 +96,6 @@ beforeEach(() => {
   signed.length = 0;
   alerts.calls.length = 0;
 });
-
 describe("positive controls", () => {
   it("the owner gets a fresh DERIVATIVE URL for their own client's photo", async () => {
     const { status, text } = await call(CLIENT, IMG, "thumb");
@@ -111,14 +103,12 @@ describe("positive controls", () => {
     expect(JSON.parse(text)).toEqual({ url: `https://storage.test/sign/${THUMB}?token=t` });
     expect(signed).toEqual([PATH, THUMB]);
   });
-
   it("…and the ORIGINAL with variant=original", async () => {
     const { status, text } = await call(CLIENT, IMG, "original");
     expect(status).toBe(200);
     expect(JSON.parse(text)).toEqual({ url: `https://storage.test/sign/${PATH}?token=t` });
   });
 });
-
 describe("refusals (each paired with the control above)", () => {
   it("UNAUTHENTICATED → 401 JSON, nothing signed", async () => {
     signedIn = false;
@@ -127,7 +117,6 @@ describe("refusals (each paired with the control above)", () => {
     expect(JSON.parse(text)).toEqual({ error: "unauthenticated" });
     expect(signed).toEqual([]);
   });
-
   it("signed in with NO active practitioner (a receptionist) → 403 JSON, nothing signed", async () => {
     practitioner = false;
     const { status, text } = await call();
@@ -135,26 +124,22 @@ describe("refusals (each paired with the control above)", () => {
     expect(JSON.parse(text)).toEqual({ error: "forbidden" });
     expect(signed).toEqual([]);
   });
-
   it("CROSS-STUDIO: another studio's photo → 404, nothing signed", async () => {
     table = [row({ studio_id: OTHER_STUDIO, storage_path: `${OTHER_STUDIO}/${CLIENT}/${IMG}.png` })];
     expect((await call()).status).toBe(404);
     expect(signed).toEqual([]);
   });
-
   it("CROSS-CLIENT: a photo of another client in the SAME studio → 404 (control: its own client → 200)", async () => {
     table = [row({ client_id: OTHER_CLIENT, storage_path: `${STUDIO}/${OTHER_CLIENT}/${IMG}.png` })];
     expect((await call(CLIENT)).status).toBe(404);
     expect(signed).toEqual([]);
     expect((await call(OTHER_CLIENT)).status).toBe(200);
   });
-
   it("PATH/PARAM MISMATCH: the stored path's client segment is not the requested client → 404, nothing signed", async () => {
     table = [row({ storage_path: `${STUDIO}/${OTHER_CLIENT}/${IMG}.png` })];
     expect((await call(CLIENT)).status).toBe(404);
     expect(signed).toEqual([]);
   });
-
   it("ARCHIVED → 404; MISSING → 404; MALFORMED ids → 404", async () => {
     table = [row({ deleted_at: "2026-10-17T00:00:00Z" })];
     expect((await call()).status).toBe(404);
@@ -165,14 +150,12 @@ describe("refusals (each paired with the control above)", () => {
     expect((await call(CLIENT, "not-a-uuid")).status).toBe(404);
     expect(signed).toEqual([]);
   });
-
   it("a variant other than thumb/original → 400", async () => {
     expect((await call(CLIENT, IMG, "full")).status).toBe(400);
     expect((await call(CLIENT, IMG, null)).status).toBe(400);
     expect(signed).toEqual([]);
   });
 });
-
 describe("no oracle, no cache, no CORS, no logged secrets", () => {
   it("missing, cross-studio, cross-client, path-mismatch and archived 404s are BYTE-IDENTICAL", async () => {
     const bodies: string[] = [];
@@ -189,7 +172,6 @@ describe("no oracle, no cache, no CORS, no logged secrets", () => {
     expect(new Set(bodies).size).toBe(1);
     expect(JSON.parse(bodies[0])).toEqual({ error: "Image not available." });
   });
-
   it("EVERY response, success or refusal, is no-store and carries no Access-Control-* header", async () => {
     const responses: Response[] = [];
     responses.push((await call()).res);
@@ -206,7 +188,6 @@ describe("no oracle, no cache, no CORS, no logged secrets", () => {
       expect([...r.headers.keys()].filter((k) => k.toLowerCase().startsWith("access-control-"))).toEqual([]);
     }
   });
-
   it("never logs a signed URL or a storage path (console, ops alerts) on success or on a rejected path", async () => {
     const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) =>
       vi.spyOn(console, m).mockImplementation(() => {}),

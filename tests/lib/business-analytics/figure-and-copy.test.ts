@@ -1,10 +1,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
 import { ANALYTICS_ACCESS_NOTE, FIRST_TIME_NOTE, INTERVAL_NOTE, TREATMENT_CONTEXT_NOTE, beyondUsualNote, noNextBookingNote } from "@/lib/business-analytics/copy";
 import { FIGURE_UNAVAILABLE_COPY, figureFrom, unavailableText, type FigureRead } from "@/lib/business-analytics/figure";
-
 describe("a window over the cap makes only that figure unavailable", () => {
   type Overview = { collected: number; lifetime: number; visits: number };
   const reads: { collected: FigureRead<number>; lifetime: FigureRead<number>; visits: FigureRead<number> } = {
@@ -25,7 +23,6 @@ describe("a window over the cap makes only that figure unavailable", () => {
     for (const r of ["too_many_appointments", "read_failed", "currency_unknown", "not_reconciled", "no_evidence_read"] as const) expect(FIGURE_UNAVAILABLE_COPY[r].length).toBeGreaterThan(10);
   });
 });
-
 describe("fixed copy that must stay true", () => {
   it("the access note says the gate controls who is SHOWN the page and is not a protection on the records", () => {
     expect(ANALYTICS_ACCESS_NOTE).toContain("who is shown");
@@ -42,9 +39,7 @@ describe("fixed copy that must stay true", () => {
     expect(TREATMENT_CONTEXT_NOTE).toContain("how many treatments were recorded and the date of the latest");
   });
 });
-
 const MODULES = ["chart-geometry.ts", "clients-csv.ts", "clients-params.ts", "clients-table.ts", "copy.ts", "figure.ts", "money-format.ts", "money-metrics.ts", "named-clients.ts", "overview-csv.ts", "overview-model.ts", "overview-params.ts", "period.ts", "reconcile.ts", "reconciliation-line.ts", "service-value.ts", "visit-metrics.ts", "waitlist-model.ts"];
-
 describe("the analytics server folder is the only place that reads", () => {
   it("holds the one loader, which is owner-gated first and never writes or uses a service role", () => {
     const dir = path.resolve(__dirname, "../../../lib/business-analytics/server");
@@ -54,7 +49,6 @@ describe("the analytics server folder is the only place that reads", () => {
     expect(code).not.toMatch(/service_role|createServiceClient|admin|\.(insert|update|upsert|delete|rpc)\(|appointment_payments|price_cents/);
   });
 });
-
 describe("the analytics modules stay pure (no I/O, no routes, no UI, no studio ids)", () => {
   const dir = path.resolve(__dirname, "../../../lib/business-analytics");
   const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));

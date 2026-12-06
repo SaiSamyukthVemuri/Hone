@@ -9,9 +9,7 @@ import {
 } from "@/lib/security/token-routes";
 import { scrubErrorEvent } from "@/lib/observability/sentry-scrub";
 import type { ErrorEvent } from "@sentry/nextjs";
-
 const ROOT = process.cwd();
-
 describe("the registry is the single source for both consumers", () => {
   it("next.config.ts imports the registry instead of redeclaring the list", () => {
     const src = readFileSync(join(ROOT, "next.config.ts"), "utf8");
@@ -19,7 +17,6 @@ describe("the registry is the single source for both consumers", () => {
     expect(src).not.toMatch(/const\s+TOKEN_ROUTE_PATTERNS\s*=\s*\[/);
     expect(src).toContain("TOKEN_ROUTE_PATTERNS.map");
   });
-
   it("the Sentry scrubber consumes the same registry", () => {
     const src = readFileSync(
       join(ROOT, "lib/observability/sentry-scrub.ts"),
@@ -28,14 +25,12 @@ describe("the registry is the single source for both consumers", () => {
     expect(src).toContain("@/lib/security/token-routes");
     expect(src).toContain("canonicalizeTokenPaths");
   });
-
   it("every header pattern maps to exactly one canonicalized prefix", () => {
     expect(TOKEN_ROUTE_PATTERNS).toHaveLength(TOKEN_ROUTE_PREFIXES.length);
     for (const prefix of TOKEN_ROUTE_PREFIXES) {
       expect(TOKEN_ROUTE_PATTERNS).toContain(`${prefix}/:token*`);
     }
   });
-
   it("the seven expected families are present — a removal must be deliberate", () => {
     expect([...TOKEN_ROUTE_PREFIXES].sort()).toEqual([
       "/calendar-feed",
@@ -48,7 +43,6 @@ describe("the registry is the single source for both consumers", () => {
     ]);
   });
 });
-
 describe("every registered family is actually canonicalized", () => {
   for (const prefix of TOKEN_ROUTE_PREFIXES) {
     it(`${prefix} :: credential removed from path, transaction and URL`, () => {
@@ -66,14 +60,12 @@ describe("every registered family is actually canonicalized", () => {
     });
   }
 });
-
 describe("the Sentry hooks stay wired in all three runtimes", () => {
   const RUNTIMES = [
     "instrumentation-client.ts",
     "sentry.server.config.ts",
     "sentry.edge.config.ts",
   ];
-
   for (const file of RUNTIMES) {
     it(`${file} keeps sendDefaultPii:false and all three scrub hooks`, () => {
       const src = readFileSync(join(ROOT, file), "utf8");
@@ -88,7 +80,6 @@ describe("the Sentry hooks stay wired in all three runtimes", () => {
       expect(src).toContain("@/lib/observability/sentry-scrub");
       expect(src).not.toContain("canonicalizeTokenPaths");
     });
-
     it(`${file} does not enable replay, logs, or PII-bearing capture`, () => {
       const src = readFileSync(join(ROOT, file), "utf8");
       expect(src).not.toMatch(/replaysSessionSampleRate:\s*(?!0)[0-9.]+/);

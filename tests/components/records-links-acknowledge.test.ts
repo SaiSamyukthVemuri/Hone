@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const FILES = [
   "components/client-appointment-timeline.tsx",
   "app/(app)/clients/[id]/_profile/VisitSummary.tsx",
 ];
-
 describe("Records navigation links acknowledge the press", () => {
   for (const file of FILES) {
     const src = readFileSync(file, "utf8");

@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { adminQuery, asRole, asUser, closePool, resolveLocalDbUrl, seedMember } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
-
 type Q = (t: string, p?: unknown[]) => Promise<{ rows: Array<Record<string, unknown> & { result?: string; bill_id?: string; payment_id?: string; refund_id?: string; status?: string; outstanding_cents?: number; confirmed_cents?: number; pending_cents?: number; card_cents?: number; refunded_cents?: number; total_cents?: number; state?: string; visit_bill_id?: string | null; legacy?: boolean }> }>;
 const created: string[] = [];
 async function visit(opts: { attempt?: "none" | "ready" } = {}): Promise<PaymentScenario> {
@@ -18,7 +17,6 @@ afterAll(async () => {
   await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'split_payments' and studio_id = any($1::uuid[])`, [created]).catch(() => undefined);
   await closePool();
 });
-
 const owner = <T,>(s: PaymentScenario, fn: (q: Q) => Promise<T>) => asUser(s.practitionerUserId, fn);
 const ensure = (s: PaymentScenario) => owner(s, (q) => q(`select * from public.ensure_visit_bill($1,$2,null,null,false)`, [s.studioId, s.appointmentId])).then((r) => r.rows[0]);
 const pay = (s: PaymentScenario, method: string, cents: number) =>
@@ -41,7 +39,6 @@ const cardRow = (s: PaymentScenario, cents: number, status: "ready" | "succeeded
 const refund = (s: PaymentScenario, target: { attempt?: string; external?: string }, cents: number, kind = "payment_reversal") =>
   owner(s, (q) => q(`select * from public.request_payment_refund($1,$2,$3,$4,$5,$6,'synthetic',$7)`, [s.studioId, s.appointmentId, target.attempt ?? null, target.external ?? null, cents, kind, randomUUID()])).then((r) => r.rows[0]);
 const countRows = async (s: PaymentScenario, table: string) => (await adminQuery(`select count(*)::int n from public.${table} where studio_id = $1`, [s.studioId])).rows[0].n as number;
-
 describe("F1 every command is owner-only inside the database", () => {
   it("a colleague of the same studio is refused each command and writes and reads nothing", async () => {
     const s = await visit();
@@ -64,7 +61,6 @@ describe("F1 every command is owner-only inside the database", () => {
     expect(cash.result).toBe("recorded");
   });
 });
-
 describe("F2 a card attempt cannot escape the wall", () => {
   it("a visit with a prepared legacy card attempt is refused a bill until that attempt is finished or cancelled", async () => {
     const s = await visit({ attempt: "ready" });
@@ -73,7 +69,6 @@ describe("F2 a card attempt cannot escape the wall", () => {
     await adminQuery(`update public.payment_charge_attempts set status='cancelled', cancelled_at=now(), cancelled_reason='synthetic' where studio_id=$1`, [s.studioId]);
     expect((await ensure(s)).result).toBe("created");
   });
-
   it("an attempt inserted at the same moment a bill is created is either stamped by the bill or makes it refuse, never both unstamped and live", async () => {
     for (let i = 0; i < 6; i++) {
       const s = await visit();
@@ -84,7 +79,6 @@ describe("F2 a card attempt cannot escape the wall", () => {
       else expect(bills, `round ${i}`).toBe(0);
     }
   });
-
   it("the card wall takes the visit lock BEFORE it reads the bill: an insert waits for whoever holds the lock, so bill creation and an attempt serialise", async () => {
     const s = await visit();
     const holder = new Client({ connectionString: resolveLocalDbUrl() });
@@ -104,7 +98,6 @@ describe("F2 a card attempt cannot escape the wall", () => {
       await holder.end();
     }
   });
-
   it("once a bill exists a card attempt over the balance is refused even when inserted as 'ready'", async () => {
     const s = await visit();
     await ensure(s);
@@ -113,7 +106,6 @@ describe("F2 a card attempt cannot escape the wall", () => {
     expect((await position(s)).outstanding_cents).toBe(2500);
   });
 });
-
 describe("F3 a replayed webhook cannot fail on a new-flow refund", () => {
   it("a full new-flow refund, or partials summing to full, then the attempt's own refund columns written again: no error and no legacy row", async () => {
     const s = await visit();
@@ -133,7 +125,6 @@ describe("F3 a replayed webhook cannot fail on a new-flow refund", () => {
     expect(rows.filter((r) => r.legacy)).toEqual([]);
     expect(rows).toHaveLength(2);
   });
-
   it("an older-code refund STARTING on top of a partial one still meets the wall", async () => {
     const s = await visit();
     await ensure(s);
@@ -142,7 +133,6 @@ describe("F3 a replayed webhook cannot fail on a new-flow refund", () => {
     await expect(adminQuery(`update public.payment_charge_attempts set refund_status='pending_stripe', refund_amount_cents=amount_cents where id=$1`, [a])).rejects.toThrow(/still refundable/);
   });
 });
-
 describe("F4 a payment_reversal never frees collectable capacity (Sam, 27 Nov 2026); only a SUCCEEDED price_reduction does", () => {
   it("a pending reversal frees nothing; a failed one leaves collected at or below the bill; a succeeded one frees nothing either", async () => {
     const s = await visit();
@@ -172,7 +162,6 @@ describe("F4 a payment_reversal never frees collectable capacity (Sam, 27 Nov 20
     expect([p.total_cents, p.outstanding_cents, p.refunded_cents]).toEqual([17500, 0, 5000]);
   });
 });
-
 describe("P3 defence in depth and abandoned attempts", () => {
   it("an external payment must sit on the live bill of the same visit and currency (a direct write is refused)", async () => {
     const a = await visit();
@@ -185,7 +174,6 @@ describe("P3 defence in depth and abandoned attempts", () => {
       [a.studioId, a.appointmentId, billB, randomUUID(), a.practitionerId],
     )).rejects.toThrow(/does not match the live bill/);
   });
-
   it("the owner cancels a prepared, unsent card payment, which releases its amount; a sent one cannot be cancelled; a colleague cannot", async () => {
     const s = await visit();
     await ensure(s);
@@ -201,7 +189,6 @@ describe("P3 defence in depth and abandoned attempts", () => {
     await expect(asRole("anon", (q) => q(`select * from public.cancel_split_card_attempt($1,$2,null)`, [s.studioId, held]))).rejects.toMatchObject({ code: "42501" });
   });
 });
-
 describe("F5 a billed visit cannot also take a legacy single-outcome settlement (Codex P1)", () => {
   it("record_appointment_settlement is refused once a live bill exists, and nothing is written", async () => {
     const s = await visit();

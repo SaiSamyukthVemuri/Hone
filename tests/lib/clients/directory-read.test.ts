@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readLastVisits, formatStudioDate, LAST_VISIT_DEFINITION, RECENT_WINDOW_DAYS } from "@/lib/clients/last-visit";
 import { readCurrentIntake, readDirectoryClients, readNextAppointments, DIRECTORY_CLIENT_COLUMNS } from "@/lib/clients/directory-read";
-
 type Call = { table: string; cols: string; ops: Array<[string, unknown[]]> };
 type Script = (call: Call, block: number) => { data: unknown; error: unknown };
-
 function fake(script: Script) {
   const calls: Call[] = [];
   const supabase = {
@@ -24,7 +22,6 @@ function fake(script: Script) {
   };
   return { supabase: supabase as never, calls };
 }
-
 describe("last visit (R2): the later of a live non-void past session and a completed past appointment", () => {
   const NOW = "2030-06-01T00:00:00Z";
   it("takes the later source per client, and states the definition", () => {
@@ -58,7 +55,6 @@ describe("last visit (R2): the later of a live non-void past session and a compl
     expect(calls).toHaveLength(0);
   });
 });
-
 describe("directory reads", () => {
   it("clients: explicit columns, fixed error message with no values in it (S6)", async () => {
     expect(DIRECTORY_CLIENT_COLUMNS).toBe("id, name, pronouns, email, phone, archived_at");
@@ -89,11 +85,9 @@ describe("directory reads", () => {
     expect(await readCurrentIntake(fake(() => ({ data: null, error: { message: "x" } })).supabase, "s")).toBeNull();
   });
 });
-
 describe("bounded reads (Insurance K1, K2, K4)", () => {
   const NOW = "2030-06-01T00:00:00Z";
   const ops = (c: Call) => c.ops.map(([m, a]) => `${m}:${(a as unknown[]).join(",")}`);
-
   it("scoped next-appointment and intake reads are limited to the page's clients, and end with an id tie-break", async () => {
     const next = fake(() => ({ data: [], error: null }));
     await readNextAppointments(next.supabase, "s", NOW, ["a", "b"]);
@@ -111,7 +105,6 @@ describe("bounded reads (Insurance K1, K2, K4)", () => {
     expect(await readCurrentIntake(none.supabase, "s", [])).toEqual(new Map());
     expect(none.calls).toHaveLength(0);
   });
-
   it("last visit: a client with a recent visit is final after the recent window; only the rest read older history", async () => {
     const windowStart = new Date(Date.parse(NOW) - RECENT_WINDOW_DAYS * 86_400_000).toISOString();
     const { supabase, calls } = fake((c) => {
@@ -129,19 +122,16 @@ describe("bounded reads (Insurance K1, K2, K4)", () => {
     expect(olderCalls.every((c) => ops(c).includes("in:client_id,b,c"))).toBe(true);
     for (const c of calls) expect(c.ops.filter(([m]) => m === "order").map(([, a]) => (a as unknown[])[0]).slice(-1)).toEqual(["id"]);
   });
-
   it("when every client has a recent visit, older history is never read", async () => {
     const { supabase, calls } = fake((c) => ({ data: c.table === "sessions" ? [{ client_id: "a", started_at: "2030-05-01T00:00:00Z" }] : [], error: null }));
     await readLastVisits(supabase, "s", ["a"], NOW);
     expect(calls.some((c) => c.ops.some(([m]) => m === "lt"))).toBe(false);
   });
-
   it("a failed or overflowing older read is unavailable, never 'no visit'", async () => {
     const { supabase } = fake((c) => (c.ops.some(([m]) => m === "lt") ? { data: null, error: { message: "x" } } : { data: [], error: null }));
     expect(await readLastVisits(supabase, "s", ["a"], NOW)).toEqual({ ok: false });
   });
 });
-
 describe("last visit date is the studio's date, formatted on the server (K3)", () => {
   it("the same instant is a different day in different studio timezones", () => {
     const iso = "2030-03-02T03:30:00Z";

@@ -4,19 +4,16 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 import { refused, shapeOf, vacuityPlan } from "./receptionist-callable-surface.classify";
 import { CLASSIFICATION, GLOBAL_REFERENCE, NO_ROW, PINS, UNPROVEN, INSERT_UNPROVEN } from "./receptionist-callable-surface.map";
-
 type Outcome = { kind: string; msg?: string; writes?: number; rows?: number };
 const sig = (o: Outcome) => `${o.kind}${o.msg ? `|${o.msg}` : ""}`;
 const scrub = (m: string) => m.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>").slice(0, 90);
 type Actor = { label: string; uid: string | "anon" };
 type FnRow = { schema: string; name: string; key: string; args: string; named: boolean; ret: string; prokind: string; definer: boolean; anon: boolean; ext: string | null };
-
 class Rollback extends Error {
   constructor(readonly outcome: Outcome) {
     super("rollback");
   }
 }
-
 let A: SeededStudio;
 let B: SeededStudio;
 let sessionId = "";
@@ -26,7 +23,6 @@ let serviceId = "";
 let imageId = "";
 const ids = {} as Record<"recA" | "recB" | "inactive" | "pracB" | "stranger", string>;
 const rnd = randomUUID();
-
 async function authUser(label: string): Promise<string> {
   const id = randomUUID();
   await adminQuery("insert into auth.users (id, email) values ($1, $2)", [id, `${label}-${id.slice(0, 8)}@harness.local`]);
@@ -35,7 +31,6 @@ async function authUser(label: string): Promise<string> {
 async function desk(studioId: string, userId: string, active: boolean) {
   await adminQuery("insert into public.studio_receptionists (studio_id, user_id, display_name, active, deactivated_at) values ($1,$2,'Synthetic Front Desk',$3,$4)", [studioId, userId, active, active ? null : new Date().toISOString()]);
 }
-
 const EXPOSED = ["public", "graphql_public"];
 async function catalog(): Promise<FnRow[]> {
   const r = await adminQuery(
@@ -52,7 +47,6 @@ async function catalog(): Promise<FnRow[]> {
   );
   return (r.rows as (Omit<FnRow, "key"> & { nargs: number | null })[]).map((x) => ({ ...x, key: `${x.name}/${x.nargs ?? 0}` }));
 }
-
 function parseArgs(f: FnRow): { name: string; type: string }[] {
   if (!f.args.trim()) return [];
   const parts: string[] = [];
@@ -129,11 +123,9 @@ function paramsFor(f: FnRow, studio: SeededStudio): unknown[] {
   }
   return parseArgs(f).map((a) => valueFor(a.name, a.type, studio, sessionId, blockId, apptId, serviceId));
 }
-
 const PRELUDE: Record<string, string> = {
   "client_id_photo_wording_current/1": "select public.approve_client_id_photo_wording(version) from public.client_id_photo_wording_versions where approved_at is null",
 };
-
 async function probe(actor: Actor, f: FnRow, studio: SeededStudio): Promise<Outcome> {
   const sql = callSql(f);
   if (!sql) return { kind: "skipped" };
@@ -170,7 +162,6 @@ async function probe(actor: Actor, f: FnRow, studio: SeededStudio): Promise<Outc
   }
   return { kind: "harness-no-outcome" };
 }
-
 async function publicTables(): Promise<string[]> {
   const r = await adminQuery(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r','p') order by 1`);
   return (r.rows as { relname: string }[]).map((x) => x.relname);
@@ -180,11 +171,9 @@ async function countsSnapshot(): Promise<Record<string, number>> {
   for (const t of await publicTables()) out[t] = Number((await adminQuery(`select count(*)::int as n from public."${t}"`)).rows[0].n);
   return out;
 }
-
 let FN: FnRow[] = [];
 let actors: Record<string, Actor> = {};
 let before: Record<string, number> = {};
-
 beforeAll(async () => {
   A = await seedStudio("surf-a");
   B = await seedStudio("surf-b");
@@ -229,10 +218,8 @@ beforeAll(async () => {
   before = await countsSnapshot();
 });
 afterAll(closePool);
-
 const own = (f: FnRow) => !f.ext && f.prokind !== "a" && f.prokind !== "w";
 const commands = () => FN.filter((f) => own(f) && f.ret !== "trigger" && f.ret !== "event_trigger");
-
 describe("C1: every executable function is classified", () => {
   it("the catalog and the checked-in map agree, in both directions (a new function fails until it is classified with a reason)", () => {
     const keys = commands().map((f) => `${f.schema}.${f.key}`);
@@ -258,7 +245,6 @@ describe("C1: every executable function is classified", () => {
     expect(anonSet).toEqual(want);
   });
 });
-
 describe("C2 + C4: the actor matrix with real ids", () => {
   it("every non-owner actor is refused, or gets nothing, from every gated command, with no write; the receptionist's refusal kind is pinned exactly", async () => {
     const wrong: string[] = [];
@@ -285,7 +271,6 @@ describe("C2 + C4: the actor matrix with real ids", () => {
       expect(drift, "the receptionist's refusal kind changed (re-pin deliberately)").toEqual([]);
     }
   });
-
   it("anon is refused by privilege or gets nothing from the commands it can execute, and writes nothing", async () => {
     for (const f of commands().filter((x) => x.anon)) {
       const c = CLASSIFICATION[`${f.schema}.${f.key}`];
@@ -294,7 +279,6 @@ describe("C2 + C4: the actor matrix with real ids", () => {
       expect(refused(o) && (o.writes ?? 0) === 0, `${f.key} as anon: ${o.kind}`).toBe(true);
     }
   });
-
   it("the desk functions answer this studio's receptionist and refuse every other actor (42501 or not_authorized) for this studio's ids", async () => {
     for (const f of commands().filter((x) => CLASSIFICATION[`${x.schema}.${x.key}`].cls === "desk")) {
       for (const k of ["recB", "inactive", "pracB", "stranger"] as const) {
@@ -307,7 +291,6 @@ describe("C2 + C4: the actor matrix with real ids", () => {
       }
     }
   });
-
   it("POSITIVE CONTROLS: for every gated command the owner's outcome differs from the receptionist's, so the refusal is the gate and not a bad argument", async () => {
     const owner: Actor = { label: "owner", uid: A.userId };
     const undistinguished: string[] = [];
@@ -327,14 +310,12 @@ describe("C2 + C4: the actor matrix with real ids", () => {
     expect(compared, "non-vacuity: many commands compared").toBeGreaterThan(60);
     expect(undistinguished.map((x) => x.split(": ")[0]).sort(), "commands whose receptionist and owner outcomes are identical (arguments do not reach past the gate)").toEqual(Object.keys(UNPROVEN).sort());
   });
-
   it("C3: nothing changed anywhere (every call was rolled back): the whole-database row counts equal the snapshot taken before", async () => {
     const after = await countsSnapshot();
     const changed = Object.keys(after).filter((t) => after[t] !== before[t] && !/^(audit|.*events?)$/.test(t));
     expect(changed).toEqual([]);
   });
 });
-
 describe("F3: tables that hold a row are tried for read, update and delete; empty tables are checked by policy shape only (weak)", () => {
   async function verbs(actor: Actor, table: string, col: string | null, tpl: { cols: string[]; row: unknown } | null): Promise<{ sel: Outcome; ins: Outcome; upd: Outcome; del: Outcome }> {
     const oneP = (sql: string, params: unknown[]) => one(sql, params);
@@ -421,7 +402,6 @@ describe("F3: tables that hold a row are tried for read, update and delete; empt
     if (process.env.HONE_FRESH_DB === "1") expect(weakList, "fresh database: the weak inserts equal the pin").toEqual(pinned);
   });
 });
-
 describe("C8 hook: the hosted comparison (NOT RUN HERE; needs the owner's authorization)", () => {
   it("emits the repo-side enumeration the hosted read is diffed against: name/arity, security flag, ACL letters, body md5 (counts only)", async () => {
     const r = await adminQuery(
@@ -434,7 +414,6 @@ describe("C8 hook: the hosted comparison (NOT RUN HERE; needs the owner's author
     // and absent here goes on a named review list; this test does not read hosted.
   });
 });
-
 describe("F3 addendum: GLOBAL_REFERENCE class (readable by signed-in users by design; self-policing)", () => {
   it("each has no studio column, exactly one policy (select, for authenticated, unconditional), and refuses every write", async () => {
     for (const t of Object.keys(GLOBAL_REFERENCE)) {
@@ -454,7 +433,6 @@ describe("F3 addendum: GLOBAL_REFERENCE class (readable by signed-in users by de
     }
   });
 });
-
 async function verbsFor(actor: Actor, table: string, col: string): Promise<{ ins: string; upd: string; del: string }> {
   const one = async (sql: string, zeroOk: boolean): Promise<string> => {
     const run = async (q: (t: string, p?: unknown[]) => Promise<{ rowCount: number | null }>) => {

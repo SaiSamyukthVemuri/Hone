@@ -1,14 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-
 const READS = "separate" as const;
 const SERVER_MAX_ROWS = 1000;
 type Result = { data: unknown; error: unknown };
 type Call = { table: string; method: string; args: unknown[] };
-
 function recording(results: Record<string, Result | Result[]>) {
   const calls: Call[] = [];
   const queues = new Map<string, Result[]>();
@@ -49,7 +46,6 @@ const load = async (role: string, client: SupabaseClient, raw: Record<string, st
   const { loadOverview } = await import("@/lib/business-analytics/server/overview-read");
   return loadOverview({ role }, studio, currency, raw, { strict, appointmentReads: READS }, NOW, client);
 };
-
 describe("the Overview read: owner gate before any query", () => {
   it("every non-owner role is refused and NO query is made", async () => {
     for (const role of ["practitioner", "assistant", "admin", "", "OWNER"]) {
@@ -59,7 +55,6 @@ describe("the Overview read: owner gate before any query", () => {
     }
   });
 });
-
 describe("the Overview read: whole or nothing, studio-scoped, never writing", () => {
   it("an owner gets a view; the unread online-booking table is never queried", async () => {
     const { client, calls } = recording(healthy());
@@ -164,7 +159,6 @@ describe("the Overview read: whole or nothing, studio-scoped, never writing", ()
     } else throw new Error("expected a view");
   });
 });
-
 describe("price evidence: what the loader says it read equals what it queried", () => {
   const SOURCE_TABLE: Record<string, string> = { recorded_at_visit: "appointment_settlements", online_booking: "appointment_payments" };
   it("every class has a declared source, so a new class cannot be added silently", async () => {
@@ -184,7 +178,6 @@ describe("price evidence: what the loader says it read equals what it queried", 
     expect(r.view.serviceValue.value.classes.recorded_at_visit.read).toBe(true);
   });
 });
-
 describe("the practitioner list is bounded and never truncated", () => {
   const people = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `pr-${i}`, display_name: `P ${i}`, active: true }));
   const failed = { access: "granted", ok: false, reason: "read_failed", notices: [] };
@@ -210,7 +203,6 @@ describe("the practitioner list is bounded and never truncated", () => {
     expect(await load("owner", recording(r).client)).toEqual(failed);
   });
 });
-
 describe("the history reads", () => {
   const appts = (calls: Call[]) => calls.filter((c) => c.table === "appointments");
   it("reads everything before the window began, everything up to now, and everything from now on, each studio-scoped", async () => {
@@ -272,7 +264,6 @@ describe("the history reads", () => {
     expect(r.view.completedVisits.available).toBe(true);
   });
 });
-
 describe("the filter's list of team members", () => {
   it("lists the current team by display name, never a former member, sorted, with no other field", async () => {
     const res = healthy();
@@ -291,7 +282,6 @@ describe("the filter's list of team members", () => {
     ]);
   });
 });
-
 describe("a selected team member who is no longer active (U2)", () => {
   const roster = () => {
     const res = healthy();
@@ -319,7 +309,6 @@ describe("a selected team member who is no longer active (U2)", () => {
     }
   });
 });
-
 describe("dates that cannot be used still return the controls' values (page mode)", () => {
   it("a reversed range, a future range and one over 366 days are period_invalid with the submitted dates and the team list; strict is bad_request", async () => {
     for (const raw of [
@@ -337,7 +326,6 @@ describe("dates that cannot be used still return the controls' values (page mode
     }
   });
 });
-
 describe("the Overview read: parameters", () => {
   it("a page with a bad value shows the default with a notice; a strict route is refused, with no data query", async () => {
     const page = await load("owner", recording(healthy()).client, { period: "week" });
@@ -358,7 +346,6 @@ describe("the Overview read: parameters", () => {
     expect(await load("owner", recording(healthy()).client, raw, true)).toMatchObject({ access: "granted", ok: false, reason: "bad_request" });
   });
 });
-
 describe("the Clients tab read", () => {
   const clients = { sort: "spend" as const, chip: "all" as const, page: 1 };
   const run = async (role: string, res: Record<string, Result | Result[]>) => {

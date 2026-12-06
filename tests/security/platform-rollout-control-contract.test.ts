@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-
 const SQL = readFileSync("supabase/migrations/0362_platform_rollout_control.sql", "utf8");
 const CODE = SQL.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
 const ROLLBACK = readFileSync("supabase/rollbacks/0362_platform_rollout_control.down.sql", "utf8");
-
 const fns: { name: string; args: string; body: string }[] = [];
 for (const m of CODE.matchAll(/create function public\.(\w+)\(([\s\S]*?)\)\s*returns/g)) {
   const end = CODE.indexOf("\n$$;", m.index!);
@@ -12,7 +10,6 @@ for (const m of CODE.matchAll(/create function public\.(\w+)\(([\s\S]*?)\)\s*ret
 }
 const find = (n: string) => fns.find((f) => f.name === n)!;
 const CALLABLE = ["platform_rollout_enabled_for", "set_platform_rollout_mode", "add_platform_rollout_studio", "remove_platform_rollout_studio", "list_platform_rollout", "log_refused_platform_rollout_attempt"];
-
 describe("grants: every function revoked from ALL FOUR roles by name; the callable ones to service_role ONLY", () => {
   it("each function has the by-name revoke", () => {
     expect(fns.length).toBe(7);
@@ -32,7 +29,6 @@ describe("grants: every function revoked from ALL FOUR roles by name; the callab
     expect(CODE).not.toMatch(/grant (select|insert|update|delete|all)[^;]* on (table )?public\.platform_rollout/i);
   });
 });
-
 describe("the migration touches only the control and its audit", () => {
   it("never names a studio machine, reading, capture, block or chart table (invariant: All never creates or edits them)", () => {
     expect(CODE).not.toMatch(/studio_machines|treatment_setup|session_blocks|block_write_receipts|machine_profile|appointments|clients/);
@@ -48,7 +44,6 @@ describe("the migration touches only the control and its audit", () => {
     expect(CODE).toMatch(/mode\s+text not null default 'off'/);
   });
 });
-
 describe("the audit rules inside the commands", () => {
   const writers = ["set_platform_rollout_mode", "add_platform_rollout_studio", "remove_platform_rollout_studio"];
   it("each writer validates the actor, writes its audit row in the same function, with CONSTANT action and target_type", () => {
@@ -84,7 +79,6 @@ describe("the audit rules inside the commands", () => {
     expect(b).toMatch(/p_action not in \('platform_rollout_mode_set', 'platform_rollout_studio_added', 'platform_rollout_studio_removed'\)/);
   });
 });
-
 describe("the read fails closed", () => {
   it("an unknown key, a missing studio id and every unexpected mode are false; 'all' never reads membership; only 'pilot' does", () => {
     const b = find("platform_rollout_enabled_for").body;
@@ -94,7 +88,6 @@ describe("the read fails closed", () => {
     expect(b.trim().endsWith("return false;\nend;") || /return false;\s*end;?$/.test(b.trim())).toBe(true);
   });
 });
-
 describe("rollback", () => {
   it("refuses unless the mode is off and no pilot row exists, and never touches the audit table", () => {
     expect(ROLLBACK).toMatch(/if v_mode is not null or n > 0 then\s+raise exception 'REFUSED/);

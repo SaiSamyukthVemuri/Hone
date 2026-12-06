@@ -4,15 +4,12 @@ import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 async function conn(): Promise<Client> {
   const c = new Client({ connectionString: resolveLocalDbUrl() });
   await c.connect();
   return c;
 }
-
 async function waitUntilBlocked(pid: number, timeoutMs = 6000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -25,7 +22,6 @@ async function waitUntilBlocked(pid: number, timeoutMs = 6000): Promise<boolean>
   }
   return false;
 }
-
 type Fixture = {
   studioId: string;
   ownerId: string;
@@ -34,7 +30,6 @@ type Fixture = {
   blockerId: string;
   candidate: string;
 };
-
 async function seedWithConflictCandidate(label: string): Promise<Fixture> {
   const studioId = randomUUID();
   const userId = randomUUID();
@@ -42,7 +37,6 @@ async function seedWithConflictCandidate(label: string): Promise<Fixture> {
   const clientId = randomUUID();
   const serviceId = randomUUID();
   const email = `${label}-${studioId.slice(0, 8)}@harness.local`;
-
   await adminQuery(`insert into auth.users (id,email) values ($1,$2)`, [userId, email]);
   await adminQuery(
     `insert into public.studios (id,name,owner_email,timezone,buffer_minutes,slug,public_booking_horizon_months)
@@ -70,7 +64,6 @@ async function seedWithConflictCandidate(label: string): Promise<Fixture> {
      select $1,g,true,'09:00','17:00',null from generate_series(0,6) g`,
     [studioId],
   );
-
   const day = new Date();
   day.setUTCDate(day.getUTCDate() + 5);
   const at = (h: number, m = 0) => {
@@ -94,32 +87,26 @@ async function seedWithConflictCandidate(label: string): Promise<Fixture> {
     candidate: at(14, 30),
   };
 }
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("Test A — a cancellation of the candidate's SOURCE blocks on the create", () => {
   it("B waits while A holds the source-row lock, and the final state is a valid serial order", async () => {
     const f = await seedWithConflictCandidate("race-a");
-
     const pre = await adminQuery(
       `select 1 from public.public_booking_slot_candidates($1,$2::date,60) c where c = $3::timestamptz`,
       [f.studioId, f.candidate.slice(0, 10), f.candidate],
     );
     expect(pre.rowCount, "14:30 must be an offered candidate before the race").toBe(1);
-
     const A = await conn();
     const B = await conn();
     try {
       const bPid = (await B.query<{ pid: number }>(`select pg_backend_pid() as pid`)).rows[0].pid;
-
       await A.query("begin");
       await A.query(
         `select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`,
         [f.studioId, f.clientId, f.serviceId, f.candidate, hash64()],
       );
-
       const bPromise = B.query(
         `update public.appointments set status='cancelled', cancelled_at=now(), cancelled_by='client'
           where id = $1`,
@@ -127,10 +114,8 @@ describe("Test A — a cancellation of the candidate's SOURCE blocks on the crea
       );
       const blocked = await waitUntilBlocked(bPid);
       expect(blocked, "the cancellation must WAIT on the create's source-row lock").toBe(true);
-
       await A.query("commit");
       await bPromise;
-
       const created = await adminQuery(
         `select count(*)::int n from public.appointments
           where studio_id=$1 and starts_at=$2::timestamptz and status='confirmed'`,
@@ -148,23 +133,19 @@ describe("Test A — a cancellation of the candidate's SOURCE blocks on the crea
     }
   }, 30_000);
 });
-
 describe("Test B — when the cancellation wins first, the candidate is correctly refused", () => {
   it("returns not_a_public_slot and creates no appointment, audit row or reservation", async () => {
     const f = await seedWithConflictCandidate("race-b");
-
     await adminQuery(
       `update public.appointments set status='cancelled', cancelled_at=now(), cancelled_by='client'
         where id=$1`,
       [f.blockerId],
     );
-
     const before = await adminQuery(
       `select (select count(*) from public.appointments where studio_id=$1 and status='confirmed') a,
               (select count(*) from public.studio_calendar_reservations where studio_id=$1) r`,
       [f.studioId],
     );
-
     const res = await adminQuery(
       `select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`,
       [f.studioId, f.clientId, f.serviceId, f.candidate, hash64()],
@@ -173,7 +154,6 @@ describe("Test B — when the cancellation wins first, the candidate is correctl
       res.rows[0].result,
       "14:30 only existed because of the now-cancelled appointment",
     ).toBe("not_a_public_slot");
-
     const after = await adminQuery(
       `select (select count(*) from public.appointments where studio_id=$1 and status='confirmed') a,
               (select count(*) from public.studio_calendar_reservations where studio_id=$1) r,
@@ -187,7 +167,6 @@ describe("Test B — when the cancellation wins first, the candidate is correctl
     expect(after.rows[0].au).toBe("0");
   }, 30_000);
 });
-
 describe("Test C — structural writers stay serialized and do not deadlock", () => {
   it("a timed-block insert blocks on the advisory lock the create holds", async () => {
     const f = await seedWithConflictCandidate("race-c");
@@ -200,7 +179,6 @@ describe("Test C — structural writers stay serialized and do not deadlock", ()
         `select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`,
         [f.studioId, f.clientId, f.serviceId, f.candidate, hash64()],
       );
-
       const bPromise = B.query(
         `insert into public.studio_timed_blocks (studio_id,starts_at,ends_at,category,practitioner_id)
          values ($1, now() + interval '40 days', now() + interval '40 days 1 hour','admin',null)`,
@@ -210,7 +188,6 @@ describe("Test C — structural writers stay serialized and do not deadlock", ()
       expect(blocked, "structural writers must still serialize through the advisory lock").toBe(
         true,
       );
-
       await A.query("commit");
       await bPromise;
     } finally {
@@ -220,7 +197,6 @@ describe("Test C — structural writers stay serialized and do not deadlock", ()
     }
   }, 30_000);
 });
-
 describe("Test D — a competing row lock on the source is serialized behind the create", () => {
   it("a competing FOR UPDATE on the source row waits for the booking transaction", async () => {
     const f = await seedWithConflictCandidate("race-d");
@@ -233,7 +209,6 @@ describe("Test D — a competing row lock on the source is serialized behind the
         `select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`,
         [f.studioId, f.clientId, f.serviceId, f.candidate, hash64()],
       );
-
       const bPromise = B.query(
         `select * from public.appointments where id=$1 for update`,
         [f.blockerId],
@@ -243,7 +218,6 @@ describe("Test D — a competing row lock on the source is serialized behind the
         blocked,
         "a competing row lock must wait on the create's source lock",
       ).toBe(true);
-
       await A.query("commit");
       await bPromise;
     } finally {
@@ -253,7 +227,6 @@ describe("Test D — a competing row lock on the source is serialized behind the
     }
   }, 30_000);
 });
-
 describe("no deadlock in the reverse direction", () => {
   it("a lifecycle writer holding an appointment row never waits on the advisory lock", async () => {
     const r = await adminQuery(
@@ -283,9 +256,7 @@ describe("no deadlock in the reverse direction", () => {
     }
   });
 });
-
 describe("owner resolution is a single snapshot", () => {
-
   async function seedTwoOwners(label: string) {
     const studioId = randomUUID();
     const mkUser = async () => {
@@ -341,28 +312,23 @@ describe("owner resolution is a single snapshot", () => {
     day.setUTCHours(10, 0, 0, 0);
     return { studioId, ownerA, ownerB, clientId, serviceId, when: day.toISOString() };
   }
-
   it("O6: a concurrent owner ACTIVATION yields a valid serial outcome, never a mixed snapshot", async () => {
     const f = await seedTwoOwners("o6");
     const A = await conn();
     const B = await conn();
     try {
       const bPid = (await B.query<{ pid: number }>(`select pg_backend_pid() as pid`)).rows[0].pid;
-
       await A.query("begin");
       const created = await A.query(
         `select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`,
         [f.studioId, f.clientId, f.serviceId, f.when, hash64()],
       );
-
       const bPromise = B.query(`update public.practitioners set active = true where id = $1`, [
         f.ownerB,
       ]);
       await waitUntilBlocked(bPid, 1500);
-
       await A.query("commit");
       await bPromise;
-
       const assigned = created.rows[0].practitioner_id as string | null;
       expect(
         assigned === f.ownerA || assigned === null,
@@ -377,7 +343,6 @@ describe("owner resolution is a single snapshot", () => {
       await B.end();
     }
   }, 30_000);
-
   it("O7: a concurrent owner INSERT cannot produce a mixed-snapshot assignment", async () => {
     const f = await seedTwoOwners("o7");
     const A = await conn();
@@ -388,7 +353,6 @@ describe("owner resolution is a single snapshot", () => {
         `select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`,
         [f.studioId, f.clientId, f.serviceId, f.when, hash64()],
       );
-
       const newUser = randomUUID();
       await adminQuery(`insert into auth.users (id,email) values ($1,$2)`, [
         newUser,
@@ -399,10 +363,8 @@ describe("owner resolution is a single snapshot", () => {
          values (gen_random_uuid(),$1,$2,'New',$3,'owner',true)`,
         [f.studioId, newUser, `n-${newUser.slice(0, 8)}@harness.local`],
       );
-
       await A.query("commit");
       await bPromise;
-
       const assigned = created.rows[0].practitioner_id as string | null;
       expect(
         assigned === f.ownerA || assigned === null,
@@ -414,7 +376,6 @@ describe("owner resolution is a single snapshot", () => {
       await B.end();
     }
   }, 30_000);
-
   it("the resolution is ONE statement — no count-then-select shape survives", async () => {
     const r = await adminQuery(
       `select p.prosrc from pg_proc p join pg_namespace n on n.oid=p.pronamespace
@@ -429,13 +390,11 @@ describe("owner resolution is a single snapshot", () => {
     expect(src).toMatch(/when count\(\*\) = 1 then \(array_agg\(id\)\)\[1\] else null end/);
   });
 });
-
 describe("test titles in this file do not overclaim which RPC they invoke", () => {
   const SELF = readFileSync(
     path.resolve(__dirname, "public-booking-concurrency.db.test.ts"),
     "utf8",
   );
-
   const LIFECYCLE_RPCS = [
     "mark_appointment_complete",
     "mark_appointment_no_show",
@@ -444,7 +403,6 @@ describe("test titles in this file do not overclaim which RPC they invoke", () =
     "reschedule_appointment_v2",
     "move_or_reassign_appointment",
   ];
-
   function overclaimedRpcs(title: string, source: string): string[] {
     return LIFECYCLE_RPCS.filter(
       (rpc) =>
@@ -452,13 +410,10 @@ describe("test titles in this file do not overclaim which RPC they invoke", () =
         !new RegExp(`public\\.${rpc}\\s*\\(`).test(source),
     );
   }
-
   const titles = [...SELF.matchAll(/\bit\(\s*"([^"]+)"/g)].map((m) => m[1]);
-
   it("the title scanner actually found this file's tests", () => {
     expect(titles.length).toBeGreaterThan(5);
   });
-
   it("the overclaim detector detects a real overclaim (self-test, both directions)", () => {
     expect(
       overclaimedRpcs(
@@ -473,7 +428,6 @@ describe("test titles in this file do not overclaim which RPC they invoke", () =
       ),
     ).toEqual([]);
   });
-
   it("no test in this file names a lifecycle RPC it never invokes", () => {
     for (const title of titles) {
       expect(

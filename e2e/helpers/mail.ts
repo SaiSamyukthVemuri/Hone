@@ -1,18 +1,14 @@
 import { E2E_MAILPIT_URL } from "./local-env";
-
 type MailpitMessage = { ID: string; To: Array<{ Address: string }> };
-
 async function searchMessages(email: string): Promise<MailpitMessage[]> {
   const list = await fetch(
     `${E2E_MAILPIT_URL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`,
   ).then((r) => r.json() as Promise<{ messages: MailpitMessage[] }>);
   return list.messages ?? [];
 }
-
 export async function listMessageIds(email: string): Promise<string[]> {
   return (await searchMessages(email)).map((m) => m.ID);
 }
-
 export async function waitForMagicLink(
   email: string,
   appOrigin: string,

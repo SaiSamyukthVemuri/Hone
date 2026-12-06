@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 import { readStudioLive } from "@/lib/billing/studio-live";
-
 function fake(t: { settings?: unknown[]; attempts?: unknown[]; fail?: "settings" | "attempts" }) {
   return { from(table: string) {
     const q: Record<string, unknown> = {};

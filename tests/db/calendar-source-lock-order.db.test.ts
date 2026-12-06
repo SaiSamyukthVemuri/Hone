@@ -2,12 +2,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, closePool, seedStudio } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
-
 afterAll(closePool);
-
 const FN = "public.lock_structural_calendar_source_mutation()";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 describe("0297 lock order for structural calendar sources", () => {
   it("catalog: the studios row lock comes before the advisory lock in the function body, and uses NO KEY UPDATE", async () => {
     const r = await adminQuery(`select prosrc from pg_proc where oid = $1::regprocedure`, [FN]);
@@ -19,7 +16,6 @@ describe("0297 lock order for structural calendar sources", () => {
     expect(row).toBeLessThan(adv);
     expect(src).not.toMatch(/for update/);
   });
-
   it("grants by name: no EXECUTE for public, anon, authenticated or service_role", async () => {
     for (const role of ["anon", "authenticated", "service_role"] as const) {
       const r = await adminQuery(`select has_function_privilege($1, $2, 'EXECUTE') as ok`, [role, FN]);
@@ -31,7 +27,6 @@ describe("0297 lock order for structural calendar sources", () => {
     );
     expect(pub.rows[0].n).toBe(0);
   });
-
   it("the four triggers still exist and still point at the function", async () => {
     const r = await adminQuery(
       `select c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_proc p on p.oid = t.tgfoid
@@ -44,11 +39,9 @@ describe("0297 lock order for structural calendar sources", () => {
       "studio_timed_blocks",
     ]);
   });
-
   const blockInsert = (studioId: string, start: string) =>
     `insert into public.studio_timed_blocks (id, studio_id, starts_at, ends_at, category, practitioner_id)
      values ('${randomUUID()}','${studioId}','${start}'::timestamptz,'${start}'::timestamptz + interval '60 minutes','break',null)`;
-
   async function waitUntilBlocked(pid: () => number | null, isDone: () => boolean) {
     for (let i = 0; i < 100 && !isDone(); i++) {
       const p = pid();
@@ -60,7 +53,6 @@ describe("0297 lock order for structural calendar sources", () => {
     }
     return false;
   }
-
   it("a block insert and a booking-order transaction on one studio never deadlock", async () => {
     const s = await seedStudio("l297-order");
     const start = new Date(Date.now() + 5 * 24 * 3600 * 1000).toISOString();
@@ -69,7 +61,6 @@ describe("0297 lock order for structural calendar sources", () => {
     let bCode: string | null = null;
     let bPromise: Promise<void> = Promise.resolve();
     let aCode: string | null = null;
-
     await adminTx(async (q) => {
       await q(`select 1 from public.studios where id = $1 for update`, [s.studioId]);
       bPromise = adminTx(async (qb) => {
@@ -81,21 +72,18 @@ describe("0297 lock order for structural calendar sources", () => {
       await waitUntilBlocked(() => bPid, () => bDone);
       await q(`select public.acquire_studio_capacity_lock($1)`, [s.studioId]);
     }).catch((e: { code?: string }) => { aCode = e.code ?? "error"; });
-
     await bPromise;
     expect(aCode, "booking-order transaction").toBeNull();
     expect(bCode, "block insert").toBeNull();
     const n = await adminQuery(`select count(*)::int as n from public.studio_timed_blocks where studio_id = $1`, [s.studioId]);
     expect(n.rows[0].n).toBe(1);
   });
-
   it("the block still serializes with a booking-order transaction: B does not finish while A holds the studios row", async () => {
     const s = await seedStudio("l297-serial");
     const start = new Date(Date.now() + 6 * 24 * 3600 * 1000).toISOString();
     let bDone = false;
     let bPromise: Promise<void> = Promise.resolve();
     let stillWaiting = false;
-
     await adminTx(async (q) => {
       await q(`select 1 from public.studios where id = $1 for update`, [s.studioId]);
       bPromise = adminTx((qb) => qb(blockInsert(s.studioId, start))).then(() => { bDone = true; });
@@ -106,7 +94,6 @@ describe("0297 lock order for structural calendar sources", () => {
     expect(stillWaiting, "B must still be waiting while A holds the row").toBe(true);
     expect(bDone).toBe(true);
   });
-
   it("EVERY caller of acquire_studio_capacity_lock takes the studios row first (directly, via a helper that does, or through a studios trigger)", async () => {
     const strip = (s: string) => s.toLowerCase().replace(/--[^\n]*/g, "");
     const callers = await adminQuery(
@@ -120,7 +107,6 @@ describe("0297 lock order for structural calendar sources", () => {
       )).rows.map((r) => r.proname as string),
     );
     const viaStudiosTrigger = new Set(["rematerialize_studio_reservations"]);
-
     const rowFirst = /from\s+public\.studios\b[^;]*?for\s+(?:no\s+key\s+)?update|lock_studio_and_assert_owner\s*\(|lock_appointment_for_command\s*\(/;
     const bad: string[] = [];
     for (const c of callers.rows) {
@@ -147,13 +133,11 @@ describe("0297 lock order for structural calendar sources", () => {
       }
     }
   });
-
   const rule = async (studioId: string, practitionerId: string) =>
     (await adminQuery(
       `select public.create_recurring_break_rule_and_materialize($1,'lunch','{1,2,3,4,5}'::int[],'12:00','13:00',true,$2,(current_date + 30)::date,null) as id`,
       [studioId, practitionerId],
     )).rows[0].id as string;
-
   const cycle = (name: string, prepare: (s: { studioId: string; practitionerId: string }) => Promise<string>) =>
     it(`${name} and a booking-order transaction never deadlock`, async () => {
       const s = await seedStudio("l297-" + name.slice(0, 6));
@@ -178,7 +162,6 @@ describe("0297 lock order for structural calendar sources", () => {
       expect(aCode, "booking-order transaction").toBeNull();
       expect(bCode, name).toBeNull();
     });
-
   cycle("create_recurring_break_rule_and_materialize", async (s) =>
     `select public.create_recurring_break_rule_and_materialize('${s.studioId}','lunch','{1,2,3,4,5}'::int[],'12:00','13:00',true,'${s.practitionerId}',(current_date + 30)::date,null)`);
   cycle("update_recurring_break_rule_and_rematerialize", async (s) => {
@@ -193,7 +176,6 @@ describe("0297 lock order for structural calendar sources", () => {
     const id = await rule(s.studioId, s.practitionerId);
     return `select public.materialize_recurring_break_rule('${id}',(current_date + 60)::date)`;
   });
-
   it("a practitioner delete (capacity ON, studio-wide block present) and a booking-order transaction never deadlock", async () => {
     const S = await seedSynthStudioB();
     try {
@@ -227,7 +209,6 @@ describe("0297 lock order for structural calendar sources", () => {
       await dropSynthStudio(S);
     }
   });
-
   describe("break rule commands against a real booking (random race)", () => {
     const DATE = "2031-09-16";
     const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay();
@@ -237,7 +218,6 @@ describe("0297 lock order for structural calendar sources", () => {
     let B: SynthStudio;
     let serviceId: string;
     const owner = () => B.practitioners[0].practitionerId;
-
     async function setup(capacity: boolean) {
       B = await seedSynthStudioB();
       await adminQuery(
@@ -278,7 +258,6 @@ describe("0297 lock order for structural calendar sources", () => {
         return HONEST.has(c) ? "ok" : `error:${c}`;
       }
     };
-
     for (const capacity of [false, true]) {
       for (const kind of ["create", "update", "delete"] as const) {
         it(`${kind} a break rule vs a booking, capacity ${capacity ? "ON" : "OFF"}: no deadlock, no other error`, async () => {

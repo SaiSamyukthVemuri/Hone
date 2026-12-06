@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { filterFutureSlots, type Slot } from "@/lib/booking/slots";
-
 function makeSlot(iso: string): Slot {
   return {
     start: iso,
@@ -8,10 +7,8 @@ function makeSlot(iso: string): Slot {
     startLabel: iso,
   };
 }
-
 describe("filterFutureSlots", () => {
   const now = new Date("2026-06-04T15:00:00Z");
-
   it("drops slots whose start is strictly before now", () => {
     const slots = [
       makeSlot("2026-06-04T14:00:00Z"),
@@ -21,7 +18,6 @@ describe("filterFutureSlots", () => {
     const out = filterFutureSlots(slots, now);
     expect(out.map((s) => s.start)).toEqual(["2026-06-04T16:00:00Z"]);
   });
-
   it("drops the slot that starts EXACTLY at now (strict >)", () => {
     const slots = [
       makeSlot("2026-06-04T15:00:00Z"), // == now
@@ -30,7 +26,6 @@ describe("filterFutureSlots", () => {
     const out = filterFutureSlots(slots, now);
     expect(out.map((s) => s.start)).toEqual(["2026-06-04T15:00:01Z"]);
   });
-
   it("keeps every slot when all are in the future", () => {
     const slots = [
       makeSlot("2026-06-04T15:01:00Z"),
@@ -40,7 +35,6 @@ describe("filterFutureSlots", () => {
     const out = filterFutureSlots(slots, now);
     expect(out.length).toBe(3);
   });
-
   it("returns an empty array when every slot is in the past", () => {
     const slots = [
       makeSlot("2026-06-04T10:00:00Z"),
@@ -49,11 +43,9 @@ describe("filterFutureSlots", () => {
     const out = filterFutureSlots(slots, now);
     expect(out).toEqual([]);
   });
-
   it("returns an empty array when the input is empty", () => {
     expect(filterFutureSlots([], now)).toEqual([]);
   });
-
   it("defaults `now` to the current clock when omitted", () => {
     const aMinuteAgo = new Date(Date.now() - 60_000).toISOString();
     const inThreeMinutes = new Date(Date.now() + 3 * 60_000).toISOString();

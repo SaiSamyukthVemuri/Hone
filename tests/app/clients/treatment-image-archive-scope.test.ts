@@ -1,12 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const CLIENT_A = "22222222-2222-2222-2222-222222222222";
 const IMAGE = "33333333-3333-3333-3333-333333333333";
 const PRACT = "44444444-4444-4444-4444-444444444444";
-
 function makeSupabaseMock(result: { data: unknown; error: unknown }) {
   const args: Record<string, unknown> = {};
   let name = "";
@@ -18,7 +16,6 @@ function makeSupabaseMock(result: { data: unknown; error: unknown }) {
   const from = vi.fn(() => ({ select: vi.fn(async () => ({ data: null, error: null })) }));
   return { client: { rpc, from }, rpc, args, calledName: () => name };
 }
-
 const revalidatePath = vi.fn();
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => revalidatePath(p) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -29,12 +26,9 @@ vi.mock("@/lib/supabase/queries", () => ({
     studio: { id: STUDIO },
   })),
 }));
-
 import { createClient } from "@/lib/supabase/server";
 import { archiveTreatmentImageAction } from "@/app/(app)/clients/[id]/images/actions";
-
 afterEach(() => vi.clearAllMocks());
-
 describe("archiveTreatmentImageAction: scope + zero-row handling", () => {
   it("succeeds when exactly the current client's row is archived", async () => {
     const mock = makeSupabaseMock({ data: IMAGE, error: null });
@@ -49,7 +43,6 @@ describe("archiveTreatmentImageAction: scope + zero-row handling", () => {
     expect(revalidatePath).toHaveBeenCalledTimes(1);
     expect(revalidatePath).toHaveBeenCalledWith(`/clients/${CLIENT_A}/images`);
   });
-
   it("rejects a zero-row update (wrong-client / cross-studio / nonexistent / already-archived) as not found", async () => {
     const mock = makeSupabaseMock({ data: null, error: null });
     vi.mocked(createClient).mockResolvedValue(mock.client as never);
@@ -58,7 +51,6 @@ describe("archiveTreatmentImageAction: scope + zero-row handling", () => {
     expect(mock.args.p_client_id).toBe(CLIENT_A);
     expect(revalidatePath).not.toHaveBeenCalled();
   });
-
   it("treats a null data result as not found (never a silent success)", async () => {
     const mock = makeSupabaseMock({ data: null, error: null });
     vi.mocked(createClient).mockResolvedValue(mock.client as never);
@@ -66,7 +58,6 @@ describe("archiveTreatmentImageAction: scope + zero-row handling", () => {
     expect(res).toEqual({ ok: false, error: "Treatment photo not found." });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
-
   it("returns a generic error on a DB error (never leaks the provider message)", async () => {
     const mock = makeSupabaseMock({ data: null, error: { message: "secret db internals" } });
     vi.mocked(createClient).mockResolvedValue(mock.client as never);
@@ -78,7 +69,6 @@ describe("archiveTreatmentImageAction: scope + zero-row handling", () => {
     }
     expect(revalidatePath).not.toHaveBeenCalled();
   });
-
   it("the not-found error reveals nothing about another client / studio / image", async () => {
     const mock = makeSupabaseMock({ data: null, error: null });
     vi.mocked(createClient).mockResolvedValue(mock.client as never);
@@ -89,7 +79,6 @@ describe("archiveTreatmentImageAction: scope + zero-row handling", () => {
     }
   });
 });
-
 describe("archive source shape (PR #287)", () => {
   const ACTIONS = readFileSync(
     join(process.cwd(), "app/(app)/clients/[id]/images/actions.ts"),
@@ -97,7 +86,6 @@ describe("archive source shape (PR #287)", () => {
   );
   const ARCHIVE =
     ACTIONS.slice(ACTIONS.indexOf("export async function archiveTreatmentImageAction"));
-
   it("archives through the 0168 command, sending no studio or actor", () => {
     expect(ARCHIVE).toMatch(/rpc\("archive_treatment_image"/);
     expect(ARCHIVE).toMatch(/p_image_id: input\.imageId/);
@@ -114,12 +102,10 @@ describe("archive source shape (PR #287)", () => {
     expect(body).toMatch(/t\.client_id = p_client_id/);
     expect(body).toMatch(/t\.deleted_at is null/);
   });
-
   it("rejects a no-row result as a generic not found", () => {
     expect(ARCHIVE).toMatch(/if \(!data\)/);
     expect(ARCHIVE).toMatch(/error: "Treatment photo not found\."/);
   });
-
   it("does not change upload/signing/storage behavior (no public URL)", () => {
     expect(ACTIONS).not.toMatch(/getPublicUrl|publicUrl/);
     expect(ARCHIVE).not.toMatch(/createAdminClient/);

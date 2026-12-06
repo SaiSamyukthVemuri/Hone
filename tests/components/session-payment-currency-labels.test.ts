@@ -1,22 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("next/link", async () => {
   const react = await import("react");
   return { default: (props: { href: string; children?: ReactNode }) => react.createElement("a", { href: props.href }, props.children), useLinkStatus: () => ({ pending: false }) };
 });
-
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { SessionPaymentPrepareCard } = await import("@/components/session-payment-prepare-card");
-
 const REFERENCE = {
   kind: "resolved" as const, amountCents: 12_000, source: "service_price" as const,
   serviceName: "Electrolysis 60 min", durationMinutes: 60, customPricingNote: null,
 };
 const noop = async () => ({ ok: false as const, error: "not called" });
-
 function attempt(over: Record<string, unknown> = {}) {
   return {
     id: "att-1", status: "ready", amountCents: 12_000, currency: "cad", createdAt: "2026-08-01T00:00:00.000Z",
@@ -51,7 +47,6 @@ function render(elig: unknown): string {
 }
 const hidden = (html: string, name: string) =>
   html.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0] ?? "";
-
 describe("amount entry prints the verified jurisdiction currency", () => {
   it("US studio: USD label, US-dollars accessible name, usd posted back, no CAD wording anywhere", () => {
     const html = render(eligibility("usd"));
@@ -70,7 +65,6 @@ describe("amount entry prints the verified jurisdiction currency", () => {
     expect(html).not.toMatch(/US dollars|\(USD\)|\bUSD\b/);
   });
 });
-
 describe("a prepared attempt prints the PERSISTED attempt currency", () => {
   it("usd attempt: 'will be charged $120.00 USD', never CAD", () => {
     const html = render(eligibility("usd", [attempt({ currency: "usd" })]));
@@ -92,7 +86,6 @@ describe("a prepared attempt prints the PERSISTED attempt currency", () => {
     expect(html).not.toMatch(/\bCAD\b/);
   });
 });
-
 describe("an unreadable stored currency refuses rather than defaults", () => {
   it("attempt currency null: printed as unknown and Run charge is disabled", () => {
     const html = render(eligibility("usd", [attempt({ currency: null })]));

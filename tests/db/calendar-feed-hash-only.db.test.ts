@@ -1,10 +1,8 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("0116: calendar-feed credential is hash-only at rest", () => {
   it("the raw calendar_feed_token column is dropped; the hash column remains", async () => {
     const res = await adminQuery(
@@ -18,7 +16,6 @@ describe("0116: calendar-feed credential is hash-only at rest", () => {
     expect(cols).not.toContain("calendar_feed_token");
     expect(cols).toContain("calendar_feed_token_hash");
   });
-
   it("the hash partial unique index still exists (feed lookup by hash intact)", async () => {
     const res = await adminQuery(
       `select indexname
@@ -29,7 +26,6 @@ describe("0116: calendar-feed credential is hash-only at rest", () => {
     );
     expect(res.rowCount).toBe(1);
   });
-
   it("the raw-token unique index is gone with the column", async () => {
     const res = await adminQuery(
       `select indexname

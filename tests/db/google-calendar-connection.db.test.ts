@@ -1,6 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
-
 function hex64(): string {
   return createHash("sha256").update(randomUUID()).digest("hex");
 }
@@ -12,13 +11,10 @@ import {
   userQuery,
   type SeededStudio,
 } from "./helpers/harness";
-
 afterAll(async () => {
   await closePool();
 });
-
 const HEX64 = "a".repeat(64);
-
 async function insertConnection(
   studio: SeededStudio,
   opts: { practitionerId?: string; owner?: boolean; status?: string } = {},
@@ -38,21 +34,18 @@ async function insertConnection(
   );
   return id;
 }
-
 describe("0121 — tenant isolation on calendar_connections", () => {
   it("a member can read only their OWN studio's connection metadata", async () => {
     const a = await seedStudio("gcalA");
     const b = await seedStudio("gcalB");
     const aConn = await insertConnection(a);
     const bConn = await insertConnection(b);
-
     const ownVisible = await userQuery(
       a.userId,
       "select id from public.calendar_connections where id = $1",
       [aConn],
     );
     expect(ownVisible.rowCount).toBe(1);
-
     const foreignVisible = await userQuery(
       a.userId,
       "select id from public.calendar_connections where id = $1",
@@ -60,7 +53,6 @@ describe("0121 — tenant isolation on calendar_connections", () => {
     );
     expect(foreignVisible.rowCount).toBe(0);
   });
-
   it("a member cannot mutate another studio's connection (no write policy)", async () => {
     const a = await seedStudio("gcalC");
     const b = await seedStudio("gcalD");
@@ -73,7 +65,6 @@ describe("0121 — tenant isolation on calendar_connections", () => {
     expect(upd.rowCount).toBe(0);
   });
 });
-
 describe("0121 — calendar_connection_secrets is browser-inaccessible", () => {
   it("the authenticated role cannot SELECT the secrets table", async () => {
     const a = await seedStudio("gcalE");
@@ -88,7 +79,6 @@ describe("0121 — calendar_connection_secrets is browser-inaccessible", () => {
       userQuery(a.userId, "select encrypted_refresh_token from public.calendar_connection_secrets"),
     ).rejects.toThrow();
   });
-
   it("the authenticated role cannot INSERT/UPDATE/DELETE the secrets table", async () => {
     const a = await seedStudio("gcalF");
     const conn = await insertConnection(a);
@@ -107,14 +97,12 @@ describe("0121 — calendar_connection_secrets is browser-inaccessible", () => {
     ).rejects.toThrow();
   });
 });
-
 describe("0121 — connection + owner constraints", () => {
   it("allows only one connection per practitioner", async () => {
     const a = await seedStudio("gcalG");
     await insertConnection(a);
     await expect(insertConnection(a)).rejects.toThrow();
   });
-
   it("allows at most one active studio calendar owner per studio", async () => {
     const a = await seedStudio("gcalH");
     const member = await seedMember(a, "gcalH-2");
@@ -125,7 +113,6 @@ describe("0121 — connection + owner constraints", () => {
     const ok = await insertConnection(a, { practitionerId: member.practitionerId, owner: false });
     expect(ok).toBeTruthy();
   });
-
   it("blocks cross-studio attachment (composite FK)", async () => {
     const a = await seedStudio("gcalI");
     const b = await seedStudio("gcalJ");
@@ -133,7 +120,6 @@ describe("0121 — connection + owner constraints", () => {
       insertConnection(a, { practitionerId: b.practitionerId }),
     ).rejects.toThrow();
   });
-
   it("blocks a secret row attached to the wrong studio (composite FK)", async () => {
     const a = await seedStudio("gcalK");
     const b = await seedStudio("gcalL");
@@ -146,7 +132,6 @@ describe("0121 — connection + owner constraints", () => {
     ).rejects.toThrow();
   });
 });
-
 describe("0122 — google_oauth_states", () => {
   async function insertState(studio: SeededStudio, expiresInMinutes = 10): Promise<string> {
     const id = randomUUID();
@@ -159,7 +144,6 @@ describe("0122 — google_oauth_states", () => {
     );
     return id;
   }
-
   it("consumes a state exactly once (replay rejected)", async () => {
     const a = await seedStudio("gcalM");
     const id = await insertState(a);
@@ -174,7 +158,6 @@ describe("0122 — google_oauth_states", () => {
     );
     expect(replay.rowCount).toBe(0);
   });
-
   it("is unreadable by the authenticated role", async () => {
     const a = await seedStudio("gcalN");
     await insertState(a);
@@ -182,7 +165,6 @@ describe("0122 — google_oauth_states", () => {
       userQuery(a.userId, "select encrypted_pkce_verifier from public.google_oauth_states"),
     ).rejects.toThrow();
   });
-
   it("enforces the sha256-hex CHECK on state_hash", async () => {
     const a = await seedStudio("gcalO");
     await expect(

@@ -1,9 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the helpers walk and rebuild raw, untyped GitHub JSON on purpose */
-
 import { canon, clone, deepFreeze, isDeepFrozen, noThrow } from "./deep";
-
 export type Parser = (raw: unknown, params?: any) => any;
-
 export function purityViolations(parse: Parser, raw: unknown, params?: unknown): string[] {
   const v: string[] = [];
   const before = canon(raw);
@@ -18,16 +15,13 @@ export function purityViolations(parse: Parser, raw: unknown, params?: unknown):
   if (a.value?.ok && !isDeepFrozen(a.value.record ?? a.value.value)) v.push("returned record is not (deeply) frozen");
   return v;
 }
-
 export function objectPaths(x: any, path: (string | number)[] = []): (string | number)[][] {
   if (!x || typeof x !== "object") return [];
   const own = Array.isArray(x) ? [] : [path];
   const kids = Array.isArray(x) ? x.map((e, i) => objectPaths(e, [...path, i])) : Object.keys(x).map((k) => objectPaths(x[k], [...path, k]));
   return [...own, ...kids.flat()];
 }
-
 export const at = (x: any, path: (string | number)[]) => path.reduce((o, k) => o?.[k], x);
-
 export function exactFieldMutations(raw: any): Array<{ label: string; raw: any; deletedKey?: string }> {
   const out: Array<{ label: string; raw: any; deletedKey?: string }> = [];
   for (const p of objectPaths(raw.data, ["data"])) {
@@ -43,7 +37,6 @@ export function exactFieldMutations(raw: any): Array<{ label: string; raw: any; 
   }
   return out;
 }
-
 export function pick(x: any, shape: any): any {
   if (shape === true) return clone(x);
   if (Array.isArray(shape)) return Array.isArray(x) ? x.map((e) => pick(e, shape[0])) : x;
@@ -52,7 +45,6 @@ export function pick(x: any, shape: any): any {
   for (const k of Object.keys(shape)) if (k in x) out[k] = pick(x[k], shape[k]);
   return out;
 }
-
 export function sprinkle(x: any): any {
   if (Array.isArray(x)) return x.map(sprinkle);
   if (x && typeof x === "object") {

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import { assembleClientInputs, type AssembleAppointment, type AssembleResult } from "@/lib/finance/statement-document-assemble";
 import type { StatementCardRow } from "@/lib/finance/statement";
 import {
@@ -18,7 +17,6 @@ import {
 } from "@/lib/business-analytics/money-metrics";
 import { reconcileMonthSum, reconcileWithStatement, figureIfReconciled } from "@/lib/business-analytics/reconcile";
 import { bucketsOf, resolvePeriod } from "@/lib/business-analytics/period";
-
 const NOW = "2026-11-19T15:00:00Z";
 const appt = (id: string, status: string, startsAt: string, practitionerId: string | null, clientId = `c-${id}`): AssembleAppointment => ({
   id, clientId, startsAt, status, practitionerId, serviceId: null, durationMinutes: 60,
@@ -28,7 +26,6 @@ const card = (appointmentId: string, amountCents: number, over: Partial<Statemen
   refundStatus: null, refundAmountCents: null, providerRefundStatus: null, stripeRefundId: null, cumulativeFullRefundVerified: false, stripeLivemode: true, ...over,
 });
 const cash = (appointmentId: string, amountCents: number, method = "paid_cash") => ({ appointmentId, method, amountCents, currency: "cad", quotedAmountCents: null });
-
 const appointments: AssembleAppointment[] = [
   appt("done", "completed", "2026-11-05T15:00:00Z", "p1"), //        completed visit: card 10000
   appt("noshow", "no_show", "2026-11-06T15:00:00Z", "p1"), //        fee item no_show_fee: card 5000
@@ -47,13 +44,11 @@ const cardRows: StatementCardRow[] = [
   card("usd", 6000, { currency: "usd" }),
 ];
 const settlementRows = [cash("cancelled", 3000), cash("unfinished", 2000), cash("later", 1500, "paid_e_transfer")];
-
 const assemble = (over: Partial<Parameters<typeof assembleClientInputs>[0]> = {}): AssembleResult =>
   assembleClientInputs({
     studioCurrency: "cad", timezone: "America/Toronto", nowIso: NOW, appointments, cardRows, settlementRows, legacyFeeRows: [],
     serviceNames: new Map(), practitionerNames: new Map(), ...over,
   });
-
 describe("basis", () => {
   it("is visit date, with one fixed sentence", () => {
     expect(MONEY_BASIS).toBe("visit_date");
@@ -61,7 +56,6 @@ describe("basis", () => {
     expect(MONEY_BASIS_NOTE).toContain("not on the day it was made");
   });
 });
-
 describe("the four-way split (one booking of each class)", () => {
   const a = assemble();
   it("classifies each booking from the assembly's own outputs", () => {
@@ -106,7 +100,6 @@ describe("the four-way split (one booking of each class)", () => {
     expect(splitCollected(a, new Map([["done", "completed_visit"]]))).toEqual({ ok: false, reason: "unclassified_appointment" });
   });
 });
-
 describe("reconciliation with Statements", () => {
   const a = assemble();
   const split = (() => {
@@ -137,7 +130,6 @@ describe("reconciliation with Statements", () => {
     expect(reconcileMonthSum({ windowCollectedCents: 30001, monthCollectedCents: [10000, 20000] })).toMatchObject({ reconciled: false, differenceCents: 1 });
   });
 });
-
 describe("the practitioner filter reconciles against the statement's byPractitioner", () => {
   const a = assemble();
   it("each practitioner's figure is their own bucket, Unattributed is the null bucket, all is the studio total", () => {
@@ -153,7 +145,6 @@ describe("the practitioner filter reconciles against the statement's byPractitio
     expect(practitionerBucketsReconcile(bad)).toBe(false);
   });
 });
-
 describe("average paid per visit: one visit set for both sides", () => {
   const pv = (id: string, state: PaidVisit["state"], paidCents: number): PaidVisit => ({ appointmentId: id, state, paidCents });
   it("an unknown-state visit is in neither the numerator nor the denominator, and is counted", () => {
@@ -170,7 +161,6 @@ describe("average paid per visit: one visit set for both sides", () => {
     expect(averagePaidPerVisit([pv("1", "unknown", 0)]).averageCents.known).toBe(false);
   });
 });
-
 describe("the collections-and-visits series", () => {
   const a = assemble();
   const period = (() => {
@@ -209,7 +199,6 @@ describe("the collections-and-visits series", () => {
     expect(r).toEqual({ ok: false, reason: "line_outside_window" });
   });
 });
-
 describe("change against the comparison period", () => {
   it("never a percentage of zero or of an unknown", () => {
     expect(percentChange(150, 100)).toEqual({ kind: "percent", percent: 50 });

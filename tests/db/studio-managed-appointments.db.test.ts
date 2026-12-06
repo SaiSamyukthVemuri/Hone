@@ -2,12 +2,10 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, closePool, type UserQuery } from "./helpers/harness";
-
 const proposal = readFileSync(new URL("../../docs/proposals/studio-managed-appointments/UP.sql", import.meta.url), "utf8")
   .replace(/^begin;\n/m, "").replace(/\ncommit;\s*$/, "");
 const names = ["create_public_appointment", "create_public_appointment_v2", "create_public_appointment_for_new_client", "create_public_appointment_for_new_client_v2", "create_waitlist_public_appointment", "redeem_and_book_waitlist_invitation", "public_cancel_appointment_with_token", "reschedule_appointment_v3"];
 type Fixture = { studio: string; other: string; owner: string; member: string; practitioner: string; client: string; appointment: string; token: string; service: string };
-
 async function catalog() {
   return (await adminQuery(`select p.oid, p.proowner, p.proconfig, p.proacl::text, pg_get_functiondef(p.oid) as definition from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname=any($1) order by p.oid`, [names])).rows;
 }
@@ -46,7 +44,6 @@ async function denied(q: UserQuery, sql: string, params: unknown[] = [], message
   if (message) expect(error?.message).toBe(message);
 }
 afterAll(closePool);
-
 describe("studio-managed appointments proposal against the real migrated database",()=>{
   it("defaults off; owner toggles only their mode and restores prior preferences",()=>withProposal(async(q,f)=>{
     const original=(await q(`select client_cancellation_enabled,client_reschedule_enabled,new_client_admission_mode from public.studios where id=$1`,[f.studio])).rows[0];

@@ -1,16 +1,13 @@
 import { inflateSync } from "node:zlib";
-
 type PdfItem = { str: string; width?: number; transform: number[] };
 type PdfPage = { getTextContent(): Promise<{ items: PdfItem[] }> };
 type PdfDoc = { numPages: number; getPage(n: number): Promise<PdfPage> };
-
 async function load(bytes: Uint8Array | Buffer): Promise<PdfDoc> {
   const pdfjs = (await import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as {
     getDocument(o: { data: Uint8Array }): { promise: Promise<PdfDoc> };
   };
   return await pdfjs.getDocument({ data: new Uint8Array(bytes) }).promise;
 }
-
 export async function extractPdfText(bytes: Uint8Array | Buffer): Promise<string> {
   const doc = await load(bytes);
   const out: string[] = [];
@@ -20,11 +17,9 @@ export async function extractPdfText(bytes: Uint8Array | Buffer): Promise<string
   }
   return out.join("\n");
 }
-
 export async function pdfPageCount(bytes: Uint8Array | Buffer): Promise<number> {
   return (await load(bytes)).numPages;
 }
-
 export async function pdfTextRuns(
   bytes: Uint8Array | Buffer,
 ): Promise<Array<{ str: string; x: number; y: number; width: number; size: number }>> {
@@ -45,7 +40,6 @@ export async function pdfTextRuns(
   }
   return runs;
 }
-
 export function pdfMappedCodePoints(bytes: Uint8Array | Buffer): Set<number> {
   const buf = Buffer.from(bytes);
   let cmaps = "";

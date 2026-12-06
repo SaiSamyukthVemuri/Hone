@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({
   role: "owner" as string,
   dbCreated: 0,
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/navigation", () => ({ redirect: () => undefined }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -24,13 +22,10 @@ vi.mock("@/lib/supabase/server", () => ({
     throw new Error("no database client may be created for this form");
   },
 }));
-
 import { updateClientAction } from "@/app/(app)/clients/[id]/actions";
 import { saveLegalIdentityAction } from "@/app/(app)/clients/[id]/legal-identity-actions";
-
 const GENERIC_CLIENT = "Couldn't save the client. Please try again.";
 const GENERIC_LEGAL = "Couldn't save the legal name. Please try again.";
-
 function clientForm(): FormData {
   const f = new FormData();
   f.set("client_id", "11111111-1111-4111-8111-111111111111");
@@ -38,7 +33,6 @@ function clientForm(): FormData {
   f.set("name", "Synthetic Renamed");
   return f;
 }
-
 function legalForm(): FormData {
   const f = new FormData();
   f.set("client_id", "11111111-1111-4111-8111-111111111111");
@@ -47,25 +41,21 @@ function legalForm(): FormData {
   f.set("legal_baseline", JSON.stringify({ legal_given_name: "Dana", legal_middle_name: null, legal_family_name: "Okafor" }));
   return f;
 }
-
 describe("the identity saves are staff-only (owner or practitioner)", () => {
   beforeEach(() => {
     h.role = "owner";
     h.dbCreated = 0;
   });
-
   it.each(["receptionist", "viewer", "", undefined, null])("updateClientAction refuses role %s before any database client", async (role) => {
     h.role = role as string;
     expect(await updateClientAction(clientForm())).toEqual({ ok: false, error: GENERIC_CLIENT });
     expect(h.dbCreated).toBe(0);
   });
-
   it.each(["receptionist", "viewer", "", undefined, null])("saveLegalIdentityAction refuses role %s before any database client", async (role) => {
     h.role = role as string;
     expect(await saveLegalIdentityAction(legalForm())).toEqual({ ok: false, error: GENERIC_LEGAL });
     expect(h.dbCreated).toBe(0);
   });
-
   it.each(["owner", "practitioner"])("control: role %s passes the guard in both actions", async (role) => {
     h.role = role;
     const noId = new FormData();

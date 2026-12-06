@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import path from "node:path";
 import { SERVICE_ROLE_ALLOWLIST } from "./service-role-allowlist";
-
 const REPO_ROOT = path.resolve(__dirname, "../..");
-
 export const GATES: Record<string, RegExp> = {
   practitioner_or_owner: /\b(requirePractitionerWithStudio|getCurrentPractitionerWithStudio|resolveActivePractitioner|requireActivePractitioner|requireOwner|assertOwner|isStudioOwner|requireStudioOwner)\s*\(/,
   platform_admin: /\b(isAdmin|requirePlatformAdmin)\s*\(/,
@@ -13,7 +11,6 @@ export const GATES: Record<string, RegExp> = {
   webhook_signature: /\b(validateTwilioFormRequest|constructEvent)\s*\(/,
   cron_secret: /\bisAuthorizedCronRequest\s*\(/,
 };
-
 export const GATE_EXCEPTIONS: Record<string, string> = {
   "app/book/[slug]/page.tsx": "anonymous public booking page by design: no signed-in actor exists to gate; the studio is resolved from the public slug and no client row is read",
   "app/book/[slug]/waitlist-actions.ts": "anonymous public waitlist join for a NEW client by design: writes through the join RPC and returns only ok or a fixed failure text; rate limited; no existing-client data returned",
@@ -29,11 +26,9 @@ export const GATE_EXCEPTIONS: Record<string, string> = {
   "app/actions/waitlist.ts": "anonymous public early-access signup on Hone's own marketing site by design: no signed-in actor exists; it saves one address through a service-role-only command and answers ok for a duplicate too, so it never reveals whether an address is already listed; rate limited",
   "app/portal/logout/actions.ts": "destroys the caller's own portal session only; reads and returns no client data",
 };
-
 export function isEntryPoint(file: string, text: string): boolean {
   return /(^|\/)(route|page|layout)\.tsx?$/.test(file) || /^\s*["']use server["']/m.test(text);
 }
-
 export function codeOnly(text: string): string {
   let out = "";
   for (let i = 0; i < text.length; ) {
@@ -53,12 +48,10 @@ export function codeOnly(text: string): string {
   }
   return out;
 }
-
 export function gatesIn(text: string): string[] {
   const code = codeOnly(text);
   return Object.entries(GATES).filter(([, rx]) => rx.test(code)).map(([name]) => name);
 }
-
 function listSources(dir: string): string[] {
   const out: string[] = [];
   for (const name of readdirSync(path.join(REPO_ROOT, dir))) {
@@ -69,10 +62,8 @@ function listSources(dir: string): string[] {
   }
   return out;
 }
-
 const inventory = new Set(SERVICE_ROLE_ALLOWLIST.map((e) => e.path));
 const read = (p: string) => readFileSync(path.join(REPO_ROOT, p), "utf8");
-
 export function importedFiles(file: string, text: string): string[] {
   const specs = [...text.matchAll(/^\s*(?:import|export)\s[^;]*?\sfrom\s+["']([^"']+)["']/gm)].map((m) => m[1]);
   const out: string[] = [];
@@ -83,20 +74,17 @@ export function importedFiles(file: string, text: string): string[] {
   }
   return out;
 }
-
 const allSources = [...listSources("app"), ...listSources("lib")];
 const swept = allSources.filter((p) => {
   const text = read(p);
   if (!isEntryPoint(p, text)) return false;
   return inventory.has(p) || importedFiles(p, text).some((f) => inventory.has(f) && !isEntryPoint(f, read(f)));
 });
-
 describe("entry points that hold the service role, or import a file that does, call a recognised actor gate (spelling tripwire)", () => {
   it("every such route/page/layout/server-action file has a listed gate call or a reasoned exception", () => {
     const ungated = swept.filter((p) => gatesIn(read(p)).length === 0 && !(p in GATE_EXCEPTIONS)).sort();
     expect(ungated, "call a recognised gate, or list the file in GATE_EXCEPTIONS with an accepted reason").toEqual([]);
   });
-
   it("the sweep sees real files (controls: both direct holders and importers, many gated)", () => {
     const direct = swept.filter((p) => inventory.has(p));
     const importersOnly = swept.filter((p) => !inventory.has(p));
@@ -107,7 +95,6 @@ describe("entry points that hold the service role, or import a file that does, c
       if (inventory.has(helper)) expect(isEntryPoint(helper, read(helper))).toBe(false);
     }
   });
-
   it("no exception is stale: each names an existing swept entry point that still has no listed gate", () => {
     for (const p of Object.keys(GATE_EXCEPTIONS)) {
       expect(existsSync(path.join(REPO_ROOT, p)), `${p} does not exist`).toBe(true);
@@ -118,12 +105,10 @@ describe("entry points that hold the service role, or import a file that does, c
       expect(GATE_EXCEPTIONS[p].length).toBeGreaterThan(20);
     }
   });
-
   describe("NEGATIVE CONTROLS: each of these planted files is NOT gated", () => {
     const head = `"use server";\nimport { createAdminClient } from "@/lib/supabase/admin-server";\n`;
     const body = `export async function leak() {\n  return createAdminClient().from("clients").select("name");\n}\n`;
     const plant = (extra: string, imports = "") => `${head}${imports}${extra}\n${body}`;
-
     it("only a signed-in-user check", () => {
       expect(isEntryPoint("app/x/actions.ts", plant(""))).toBe(true);
       expect(gatesIn(plant("const { data: { user } } = await supabase.auth.getUser(); if (!user) return null;"))).toEqual([]);

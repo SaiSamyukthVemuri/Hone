@@ -10,9 +10,7 @@ import {
   POSITIONING,
   WALKTHROUGH,
 } from "@/lib/marketing/content";
-
 const ROOT = path.resolve(__dirname, "../../..");
-
 const MARKETING_ROOTS = [
   "lib/marketing",
   "app/page.tsx",
@@ -25,7 +23,6 @@ const MARKETING_ROOTS = [
   "app/layout.tsx",
   "app/opengraph-image.tsx",
 ] as const;
-
 const REQUIRED_IN_CENSUS = [
   "lib/marketing/content.ts",
   "lib/marketing/jsonld.ts",
@@ -33,7 +30,6 @@ const REQUIRED_IN_CENSUS = [
   "app/layout.tsx",
   "app/opengraph-image.tsx",
 ] as const;
-
 function walk(rel: string, out: string[]): void {
   const full = path.join(ROOT, rel);
   let stat;
@@ -48,13 +44,11 @@ function walk(rel: string, out: string[]): void {
   }
   for (const entry of readdirSync(full)) walk(path.join(rel, entry), out);
 }
-
 const MARKETING_SOURCES: ReadonlyArray<{ file: string; src: string }> = (() => {
   const files: string[] = [];
   for (const root of MARKETING_ROOTS) walk(root, files);
   return files.map((file) => ({ file, src: readFileSync(path.join(ROOT, file), "utf8") }));
 })();
-
 const RETIRED = [
   {
     label: "former heroH1",
@@ -97,9 +91,7 @@ const RETIRED = [
     sha256: "6e1055e7f2ab4f7825cfb23189587f529c7764575ce16ae88caa9820e819c5b2",
   },
 ] as const;
-
 const needle = (parts: ReadonlyArray<string>): string => parts.join(" ").toLowerCase();
-
 describe("v2.2 retires strings from THE WHOLE MARKETING SURFACE", () => {
   it("reads a non-trivial set of marketing sources", () => {
     expect(MARKETING_SOURCES.length).toBeGreaterThan(10);
@@ -108,7 +100,6 @@ describe("v2.2 retires strings from THE WHOLE MARKETING SURFACE", () => {
       expect(files, `${required} is not being censused`).toContain(required);
     }
   });
-
   it("no retired line survives in any marketing source, comments included", () => {
     const offenders: string[] = [];
     for (const { file, src } of MARKETING_SOURCES) {
@@ -119,7 +110,6 @@ describe("v2.2 retires strings from THE WHOLE MARKETING SURFACE", () => {
     }
     expect(offenders, `retired copy still present: ${offenders.join(", ")}`).toEqual([]);
   });
-
   it("ANTI-VACUITY — each needle matches an INDEPENDENTLY pinned digest", () => {
     for (const { label, parts, sha256 } of RETIRED) {
       const joined = parts.join(" ");
@@ -132,7 +122,6 @@ describe("v2.2 retires strings from THE WHOLE MARKETING SURFACE", () => {
     expect(new Set(RETIRED.map((r) => r.sha256)).size).toBe(RETIRED.length);
     expect(RETIRED.length).toBe(8);
   });
-
   it("the retired keys are gone as KEYS, not merely as values", () => {
     expect("categoryAmbition" in POSITIONING).toBe(false);
     expect("heroSupporting" in POSITIONING).toBe(false);
@@ -140,7 +129,6 @@ describe("v2.2 retires strings from THE WHOLE MARKETING SURFACE", () => {
     expect("trustStrip" in POSITIONING).toBe(false);
     expect("filmClosingLine" in POSITIONING).toBe(false);
   });
-
   it("no retired copy reaches any route's title or description", () => {
     for (const page of MARKETING_PAGES) {
       const meta = `${page.title ?? ""} ${page.description ?? ""}`.toLowerCase();
@@ -149,7 +137,6 @@ describe("v2.2 retires strings from THE WHOLE MARKETING SURFACE", () => {
       }
     }
   });
-
   it("STRUCTURED DATA derives its description from the route, not a second copy", () => {
     const ld = softwareApplicationLd() as { description?: string };
     const home = MARKETING_PAGES.find((p) => p.path === "/");
@@ -159,7 +146,6 @@ describe("v2.2 retires strings from THE WHOLE MARKETING SURFACE", () => {
     }
   });
 });
-
 describe("v2.2 hero and CTA constants are the deck's, verbatim", () => {
   it("pins the hero triple", () => {
     expect(POSITIONING.heroEyebrow).toBe("Electrolysis practice software");
@@ -169,7 +155,6 @@ describe("v2.2 hero and CTA constants are the deck's, verbatim", () => {
         "Hone brings forward last time's settings, response and notes.",
     );
   });
-
   it("pins both CTAs, and the secondary's destination with its label", () => {
     expect(WALKTHROUGH.primaryLabel).toBe("Request a walkthrough");
     expect(WALKTHROUGH.secondaryLabel).toBe("See how treatment memory works");
@@ -177,7 +162,6 @@ describe("v2.2 hero and CTA constants are the deck's, verbatim", () => {
     const target = MARKETING_PAGES.find((p) => p.path === WALKTHROUGH.secondaryHref);
     expect(target, "the secondary CTA points at a route that is not declared").toBeTruthy();
   });
-
   it("STATES NO DURATION, on any surface v2.2 governs", () => {
     for (const key of [
       "primaryLabel",
@@ -195,25 +179,21 @@ describe("v2.2 hero and CTA constants are the deck's, verbatim", () => {
     }
   });
 });
-
 describe("v2.2 claim constants carry their register obligations", () => {
   it("naming payments obliges the qualifier to exist and be renderable", () => {
     expect(POSITIONING.everyPlanIncludes).toContain("payments");
     expect(PAYMENT_QUALIFIER).toBe("Payments are enabled during guided onboarding.");
   });
-
   it("the no-caps line claims only the absence that was verified", () => {
     expect(POSITIONING.noCapsLine).toBe(
       "Every plan includes the full treatment workflow, with no cap on clients or appointments.",
     );
     expect(POSITIONING.noCapsLine).not.toMatch(/unlimited/i);
   });
-
   it("the film label is carried verbatim, because it is burned into the video", () => {
     expect(POSITIONING.demoDataLabel).toBe("Demo data. Actual Hone application.");
     expect(POSITIONING.demoDataLabel).not.toContain("·");
   });
-
   it("every new line obeys the deck's house style", () => {
     const authored = [
       POSITIONING.heroH1,
@@ -236,7 +216,6 @@ describe("v2.2 claim constants carry their register obligations", () => {
       expect(line.toLowerCase()).not.toContain("operating system");
     }
   });
-
   it("no heading constant ends in a full stop", () => {
     for (const heading of [
       POSITIONING.heroH1,

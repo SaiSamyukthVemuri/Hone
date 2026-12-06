@@ -1,15 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const SESSION = readFileSync(
   "lib/billing/session-payment-eligibility.ts",
   "utf8",
 );
 const FEE = readFileSync("lib/billing/manual-fee-eligibility.ts", "utf8");
-
 const CONST_RE =
   /export const ELIGIBILITY_READ_FAILED_REASON =\s*\n?\s*"([^"]+)";/;
-
 describe("the duplicated copy constant cannot drift", () => {
   it("both helpers declare it and the strings are identical", () => {
     const a = SESSION.match(CONST_RE)?.[1];
@@ -18,7 +15,6 @@ describe("the duplicated copy constant cannot drift", () => {
     expect(b).toBeTruthy();
     expect(a).toBe(b);
   });
-
   it("it is retryable, and asserts no business fact", () => {
     const copy = SESSION.match(CONST_RE)?.[1] ?? "";
     expect(copy).toMatch(/could not be verified/i);
@@ -26,7 +22,6 @@ describe("the duplicated copy constant cannot drift", () => {
     expect(copy).not.toMatch(/not found|no card|missing|not configured/i);
   });
 });
-
 describe("no authoritative read may discard its error", () => {
   for (const [name, src] of [
     ["session-payment-eligibility", SESSION],
@@ -40,32 +35,27 @@ describe("no authoritative read may discard its error", () => {
     });
   }
 });
-
 describe("both manual-fee history sources keep their errors", () => {
   it("the Promise.all destructures result objects, not bare data", () => {
     expect(FEE).not.toMatch(/const \[\{ data[^\]]*\] = await Promise\.all/);
     expect(FEE).toMatch(/const \[canonicalRes, legacyRes\] = await Promise\.all/);
   });
-
   it("a failure on EITHER source raises the read-failure reason", () => {
     expect(FEE).toMatch(/canonicalRes\.error \|\| legacyRes\.error/);
   });
 });
-
 describe("mode and tenant predicates survive", () => {
   it("session mode-bearing reads still pin stripe_livemode", () => {
     const count = (SESSION.match(/\.eq\("stripe_livemode", livemode\)/g) ?? [])
       .length;
     expect(count).toBeGreaterThanOrEqual(3);
   });
-
   it("manual-fee history reads still pin stripe_livemode", () => {
     const count = (FEE.match(/\.eq\("stripe_livemode", livemode\)/g) ?? [])
       .length;
     expect(count).toBeGreaterThanOrEqual(2);
   });
 });
-
 describe("the read-failure reason is raised through the dedupe helper", () => {
   it("neither helper pushes the constant directly", () => {
     for (const src of [SESSION, FEE]) {

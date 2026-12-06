@@ -1,23 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
 type LockEntry = { version?: string; optionalDependencies?: Record<string, string> };
 const LOCK: { packages: Record<string, LockEntry> } = JSON.parse(
   readFileSync(path.join(ROOT, "package-lock.json"), "utf8"),
 );
-
 const NEXT_FLOOR_BY_MAJOR: Record<number, string> = { 15: "15.5.29", 16: "16.4.5" };
 const SHARP_FLOOR = "0.35.5";
 const LIBVIPS_FLOOR = "1.3.4";
-
 function parse(version: string): [number, number, number] {
   const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
   if (!match) throw new Error(`unparseable version: ${version}`);
   return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
-
 function atLeast(version: string, floor: string): boolean {
   const a = parse(version);
   const b = parse(floor);
@@ -26,7 +22,6 @@ function atLeast(version: string, floor: string): boolean {
   }
   return !version.includes("-");
 }
-
 function resolvedCopies(
   name: string,
   packages: Record<string, LockEntry> = LOCK.packages,
@@ -36,13 +31,11 @@ function resolvedCopies(
     .filter(([key]) => key === suffix || key.endsWith(`/${suffix}`))
     .map(([key, entry]) => [key, entry.version ?? ""]);
 }
-
 function libvipsCopies(): Array<[string, string]> {
   return Object.entries(LOCK.packages)
     .filter(([key]) => /(^|\/)node_modules\/@img\/sharp-libvips-[^/]+$/.test(key))
     .map(([key, entry]) => [key, entry.version ?? ""]);
 }
-
 describe("patched floor helpers", () => {
   it("compares release versions numerically, not lexically", () => {
     expect(atLeast("15.5.28", "15.5.28")).toBe(true);
@@ -53,7 +46,6 @@ describe("patched floor helpers", () => {
     expect(atLeast("0.36.0", "0.35.5")).toBe(true);
     expect(atLeast("15.5.28-canary.3", "15.5.28")).toBe(false);
   });
-
   it("finds nested copies, not only the root one", () => {
     const packages: Record<string, LockEntry> = {
       "node_modules/sharp": { version: "0.35.5" },
@@ -67,14 +59,11 @@ describe("patched floor helpers", () => {
     ]);
   });
 });
-
 describe("resolved next meets the reviewed security floor", () => {
   const copies = resolvedCopies("next");
-
   it("the lockfile resolves next", () => {
     expect(copies.map(([key]) => key)).toContain("node_modules/next");
   });
-
   it.each(copies)("%s (%s) is patched", (_key, version) => {
     const [major] = parse(version);
     const floor = NEXT_FLOOR_BY_MAJOR[major];
@@ -85,18 +74,14 @@ describe("resolved next meets the reviewed security floor", () => {
     expect(atLeast(version, floor), `next ${version} < ${floor}`).toBe(true);
   });
 });
-
 describe("resolved sharp is at or above the librsvg/libheif patches", () => {
   const copies = resolvedCopies("sharp");
-
   it("the lockfile resolves sharp at the root", () => {
     expect(copies.map(([key]) => key)).toContain("node_modules/sharp");
   });
-
   it.each(copies)("%s (%s) is >= " + SHARP_FLOOR, (_key, version) => {
     expect(atLeast(version, SHARP_FLOOR), `sharp ${version} < ${SHARP_FLOOR}`).toBe(true);
   });
-
   it("every sharp copy requires a libvips build at or above the floor", () => {
     for (const [key] of copies) {
       const optional = LOCK.packages[key].optionalDependencies ?? {};
@@ -109,7 +94,6 @@ describe("resolved sharp is at or above the librsvg/libheif patches", () => {
       }
     }
   });
-
   it("every resolved libvips binary (librsvg + libheif carrier) is at or above the floor", () => {
     const binaries = libvipsCopies();
     expect(binaries.length).toBeGreaterThan(0);

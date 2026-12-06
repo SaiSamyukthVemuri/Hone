@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { legacyCarriedRows, legacyReadingGroups, type LegacyPass } from "@/lib/machines/legacy-area-shape";
-
 const src = readFileSync("components/entry-row.tsx", "utf8");
 const readingsVariant = src.slice(0, src.indexOf("const params = (entry.equipment_params"));
 const displayed = [...new Set([...readingsVariant.matchAll(/\bentry\.([a-z_]+)/g)].map((m) => m[1]!))].sort();
-
 const PROBE: Record<string, { value: unknown; shows: string }> = {
   mode: { value: "blend", shows: "Blend" },
   apilus_modality: { value: "ModalityZed", shows: "ModalityZed" },
@@ -29,7 +27,6 @@ const PROBE: Record<string, { value: unknown; shows: string }> = {
   thermolysis_duration_seconds: { value: 1.25, shows: "1.25 s" },
   thermolysis_intensity_percent: { value: 22, shows: "22%" },
 };
-
 describe("every field the chart shows for a pass is shown by the switch preview", () => {
   it("entry-row's readings display only uses fields this guard knows", () => {
     expect(displayed.filter((f) => !(f in PROBE)), "a NEW display field in entry-row: list it in legacy-area-shape.ts and here").toEqual([]);

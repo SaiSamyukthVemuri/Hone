@@ -2,18 +2,15 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
-
 const DATE = "2031-09-15";
 const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay();
 const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 let B: SynthStudio;
 let serviceId: string;
 const owner = () => B.practitioners[0].practitionerId;
 const member = () => B.practitioners[1].practitionerId;
 const created: SynthStudio[] = [];
-
 async function setup(capacity: boolean) {
   B = await seedSynthStudioB();
   created.push(B);
@@ -40,21 +37,17 @@ async function setup(capacity: boolean) {
     );
   }
 }
-
 const book = (actor: string, target: string, start: string) =>
   adminQuery(
     `select * from public.create_internal_appointment_v2($1,$2,$3,$4,$5,$6::timestamptz,$7,null,null,false)`,
     [B.studioId, actor, target, B.clientId, serviceId, start, hash64()],
   ).then((r) => r.rows[0] as { result: string; appointment_id: string | null });
-
 const assigneeOf = async (id: string) =>
   (await adminQuery(`select practitioner_id from public.appointments where id = $1`, [id])).rows[0].practitioner_id as string | null;
-
 afterAll(async () => {
   for (const s of created) await dropSynthStudio(s).catch(() => undefined);
   await closePool();
 });
-
 describe("capacity OFF: assignment without parallelism", () => {
   it("the owner books FOR a member and the appointment records that member", async () => {
     await setup(false);
@@ -62,7 +55,6 @@ describe("capacity OFF: assignment without parallelism", () => {
     expect(r.result).toBe("created");
     expect(await assigneeOf(r.appointment_id!)).toBe(member());
   });
-
   it("collision stays studio-wide: a second booking at the same time for ANOTHER practitioner is refused", async () => {
     await setup(false);
     expect((await book(owner(), member(), T("10:00"))).result).toBe("created");
@@ -70,19 +62,16 @@ describe("capacity OFF: assignment without parallelism", () => {
     const n = await adminQuery(`select count(*)::int n from public.appointments where studio_id = $1 and status = 'confirmed'`, [B.studioId]);
     expect(n.rows[0].n).toBe(1);
   });
-
   it("control, capacity ON: the same two bookings run in parallel", async () => {
     await setup(true);
     expect((await book(owner(), member(), T("10:00"))).result).toBe("created");
     expect((await book(owner(), owner(), T("10:00"))).result).toBe("created");
   });
-
   it("a member can only book for themselves, in either mode", async () => {
     await setup(false);
     expect((await book(member(), owner(), T("10:00"))).result).toBe("not_authorized");
     expect((await book(member(), member(), T("10:00"))).result).toBe("created");
   });
-
   it("an inactive or other-studio target is refused for the owner", async () => {
     await setup(false);
     await adminQuery(`update public.practitioners set active = false where id = $1`, [member()]);
@@ -92,12 +81,10 @@ describe("capacity OFF: assignment without parallelism", () => {
     expect((await book(owner(), other.practitioners[0].practitionerId, T("11:00"))).result).toBe("invalid_practitioner");
   });
 });
-
 describe("capacity OFF: explicit, audited reassignment of a FUTURE appointment", () => {
   const reassign = (id: string, actor: string, target: string, start: string, end: string) =>
     adminQuery(`select * from public.move_or_reassign_appointment($1,$2,$3,$4,$5::timestamptz,$6::timestamptz,$5::timestamptz,false)`,
       [id, B.studioId, actor, target, start, end]).then((r) => r.rows[0] as { result: string });
-
   it("the owner reassigns owner -> member; the audit row carries from and to; the time is unchanged", async () => {
     await setup(false);
     const a = await book(owner(), owner(), T("10:00"));
@@ -113,7 +100,6 @@ describe("capacity OFF: explicit, audited reassignment of a FUTURE appointment",
     const after = (await adminQuery(`select starts_at from public.appointments where id = $1`, [a.appointment_id])).rows[0];
     expect(after.starts_at.toISOString()).toBe(row.starts_at.toISOString());
   });
-
   it("a member cannot reassign, and nothing changes", async () => {
     await setup(false);
     const a = await book(member(), member(), T("10:00"));

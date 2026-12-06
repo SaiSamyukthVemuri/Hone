@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const AVAIL = readFileSync(
   join(process.cwd(), "app/(app)/settings/availability/actions.ts"),
   "utf8",
@@ -10,7 +9,6 @@ const TEAM = readFileSync(
   join(process.cwd(), "app/(app)/settings/team/actions.ts"),
   "utf8",
 );
-
 describe("schedule writers — locked-command wiring", () => {
   it("availability actions never write the protected tables directly", () => {
     for (const table of ["studio_availability_default", "studio_availability_overrides"]) {

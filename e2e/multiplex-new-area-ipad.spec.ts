@@ -3,10 +3,8 @@ import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
-
 const T = 30_000;
 test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== "webkit-ipad-multiplex", "runs in the webkit-ipad-multiplex project"); });
-
 async function seed() {
   const s = await seedE2eStudio();
   const member = await seedE2eMember(s);
@@ -25,7 +23,6 @@ async function startSession(page: Page, clientId: string) {
 }
 const modality = (page: Page) => page.getByTestId("modality-select");
 const inputs = (page: Page) => page.getByTestId("machine-setting-draft").locator("input");
-
 test("a brand-new area: MultiPlex shows the structured readings and reopens as structured MultiPlex", async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 810, height: 1080 });

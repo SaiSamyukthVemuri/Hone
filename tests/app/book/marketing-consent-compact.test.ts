@@ -2,14 +2,12 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseMarketingConsent } from "@/lib/booking/marketing-consent";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 const FORM = read("app/book/[slug]/PublicBookForm.tsx");
 const ACTION = read("app/book/[slug]/actions.ts");
 const HELPER = read("lib/booking/marketing-consent.ts");
-
 describe("default + booking-not-blocked (unchanged)", () => {
   it("checkbox defaults UNCHECKED (controlled by useState(false); never prechecked)", () => {
     expect(FORM).toMatch(/const \[marketingConsent, setMarketingConsent\] = useState\(false\)/);
@@ -30,7 +28,6 @@ describe("default + booking-not-blocked (unchanged)", () => {
     expect(FORM).toMatch(/fd\.set\(MARKETING_CONSENT_FIELD, marketingConsent \? "true" : "false"\)/);
   });
 });
-
 describe("compact UI: short visible label + collapsed, secondary detail", () => {
   it("visible label is the compact optional copy", () => {
     expect(FORM).toMatch(/Optional: help this studio measure ad performance\./);
@@ -46,7 +43,6 @@ describe("compact UI: short visible label + collapsed, secondary detail", () => 
     expect(FORM).toMatch(/You can book even if you leave this unchecked\./);
   });
 });
-
 describe("tracking send + consent capture logic UNCHANGED", () => {
   it("the marketing-consent helper is intact (field, parser, row builder)", () => {
     expect(HELPER).toMatch(/marketing_analytics_consent/);

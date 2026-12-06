@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 import {
   OWNER_READABLE_SENDER_COLUMNS,
   RECOVERY_ROUTE_BY_ERROR_CODE,
@@ -13,10 +12,8 @@ import {
   type StudioSmsSenderState,
 } from "@/lib/sms/sender-status";
 import { PROVIDER_ERROR_CODES } from "@/lib/sms/provider/types";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
-
 function row(over: Partial<StudioSmsSenderState> = {}): StudioSmsSenderState {
   return {
     id: "11111111-1111-1111-1111-111111111111",
@@ -36,19 +33,15 @@ function row(over: Partial<StudioSmsSenderState> = {}): StudioSmsSenderState {
     ...over,
   };
 }
-
 const ok = (sender: StudioSmsSenderState | null): SenderRead => ({
   ok: true,
   sender,
 });
-
 const unavailable: SenderRead = { ok: false };
-
 describe("the status vocabulary matches migration 0191, not a restatement", () => {
   const migration = read(
     "supabase/migrations/0191_studio_sms_sender_provisioning.sql",
   );
-
   it("covers exactly the eight statuses the CHECK constraint allows", () => {
     const check = migration.match(
       /studio_sms_senders_status_check[\s\S]*?check \(status in \(([\s\S]*?)\)\)/,
@@ -58,7 +51,6 @@ describe("the status vocabulary matches migration 0191, not a restatement", () =
     expect(fromSql.length).toBeGreaterThan(0);
     expect([...fromSql].sort()).toEqual([...SENDER_STATUSES].sort());
   });
-
   it("reads exactly the columns 0191 grants to `authenticated`", () => {
     const grant = migration.match(
       /grant select \(([\s\S]*?)\) on public\.studio_sms_senders to authenticated;/,
@@ -73,7 +65,6 @@ describe("the status vocabulary matches migration 0191, not a restatement", () =
       [...granted].sort(),
     );
   });
-
   it("never names a provider identifier or the claim key", () => {
     for (const forbidden of [
       "messaging_service_sid",
@@ -89,7 +80,6 @@ describe("the status vocabulary matches migration 0191, not a restatement", () =
     }
   });
 });
-
 describe("every status presents, including the one production is actually in", () => {
   it("no row -> the honest empty state, which every studio is in today", () => {
     const view = presentSenderStatus(ok(null));
@@ -100,7 +90,6 @@ describe("every status presents, including the one production is actually in", (
     expect(view.phoneNumber).toBeNull();
     expect(view.recovery).toBe("none");
   });
-
   for (const status of SENDER_STATUSES) {
     it(`${status} renders a headline and a sentence`, () => {
       const view = presentSenderStatus(ok(row({ status })));
@@ -109,7 +98,6 @@ describe("every status presents, including the one production is actually in", (
       expect(view.detail.length).toBeGreaterThan(0);
     });
   }
-
   it("active reports the number and the passed test", () => {
     const view = presentSenderStatus(
       ok(
@@ -126,7 +114,6 @@ describe("every status presents, including the one production is actually in", (
     expect(view.lastTestOkAt).toBe("2026-09-20T00:00:00Z");
     expect(view.recovery).toBe("none");
   });
-
   it("released is history and offers nothing", () => {
     const view = presentSenderStatus(
       ok(
@@ -142,7 +129,6 @@ describe("every status presents, including the one production is actually in", (
     expect(view.detail).toMatch(/never reused/i);
     expect(view.detail).toMatch(/shared sender/i);
   });
-
   it("never offers a route 0191's transition guard forbids", () => {
     for (const status of SENDER_STATUSES) {
       const view = presentSenderStatus(ok(row({ status })));
@@ -161,10 +147,8 @@ describe("every status presents, including the one production is actually in", (
     expect(errored.detail).not.toMatch(/start over|reset/i);
   });
 });
-
 describe("#677 stays load-bearing: provider_configuration_required is not a dead end", () => {
   const adoption = read("lib/sms/adoption.ts");
-
   it("the collapse this depends on is real, not assumed", () => {
     expect(adoption).toMatch(
       /provider_configuration_required:\s*"provider_resource_mismatch"/,
@@ -173,7 +157,6 @@ describe("#677 stays load-bearing: provider_configuration_required is not a dead
       /number_not_owned_by_account:\s*"provider_resource_mismatch"/,
     );
   });
-
   it("the shared stored code routes to an operator decision, never to nothing", () => {
     expect(RECOVERY_ROUTE_BY_ERROR_CODE.provider_resource_mismatch).toBe(
       "operator_decision",
@@ -191,7 +174,6 @@ describe("#677 stays load-bearing: provider_configuration_required is not a dead
     expect(view.recovery).not.toBe("none");
     expect(view.detail).not.toMatch(/webhook|not owned|does not own/i);
   });
-
   it("routes every provider error code the orchestration can store", () => {
     for (const code of PROVIDER_ERROR_CODES) {
       expect(
@@ -200,7 +182,6 @@ describe("#677 stays load-bearing: provider_configuration_required is not a dead
       ).toBeDefined();
     }
   });
-
   it("an UNKNOWN code falls to support, never to retry", () => {
     const view = presentSenderStatus(
       ok(
@@ -214,23 +195,19 @@ describe("#677 stays load-bearing: provider_configuration_required is not a dead
     expect(view.recovery).toBe("support");
   });
 });
-
 describe("the status type stays aligned with the DB status domain", () => {
   it("SenderStatus accepts only migration statuses", () => {
     const statuses: SenderStatus[] = [...SENDER_STATUSES];
     expect(statuses).toHaveLength(8);
   });
 });
-
 describe("a route may not promise more than the orchestration allows (#749 review)", () => {
   const provisioning = read("lib/sms/provisioning.ts");
-
   it("the vanished number really is non-retryable in the engine", () => {
     expect(provisioning).toMatch(
       /failWith\("number_no_longer_available",\s*false,\s*false\)/,
     );
   });
-
   it("a vanished number routes to release, not retry", () => {
     expect(RECOVERY_ROUTE_BY_ERROR_CODE.number_no_longer_available).toBe(
       "release_only",
@@ -247,13 +224,11 @@ describe("a route may not promise more than the orchestration allows (#749 revie
     expect(view.recovery).toBe("release_only");
     expect(view.detail).not.toMatch(/attempted again/i);
   });
-
   it("the finalize CONFLICT really is non-retryable in the engine", () => {
     expect(provisioning).toMatch(
       /finalized === "conflict" \? "finalize_conflict" : "finalize_failed",\s*\n?\s*finalized !== "conflict",/,
     );
   });
-
   it("a finalize conflict needs looking at; a finalize failure may retry", () => {
     expect(RECOVERY_ROUTE_BY_ERROR_CODE.finalize_conflict).toBe("support");
     expect(RECOVERY_ROUTE_BY_ERROR_CODE.finalize_failed).toBe("retry");
@@ -270,7 +245,6 @@ describe("a route may not promise more than the orchestration allows (#749 revie
     expect(conflict.detail).not.toMatch(/attempted again/i);
   });
 });
-
 describe("a failed read is never reported as an absent sender (#749 review)", () => {
   it("an unanswered read is its own state, not the empty state", () => {
     const view = presentSenderStatus(unavailable);
@@ -279,7 +253,6 @@ describe("a failed read is never reported as an absent sender (#749 review)", ()
     expect(view.headline).not.toBe("No sender configured");
     expect(view.headline).toMatch(/unavailable/i);
   });
-
   it("it claims NOTHING about whether a sender exists or how messages are sent", () => {
     const view = presentSenderStatus(unavailable);
     expect(view.detail).not.toMatch(/shared sender/i);
@@ -287,14 +260,12 @@ describe("a failed read is never reported as an absent sender (#749 review)", ()
     expect(view.phoneNumber).toBeNull();
     expect(view.recovery).toBe("none");
   });
-
   it("an ANSWERED empty read still gets the honest empty state", () => {
     const view = presentSenderStatus(ok(null));
     expect(view.tone).toBe("none");
     expect(view.headline).toBe("No sender configured");
     expect(view.detail).toMatch(/shared sender/i);
   });
-
   it("the reader returns the two outcomes distinguishably", async () => {
     const chainYielding = (result: unknown) => {
       const chain = {
@@ -306,7 +277,6 @@ describe("a failed read is never reported as an absent sender (#749 review)", ()
     };
     const failing = chainYielding({ data: null, error: { message: "boom" } });
     const answered = chainYielding({ data: null, error: null });
-
     expect(await readOwnStudioSmsSender(failing, "s")).toEqual({ ok: false });
     expect(await readOwnStudioSmsSender(answered, "s")).toEqual({
       ok: true,
@@ -314,9 +284,7 @@ describe("a failed read is never reported as an absent sender (#749 review)", ()
     });
   });
 });
-
 describe("a released sender is reachable, not filtered away (#749 review)", () => {
-
   function clientReturning(rows: StudioSmsSenderState[]) {
     const captured: { column?: string; opts?: unknown; limit?: number } = {};
     const chain = {
@@ -340,7 +308,6 @@ describe("a released sender is reachable, not filtered away (#749 review)", () =
       } as never,
     };
   }
-
   it("orders so the live row wins and the newest released row is the fallback", async () => {
     const { captured, client } = clientReturning([]);
     await readOwnStudioSmsSender(client, "s");
@@ -348,12 +315,10 @@ describe("a released sender is reachable, not filtered away (#749 review)", () =
     expect(captured.opts).toEqual({ ascending: false, nullsFirst: true });
     expect(captured.limit).toBe(1);
   });
-
   it("does not filter released rows out of the query", () => {
     const src = read("lib/sms/sender-status.ts");
     expect(src).not.toMatch(/\.neq\(\s*"status"\s*,\s*"released"\s*\)/);
   });
-
   it("a released row reaches the presenter and renders its own state", async () => {
     const released = row({
       status: "released",
@@ -363,7 +328,6 @@ describe("a released sender is reachable, not filtered away (#749 review)", () =
     const { client } = clientReturning([released]);
     const result = await readOwnStudioSmsSender(client, "s");
     expect(result).toEqual({ ok: true, sender: released });
-
     const view = presentSenderStatus(result);
     expect(view.status).toBe("released");
     expect(view.headline).toBe("Number released");
@@ -371,7 +335,6 @@ describe("a released sender is reachable, not filtered away (#749 review)", () =
     expect(view.phoneNumber).toBe("+15555550123");
   });
 });
-
 describe("the null branches claim only what the row proves", () => {
   const CLAIMS_A_NUMBER = [
     /\bthe number\b/i,
@@ -380,7 +343,6 @@ describe("the null branches claim only what the row proves", () => {
     /\bnumber released\b/i,
     /never reused/i,
   ];
-
   const CLAIMS_NO_PURCHASE = [
     /\bno number\b/i,
     /\bnone to give up\b/i,
@@ -390,16 +352,13 @@ describe("the null branches claim only what the row proves", () => {
     /did not get as far/i,
     /\bno provider resource\b/i,
   ];
-
   const sentence = (v: { headline: string; detail: string }) =>
     `${v.headline} ${v.detail}`;
-
   const mustBeNeutral = (v: { headline: string; detail: string }) => {
     for (const claim of [...CLAIMS_A_NUMBER, ...CLAIMS_NO_PURCHASE]) {
       expect(sentence(v), String(claim)).not.toMatch(claim);
     }
   };
-
   it("1. releasing WITH a known number may name it", () => {
     const v = presentSenderStatus(
       ok(row({ status: "releasing", phone_number: "+15551230000" })),
@@ -407,7 +366,6 @@ describe("the null branches claim only what the row proves", () => {
     expect(v.phoneNumber).toBe("+15551230000");
     expect(v.detail).toMatch(/given up/i);
   });
-
   it("2. releasing WITHOUT a recorded number is neutral", () => {
     const v = presentSenderStatus(ok(row({ status: "releasing" })));
     expect(v.status).toBe("releasing");
@@ -415,7 +373,6 @@ describe("the null branches claim only what the row proves", () => {
     mustBeNeutral(v);
     expect(sentence(v)).toMatch(/sender setup/i);
   });
-
   it("3. released WITH a known number may name it", () => {
     const v = presentSenderStatus(
       ok(
@@ -430,7 +387,6 @@ describe("the null branches claim only what the row proves", () => {
     expect(v.headline).toMatch(/number released/i);
     expect(v.detail).toMatch(/never reused/i);
   });
-
   it("4. released WITHOUT a recorded number is neutral", () => {
     const v = presentSenderStatus(
       ok(row({ status: "released", released_at: "2026-09-20T00:00:00Z" })),
@@ -440,7 +396,6 @@ describe("the null branches claim only what the row proves", () => {
     mustBeNeutral(v);
     expect(sentence(v)).toMatch(/sender setup/i);
   });
-
   const purchasedThenFinalizeFailed = (status: "releasing" | "released") =>
     row({
       status,
@@ -449,7 +404,6 @@ describe("the null branches claim only what the row proves", () => {
       last_error_at: "2026-09-20T00:00:00Z",
       released_at: status === "released" ? "2026-09-20T00:00:00Z" : null,
     });
-
   for (const status of ["releasing", "released"] as const) {
     it(`a purchase-succeeded-then-finalize-failed row (${status}) is never called "no number"`, () => {
       const v = presentSenderStatus(ok(purchasedThenFinalizeFailed(status)));
@@ -460,20 +414,17 @@ describe("the null branches claim only what the row proves", () => {
       }
     });
   }
-
   it("the released null branch keeps the current-state answer", () => {
     const v = presentSenderStatus(
       ok(row({ status: "released", released_at: "2026-09-20T00:00:00Z" })),
     );
     expect(v.detail).toMatch(/shared sender/i);
   });
-
   it("no null-number release renders a number to the card", () => {
     for (const status of ["releasing", "released"] as const) {
       expect(presentSenderStatus(ok(row({ status }))).phoneNumber, status).toBeNull();
     }
   });
-
   describe("the guards are not vacuous", () => {
     it("CLAIMS_A_NUMBER fires on the original wording", () => {
       const original = {
@@ -484,7 +435,6 @@ describe("the null branches claim only what the row proves", () => {
       expect(CLAIMS_A_NUMBER.filter((c) => c.test(sentence(original))).length)
         .toBeGreaterThan(0);
     });
-
     it("CLAIMS_NO_PURCHASE fires on the over-corrected wording", () => {
       const overCorrected = {
         headline: "Setup attempt closed",
@@ -495,7 +445,6 @@ describe("the null branches claim only what the row proves", () => {
         CLAIMS_NO_PURCHASE.filter((c) => c.test(sentence(overCorrected))).length,
       ).toBeGreaterThan(0);
     });
-
     it("neither family fires on the shipped neutral wording", () => {
       for (const status of ["releasing", "released"] as const) {
         mustBeNeutral(presentSenderStatus(ok(row({ status }))));

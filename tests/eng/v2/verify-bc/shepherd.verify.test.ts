@@ -23,14 +23,11 @@ import { makeFakeRequest } from "./support/fake-gh.mjs";
 import { HOOK_TIMEOUT, cleanupTmp, inScope, redirectTmpdir } from "./support/tmp";
 import { timed } from "./support/timing";
 import { headlessRoot, headlessRunShepherdCli } from "./support/headless";
-
 redirectTmpdir();
 afterAll(timed("shepherd afterAll cleanupTmp", cleanupTmp), HOOK_TIMEOUT);
-
 const V2 = path.resolve(__dirname, "../../../../scripts/eng/v2");
 let runShepherdCli: any;
 const rows: Record<string, any> = {};
-
 beforeAll(timed("shepherd beforeAll (all 05C rows)", async () => {
   ({ runShepherdCli } = await import(path.join(V2, "cli-shepherd.mjs")));
   const { collect } = await import(path.join(V2, "adapter/collect.mjs"));
@@ -50,7 +47,6 @@ beforeAll(timed("shepherd beforeAll (all 05C rows)", async () => {
         .join("\n"),
   );
 }), 600_000);
-
 describe("05C rows (in process)", () => {
   for (const row of ["C-JSON", "C-FIELDS", "C-DECISION", "C-VALUES", "C-EXIT", "C-NOMUT", "C-ENV", "C-TOKEN", "C-RECEIPT", "C-TEXT", "C-USAGE", "C-USAGE-EXIT", "C-NOTOKEN", "C-TOKEN-ECHO", "C-RECEIPT-MODES", "C-INTERNAL", "C-TOOLVERSION", "C-TEXT-ESCAPE", "C-TIMER", "C-DOC", "C-DOC-POLICY", "C-LEFTOVER"]) {
     test(row, () => {

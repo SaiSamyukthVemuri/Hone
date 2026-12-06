@@ -3,11 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, createElement, startTransition } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-
 import { LazyDetails } from "@/components/waitlist/lazy-details";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const props = (p: Record<string, unknown>) => p as unknown as Parameters<typeof LazyDetails>[0];
 const tree = () =>
   createElement(
@@ -20,9 +17,7 @@ const tree = () =>
       createElement("button", { type: "submit", "data-testid": "body-button" }, "Record"),
     ),
   );
-
 const isHydrated = (el: Element | null) => !!el && Object.keys(el).some((k) => k.startsWith("__reactProps"));
-
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -31,7 +26,6 @@ afterEach(() => {
   root = null;
   host = null;
 });
-
 async function hydrate() {
   vi.stubGlobal("window", undefined);
   let html: string;
@@ -51,7 +45,6 @@ async function hydrate() {
 }
 const q = (h: HTMLElement, id: string) => h.querySelector(`[data-testid="${id}"]`);
 const bodyHydrated = (h: HTMLElement) => ["body-form", "body-select", "body-button"].map((id) => isHydrated(q(h, id)));
-
 describe("LazyDetails leaves the row body dehydrated until the row is reached (hydrated for real in jsdom)", () => {
   it("baseline: the row's own <details> and <summary> ARE hydrated, the body's controls are NOT, and nothing is hidden", async () => {
     const h = await hydrate();
@@ -60,7 +53,6 @@ describe("LazyDetails leaves the row body dehydrated until the row is reached (h
     expect(bodyHydrated(h), "form, select and button carry no React props").toEqual([false, false, false]);
     expect(q(h, "body-button")?.textContent, "the body is still on the page, never replaced by a fallback").toBe("Record");
   });
-
   const reach: [string, (h: HTMLElement) => void][] = [
     ["pointerenter", (h) => q(h, "row")!.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, relatedTarget: null }))],
     ["focus", (h) => q(h, "sum")!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }))],
@@ -80,7 +72,6 @@ describe("LazyDetails leaves the row body dehydrated until the row is reached (h
     });
   }
 });
-
 describe("a refreshed page still commits while another row has not been reached", () => {
   const rows = (v: string) =>
     createElement(
@@ -94,7 +85,6 @@ describe("a refreshed page still commits while another row has not been reached"
         ),
       ),
     );
-
   it("row A (reached) shows the new server result although row B was never reached", async () => {
     vi.stubGlobal("window", undefined);
     let html: string;
@@ -116,7 +106,6 @@ describe("a refreshed page still commits while another row has not been reached"
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(q(host!, "status-a")?.textContent).toBe("a: before");
-
     await act(async () => {
       startTransition(() => root!.render(rows("after")));
     });
@@ -127,7 +116,6 @@ describe("a refreshed page still commits while another row has not been reached"
     expect(q(host!, "status-b")?.textContent, "the unreached row shows the new server output too").toBe("b: after");
   });
 });
-
 describe("a row mounted on the client after hydration renders its body at once", () => {
   const row = (id: string) =>
     createElement(
@@ -136,7 +124,6 @@ describe("a row mounted on the client after hydration renders its body at once",
       createElement("form", { "data-testid": `form-${id}` }, createElement("button", { type: "button", "data-testid": `btn-${id}` }, "Record")),
     );
   const list = (ids: string[]) => createElement("div", null, ids.map(row));
-
   it("a new row added in a transition has its body, and its controls are hydrated, without being reached", async () => {
     vi.stubGlobal("window", undefined);
     let html: string;
@@ -152,7 +139,6 @@ describe("a row mounted on the client after hydration renders its body at once",
       root = hydrateRoot(host!, list(["a"]));
     });
     expect(isHydrated(q(host!, "btn-a")), "the server-rendered row stays dehydrated until reached (control)").toBe(false);
-
     await act(async () => {
       startTransition(() => root!.render(list(["a", "b"])));
     });

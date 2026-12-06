@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const UP = readFileSync("supabase/migrations/0404_complete_stripe_account_provisioning_records_platform.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0404_complete_stripe_account_provisioning_records_platform.down.sql", "utf8");
 const ORIGINAL = readFileSync("supabase/migrations/0103_mode_scoped_stripe_connect_provisioning.sql", "utf8");
 const code = (s: string) => s.replace(/--[^\n]*/g, "");
-
 describe("0404 is shaped like a sealed migration", () => {
   it("opens its own transaction and arms lock_timeout inside it, up and down", () => {
     for (const f of [UP, DOWN]) {

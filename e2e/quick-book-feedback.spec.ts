@@ -2,14 +2,12 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { listMessageIds } from "./helpers/mail";
 import { getE2eServiceId, getStudioTimezone, seedE2eClient, seedE2eStudio, sql } from "./helpers/seed";
-
 const T = 20_000;
 const SETTLE = 400;
 const SLOT = /^\d{1,2}:\d{2}\s?(AM|PM)$/i;
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const text = (l: Locator) => l.evaluate((e) => `${getComputedStyle(e).color}|${getComputedStyle(e).textDecorationLine}`);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
-
 async function threeStates(page: Page, row: Locator, label: string, measure: (l: Locator) => Promise<string> = bg) {
   await page.mouse.move(1, 1);
   await page.waitForTimeout(SETTLE);
@@ -27,7 +25,6 @@ async function threeStates(page: Page, row: Locator, label: string, measure: (l:
   expect(pressed, `${label}: pressed differs from hover`).not.toBe(hover);
   await page.mouse.move(1, 1);
 }
-
 async function focusRing(page: Page, row: Locator, label: string) {
   await row.evaluate((e) => (e as HTMLElement).blur());
   const rest = await ring(row);
@@ -37,20 +34,16 @@ async function focusRing(page: Page, row: Locator, label: string) {
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
-
 type Fixture = { studioId: string; clientEmail: string; mailBefore: string[]; before: Counts };
 type Counts = { appointments: number; sms: number; sync: number };
-
 const counts = async (studioId: string): Promise<Counts> => {
   const n = async (table: string) => Number((await sql<{ n: string }>(`select count(*)::text as n from public.${table} where studio_id = $1`, [studioId]))[0].n);
   return { appointments: await n("appointments"), sms: await n("sms_outbound_messages"), sync: await n("calendar_sync_outbox") };
 };
-
 async function expectNothingWritten(f: Fixture) {
   expect(await counts(f.studioId), "no appointment was booked and no text or calendar sync was queued").toEqual(f.before);
   expect(await listMessageIds(f.clientEmail), "no email reached the client").toEqual(f.mailBefore);
 }
-
 async function openDrawer(page: Page): Promise<{ drawer: Locator; clientName: string; serviceId: string; fixture: Fixture }> {
   const seed = await seedE2eStudio();
   const serviceId = await getE2eServiceId(seed.studioId);
@@ -74,33 +67,27 @@ async function openDrawer(page: Page): Promise<{ drawer: Locator; clientName: st
   await expect(drawer).toBeVisible({ timeout: T });
   return { drawer, clientName: name, serviceId, fixture };
 }
-
 async function walk(page: Page) {
   const { drawer, clientName, serviceId, fixture } = await openDrawer(page);
-
   const close = drawer.getByRole("button", { name: "Close", exact: true });
   await threeStates(page, close, "Esc (Close)");
   await focusRing(page, close, "Esc (Close)");
-
   const search = drawer.getByRole("tab", { name: "Search existing" });
   const add = drawer.getByRole("tab", { name: "Add a new client" });
   await expect(search).toHaveAttribute("aria-selected", "true");
   await threeStates(page, add, "unselected client-source tab");
   await focusRing(page, add, "unselected client-source tab");
   await focusRing(page, search, "selected client-source tab");
-
   await drawer.getByPlaceholder("Find existing client").fill(clientName);
   const row = drawer.getByRole("button", { name: new RegExp(clientName) }).first();
   await expect(row).toBeVisible({ timeout: T });
   await threeStates(page, row, "client result row");
   await focusRing(page, row, "client result row");
   await row.click();
-
   const change = drawer.getByRole("button", { name: "Change", exact: true });
   await expect(change).toBeVisible({ timeout: T });
   await threeStates(page, change, "Change", text);
   await focusRing(page, change, "Change");
-
   await drawer.getByRole("combobox").first().selectOption(serviceId);
   const slots = drawer.getByRole("button", { name: SLOT });
   await expect(slots.first()).toBeVisible({ timeout: T });
@@ -110,7 +97,6 @@ async function walk(page: Page) {
   await slots.first().click();
   await expect(slots.first(), "the picked slot is marked, not only coloured").toHaveAttribute("aria-pressed", "true");
   await expect(other, "an unpicked slot is not").toHaveAttribute("aria-pressed", "false");
-
   const cancel = drawer.getByRole("button", { name: "Cancel", exact: true });
   await threeStates(page, cancel, "Cancel");
   await focusRing(page, cancel, "Cancel");
@@ -121,20 +107,16 @@ async function walk(page: Page) {
   await expect(drawer, "nothing was booked or closed by the presses").toBeVisible();
   await expectNothingWritten(fixture);
 }
-
 test("desktop: the Quick Book drawer's buttons show hover, pressed and focus", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await walk(page);
 });
-
 test("390 px: the Quick Book drawer's buttons show hover, pressed and focus", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await walk(page);
 });
-
 test.describe("on a touch device", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-
   test("the drawer's buttons are at least 44px tall where the pointer is coarse", async ({ page }) => {
     const { drawer, clientName, serviceId, fixture } = await openDrawer(page);
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "touch emulation must be in effect").toBe(true);

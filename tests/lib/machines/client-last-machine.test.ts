@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
 import { validateClientLastMachine } from "@/lib/machines/client-last-machine";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import type { StudioDevice } from "@/lib/machines/selection";
-
 const mode = (key: string, availability: "active" | "blocked" = "active") => ({
   key, nativeLabel: key, family: "galvanic", availability, verification: "device-confirmed", evidence: ["p"], stages: [], fields: [],
 });
@@ -18,7 +16,6 @@ const PROFILE = {
 const DEVICE: StudioDevice = { deviceId: "u1", studioId: "st", profileId: "fixture:last", profileVersion: 1, displayName: "Unit", installedOptions: [], retiredAt: null };
 const scope = { studioId: "st", practitionerId: "pr" };
 const base = { scope, devices: [DEVICE], catalogue: [PROFILE], legacyProfileId: "dectro-apilus:xcell" };
-
 describe("validateClientLastMachine", () => {
   it("EL-2b: a saved mode that is one of the unit's active modes is kept", () => {
     expect(validateClientLastMachine({ ...base, last: { profileId: "fixture:last", deviceId: "u1", modeKey: "blend" } })).toEqual({ deviceId: "u1", modeKey: "blend", legacy: false });
@@ -38,7 +35,6 @@ describe("validateClientLastMachine", () => {
     expect(validateClientLastMachine({ ...base, last: null })).toBeNull();
   });
 });
-
 const read = (rel: string) => readFileSync(path.resolve(__dirname, "../../..", rel), "utf8");
 describe("the reads and the use are scoped", () => {
   const READ = read("lib/sessions/client-last-machine.ts");

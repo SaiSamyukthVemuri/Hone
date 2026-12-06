@@ -1,10 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const UP = readFileSync("supabase/migrations/0402_studio_payment_settings_stripe_platform.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0402_studio_payment_settings_stripe_platform.down.sql", "utf8");
 const code = (s: string) => s.replace(/--[^\n]*/g, "");
-
 describe("0402 is shaped like a sealed migration", () => {
   it("opens its own transaction and arms lock_timeout inside it, up and down", () => {
     for (const f of [UP, DOWN]) {

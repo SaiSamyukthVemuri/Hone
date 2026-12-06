@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 import { closeOlderContactCommands, reopenOlderContactCommands } from "./helpers/older-contact-commands";
-
 const SHOWN = ["Zorblatt", "Quillfeather", "Wimbrel", "Oakhaven", "Fallowmere", "Thistledown", "Hollin", "Carrow"];
 const HIDDEN = ["Vexmoor", "Tillgard", "Yarrowby", "Pennick"];
 const LEGAL = ["Zzlegalgiven", "Zzlegalfamily", "Zzlegalbean"];
@@ -10,13 +9,11 @@ const MARK = "Name on file";
 const DIR = "select * from public.receptionist_client_directory($1::uuid, $2::text, null, $3::text, 0, 25)";
 const CAL = "select * from public.receptionist_calendar_v2($1::uuid, now() - interval '1 day', now() + interval '30 days')";
 const CON = "select * from public.receptionist_client_contacts_v2($1::uuid, $2::text, 50)";
-
 let A: SeededStudio;
 let B: SeededStudio;
 const ids: Record<"c0" | "c1" | "c2" | "c3" | "c4" | "c5" | "c6" | "c7", string> = {} as never;
 const who = {} as Record<"receptionist" | "otherStudio" | "inactive" | "practitioner" | "stranger", string>;
 let spareAppt = "";
-
 async function authUser(label: string): Promise<string> {
   const id = randomUUID();
   await adminQuery("insert into auth.users (id, email) values ($1, $2)", [id, `${label}-${id.slice(0, 8)}@harness.local`]);
@@ -44,7 +41,6 @@ async function appt(clientId: string, startsInDays: number): Promise<string> {
   );
   return id;
 }
-
 type Outcome = { rows: Record<string, unknown>[] } | { code: string; message: string };
 const call = async (uid: string | "anon", sql: string, params: unknown[]): Promise<Outcome> => {
   const run = uid === "anon" ? asRole("anon", (q) => q(sql, params)) : asUser(uid, (q) => q(sql, params));
@@ -60,7 +56,6 @@ const hasLegal = (v: unknown) => has(v, LEGAL);
 const dir = (q: string | null = null, sort: string | null = "name", uid = who.receptionist) => call(uid, DIR, [A.studioId, q, sort]);
 const con = (q: string | null = null, uid = who.receptionist) => call(uid, CON, [A.studioId, q]);
 const cal = (uid = who.receptionist) => call(uid, CAL, [A.studioId]);
-
 beforeAll(async () => {
   await reopenOlderContactCommands();
   A = await seedStudio("name-rule-a");
@@ -93,7 +88,6 @@ afterAll(async () => {
   await closeOlderContactCommands();
   await closePool();
 });
-
 describe.each([["OFF", false], ["ON", true]] as const)("legal-name switch %s", (_label, switchOn) => {
   beforeAll(async () => {
     await adminQuery(
@@ -101,7 +95,6 @@ describe.each([["OFF", false], ["ON", true]] as const)("legal-name switch %s", (
       [A.studioId, switchOn],
     );
   });
-
   describe("fixture constraint", () => {
     it("neither a whitespace-only preferred name nor a blank regular name can be stored by a normal path; a both-blank client is a legacy row", async () => {
       await expect(adminQuery("insert into public.clients (id, studio_id, name) values (gen_random_uuid(), $1, '  ')", [A.studioId])).rejects.toMatchObject({ code: "23514" });
@@ -109,7 +102,6 @@ describe.each([["OFF", false], ["ON", true]] as const)("legal-name switch %s", (
       await expect(adminQuery("update public.clients set preferred_name = '   ' where id = $1", [ids.c3])).rejects.toMatchObject({ code: "23514" });
     });
   });
-
   describe("who may call the three functions directly", () => {
     it("this studio's receptionist is answered by all three", async () => {
       for (const o of [await dir(), await cal(), await con()]) expect("rows" in o).toBe(true);
@@ -126,7 +118,6 @@ describe.each([["OFF", false], ["ON", true]] as const)("legal-name switch %s", (
       }
     });
   });
-
   describe("what a receptionist is shown: preferred, else regular, else Name on file only when both are blank", () => {
     const EXPECT = () => ({
       [ids.c0]: ["Fallowmere Thistledown", false], [ids.c1]: ["Zorblatt Quillfeather", false], [ids.c2]: ["Bean", false], [ids.c3]: ["Wimbrel Oakhaven", false],
@@ -171,7 +162,6 @@ describe.each([["OFF", false], ["ON", true]] as const)("legal-name switch %s", (
       expect(Object.keys(rowsOf(await cal())[0])).toEqual(["appointment_id", "starts_at", "ends_at", "status", "practitioner_id", "practitioner_display_name", "practitioner_color", "service_id", "service_name", "client_id", "display_name", "name_on_file", "duration_minutes", "studio_timezone"]);
     });
   });
-
   describe("search matches the DISPLAYED name, the email and the phone, and nothing else", () => {
     it("a displayed regular name is found by its first name or its surname, in any case", async () => {
       for (const [term, id] of [["Zorblatt", ids.c1], ["quillfeather", ids.c1], ["THISTLEDOWN", ids.c0], ["Fallowmere", ids.c0], ["Carrow", ids.c6], ["hollin car", ids.c6]] as const) {
@@ -223,7 +213,6 @@ describe.each([["OFF", false], ["ON", true]] as const)("legal-name switch %s", (
       expect("code" in deep && deep.code).toBe("22023");
     });
   });
-
   describe("order is the displayed name, then id", () => {
     it("every sort value and the default: by the displayed name (case-insensitive), the two both-blank clients last-tied by id; the finder agrees", async () => {
       const blank = [ids.c5, ids.c7].sort();
@@ -243,7 +232,6 @@ describe.each([["OFF", false], ["ON", true]] as const)("legal-name switch %s", (
       expect(times).toEqual([...times].sort((x, y) => x - y));
     });
   });
-
   describe("the other receptionist commands return no client name either", () => {
     it("create, move and cancel, called as the receptionist, carry no hidden regular name and no legal identity in a response or an error", async () => {
       const when = new Date(Date.now() + 40 * 86_400_000).toISOString();
@@ -263,7 +251,6 @@ describe.each([["OFF", false], ["ON", true]] as const)("legal-name switch %s", (
     });
   });
 });
-
 describe("a whitespace-only PREFERRED name (a legacy row the shape check now refuses) reads as blank, so the regular name is shown", () => {
   it("shows and finds the regular name, and says it has a name; the shape check is put back as it was", async () => {
     const id = randomUUID();
@@ -281,7 +268,6 @@ describe("a whitespace-only PREFERRED name (a legacy row the shape check now ref
     await expect(adminQuery("insert into public.clients (id, studio_id, name, preferred_name) values (gen_random_uuid(), $1, 'Shape Check', '   ')", [A.studioId])).rejects.toMatchObject({ code: "23514" });
   });
 });
-
 describe("the tables behind the functions stay closed to a receptionist", () => {
   async function openTables(): Promise<string[]> {
     const { rows } = await adminQuery(

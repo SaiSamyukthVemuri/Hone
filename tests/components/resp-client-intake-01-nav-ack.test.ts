@@ -1,22 +1,17 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
-
 const codeOnly = (source: string) =>
   source
     .replace(/^\s*\/\/.*$/gm, "")
     .replace(/\/\*[\s\S]*?\*\//g, "");
-
 const PROFILE = "app/(app)/clients/[id]/page.tsx";
 const INTAKE = "app/(app)/clients/[id]/intake/page.tsx";
 const HISTORY = "app/(app)/clients/[id]/intake/IntakeHistoryList.tsx";
 const TABBAR = "components/profile-tab-bar.tsx";
-
 const ALL = [PROFILE, INTAKE, HISTORY] as const;
-
 const CONVERTED = [
   { file: PROFILE, href: "/sessions/new`", label: "Opening new session…", count: 1 },
   { file: PROFILE, href: "?tab=treatment`", label: "Opening consultation…", count: 1 },
@@ -27,14 +22,12 @@ const CONVERTED = [
   { file: INTAKE, href: "/clients/${id}`", label: "Opening client…", count: 2 },
   { file: HISTORY, href: "?intake=${row.id}`", label: "Opening intake version…", count: 1 },
 ] as const;
-
 describe("RESP-CLIENT-INTAKE-01: every converted control uses the shipped leaf", () => {
   for (const file of ALL) {
     it(`${file} imports the navigation primitive`, () => {
       expect(read(file)).toContain('from "@/components/pending-link"');
     });
   }
-
   for (const row of CONVERTED) {
     it(`${row.file} announces "${row.label}" for ${row.href}`, () => {
       const code = codeOnly(read(row.file));
@@ -45,7 +38,6 @@ describe("RESP-CLIENT-INTAKE-01: every converted control uses the shipped leaf",
       expect(labels ?? []).toHaveLength(row.count);
     });
   }
-
   it("every converted control is the LABEL form, never the container form", () => {
     const expected = CONVERTED.reduce((n, row) => n + row.count, 0);
     const total = ALL.map((f) => codeOnly(read(f)))
@@ -57,7 +49,6 @@ describe("RESP-CLIENT-INTAKE-01: every converted control uses the shipped leaf",
     }
   });
 });
-
 describe("RESP-CLIENT-INTAKE-01: the two raw anchors are gone", () => {
   it("neither converted file routes an in-app URL through a raw <a>", () => {
     for (const file of [PROFILE, HISTORY]) {
@@ -68,14 +59,12 @@ describe("RESP-CLIENT-INTAKE-01: the two raw anchors are gone", () => {
       expect(rawInternal, `${file} still has a raw internal <a>`).toEqual([]);
     }
   });
-
   it("the client profile keeps its ONE legitimate raw anchor — tel:", () => {
     const code = codeOnly(read(PROFILE));
     expect(code).toContain("telHref(");
     const anchors = code.match(/<a\b/g) ?? [];
     expect(anchors).toHaveLength(1);
   });
-
   it("both converted hrefs are preserved byte-for-byte", () => {
     expect(codeOnly(read(PROFILE))).toContain(
       "href={`/clients/${client.id}?tab=treatment`}",
@@ -85,7 +74,6 @@ describe("RESP-CLIENT-INTAKE-01: the two raw anchors are gone", () => {
     );
   });
 });
-
 describe("RESP-CLIENT-INTAKE-01: the slice did not grow", () => {
   it("the unmeasured Client Profile link (back to the list) is still a bare <Link>", () => {
     const code = codeOnly(read(PROFILE));
@@ -95,7 +83,6 @@ describe("RESP-CLIENT-INTAKE-01: the slice did not grow", () => {
     expect(edits ?? []).toHaveLength(0);
     expect(code.match(/<PendingLink\s+href=\{`\/clients\/\$\{client\.id\}\/edit`\}/g) ?? []).toHaveLength(2);
   });
-
   it("the two unmeasured Intake links are still bare <Link>", () => {
     const code = codeOnly(read(INTAKE));
     expect(code).toMatch(/<Link\s+href=\{`\/clients\/\$\{id\}\/intake`\}/);
@@ -103,14 +90,12 @@ describe("RESP-CLIENT-INTAKE-01: the slice did not grow", () => {
       /<Link\s+href=\{`\/clients\/\$\{id\}\/intake\/assist\?intake=\$\{intake\.id\}`\}/,
     );
   });
-
   it("the tab bar's own button vocabulary was NOT replaced", () => {
     const code = codeOnly(read(TABBAR));
     expect(code).toContain("PENDING_MARK");
     expect(code).toContain("useTransition()");
     expect(code).toMatch(/aria-busy=\{isPendingTarget \|\| undefined\}/);
   });
-
   it("pending-link.tsx itself is untouched — this slice only adopts it", () => {
     const src = read("components/pending-link.tsx");
     expect(src.match(/^export function Pending/gm) ?? []).toHaveLength(2);
@@ -119,7 +104,6 @@ describe("RESP-CLIENT-INTAKE-01: the slice did not grow", () => {
     expect(src).not.toContain("useTransition");
   });
 });
-
 describe("RESP-CLIENT-INTAKE-01: the live region names the destination", () => {
   it("every label describes the REQUEST, never the outcome", () => {
     for (const row of CONVERTED) {
@@ -127,7 +111,6 @@ describe("RESP-CLIENT-INTAKE-01: the live region names the destination", () => {
       expect(row.label).not.toMatch(/opened|loaded|done/i);
     }
   });
-
   it("labels are distinct per destination", () => {
     const byLabel = new Map<string, Set<string>>();
     for (const row of CONVERTED) {

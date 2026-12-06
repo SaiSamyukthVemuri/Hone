@@ -8,12 +8,10 @@ import {
   type SynthStudio,
 } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
 let B: SynthStudio;
 const P = (i: number) => B.practitioners[i].practitionerId;
 const owner = () => B.practitioners.find((p) => p.role === "owner")!;
 const member = () => B.practitioners.find((p) => p.role === "practitioner")!;
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -27,10 +25,8 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const T10 = "2031-05-10T10:00:00Z";
 const T11 = "2031-05-10T11:00:00Z";
-
 function insBlock(practitionerId: string | null, starts = T10, ends = T11) {
   return adminQuery(
     `insert into public.studio_timed_blocks (id, studio_id, starts_at, ends_at, category, practitioner_id)
@@ -48,7 +44,6 @@ async function resKeys(sourceKind: string, sourceId: string): Promise<string[]> 
 }
 const setCap = (v: boolean) =>
   adminQuery(`update public.studios set practitioner_capacity_enabled = $2 where id = $1`, [B.studioId, v]);
-
 describe("3C: scoped timed-block reservation keying", () => {
   it("a practitioner-scoped block creates exactly ONE reservation keyed to that practitioner", async () => {
     const id = await insBlock(P(1));
@@ -66,7 +61,6 @@ describe("3C: scoped timed-block reservation keying", () => {
     expect((await resKeys("timed_block", wide)).length).toBe(3);
   });
 });
-
 describe("3C: timed-block scope transitions (atomic)", () => {
   it("studio-wide -> A -> studio-wide -> B leaves only the correct keys each time", async () => {
     const id = await insBlock(null);
@@ -78,7 +72,6 @@ describe("3C: timed-block scope transitions (atomic)", () => {
     await adminQuery(`update public.studio_timed_blocks set practitioner_id = $2 where id = $1`, [id, P(2)]);
     expect(await resKeys("timed_block", id)).toEqual([P(2)]);
   });
-
   it("a time-only edit keeps the scope and updates the interval", async () => {
     const id = await insBlock(P(1));
     await adminQuery(
@@ -93,7 +86,6 @@ describe("3C: timed-block scope transitions (atomic)", () => {
     expect(r.rows[0].resource_key).toBe(P(1));
     expect(new Date(r.rows[0].starts_at).toISOString()).toBe("2031-05-10T15:00:00.000Z");
   });
-
   it("a scope change that CONFLICTS rolls back — prior source + reservations intact", async () => {
     const clientId = randomUUID();
     await adminQuery(`insert into public.clients (id, studio_id, name) values ($1,$2,'c')`, [clientId, B.studioId]);
@@ -113,7 +105,6 @@ describe("3C: timed-block scope transitions (atomic)", () => {
     expect(await resKeys("timed_block", id)).toEqual([P(2)]);
   });
 });
-
 describe("3C: Legacy dormancy + reactivation", () => {
   it("disabling capacity makes a scoped block dormant (zero reservations); re-enabling restores it", async () => {
     const scoped = await insBlock(P(1));
@@ -127,7 +118,6 @@ describe("3C: Legacy dormancy + reactivation", () => {
     expect(await resKeys("timed_block", scoped)).toEqual([P(1)]);
   });
 });
-
 describe("3C: integrity (guard / RLS / FK)", () => {
   it("a scoped block on a capacity-OFF studio is rejected (42501)", async () => {
     await setCap(false);
@@ -179,7 +169,6 @@ describe("3C: integrity (guard / RLS / FK)", () => {
     // Studio delete cascades (dropSynthStudio in afterEach must still succeed).
   });
 });
-
 describe("3D: scoped recurring breaks", () => {
   const horizon = "2031-06-30";
   async function createRule(practitionerId: string | null, days = [1]) {
@@ -205,27 +194,23 @@ describe("3D: scoped recurring breaks", () => {
     Number(
       (await adminQuery(`select count(*)::int c from public.studio_recurring_break_occurrences where rule_id=$1`, [ruleId])).rows[0].c,
     );
-
   it("occurrences copy a B-scoped rule and reserve only B's resource", async () => {
     const rule = await createRule(P(1));
     const keys = await occKeys(rule);
     expect(keys.length).toBeGreaterThan(0);
     expect(new Set(keys)).toEqual(new Set([P(1)]));
   });
-
   it("re-materializing produces no duplicate occurrences or reservations", async () => {
     const rule = await createRule(P(1));
     const before = await occCount(rule);
     await adminQuery(`select public.materialize_recurring_break_rule($1, $2::date)`, [rule, horizon]);
     expect(await occCount(rule)).toBe(before);
   });
-
   it("a studio-wide rule fans its occurrences to all practitioners", async () => {
     const rule = await createRule(null);
     const keys = new Set(await occKeys(rule));
     expect(keys).toEqual(new Set([P(0), P(1), P(2)]));
   });
-
   it("updating rule scope B -> A replaces future occurrences under A", async () => {
     const rule = await createRule(P(1));
     await adminQuery(
@@ -235,19 +220,16 @@ describe("3D: scoped recurring breaks", () => {
     );
     expect(new Set(await occKeys(rule))).toEqual(new Set([P(2)]));
   });
-
   it("deleting the rule removes future occurrences + their reservations", async () => {
     const rule = await createRule(P(1));
     expect(await occCount(rule)).toBeGreaterThan(0);
     await adminQuery(`select public.delete_recurring_break_rule($1,$2)`, [rule, B.studioId]);
     expect(await occCount(rule)).toBe(0);
   });
-
   it("a scoped rule on a capacity-OFF studio is rejected (42501)", async () => {
     await setCap(false);
     await expect(createRule(P(1))).rejects.toMatchObject({ code: "42501" });
   });
-
   it("Legacy makes scoped occurrences dormant; reactivation restores them", async () => {
     const rule = await createRule(P(1));
     expect((await occKeys(rule)).length).toBeGreaterThan(0);
@@ -258,7 +240,6 @@ describe("3D: scoped recurring breaks", () => {
     expect(new Set(await occKeys(rule))).toEqual(new Set([P(1)]));
   });
 });
-
 describe("3B-4/3E: concurrency — a block mutation cannot interleave with retirement", () => {
   it("a timed-block insert blocks on the studio capacity lock held by a retiring txn", async () => {
     const a = new Client({ connectionString: resolveLocalDbUrl() });

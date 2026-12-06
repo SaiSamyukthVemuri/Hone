@@ -9,11 +9,9 @@ import {
   PROBE_LOT_LABEL_DELIMITER,
   type ProbeLotInventoryRow,
 } from "@/lib/record-keeping/probe-lot-inventory";
-
 const TODAY = "2026-07-13";
 const F3 = "sterex-gold-two-piece-f3-short";
 const F2 = "sterex-stainless-steel-two-piece-f2-short";
-
 function row(over: Partial<ProbeLotInventoryRow> = {}): ProbeLotInventoryRow {
   return {
     id: over.id ?? "id-" + (over.lotNumber ?? "460941"),
@@ -26,7 +24,6 @@ function row(over: Partial<ProbeLotInventoryRow> = {}): ProbeLotInventoryRow {
     ...over,
   };
 }
-
 describe("buildProbeLotOptions: one option per inventory row (NO dedupe by lot)", () => {
   it("(#14) two DIFFERENT inventory rows with the SAME lot number stay DISTINCT (by id)", () => {
     const opts = buildProbeLotOptions(
@@ -39,7 +36,6 @@ describe("buildProbeLotOptions: one option per inventory row (NO dedupe by lot)"
     expect(opts).toHaveLength(2);
     expect(opts.map((o) => o.id).sort()).toEqual(["a", "b"]);
   });
-
   it("classifies expired by todayIso; a null expiry never expires; active sorts first", () => {
     const opts = buildProbeLotOptions(
       [
@@ -53,7 +49,6 @@ describe("buildProbeLotOptions: one option per inventory row (NO dedupe by lot)"
     expect(opts[opts.length - 1].id).toBe("old");
     expect(opts.find((o) => o.id === "old")).toBeTruthy();
   });
-
   it("carries id + probeKey through and drops blank lot numbers", () => {
     const opts = buildProbeLotOptions(
       [row({ id: "x", lotNumber: "   " }), row({ id: "y", probeKey: F2 })],
@@ -64,7 +59,6 @@ describe("buildProbeLotOptions: one option per inventory row (NO dedupe by lot)"
     expect(opts[0].probeKey).toBe(F2);
   });
 });
-
 describe("probe-specific selection (#7 other probe never appears)", () => {
   const opts = buildProbeLotOptions(
     [
@@ -84,7 +78,6 @@ describe("probe-specific selection (#7 other probe never appears)", () => {
     expect(probeLotOptionsForProbe(opts, F3).some((o) => o.probeKey === F2)).toBe(false);
   });
 });
-
 describe("resolveInventoryAutofill (#4/#5/#6/#15)", () => {
   const one = buildProbeLotOptions([row({ id: "solo", probeKey: F3, lotNumber: "SOLO", expiryDate: null })], TODAY);
   const two = buildProbeLotOptions(
@@ -94,7 +87,6 @@ describe("resolveInventoryAutofill (#4/#5/#6/#15)", () => {
     ],
     TODAY,
   );
-
   it("(#4) exactly one active lot for the probe → only-active auto-fill", () => {
     const r = resolveInventoryAutofill(one, F3, null);
     expect(r.kind).toBe("only-active");
@@ -124,7 +116,6 @@ describe("resolveInventoryAutofill (#4/#5/#6/#15)", () => {
     expect(resolveInventoryAutofill(one, "", null).kind).toBe("choose");
   });
 });
-
 describe("filterProbeLotOptions + label", () => {
   const opts = buildProbeLotOptions(
     [
@@ -147,7 +138,6 @@ describe("filterProbeLotOptions + label", () => {
     expect(probeLotOptionLabel(e)).toContain("EXPIRED 2025-01-01");
     expect(probeLotOptionLabel(n)).toContain("no expiry");
   });
-
   it("the lot label prefix is stripped by the delimiter the producer actually uses", () => {
     const [o] = buildProbeLotOptions(
       [row({ id: "x", lotNumber: "460941", itemDescription: "Sterex Gold F3", expiryDate: null })],
@@ -155,14 +145,12 @@ describe("filterProbeLotOptions + label", () => {
     );
     const label = probeLotOptionLabel(o);
     expect(label.startsWith(`460941${PROBE_LOT_LABEL_DELIMITER}`)).toBe(true);
-
     const shown = label
       .replace(`${o.lotNumber}${PROBE_LOT_LABEL_DELIMITER}`, "")
       .replace(`${o.lotNumber} · `, "");
     expect(shown).toBe("Sterex Gold F3 · no expiry");
     expect(shown.startsWith("460941")).toBe(false);
   });
-
   it("an option with no description still strips cleanly", () => {
     const [o] = buildProbeLotOptions(
       [row({ id: "y", lotNumber: "770022", itemDescription: "", expiryDate: null })],
@@ -175,7 +163,6 @@ describe("filterProbeLotOptions + label", () => {
     expect(shown).toBe("no expiry");
     expect(shown).not.toContain("770022");
   });
-
   it("no typographic em dash remains in the rendered label", () => {
     const [o] = buildProbeLotOptions(
       [row({ id: "z", lotNumber: "1", itemDescription: "Probe", expiryDate: null })],

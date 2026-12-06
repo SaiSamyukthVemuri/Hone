@@ -5,7 +5,6 @@ export type ServiceRoleAllowlistEntry = {
   scopeGuard: string;
   justificationOnly?: true;
 };
-
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/portal/presentation-server.ts",

@@ -18,7 +18,6 @@ import {
   NAV_RESULT_CAP,
   type SearchResult,
 } from "@/lib/search/global-search";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/booking/new-client-admission", () => ({
   getNewClientAdmissionMode: async () => ({ ok: true, mode: "open", source: "persisted" }),
@@ -30,26 +29,21 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/waitlist/operator-queue-presence", () => ({
   hasActiveWaitlistEntries: async () => false,
 }));
-
 const ROOT = path.resolve(__dirname, "../../..");
 const OWNER: NavSearchContext = { isOwner: true, googleCalendarEnabled: false };
 const PRACTITIONER: NavSearchContext = {
   isOwner: false,
   googleCalendarEnabled: false,
 };
-
 function titles(query: string, ctx: NavSearchContext): string[] {
   return matchNavEntries(query, ctx).map((m) => m.entry.title);
 }
-
 function hrefs(query: string, ctx: NavSearchContext): string[] {
   return matchNavEntries(query, ctx).map((m) => m.entry.href);
 }
-
 function top(query: string, ctx: NavSearchContext): string | undefined {
   return titles(query, ctx)[0];
 }
-
 function asPageResult(entry: NavEntry): SearchResult {
   return {
     id: `page:${entry.id}`,
@@ -59,7 +53,6 @@ function asPageResult(entry: NavEntry): SearchResult {
     href: entry.href,
   };
 }
-
 function collectRoutes(): {
   routes: Set<string>;
   files: Map<string, string>;
@@ -68,7 +61,6 @@ function collectRoutes(): {
   const routes = new Set<string>();
   const files = new Map<string, string>();
   const authenticated: string[] = [];
-
   function walk(dir: string, segments: string[]) {
     for (const name of readdirSync(dir)) {
       const full = path.join(dir, name);
@@ -94,25 +86,19 @@ function collectRoutes(): {
       walk(full, next);
     }
   }
-
   walk(path.join(ROOT, "app"), []);
   return { routes, files, authenticated };
 }
-
 const { routes: ROUTE_TABLE, files: ROUTE_FILES, authenticated: AUTH_ROUTES } =
   collectRoutes();
-
 function routeOf(href: string): string {
   return href.split("#")[0].split("?")[0];
 }
-
 describe("permissions — search advertises only what the caller can already open", () => {
   const OWNER_ONLY = NAV_ENTRIES.filter((e) => e.visibility === "owner");
-
   it("there are owner-only entries to protect (the test is not vacuous)", () => {
     expect(OWNER_ONLY.length).toBeGreaterThanOrEqual(10);
   });
-
   it("no owner-only entry is reachable by a practitioner, for ANY query", () => {
     const probes = new Set<string>();
     for (const e of OWNER_ONLY) {
@@ -125,7 +111,6 @@ describe("permissions — search advertises only what the caller can already ope
       }
     }
     expect(probes.size).toBeGreaterThan(100);
-
     const ownerIds = new Set(OWNER_ONLY.map((e) => e.id));
     for (const probe of probes) {
       const leaked = matchNavEntries(probe, PRACTITIONER).filter((m) =>
@@ -134,7 +119,6 @@ describe("permissions — search advertises only what the caller can already ope
       expect(leaked, `query "${probe}" leaked an owner-only entry`).toEqual([]);
     }
   });
-
   it("the required owner-only examples are hidden from a practitioner and visible to an owner", () => {
     const cases: Array<[string, string]> = [
       ["payments", "Payments"],
@@ -160,7 +144,6 @@ describe("permissions — search advertises only what the caller can already ope
       ).not.toContain(expected);
     }
   });
-
   it("practitioner-safe results stay visible to a practitioner", () => {
     const cases: Array<[string, string]> = [
       ["dashboard", "Dashboard"],
@@ -182,7 +165,6 @@ describe("permissions — search advertises only what the caller can already ope
       ).toContain(expected);
     }
   });
-
   it("an owner sees everything a practitioner sees (search never narrows)", () => {
     for (const probe of ["dashboard", "clients", "profile", "intake", "privacy"]) {
       const practitionerIds = matchNavEntries(probe, PRACTITIONER).map(
@@ -198,7 +180,6 @@ describe("permissions — search advertises only what the caller can already ope
       }
     }
   });
-
   it("a flag-gated entry stays hidden while the studio flag is off", () => {
     const flagged = NAV_ENTRIES.filter((e) => e.requiresFlag !== undefined);
     expect(flagged.length).toBeGreaterThan(0);
@@ -213,12 +194,10 @@ describe("permissions — search advertises only what the caller can already ope
       ).toContain(entry.id);
     }
   });
-
   it("a practitioner with Google Calendar off gets no Google result at all", () => {
     expect(titles("google", PRACTITIONER)).toEqual([]);
     expect(titles("calendar sync", PRACTITIONER)).toEqual([]);
   });
-
   it("google resolves for the audiences that actually have the surface", () => {
     expect(top("google", OWNER)).toBe("Google Calendar");
     expect(hrefs("google", OWNER)).toContain("/settings/integrations/google-calendar");
@@ -229,14 +208,12 @@ describe("permissions — search advertises only what the caller can already ope
     ]);
   });
 });
-
 describe("href integrity — every registered destination is real", () => {
   it("the route table was actually built (the test is not vacuous)", () => {
     expect(ROUTE_TABLE.size).toBeGreaterThan(30);
     expect(ROUTE_TABLE.has("/dashboard")).toBe(true);
     expect(ROUTE_TABLE.has("/settings/availability")).toBe(true);
   });
-
   it("every registered href resolves to a page in the app router", () => {
     for (const entry of NAV_ENTRIES) {
       const route = routeOf(entry.href);
@@ -246,7 +223,6 @@ describe("href integrity — every registered destination is real", () => {
       ).toBe(true);
     }
   });
-
   it("every href is an app-internal literal path with no identifier in it", () => {
     for (const entry of NAV_ENTRIES) {
       expect(entry.href.startsWith("/"), entry.id).toBe(true);
@@ -257,11 +233,9 @@ describe("href integrity — every registered destination is real", () => {
       );
     }
   });
-
   it("every fragment resolves to a real anchor id on its own page", () => {
     const withFragment = NAV_ENTRIES.filter((e) => e.href.includes("#"));
     expect(withFragment.length).toBeGreaterThan(0);
-
     for (const entry of withFragment) {
       const fragment = entry.href.split("#")[1];
       const page = ROUTE_FILES.get(routeOf(entry.href))!;
@@ -279,14 +253,12 @@ describe("href integrity — every registered destination is real", () => {
       ).toBe(true);
     }
   });
-
   it("every Records section parameter is a section the Records page renders", () => {
     const src = readFileSync(ROUTE_FILES.get("/records")!, "utf8");
     const declared = new Set(
       [...src.matchAll(/\{\s*key:\s*"(\w+)",\s*label:/g)].map((m) => m[1]),
     );
     expect(declared.size).toBeGreaterThanOrEqual(4);
-
     for (const entry of NAV_ENTRIES) {
       const [route, query] = entry.href.split("#")[0].split("?");
       if (route !== "/records" || !query) continue;
@@ -295,7 +267,6 @@ describe("href integrity — every registered destination is real", () => {
       expect(declared.has(section!), `${entry.id}: unknown section`).toBe(true);
     }
   });
-
   it("ids and titles are unique, and priorities are distinct", () => {
     expect(new Set(NAV_ENTRIES.map((e) => e.id)).size).toBe(NAV_ENTRIES.length);
     expect(new Set(NAV_ENTRIES.map((e) => e.title)).size).toBe(
@@ -305,7 +276,6 @@ describe("href integrity — every registered destination is real", () => {
       NAV_ENTRIES.length,
     );
   });
-
   it("the data that reaches a practitioner carries no token or secret", () => {
     const payload = JSON.stringify(NAV_ENTRIES).toLowerCase();
     for (const banned of [
@@ -324,7 +294,6 @@ describe("href integrity — every registered destination is real", () => {
       );
     }
   });
-
   it("the module contains no provider identifier or key literal", () => {
     const src = readFileSync(
       path.join(ROOT, "lib/search/navigation-registry.ts"),
@@ -350,7 +319,6 @@ describe("href integrity — every registered destination is real", () => {
       ).toBe(false);
     }
   });
-
   it("is unreachable from the client component's import graph", () => {
     const importsRegistry = /(?:from|import|require\()\s*"[^"]*navigation-registry"/;
     for (const rel of [
@@ -369,7 +337,6 @@ describe("href integrity — every registered destination is real", () => {
     expect(action).toMatch(/^"use server";/m);
     expect(action).toContain("@/lib/search/navigation-registry");
   });
-
   it("does not read a database or import a Supabase client", () => {
     const src = readFileSync(
       path.join(ROOT, "lib/search/navigation-registry.ts"),
@@ -381,7 +348,6 @@ describe("href integrity — every registered destination is real", () => {
     expect(src).toMatch(/^import \{[^}]*\} from "@\/lib\/waitlist\/paths";/m);
   });
 });
-
 function relativeImportsOf(file: string): string[] {
   const src = readFileSync(file, "utf8");
   const out: string[] = [];
@@ -397,7 +363,6 @@ function relativeImportsOf(file: string): string[] {
   }
   return out;
 }
-
 describe("matching — the words Chloe actually types", () => {
   it("resolves the product brief's worked examples", () => {
     const cases: Array<[string, string]> = [
@@ -424,7 +389,6 @@ describe("matching — the words Chloe actually types", () => {
       );
     }
   });
-
   it("finds a page by terminology absent from its title", () => {
     for (const [query, expected] of [
       ["hours", "Availability"],
@@ -443,7 +407,6 @@ describe("matching — the words Chloe actually types", () => {
       expect(titles(query, OWNER), `"${query}"`).toContain(expected);
     }
   });
-
   it("is insensitive to case, surrounding whitespace, and punctuation", () => {
     const canonical = titles("no show", OWNER);
     expect(canonical.length).toBeGreaterThan(0);
@@ -458,14 +421,12 @@ describe("matching — the words Chloe actually types", () => {
       expect(titles(variant, OWNER), variant).toEqual(canonical);
     }
   });
-
   it("ranks an exact title above a page that merely mentions it", () => {
     expect(top("booking", OWNER)).toBe("Booking");
     expect(top("booking link", OWNER)).toBe("Booking link");
     expect(top("calendar", OWNER)).toBe("Calendar");
     expect(top("calendar feed", OWNER)).toBe("Calendar feed");
   });
-
   it("collapses several concepts that share one page into one result", () => {
     for (const query of ["booking", "booking link", "buffer", "settings"]) {
       const list = hrefs(query, OWNER);
@@ -474,13 +435,11 @@ describe("matching — the words Chloe actually types", () => {
       );
     }
   });
-
   it("returns nothing for noise rather than guessing", () => {
     for (const query of ["zzzz", "qqq", "asdfgh", "xylophone"]) {
       expect(titles(query, OWNER), query).toEqual([]);
     }
   });
-
   it("an empty query reproduces the V1 six-shortcut state exactly", () => {
     expect(titles("", PRACTITIONER)).toEqual([
       "Dashboard",
@@ -493,7 +452,6 @@ describe("matching — the words Chloe actually types", () => {
     expect(titles("", OWNER)).toEqual(titles("", PRACTITIONER));
     expect(titles("   ", OWNER)).toEqual(titles("", OWNER));
   });
-
   it("the nav cap can never trim the pre-typing shortcut state", () => {
     const shortcuts = NAV_ENTRIES.filter((e) => e.defaultShortcut === true);
     expect(shortcuts).toHaveLength(6);
@@ -502,7 +460,6 @@ describe("matching — the words Chloe actually types", () => {
       shortcuts.length,
     );
   });
-
   it("is deterministic — same query, same context, same order", () => {
     for (const query of ["settings", "calendar", "booking", "record", ""]) {
       const first = matchNavEntries(query, OWNER).map((m) => m.entry.id);
@@ -513,7 +470,6 @@ describe("matching — the words Chloe actually types", () => {
       }
     }
   });
-
   it("never returns an unbounded list", () => {
     expect(NAV_ENTRIES.length).toBeLessThan(80);
     expect(matchNavEntries("settings", OWNER).length).toBeLessThanOrEqual(
@@ -521,22 +477,18 @@ describe("matching — the words Chloe actually types", () => {
     );
   });
 });
-
 describe("coverage tripwire — a new destination needs an explicit decision", () => {
   it("collected the authenticated route set (the tripwire is not vacuous)", () => {
     expect(AUTH_ROUTES.length).toBeGreaterThanOrEqual(20);
     expect(AUTH_ROUTES).toContain("/settings/availability");
     expect(AUTH_ROUTES).toContain("/admin");
   });
-
   it("every authenticated static route is either registered or explicitly excluded", () => {
     const registered = new Set(NAV_ENTRIES.map((e) => routeOf(e.href)));
     const excluded = new Set(NON_SEARCHABLE_ROUTES.map((r) => r.route));
-
     const undecided = AUTH_ROUTES.filter(
       (r) => !registered.has(r) && !excluded.has(r),
     ).sort();
-
     expect(
       undecided,
       [
@@ -547,14 +499,12 @@ describe("coverage tripwire — a new destination needs an explicit decision", (
       ].join(" "),
     ).toEqual([]);
   });
-
   it("every exclusion names a route that still exists, with a reason", () => {
     for (const { route, reason } of NON_SEARCHABLE_ROUTES) {
       expect(ROUTE_TABLE.has(route), `${route} no longer exists`).toBe(true);
       expect(reason.length, route).toBeGreaterThan(30);
     }
   });
-
   it("no route is both registered and excluded", () => {
     const registered = new Set(NAV_ENTRIES.map((e) => routeOf(e.href)));
     for (const { route } of NON_SEARCHABLE_ROUTES) {
@@ -563,7 +513,6 @@ describe("coverage tripwire — a new destination needs an explicit decision", (
       );
     }
   });
-
   it("withheld Records sections are named, exist, and stay unsearchable", () => {
     const src = readFileSync(ROUTE_FILES.get("/records")!, "utf8");
     for (const { section, reason } of NON_SEARCHABLE_RECORD_SECTIONS) {
@@ -576,7 +525,6 @@ describe("coverage tripwire — a new destination needs an explicit decision", (
       }
     }
   });
-
   it("exposure incidents are unreachable through search for anyone", () => {
     for (const query of [
       "exposure",
@@ -597,7 +545,6 @@ describe("coverage tripwire — a new destination needs an explicit decision", (
       }
     }
   });
-
   it("registry visibility never contradicts the Settings nav's own gating", async () => {
     const studio = { id: "s", slug: "x" } as unknown as Studio;
     const hrefsFor = async (role: "owner" | "practitioner") =>
@@ -608,13 +555,11 @@ describe("coverage tripwire — a new destination needs an explicit decision", (
     const memberSees = await hrefsFor("practitioner");
     const ownerGated = new Set([...ownerSees].filter((h) => !memberSees.has(h)));
     const open = memberSees;
-
     expect(ownerGated.size).toBeGreaterThanOrEqual(10);
     expect(open.size).toBeGreaterThanOrEqual(1);
     expect(open.has("/settings/profile")).toBe(true);
     expect([...open].filter((h) => h.startsWith("/settings/forms"))).toEqual([]);
     for (const href of ownerGated) expect(open.has(href)).toBe(false);
-
     for (const entry of NAV_ENTRIES) {
       const route = routeOf(entry.href);
       if (!ownerGated.has(route)) continue;
@@ -624,7 +569,6 @@ describe("coverage tripwire — a new destination needs an explicit decision", (
       ).toBe("owner");
     }
   });
-
   it("no admin route is advertised, for any query and either role", () => {
     const adminRoutes = AUTH_ROUTES.filter((r) => r.startsWith("/admin"));
     expect(adminRoutes.length).toBeGreaterThan(0);

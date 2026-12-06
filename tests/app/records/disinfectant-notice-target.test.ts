@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const page = readFileSync("app/(app)/records/page.tsx", "utf8");
-
 describe("records page: the disinfectant notice's target record", () => {
   it("accepts a `record` search parameter", () => {
     expect(page).toMatch(/searchParams: Promise<\{[^}]*record\?: string/);

@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const loadAction = vi.fn();
 const noTimesWork = vi.fn();
 const noLongerNeed = vi.fn();
@@ -15,15 +14,12 @@ vi.mock("@/app/invitation/[token]/actions", () => ({
   noTimesWorkAction: (...a: unknown[]) => noTimesWork(...a),
   noLongerNeedAction: (...a: unknown[]) => noLongerNeed(...a),
 }));
-
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { InvitationContainer } = await import("@/app/invitation/[token]/InvitationContainer");
 const { NO_TIMES_WORK_NOTICE, DECLINE_CONFIRMATION, WITHDRAWAL_CONFIRMATION } = await import("@/lib/waitlist/decline-copy");
 const { ANSWER_PROBLEM_COPY, NO_TIMES_WORK_LABELS } = await import("@/lib/waitlist/decline-responses");
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const SLOT = { start: "2026-09-07T14:00:00.000Z", end: "2026-09-07T14:30:00.000Z", startLabel: "10:00 AM" };
 const offer = () =>
   ({
@@ -32,11 +28,9 @@ const offer = () =>
     days: [{ date: "2026-09-07", dateLabel: "Mon, Sep 7", slots: [SLOT] }],
     windowDescription: "Mondays",
   }) as never;
-
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 const TOKEN = "t".repeat(64);
-
 beforeEach(() => {
   for (const m of [loadAction, noTimesWork, noLongerNeed, bookAction]) m.mockReset();
   host = document.createElement("div");
@@ -48,7 +42,6 @@ afterEach(() => {
   host.remove();
   vi.restoreAllMocks();
 });
-
 async function mount(declineAnswers = true) {
   await act(async () => {
     root.render(createElement(InvitationContainer, { token: TOKEN, initial: offer(), declineAnswers }));
@@ -70,7 +63,6 @@ const type = async (el: HTMLTextAreaElement, value: string) => {
   });
 };
 const text = () => (host.textContent ?? "").replace(/\s+/g, " ");
-
 describe("the two choices come first", () => {
   it("shows both choices and no question, no field and no notice", async () => {
     await mount();
@@ -82,7 +74,6 @@ describe("the two choices come first", () => {
     expect(button("Send response")).toBeUndefined();
   });
 });
-
 describe("path 1: None of these times work", () => {
   it("only reveals the two required questions and the notice: nothing is requested or recorded", async () => {
     await mount();
@@ -163,7 +154,6 @@ describe("path 1: None of these times work", () => {
     expect(text()).toContain(DECLINE_CONFIRMATION);
   });
 });
-
 describe("path 2: I no longer need an appointment", () => {
   it("goes straight to the withdrawal action and its confirmation, asking neither question", async () => {
     noLongerNeed.mockResolvedValue({ kind: "declined", keptOnList: false, answered: "withdrawal" });
@@ -177,7 +167,6 @@ describe("path 2: I no longer need an appointment", () => {
     expect(text()).toContain(WITHDRAWAL_CONFIRMATION);
   });
 });
-
 describe("path 3: going back", () => {
   it("returns to the two choices, hides the questions, sends nothing, and puts focus back on the opening choice", async () => {
     await mount();
@@ -199,7 +188,6 @@ describe("path 3: going back", () => {
     expect(noTimesWork).not.toHaveBeenCalled();
   });
 });
-
 describe("flag off is unchanged", () => {
   it("does not render the form or either choice", async () => {
     await mount(false);

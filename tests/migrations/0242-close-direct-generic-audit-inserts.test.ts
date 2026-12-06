@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { exportedResources } from "@/lib/export/resource-registry";
-
 const sql = readFileSync("supabase/migrations/0242_close_direct_generic_audit_inserts.sql", "utf8");
 const code = sql.replace(/^\s*--.*$/gm, "");
 const helper = readFileSync("lib/audit/governed-writes.ts", "utf8");
 const clients = readFileSync("app/(app)/clients/[id]/actions.ts", "utf8");
 const exporter = readFileSync("app/(app)/settings/data/actions.ts", "utf8");
-
 describe("0242 closes direct generic audit forgery without expanding authority", () => {
   it("the three user action writers use a typed server-only helper, without a generic transport", () => {
     expect(helper).toContain('import "server-only"');
@@ -30,7 +28,6 @@ describe("0242 closes direct generic audit forgery without expanding authority",
     expect(exporter).toContain("Could not record the export audit entry. Try again.");
   });
 });
-
 describe("0242 atomic governed service commands", () => {
   it("pins the operation-specific SQL metadata map to the actual export registry", () => {
     const raw = sql.match(/\$registry\$([\s\S]*?)\$registry\$/)?.[1];

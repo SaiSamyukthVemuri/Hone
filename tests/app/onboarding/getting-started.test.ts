@@ -6,15 +6,12 @@ import {
   buildGettingStarted,
   type GettingStartedSignals,
 } from "@/lib/onboarding/getting-started";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const PAGE = read("app/(app)/getting-started/page.tsx");
 const HELPER = read("lib/onboarding/getting-started.ts");
 const DASH = COMPOSED_DASHBOARD;
-
 function signals(over: Partial<GettingStartedSignals> = {}): GettingStartedSignals {
   return {
     studioName: "Willow Electrolysis",
@@ -39,7 +36,6 @@ function signals(over: Partial<GettingStartedSignals> = {}): GettingStartedSigna
     ...over,
   };
 }
-
 describe("buildGettingStarted", () => {
   it("renders all six sections", () => {
     const out = buildGettingStarted(signals());
@@ -52,7 +48,6 @@ describe("buildGettingStarted", () => {
       "payments",
     ]);
   });
-
   it("auto-detected items flip done/todo from data; progress counts auto items only", () => {
     const all = buildGettingStarted(signals());
     expect(all.autoDone).toBe(all.autoTotal);
@@ -71,7 +66,6 @@ describe("buildGettingStarted", () => {
       .filter((i) => i.status === "review").length;
     expect(reviewCount).toBeGreaterThan(0);
   });
-
   it("sterile/disinfectant/probe-lot signals mark their items done", () => {
     const out = buildGettingStarted(signals());
     const find = (k: string) =>
@@ -88,7 +82,6 @@ describe("buildGettingStarted", () => {
     expect(findE("disinfectant").status).toBe("todo");
     expect(findE("probe-lot").status).toBe("todo");
   });
-
   it("payments items are state-driven by runtime mode (test runtime)", () => {
     const out = buildGettingStarted(signals());
     const items = out.sections.find((s) => s.key === "payments")!.items;
@@ -102,7 +95,6 @@ describe("buildGettingStarted", () => {
     expect(items[1].status).toBe("review");
     expect(items[1].explanation).toMatch(/No real cards can be charged here/);
   });
-
   it("payments items are state-driven by runtime mode (live runtime)", () => {
     const out = buildGettingStarted(signals({ runtimeLivemode: true, paymentAttempts: 1 }));
     const items = out.sections.find((s) => s.key === "payments")!.items;
@@ -121,7 +113,6 @@ describe("buildGettingStarted", () => {
     expect(all).not.toMatch(/review pending|checklist pending/i);
   });
 });
-
 describe("placement + page", () => {
   it("dashboard card links to /getting-started with progress; not a modal", () => {
     expect(DASH).toMatch(/href="\/getting-started"/);
@@ -129,12 +120,10 @@ describe("placement + page", () => {
     expect(DASH).toMatch(/steps\s*\n?\s*complete/);
     expect(PAGE).not.toMatch(/<dialog|showModal|role="dialog"|<Modal/);
   });
-
   it("the route is a protected server page resolving the studio", () => {
     expect(PAGE).toMatch(/requirePractitionerWithStudio/);
     expect(PAGE).not.toMatch(/"use client"/);
   });
-
   it("all checklist surfaces render: sections + first consultation (no future-onboarding section)", () => {
     expect(PAGE).toMatch(/Ready for first real consultation/);
     for (const line of [
@@ -149,7 +138,6 @@ describe("placement + page", () => {
     expect(PAGE).not.toMatch(/Chloe has completed a real consultation test/);
     expect(PAGE).not.toMatch(/onboarding another/i);
   });
-
   it("items render status badges, explanations, and Open links", () => {
     expect(PAGE).toMatch(/Done/);
     expect(PAGE).toMatch(/To do/);
@@ -157,12 +145,10 @@ describe("placement + page", () => {
     expect(PAGE).toMatch(/Open \{checklistLinkDestination\(item\.href\)\}/);
   });
 });
-
 describe("safety", () => {
   it("read-only signals loader; no writes", () => {
     expect(HELPER).not.toMatch(/\.insert\(|\.update\(|\.delete\(/);
   });
-
   it("no compliance or live-payment readiness claims", () => {
     for (const src of [PAGE, HELPER]) {
       expect(src).not.toMatch(/\bcompliant\b/i);

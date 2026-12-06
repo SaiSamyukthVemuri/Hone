@@ -9,7 +9,6 @@ import {
 } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
-
 async function signIn(page: Page, email: string): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("I am using my invited email address").check();
@@ -19,11 +18,9 @@ async function signIn(page: Page, email: string): Promise<void> {
   const link = await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen });
   await page.goto(link);
 }
-
 function email(prefix: string): string {
   return `${prefix}-${randomUUID().slice(0, 8)}@harness.local`;
 }
-
 test.describe("invitation reconciliation — existing accounts", () => {
   test("no evidence: routed to explicit acceptance; cannot enter the app until accepting", async ({
     page,
@@ -33,9 +30,7 @@ test.describe("invitation reconciliation — existing accounts", () => {
     expect(userId).toBeTruthy();
     const studio = await insertBareStudio("recon1-target");
     await insertPendingInvite(studio.studioId, owner);
-
     await signIn(page, owner);
-
     await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
     await expect(
       page.getByRole("heading", { name: "Join your studio" }),
@@ -43,10 +38,8 @@ test.describe("invitation reconciliation — existing accounts", () => {
     await expect(page.getByText(studio.name).first()).toBeVisible();
     const join = page.getByRole("button", { name: /Join .* as/ });
     await expect(join).toBeDisabled();
-
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/no-access/);
-
     await page.goto("/accept-invitation");
     await page
       .getByLabel(/I agree to the current/)
@@ -54,7 +47,6 @@ test.describe("invitation reconciliation — existing accounts", () => {
     await page.getByRole("button", { name: /Join .* as/ }).click();
     await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
   });
-
   test("valid current-version evidence: reconciles automatically, no consent screen", async ({
     page,
   }) => {
@@ -63,13 +55,10 @@ test.describe("invitation reconciliation — existing accounts", () => {
     await insertEvidenceMembership(userId, owner, false);
     const studio = await insertBareStudio("recon2-target");
     await insertPendingInvite(studio.studioId, owner);
-
     await signIn(page, owner);
-
     await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
     await expect(page).not.toHaveURL(/\/accept-invitation/);
   });
-
   test("one-studio user added to a second: chooser appears, nothing auto-selected", async ({
     page,
   }) => {
@@ -78,9 +67,7 @@ test.describe("invitation reconciliation — existing accounts", () => {
     await insertEvidenceMembership(userId, owner, true);
     const studio = await insertBareStudio("recon3-target");
     await insertPendingInvite(studio.studioId, owner);
-
     await signIn(page, owner);
-
     await page.waitForURL(/\/no-access\?reason=multiple-studios/, {
       timeout: 30_000,
     });
@@ -88,7 +75,6 @@ test.describe("invitation reconciliation — existing accounts", () => {
       page.getByRole("heading", { name: "Choose a studio" }),
     ).toBeVisible();
   });
-
   test("conflicting membership: safe support message, no raw error text", async ({
     page,
   }) => {
@@ -98,9 +84,7 @@ test.describe("invitation reconciliation — existing accounts", () => {
     await insertMembershipInStudio(target.studioId, otherId, invitedEmail);
     await createLocalAuthUser(invitedEmail);
     await insertPendingInvite(target.studioId, invitedEmail);
-
     await signIn(page, invitedEmail);
-
     await page.waitForURL(/\/no-access\?reason=invite-conflict/, {
       timeout: 30_000,
     });
@@ -109,7 +93,6 @@ test.describe("invitation reconciliation — existing accounts", () => {
     ).toBeVisible();
     await expect(page.getByText(/duplicate key|violates|constraint|auth\./i)).toHaveCount(0);
   });
-
   test("Defect 5: inactive own row + another user's ACTIVE row -> explicit accept is a safe conflict (no two active)", async ({
     page,
   }) => {
@@ -120,9 +103,7 @@ test.describe("invitation reconciliation — existing accounts", () => {
     const otherId = await createLocalAuthUser(email("recon7-other"));
     await insertMembershipInStudio(target.studioId, otherId, invitedEmail, true);
     await insertPendingInvite(target.studioId, invitedEmail);
-
     await signIn(page, invitedEmail);
-
     await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
     await page.getByLabel(/I agree to the current/).check();
     await page.getByRole("button", { name: /Join .* as/ }).click();

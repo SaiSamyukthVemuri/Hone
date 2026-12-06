@@ -3,7 +3,6 @@ import type {
   NewClientBlocker,
   NewClientReadiness,
 } from "@/lib/booking/new-client-readiness";
-
 async function render(readiness: NewClientReadiness): Promise<string> {
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { BookingSetupCard } = await import(
@@ -11,7 +10,6 @@ async function render(readiness: NewClientReadiness): Promise<string> {
   );
   return renderToStaticMarkup(BookingSetupCard({ readiness }) as never) ?? "";
 }
-
 async function blockerFor(
   key: NewClientBlocker["key"],
 ): Promise<NewClientBlocker> {
@@ -41,13 +39,11 @@ async function blockerFor(
   }
   return found;
 }
-
 describe("READY renders nothing", () => {
   it("returns no markup at all", async () => {
     expect(await render({ status: "ready" })).toBe("");
   });
 });
-
 describe("NOT_READY renders the proven blockers", () => {
   it("shows a consultation-service blocker with the authority's own label and href", async () => {
     const blocker = await blockerFor("consultation_service");
@@ -57,13 +53,11 @@ describe("NOT_READY renders the proven blockers", () => {
       nextStep: blocker,
       unavailable: [],
     });
-
     expect(html).toContain("Before you can take a new client");
     expect(html).toContain(blocker.label);
     expect(html).toContain(`href="${blocker.href}"`);
     expect(html).toContain('data-testid="blocker-consultation_service"');
   });
-
   it("shows a treatment-consent blocker the old gate could not express", async () => {
     const blocker = await blockerFor("treatment_consent");
     const html = await render({
@@ -75,7 +69,6 @@ describe("NOT_READY renders the proven blockers", () => {
     expect(html).toContain(blocker.label);
     expect(html).toContain('data-testid="blocker-treatment_consent"');
   });
-
   it("renders EVERY blocker it is given, not just the next step", async () => {
     const a = await blockerFor("consultation_service");
     const b = await blockerFor("availability");
@@ -90,7 +83,6 @@ describe("NOT_READY renders the proven blockers", () => {
       expect(html, `${blocker.key} was not rendered`).toContain(blocker.label);
     }
   });
-
   it("says so when the blocker list is NOT exhaustive", async () => {
     const blocker = await blockerFor("consultation_service");
     const html = await render({
@@ -103,7 +95,6 @@ describe("NOT_READY renders the proven blockers", () => {
     expect(html).toContain("treatment consent");
     expect(html).toContain(blocker.label);
   });
-
   it("names every unreadable authority, not just the first", async () => {
     const blocker = await blockerFor("booking_link");
     const html = await render({
@@ -117,17 +108,14 @@ describe("NOT_READY renders the proven blockers", () => {
     }
   });
 });
-
 function keyedBlocker(key: NewClientBlocker["key"]): NewClientBlocker {
   return { key, label: `[[${key}]]`, href: `/settings/${key}` };
 }
-
 describe("no key the authority owns can go unrendered", () => {
   it("renders EVERY NEW_CLIENT_BLOCKER_KEY it is handed", async () => {
     const mod = await import("@/lib/booking/new-client-readiness");
     const keys = mod.NEW_CLIENT_BLOCKER_KEYS;
     expect(keys.length).toBeGreaterThan(0);
-
     const blockers = keys.map(keyedBlocker);
     const html = await render({
       status: "not_ready",
@@ -144,13 +132,11 @@ describe("no key the authority owns can go unrendered", () => {
     }
   });
 });
-
 describe("WAIT admission is reported, and that is deliberate", () => {
   it("is not fixture-provable, which is why it is asserted by key", async () => {
     const mod = await import("@/lib/booking/new-client-readiness");
     expect(mod.NEW_CLIENT_BLOCKER_KEYS).toContain("wait_admission");
   });
-
   it("renders the waitlist blocker rather than suppressing it", async () => {
     const blocker = keyedBlocker("wait_admission");
     const html = await render({
@@ -163,7 +149,6 @@ describe("WAIT admission is reported, and that is deliberate", () => {
     expect(html).toContain(blocker.label);
   });
 });
-
 describe("UNKNOWN stays UNKNOWN", () => {
   it("renders a distinct state — never nothing, never an empty checklist", async () => {
     const html = await render({
@@ -176,20 +161,16 @@ describe("UNKNOWN stays UNKNOWN", () => {
     expect(html).not.toContain("Before you can take a new client");
     expect(html).not.toContain('data-testid="booking-setup-blockers"');
   });
-
   it("does not blame the owner for an unreadable setting", async () => {
     const html = await render({ status: "unknown", unavailable: ["availability"] });
     expect(html).toContain("not something you have left undone");
   });
-
   it("still offers a way forward", async () => {
     const html = await render({ status: "unknown", unavailable: ["services"] });
     expect(html).toContain('href="/settings/launch"');
   });
 });
-
 describe("readiness does not wait on the attention-source bundle", () => {
-
   it("the verdict resolves without the bundle resolving at all", () => {
     const neverSettles = new Promise<never>(() => {});
     void neverSettles;
@@ -204,7 +185,6 @@ describe("readiness does not wait on the attention-source bundle", () => {
       expect(winner).toBe("verdict-first");
     });
   });
-
   it("a rejecting READINESS read cannot take the bundle down", async () => {
     const readiness: Promise<NewClientReadiness | null> = Promise.reject(
       new Error("consent read failed"),
@@ -214,13 +194,11 @@ describe("readiness does not wait on the attention-source bundle", () => {
     await expect(bundle).resolves.toEqual([1, 2, 3, 4]);
     await expect(readiness).rejects.toThrow("consent read failed");
   });
-
   it("an UNKNOWN verdict renders the card, whatever else the page is doing", async () => {
     const html = await render({ status: "unknown", unavailable: ["services"] });
     expect(html).toContain("We could not check your booking setup");
   });
 });
-
 describe("the fixture is the authority's, not this file's", () => {
   it("every blocker key this test names is one the authority actually reports", async () => {
     for (const key of [
@@ -235,7 +213,6 @@ describe("the fixture is the authority's, not this file's", () => {
       expect(blocker.href.startsWith("/")).toBe(true);
     }
   });
-
   it("no blocker label is written down in this file", async () => {
     const src = await import("node:fs").then((fs) =>
       fs.readFileSync(

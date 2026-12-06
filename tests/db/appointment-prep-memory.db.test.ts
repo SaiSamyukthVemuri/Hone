@@ -24,22 +24,18 @@ import {
   type PrepLaserEntry,
 } from "@/lib/sessions/appointment-prep-memory";
 import type { PointOfCareBlock } from "@/lib/sessions/point-of-care-memory";
-
 let s: SeededStudio;
 let other: SeededStudio;
 let otherClientId: string;
-
 const APPT_STARTS_AT = "2026-08-06T14:00:00Z";
 let appointmentId: string;
 let otherAppointmentId: string;
-
 const CHARTED_AT = "2026-01-01T10:00:00Z";
 const EMPTY_AT = "2026-06-01T10:00:00Z";
 const DELETED_AT = "2026-06-05T10:00:00Z";
 const VOID_AT = "2026-06-10T10:00:00Z";
 const LINKED_AT = "2026-08-06T13:55:00Z";
 const FUTURE_AT = "2026-09-01T10:00:00Z";
-
 let chartedSessionId: string;
 let emptySessionId: string;
 let deletedSessionId: string;
@@ -49,11 +45,9 @@ let futureSessionId: string;
 let foreignSessionId = "";
 let multiAreaBlockId: string;
 let singleAreaBlockId: string;
-
 const MULTILINE_SESSION_NOTES =
   "Client arrived early and was comfortable.\n\nDiscussed spacing the next two visits.\nAgreed to keep the same probe.";
 const LONG_REACTION_NOTE = `${"Erythema persisted longer than usual. ".repeat(8)}Resolved by evening.`;
-
 const BLOCK_SQL = `
   select b.id, b.session_id, b.sort_order, b.block_name, b.primary_area, b.side,
          b.custom_area_detail,
@@ -77,7 +71,6 @@ const BLOCK_SQL = `
      and b.session_id = any($2::uuid[])
      and b.deleted_at is null
    order by b.sort_order asc`;
-
 const SESSION_SQL = `
   select s.id, s.started_at, s.modality, s.record_status, s.deleted_at,
          s.appointment_id, s.session_notes, s.next_session_note,
@@ -110,14 +103,12 @@ const SESSION_SQL = `
      and s.started_at < $3
    order by s.started_at desc
    limit $4`;
-
 type Counted = {
   query: UserQuery;
   count: () => number;
   sessionReads: () => number;
   blockReads: () => number;
 };
-
 function counting(query: UserQuery): Counted {
   let n = 0;
   let sessions = 0;
@@ -134,7 +125,6 @@ function counting(query: UserQuery): Counted {
     blockReads: () => blocks,
   };
 }
-
 async function insertSession(
   studio: SeededStudio,
   clientId: string,
@@ -158,7 +148,6 @@ async function insertSession(
   );
   return id;
 }
-
 async function insertAppointment(
   studio: SeededStudio,
   clientId: string,
@@ -174,24 +163,20 @@ async function insertAppointment(
   );
   return id;
 }
-
 beforeAll(async () => {
   s = await seedStudio("prep-memory");
   other = await seedStudio("prep-other-studio");
-
   otherClientId = randomUUID();
   await adminQuery(
     "insert into public.clients (id, studio_id, name) values ($1,$2,$3)",
     [otherClientId, s.studioId, "Other client, same studio"],
   );
-
   appointmentId = await insertAppointment(s, s.clientId, APPT_STARTS_AT);
   otherAppointmentId = await insertAppointment(
     s,
     s.clientId,
     "2026-08-20T14:00:00Z",
   );
-
   chartedSessionId = await insertSession(s, s.clientId, CHARTED_AT);
   await adminQuery(
     `update public.sessions
@@ -203,7 +188,6 @@ beforeAll(async () => {
       "Start lower on the sideburn",
     ],
   );
-
   multiAreaBlockId = randomUUID();
   await adminQuery(
     `insert into public.session_blocks
@@ -228,7 +212,6 @@ beforeAll(async () => {
      values ($1,'Cheek','left',0), ($1,'Sideburn','right',1)`,
     [multiAreaBlockId],
   );
-
   singleAreaBlockId = randomUUID();
   await adminQuery(
     `insert into public.session_blocks
@@ -242,7 +225,6 @@ beforeAll(async () => {
      values ($1,'Chin','midline',0)`,
     [singleAreaBlockId],
   );
-
   await adminQuery(
     `insert into public.electrolysis_entries
        (session_id, block_id, area, mode, hairs_treated,
@@ -263,9 +245,7 @@ beforeAll(async () => {
              '2026-01-01T09:00:00Z','2026-01-01T09:30:00Z')`,
     [randomUUID(), chartedSessionId, multiAreaBlockId],
   );
-
   emptySessionId = await insertSession(s, s.clientId, EMPTY_AT);
-
   deletedSessionId = await insertSession(s, s.clientId, DELETED_AT);
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, primary_area, minutes_performed)
@@ -275,7 +255,6 @@ beforeAll(async () => {
   await adminQuery("update public.sessions set deleted_at = now() where id = $1", [
     deletedSessionId,
   ]);
-
   voidSessionId = await insertSession(s, s.clientId, VOID_AT);
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, primary_area, minutes_performed)
@@ -283,7 +262,6 @@ beforeAll(async () => {
     [randomUUID(), s.studioId, voidSessionId],
   );
   await seedLegacyRecordStatus(voidSessionId, "void");
-
   linkedSessionId = await insertSession(s, s.clientId, LINKED_AT, {
     appointmentId,
   });
@@ -292,14 +270,12 @@ beforeAll(async () => {
      values ($1,$2,$3,'FORBIDDEN-LINKED-CURRENT',99)`,
     [randomUUID(), s.studioId, linkedSessionId],
   );
-
   futureSessionId = await insertSession(s, s.clientId, FUTURE_AT);
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, primary_area, minutes_performed)
      values ($1,$2,$3,'FORBIDDEN-FUTURE',99)`,
     [randomUUID(), s.studioId, futureSessionId],
   );
-
   const otherClientSession = await insertSession(s, otherClientId, EMPTY_AT);
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, primary_area, minutes_performed)
@@ -314,11 +290,9 @@ beforeAll(async () => {
     [randomUUID(), other.studioId, foreignSessionId],
   );
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 async function loadPrep(opts: {
   userId: string;
   studioId: string;
@@ -350,7 +324,6 @@ async function loadPrep(opts: {
       >,
       laser_entries: r.laser_entries as PrepLaserEntry[],
     }));
-
     const candidates = chartedSessionCandidates(rows, {
       before: opts.before ?? APPT_STARTS_AT,
       excludeAppointmentId: opts.excludeAppointmentId,
@@ -365,7 +338,6 @@ async function loadPrep(opts: {
       candidates,
     };
     if (candidates.length === 0) return empty;
-
     const blockRows = (
       await c.query(BLOCK_SQL, [opts.studioId, candidates.map((x) => x.id)])
     ).rows as Array<
@@ -376,7 +348,6 @@ async function loadPrep(opts: {
     if (!selected) {
       return { ...empty, queries: c.count(), blockReads: c.blockReads() };
     }
-
     const entriesByBlock = new Map<string, Array<Record<string, unknown>>>();
     for (const e of selected.electrolysis_entries ?? []) {
       if (e.deleted_at != null) continue;
@@ -394,7 +365,6 @@ async function loadPrep(opts: {
           []) as unknown as PointOfCareBlock["entries"],
       }),
     );
-
     return {
       selected,
       candidates,
@@ -420,7 +390,6 @@ async function loadPrep(opts: {
     };
   });
 }
-
 const forStudioA = () =>
   loadPrep({
     userId: s.userId,
@@ -428,7 +397,6 @@ const forStudioA = () =>
     clientId: s.clientId,
     excludeAppointmentId: appointmentId,
   });
-
 describe("0. the SQL mirrors the shipped selects, column for column", () => {
   const identifiers = (select: string) =>
     select
@@ -436,28 +404,24 @@ describe("0. the SQL mirrors the shipped selects, column for column", () => {
       .split(/[(),]/)
       .map((t) => t.trim())
       .filter((t) => /^[a-z_][a-z0-9_]*$/.test(t));
-
   it("every column of BLOCK_COLUMNS appears in BLOCK_SQL", () => {
     const missing = identifiers(BLOCK_COLUMNS).filter(
       (col) => !new RegExp(`\\b${col}\\b`).test(BLOCK_SQL),
     );
     expect(missing).toEqual([]);
   });
-
   it("every column of PREP_SESSION_COLUMNS appears in SESSION_SQL", () => {
     const missing = identifiers(PREP_SESSION_COLUMNS).filter(
       (col) => !new RegExp(`\\b${col}\\b`).test(SESSION_SQL),
     );
     expect(missing).toEqual([]);
   });
-
   it("the retired galvanic input is in neither select", () => {
     expect(PREP_SESSION_COLUMNS).not.toContain("galvanic_intensity_percent");
     expect(SESSION_SQL).not.toContain("galvanic_intensity_percent");
     expect(BLOCK_COLUMNS).not.toContain("galvanic_intensity_percent");
   });
 });
-
 describe("1. positive controls — every excluded fixture genuinely EXISTS", () => {
   it("the empty, deleted, void, linked and future rows are all really there", async () => {
     const r = await adminQuery(
@@ -488,7 +452,6 @@ describe("1. positive controls — every excluded fixture genuinely EXISTS", () 
       ).toBeGreaterThan(new Date(CHARTED_AT).getTime());
     }
   });
-
   it("the decoy blocks that must never surface really exist", async () => {
     const r = await adminQuery(
       `select primary_area from public.session_blocks
@@ -507,7 +470,6 @@ describe("1. positive controls — every excluded fixture genuinely EXISTS", () 
     }
   });
 });
-
 describe("2. selection — the newest CHARTED treatment before this appointment", () => {
   it("selects the older charted treatment over every newer decoy", async () => {
     const r = await forStudioA();
@@ -522,12 +484,10 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
       expect(r.selected?.id).not.toBe(excluded);
     }
   });
-
   it("no excluded record leaks into the rendered model", async () => {
     const r = await forStudioA();
     expect(JSON.stringify(r.memory)).not.toMatch(/FORBIDDEN-/);
   });
-
   it("no excluded SESSION even enters the candidate window", async () => {
     const r = await forStudioA();
     const ids = r.candidates.map((c) => c.id);
@@ -542,7 +502,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
     expect(ids).toContain(emptySessionId);
     expect(ids).toContain(chartedSessionId);
   });
-
   it("a soft-deleted pass crosses the wire but never reaches the model", async () => {
     const r = await forStudioA();
     const fetched = r.candidates.find((c) => c.id === chartedSessionId);
@@ -555,12 +514,10 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
       "Second pass:\nmuch faster once the area warmed up.",
     ]);
   });
-
   it("reports that a newer session exists with nothing charted on it", async () => {
     const r = await forStudioA();
     expect(r.memory?.supersededByEmptySession).toBe(true);
   });
-
   it("WITHOUT the appointment exclusion, the current linked session would win — the control", async () => {
     const r = await loadPrep({
       userId: s.userId,
@@ -572,7 +529,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
     const guarded = await forStudioA();
     expect(guarded.selected?.id).toBe(chartedSessionId);
   });
-
   it("a session linked to a DIFFERENT appointment is still eligible", async () => {
     const iso = await seedStudio("prep-other-appt");
     const appt = await insertAppointment(iso, iso.clientId, APPT_STARTS_AT);
@@ -594,7 +550,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
     });
     expect(r.selected?.id).toBe(linkedElsewhere);
   });
-
   it("a first-visit client yields no prior treatment at all", async () => {
     const iso = await seedStudio("prep-first-visit");
     const appt = await insertAppointment(iso, iso.clientId, APPT_STARTS_AT);
@@ -608,7 +563,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
     expect(r.memory).toBeNull();
     expect(r.selected).toBeNull();
   });
-
   it("a laser-only prior treatment is selected and is truthfully described", async () => {
     const iso = await seedStudio("prep-laser");
     const appt = await insertAppointment(iso, iso.clientId, APPT_STARTS_AT);
@@ -625,7 +579,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
       [laser],
     );
     await insertSession(iso, iso.clientId, EMPTY_AT);
-
     const r = await loadPrep({
       userId: iso.userId,
       studioId: iso.studioId,
@@ -644,7 +597,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
     expect(laserNote?.text).toBe("Zone cleared well.\nNo adverse response.");
     expect(laserNote?.areaLabel).toBe("Chin");
   });
-
   it("a legacy entry-only prior treatment is selected and truthfully described", async () => {
     const iso = await seedStudio("prep-legacy");
     const appt = await insertAppointment(iso, iso.clientId, APPT_STARTS_AT);
@@ -659,7 +611,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
       [legacy],
     );
     await insertSession(iso, iso.clientId, EMPTY_AT);
-
     const r = await loadPrep({
       userId: iso.userId,
       studioId: iso.studioId,
@@ -681,7 +632,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
     expect(orphan?.text).toBe("Legacy pass, no settings block.");
     expect(orphan?.areaLabel).toBe("Chin");
   });
-
   it("a session whose only block is soft-deleted is NOT charted", async () => {
     const iso = await seedStudio("prep-softdelete");
     const appt = await insertAppointment(iso, iso.clientId, APPT_STARTS_AT);
@@ -708,7 +658,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
     expect(JSON.stringify(r)).not.toMatch(/FORBIDDEN-GHOST-BLOCK/);
   });
 });
-
 describe("3. complete areas and settings, read back from the real columns", () => {
   it("shows every treated area with laterality, from the real 0128 child rows", async () => {
     const m = (await forStudioA()).memory!;
@@ -717,7 +666,6 @@ describe("3. complete areas and settings, read back from the real columns", () =
     expect(m.areas[1].areaParts).toEqual(["Midline Chin"]);
     expect(m.areaHeadline).toBe("Left Cheek · Right Sideburn · Midline Chin");
   });
-
   it("keeps each block's settings to its own block", async () => {
     const m = (await forStudioA()).memory!;
     expect(m.areas[0].setup.frequency).toBe("13.56 MHz");
@@ -727,7 +675,6 @@ describe("3. complete areas and settings, read back from the real columns", () =
     expect(m.areas[0].setup.modeLabel).toBe("Blend");
     expect(m.areas[1].setup.modeLabel).toBe("Thermolysis");
   });
-
   it("shows the EXACT stored 3-decimal thermolysis duration read back from numeric", async () => {
     const m = (await forStudioA()).memory!;
     const reading = m.areas[0].setup.readings.find(
@@ -735,7 +682,6 @@ describe("3. complete areas and settings, read back from the real columns", () =
     );
     expect(reading?.value).toBe("0.733 seconds");
   });
-
   it("mode-gates the readings against the STORED mode", async () => {
     const m = (await forStudioA()).memory!;
     const blend = m.areas[0].setup.readings.map((r) => r.field);
@@ -749,7 +695,6 @@ describe("3. complete areas and settings, read back from the real columns", () =
     expect(thermo).not.toContain("galvanicDurationSeconds");
     expect(thermo).not.toContain("unitsOfLye");
   });
-
   it("carries the complete outcome set, with hairs summed across LIVE passes only", async () => {
     const m = (await forStudioA()).memory!;
     const o = m.areas[0].outcome;
@@ -767,7 +712,6 @@ describe("3. complete areas and settings, read back from the real columns", () =
     expect(m.totalHairs).toBe(65);
     expect(leavesLeaking(m, { numbers: [9999], texts: ["FORBIDDEN-DELETED-PASS"] })).toEqual([]);
   });
-
   it("minutes are never fabricated for a block that recorded none", async () => {
     const iso = await seedStudio("prep-no-minutes");
     const appt = await insertAppointment(iso, iso.clientId, APPT_STARTS_AT);
@@ -787,13 +731,11 @@ describe("3. complete areas and settings, read back from the real columns", () =
     expect(r.memory?.areas[0].outcome.hairs).toBeNull();
     expect(r.memory?.totalMinutes).toBeNull();
   });
-
   it("never surfaces the retired galvanic intensity", async () => {
     const m = (await forStudioA()).memory!;
     expect(JSON.stringify(m)).not.toMatch(/galvanic_intensity|galvanicIntensity/i);
   });
 });
-
 describe("4. the full narrative comes back whole", () => {
   it("session notes keep every line break", async () => {
     const m = (await forStudioA()).memory!;
@@ -801,7 +743,6 @@ describe("4. the full narrative comes back whole", () => {
     expect(m.notes.general[0].text).toBe(MULTILINE_SESSION_NOTES);
     expect(m.notes.general[0].text.split("\n")).toHaveLength(4);
   });
-
   it("the next-visit note is its own item", async () => {
     const m = (await forStudioA()).memory!;
     expect(m.notes.forNextVisit?.text).toBe("Start lower on the sideburn");
@@ -809,14 +750,12 @@ describe("4. the full narrative comes back whole", () => {
       "Start lower on the sideburn",
     );
   });
-
   it("a reaction note LONGER than 140 characters survives in full", async () => {
     const m = (await forStudioA()).memory!;
     expect(LONG_REACTION_NOTE.length).toBeGreaterThan(140);
     expect(m.notes.responses[0].text).toBe(LONG_REACTION_NOTE);
     expect(m.notes.responses[0].text).not.toContain("…");
   });
-
   it("the caution is grouped to its own area", async () => {
     const m = (await forStudioA()).memory!;
     expect(m.notes.cautions).toHaveLength(1);
@@ -825,7 +764,6 @@ describe("4. the full narrative comes back whole", () => {
       "Watch the sideburn — it reacted last time",
     );
   });
-
   it("entry Additional notes come back grouped under the right area, oldest first", async () => {
     const m = (await forStudioA()).memory!;
     const comments = m.notes.additional.filter(
@@ -838,7 +776,6 @@ describe("4. the full narrative comes back whole", () => {
     expect(comments.every((n) => n.areaKey === multiAreaBlockId)).toBe(true);
     expect(comments.map((n) => n.text).join()).not.toContain("FORBIDDEN");
   });
-
   it("no piece of narrative is emitted twice", async () => {
     const m = (await forStudioA()).memory!;
     const all = [
@@ -854,7 +791,6 @@ describe("4. the full narrative comes back whole", () => {
     );
     expect(new Set(identities).size).toBe(identities.length);
   });
-
   it("a treatment with no narrative at all reports hasAny false", async () => {
     const iso = await seedStudio("prep-no-notes");
     const appt = await insertAppointment(iso, iso.clientId, APPT_STARTS_AT);
@@ -873,17 +809,14 @@ describe("4. the full narrative comes back whole", () => {
     expect(r.memory?.notes.hasAny).toBe(false);
   });
 });
-
 describe("5. tenant isolation is enforced by RLS, not by the query", () => {
   it("another client in the SAME studio never appears", async () => {
     const r = await forStudioA();
     expect(JSON.stringify(r)).not.toMatch(/FORBIDDEN-OTHER-CLIENT/);
   });
-
   it("another studio never appears, and RLS itself blocks the read", async () => {
     const r = await forStudioA();
     expect(JSON.stringify(r)).not.toMatch(/FORBIDDEN-OTHER-STUDIO/);
-
     const leakBlocks = await asUser(s.userId, (q) =>
       q(BLOCK_SQL, [other.studioId, [foreignSessionId]]),
     );
@@ -893,7 +826,6 @@ describe("5. tenant isolation is enforced by RLS, not by the query", () => {
     );
     expect(leakSessions.rows).toHaveLength(0);
   });
-
   it("the foreign studio's own owner sees only their studio", async () => {
     const r = await loadPrep({
       userId: other.userId,
@@ -905,7 +837,6 @@ describe("5. tenant isolation is enforced by RLS, not by the query", () => {
       /Ballet F3|LOT-A12|Sideburn|Emla|slow going/,
     );
   });
-
   it("the appointment fixture itself is studio-scoped", async () => {
     const rows = await asUser(other.userId, (q) =>
       q("select id from public.appointments where id = $1", [appointmentId]),
@@ -913,7 +844,6 @@ describe("5. tenant isolation is enforced by RLS, not by the query", () => {
     expect(rows.rows).toHaveLength(0);
   });
 });
-
 describe("6. the read is bounded — no N+1 per session, per block, per area or per pass", () => {
   it("exactly one candidate read and one batched block read", async () => {
     const r = await forStudioA();
@@ -922,7 +852,6 @@ describe("6. the read is bounded — no N+1 per session, per block, per area or 
     expect(r.queries).toBe(2);
     expect(r.memory?.areas).toHaveLength(2);
   });
-
   it("stays at the same statement count as the history grows", async () => {
     const iso = await seedStudio("prep-bounded");
     const appt = await insertAppointment(iso, iso.clientId, APPT_STARTS_AT);
@@ -960,7 +889,6 @@ describe("6. the read is bounded — no N+1 per session, per block, per area or 
     expect(r.blockReads).toBe(1);
     expect(r.queries).toBe(2);
   });
-
   it("the candidate window is capped even when the history is long", async () => {
     const iso = await seedStudio("prep-window");
     for (let i = 0; i < 30; i += 1) {
@@ -977,7 +905,6 @@ describe("6. the read is bounded — no N+1 per session, per block, per area or 
     });
     expect(r.candidates.length).toBeLessThanOrEqual(25);
   });
-
   it("a future-heavy history does not push the real treatment out of the window", async () => {
     const iso = await seedStudio("prep-future-heavy");
     const appt = await insertAppointment(iso, iso.clientId, APPT_STARTS_AT);
@@ -1009,7 +936,6 @@ describe("6. the read is bounded — no N+1 per session, per block, per area or 
     expect(JSON.stringify(r.memory)).not.toMatch(/FORBIDDEN-FUTURE-FILL/);
   });
 });
-
 describe("7. the appointment surfaces this page owns are untouched", () => {
   it("the linked-session lookup still finds this appointment's own session", async () => {
     const rows = await asUser(s.userId, (q) =>
@@ -1025,7 +951,6 @@ describe("7. the appointment surfaces this page owns are untouched", () => {
     const prep = await forStudioA();
     expect(prep.selected?.id).not.toBe(rows.rows[0].id);
   });
-
   it("a second appointment for the same client keeps its own boundary", async () => {
     const r = await loadPrep({
       userId: s.userId,

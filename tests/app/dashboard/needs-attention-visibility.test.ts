@@ -4,7 +4,6 @@ import { buildNeedsAttention, type UnpaidAttention } from "@/lib/dashboard/needs
 import { applyDismissals, headingCount, itemIdentity, unpaidToken } from "@/lib/dashboard/needs-attention-visibility";
 import { safeToken } from "@/lib/dashboard/attention-identity";
 import type { DashboardTodo, DashboardTodoItem } from "@/lib/dashboard/todo-model";
-
 const EMPTY_ASSISTANT = { items: [], hasItems: false, totalFound: 0, allItems: [], allTotal: 0 } as never;
 const todo = (items: DashboardTodoItem[] = []): DashboardTodo => ({ items, moreCount: 0 } as unknown as DashboardTodo);
 const setup = (id: string, kind: string, label = "Payments"): DashboardTodoItem =>
@@ -19,7 +18,6 @@ const unpaid = (id: string, client: string, cents: number | null): UnpaidAttenti
 const intake = (client: string, at: string) => ({ clientId: client, clientName: `Client ${client}`, submittedAt: at }) as never;
 const model = (over: Record<string, unknown> = {}) =>
   buildNeedsAttention({ assistant: EMPTY_ASSISTANT, intakesAwaitingReview: [], todo: todo(), ...over } as never);
-
 describe("one count, from what the owner sees", () => {
   it("counts clients and items after dismissals, never a dismissed one", () => {
     const m = model({ intakesAwaitingReview: [intake("c1", "2026-10-30T10:00:00Z"), intake("c2", "2026-10-31T10:00:00Z")], unpaid: [unpaid("a1", "c1", 5000)] });
@@ -33,7 +31,6 @@ describe("one count, from what the owner sees", () => {
     expect(headingCount(s2)).toEqual({ clients: 1, items: 1 });
   });
 });
-
 describe("a new issue for the same client still shows", () => {
   it("a new intake submission reappears; the same submission stays hidden", () => {
     const stored = [{ itemKey: "intake:c1:intake_review", instanceToken: safeToken("2026-10-30T10:00:00Z") }];
@@ -41,7 +38,6 @@ describe("a new issue for the same client still shows", () => {
     expect(applyDismissals(model({ intakesAwaitingReview: [intake("c1", "2026-11-03T10:00:00Z")] }), stored).shown.clients).toHaveLength(1);
   });
 });
-
 describe("unpaid items", () => {
   const stored = [{ itemKey: "unpaid:a1", instanceToken: unpaidToken(6000) }];
   it("stay dismissed while the balance is at or below what was dismissed", () => {
@@ -68,7 +64,6 @@ describe("unpaid items", () => {
     expect(r.dismissed).toEqual([expect.objectContaining({ itemKey: "unpaid:a1", instanceToken: unpaidToken(6000), kind: "unpaid" })]);
   });
 });
-
 describe("setup reminders are dismissable and only the reminder hides", () => {
   const item = setup("payment_setup:studio", "payment_setup");
   it("hides the studio reminder and lists it as dismissed; the model's source item is untouched", () => {
@@ -88,7 +83,6 @@ describe("setup reminders are dismissable and only the reminder hides", () => {
     expect(applyDismissals(model({ todo: todo([moved]) }), stored).shown.studioItems).toHaveLength(1);
   });
 });
-
 describe("dismissal removes a reminder and nothing else", () => {
   it("the module is pure: no loader, no payment, message, charge or clock", () => {
     const src = readFileSync("lib/dashboard/needs-attention-visibility.ts", "utf8").replace(/\/\/.*$/gm, "");

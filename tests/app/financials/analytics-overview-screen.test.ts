@@ -1,9 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 import { OverviewScreen } from "@/app/(app)/financials/analytics/overview-screen";
 import { FIGURE_UNAVAILABLE_COPY, type ReadFailure } from "@/lib/business-analytics/figure";
 import { formatExact } from "@/lib/business-analytics/money-format";
@@ -11,7 +9,6 @@ import { DEFAULT_BEYOND_USUAL_FACTOR } from "@/lib/business-analytics/visit-metr
 import { buildOverview, type OverviewInput, type OverviewView } from "@/lib/business-analytics/overview-model";
 import type { OverviewParams } from "@/lib/business-analytics/overview-params";
 import { resolvePeriod } from "@/lib/business-analytics/period";
-
 const NOW = "2026-11-30T20:00:00Z";
 const appt = (id: string, status: string, startsAt: string, practitionerId: string | null, clientId = `client-${id}`) => ({ id, clientId, startsAt, status, practitionerId, serviceId: null, durationMinutes: 60 });
 const appointments = [
@@ -55,7 +52,6 @@ const fmt = (c: number) => `$${(c / 100).toFixed(2)}`;
 const render = (view: OverviewView, over: Partial<Parameters<typeof OverviewScreen>[0]> = {}) =>
   renderToStaticMarkup(createElement(OverviewScreen, { view, params, notices: [], practitionerOptions: [{ id: "pr-1", label: "Ada Example" }], format: fmt, ...over }));
 const healthy = () => buildOverview(input());
-
 const CARDS: ReadonlyArray<readonly [string, string]> = [
   ["collected", "ov-collected-total"],
   ["completedVisits", "ov-visits"],
@@ -83,7 +79,6 @@ const CARD_IDS = CARDS.map(([, id]) => id).sort();
 const card = (html: string, id: string) => html.match(new RegExp(`<section[^>]*data-figure="${id}"[^>]*>([\\s\\S]*?)</section>`))?.[1] ?? null;
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/'/g, "&#x27;").replace(/"/g, "&quot;");
 const REASONS: ReadFailure[] = ["too_many_appointments", "read_failed", "currency_unknown", "not_reconciled", "no_evidence_read"];
-
 describe("the Overview screen renders the view it is given", () => {
   const html = render(healthy());
   it("shows the collected total with its lines, and the line from service value to collected", () => {
@@ -110,7 +105,6 @@ describe("the Overview screen renders the view it is given", () => {
     expect(html.match(/Only the studio owner is shown this page/g)?.length).toBe(2);
   });
 });
-
 describe("every unavailable figure renders its reason sentence, never a blank, a zero or a dropped card", () => {
   it("every card on the page has a case here, so a new card without a test fails first", () => {
     const ids = [...render(healthy()).matchAll(/data-figure="([^"]+)"/g)].map((m) => m[1]).sort();
@@ -134,7 +128,6 @@ describe("every unavailable figure renders its reason sentence, never a blank, a
     for (const id of CARD_IDS) expect(card(html, id) ?? "", id).toContain(esc(FIGURE_UNAVAILABLE_COPY.read_failed));
   });
 });
-
 describe("charts are server-rendered with their data in a table", () => {
   const html = render(healthy());
   it("has SVG with a title and description, no script, and the same rows in a table", () => {
@@ -158,7 +151,6 @@ describe("charts are server-rendered with their data in a table", () => {
     expect(html).toContain('href="/financials/analytics?period=custom&amp;from=2026-11-01&amp;to=2026-11-30&amp;series=visits"');
   });
 });
-
 describe("what the page may and may not carry", () => {
   it("no appointment id, client id or practitioner id appears anywhere except the filter's own option value", () => {
     const html = render(healthy(), { practitionerOptions: [{ id: "pr-1", label: "Ada Example" }] });
@@ -177,7 +169,6 @@ describe("what the page may and may not carry", () => {
     expect(render(healthy(), { notices: ["The period in the address was not recognised, so the default is shown."] })).toContain("The period in the address was not recognised");
   });
 });
-
 describe("downloads and print", () => {
   it("the screen links to the CSV and the print page with the same choices", () => {
     const html = render(healthy());
@@ -196,7 +187,6 @@ describe("downloads and print", () => {
     expect(html).not.toContain("Export data");
   });
 });
-
 describe("the interval card under a team-member filter", () => {
   const earlier = [appt("e1", "completed", "2026-10-10T15:00:00Z", "pr-1", "client-ada"), appt("e2", "completed", "2026-10-20T15:00:00Z", "pr-1", "client-ada")];
   const nov = [appt("n1", "completed", "2026-11-05T15:00:00Z", "pr-2", "client-ada")];
@@ -212,7 +202,6 @@ describe("the interval card under a team-member filter", () => {
     expect(text(one, "ov-returning")).toMatch(/1 returning\s+0 first-time/);
   });
 });
-
 describe("the chart's left margin follows its longest axis label", () => {
   it("a long money label is never cut off, and short ones keep the minimum margin", async () => {
     const { tickMargin } = await import("@/app/(app)/financials/analytics/charts");
@@ -222,7 +211,6 @@ describe("the chart's left margin follows its longest axis label", () => {
     expect(tickMargin([])).toBe(64);
   });
 });
-
 describe("the filter in force is always stated (U1)", () => {
   const showing = (html: string) => (html.match(/data-showing="">([^<]*)</)?.[1] ?? "").replace(/&#x27;/g, "'");
   const withFilter = (practitioner: OverviewParams["practitioner"]) => render(healthy(), { params: { ...params, practitioner } });
@@ -237,7 +225,6 @@ describe("the filter in force is always stated (U1)", () => {
     expect(card(html, "ov-bypractitioner") ?? "").toContain("always shows the whole studio, whatever team member is chosen above");
   });
 });
-
 describe("an unknown figure is never drawn as a zero (U3)", () => {
   const unknownReturning = { available: true, value: { activeClients: 0, returning: 0, firstTime: 0, returningPercent: { known: false, reason: "No client had a completed visit in this period." } } } as unknown as OverviewView["returning"];
   const text = (html: string, id: string) => (card(html, id) ?? "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
@@ -265,7 +252,6 @@ describe("an unknown figure is never drawn as a zero (U3)", () => {
     expect(html).not.toMatch(/[+−]0\.0%/);
   });
 });
-
 describe("the collected figure states its basis (U4), beside the cards", () => {
   it("carries the money basis note and the Statements sentence on the page, outside the cards so the four stay level", async () => {
     const { MONEY_BASIS_NOTE } = await import("@/lib/business-analytics/money-metrics");
@@ -276,7 +262,6 @@ describe("the collected figure states its basis (U4), beside the cards", () => {
     expect(card(html, "ov-collected-total") ?? "").not.toContain(MONEY_BASIS_NOTE);
   });
 });
-
 describe("a period with no visits at all draws no false zero (U3, through the real model)", () => {
   it("returning, visits per client, average paid and the comparisons say why instead of 0", () => {
     const empty = { cardRows: [], settlementRows: [], legacyFeeRows: [] };
@@ -287,7 +272,6 @@ describe("a period with no visits at all draws no false zero (U3, through the re
     expect(t("ov-avgpaid")).not.toContain("$0.00");
   });
 });
-
 describe("the Overview layout", () => {
   const html = render(healthy());
   const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
@@ -345,7 +329,6 @@ describe("the Overview layout", () => {
     expect(text(card(render(view), "ov-avgpaid") ?? "")).not.toMatch(/compared with/);
   });
 });
-
 describe("chart markers, the money difference, month wording and the beyond-usual scope note", () => {
   const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
   const oneDay = (): OverviewView => {
@@ -389,7 +372,6 @@ describe("chart markers, the money difference, month wording and the beyond-usua
     expect(text(card(render(healthy()), "ov-beyond") ?? "")).toContain(`than ${DEFAULT_BEYOND_USUAL_FACTOR} times`);
   });
 });
-
 describe("period line, axis labels and chart-data row labels", () => {
   it("the period line is said once, not again in the notes", () => {
     const html = render(healthy());
@@ -403,7 +385,6 @@ describe("period line, axis labels and chart-data row labels", () => {
     expect(l.at(-2)).not.toBe("29 Nov");
   });
 });
-
 describe("compact controls, whole-dollar headline figures and the area under the line", () => {
   const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
   it("compact controls: a period list, a practitioner list and a Show button, with the dates and the comparison in a group a custom period reveals", () => {
@@ -482,7 +463,6 @@ describe("compact controls, whole-dollar headline figures and the area under the
     expect(c).toMatch(/data-area="current"[^>]*fill-opacity="0\.06"/);
   });
 });
-
 describe("the named client lists on the page", () => {
   const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
   const named = (names: Record<string, string>) => buildOverview(input({ names: { ok: true, names: new Map(Object.entries(names)) } }));

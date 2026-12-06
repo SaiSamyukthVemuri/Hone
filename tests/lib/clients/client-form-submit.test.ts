@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isRedirectError, runClientSave } from "@/lib/clients/client-form-submit";
-
 const redirectError = () => Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/clients/c1;307;" });
-
 describe("runClientSave", () => {
   it("a redirect rejection is the server's confirmation: classified as redirect and handed back untouched", async () => {
     const err = redirectError();

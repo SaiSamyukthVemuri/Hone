@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 const unavailableState = vi.hoisted(() => ({ check: null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: async () => ({ practitioner: { id: "p" }, studio: { id: "s", name: "Studio", timezone: "UTC" } }) }));
@@ -15,9 +14,7 @@ vi.mock("@/lib/notifications/disinfectant-alerts", async (orig) => ({ ...(await 
 import { checkOverdueDisinfectantAlerts, computeOverdueDisinfectantAlerts, loadOverdueDisinfectantAlerts } from "@/lib/notifications/disinfectant-alerts";
 import { DUE_SOON_DAYS, disinfectantDueStatus } from "@/lib/record-keeping/disinfectant-status";
 import { localDateString } from "@/lib/booking/tz";
-
 const rec = (due: string | null, discarded: string | null = null) => ({ date_discarded: discarded, discard_due_date: due });
-
 describe("the day edges, around a fixed studio today", () => {
   const TODAY = "2026-03-10";
   it.each([
@@ -49,7 +46,6 @@ describe("the day edges, around a fixed studio today", () => {
     expect(disinfectantDueStatus(rec("2026-03-09T00:00:00.000Z"), TODAY)).toBe("overdue");
   });
 });
-
 describe("the studio-timezone midnight edge, where the clock actually enters", () => {
   const instant = new Date("2026-03-10T03:30:00.000Z");
   it("derives the studio's own day, not the server's", () => {
@@ -69,7 +65,6 @@ describe("the studio-timezone midnight edge, where the clock actually enters", (
     expect(localDateString(justAfter, "America/Toronto")).toBe("2026-03-09");
   });
 });
-
 describe("the notice is derived, deduplicated by record, and ordered deterministically", () => {
   const TODAY = "2026-03-10";
   const row = (id: string, due: string | null, discarded: string | null = null) => ({ id, disinfectant_name: "X", discard_due_date: due, date_discarded: discarded });
@@ -101,7 +96,6 @@ describe("the notice is derived, deduplicated by record, and ordered determinist
     expect(Object.keys(a).sort()).toEqual(["actionLabel", "body", "contextLabel", "daysOverdue", "daysOverdueText", "dueDate", "href", "id", "recordId", "severity", "title"]);
   });
 });
-
 describe("a failed read is 'unavailable', never 'nothing overdue'", () => {
   const supa = (result: { data: unknown; error: unknown } | "throw") => {
     const b: Record<string, unknown> = {};
@@ -136,7 +130,6 @@ describe("a failed read is 'unavailable', never 'nothing overdue'", () => {
     expect(page).toMatch(/disinfectantUnavailable\s*&&/);
   });
 });
-
 describe("a failed check leaves a trace without raw error text", () => {
   afterEach(() => vi.restoreAllMocks());
   const failing = (mode: "error" | "throw") => {
@@ -162,7 +155,6 @@ describe("a failed check leaves a trace without raw error text", () => {
     expect(lines[0]).toContain("57014");
   });
 });
-
 describe("the Notification Centre, rendered, when the check is unavailable", () => {
   it("shows the notice and not the empty state", async () => {
     unavailableState.check = { status: "unavailable" };

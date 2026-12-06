@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { APPOINTMENT_REMINDER_CRON_SCHEDULE, CRON_INTERVAL_MINUTES } from "@/lib/cron/reminder-schedule";
-
 const SQL = readFileSync("supabase/migrations/0213_platform_lead_alerts.sql", "utf8");
 const minutes = (lit: string) => {
   const [n, unit] = lit.split(" ");
@@ -12,7 +11,6 @@ const CUTOFF = minutes(SQL.match(/first_attempted_at > v_now - interval '([^']+)
 const MAX_ATTEMPTS = Number(SQL.match(/a\.attempt_count < (\d+)/)![1]);
 const DAY = 24 * 60;
 const DAILY_LEAD_CRON = 13 * 60;
-
 function simulate(arrival: number, ticks: (from: number) => number): number[] {
   const attempts = [0];
   while (attempts.length < MAX_ATTEMPTS) {
@@ -29,7 +27,6 @@ const dailyAt = (minuteOfDay: number) => (t: number) => {
   return base >= t ? base : base + DAY;
 };
 const withBackstop = (p: number) => (t: number) => Math.min(everyMinutes(p)(t), dailyAt(DAILY_LEAD_CRON)(t));
-
 describe("the schedule read from 0213", () => {
   it("is 2 min, 10 min, 1 h, 6 h, at most 5 attempts, within 20 hours of the first", () => {
     expect(BACKOFF).toEqual([2, 10, 60, 360]);
@@ -37,7 +34,6 @@ describe("the schedule read from 0213", () => {
     expect(CUTOFF).toBe(20 * 60);
   });
 });
-
 describe("every arrival minute of the day reaches all five attempts inside the cutoff", () => {
   it(`on the reminders trigger (${APPOINTMENT_REMINDER_CRON_SCHEDULE}, every ${CRON_INTERVAL_MINUTES} min)`, () => {
     for (let arrival = 0; arrival < DAY; arrival += 1) {
@@ -46,7 +42,6 @@ describe("every arrival minute of the day reaches all five attempts inside the c
       expect(a[a.length - 1], `arrival ${arrival}`).toBeLessThan(CUTOFF);
     }
   });
-
   it("and even if that trigger only fired HOURLY", () => {
     for (let arrival = 0; arrival < DAY; arrival += 1) {
       const a = simulate(arrival, withBackstop(60));
@@ -54,7 +49,6 @@ describe("every arrival minute of the day reaches all five attempts inside the c
       expect(a[a.length - 1]).toBeLessThan(CUTOFF);
     }
   });
-
   it("whereas the daily cron ALONE cannot: no arrival reaches five attempts, and many get no retry at all", () => {
     let noRetry = 0;
     for (let arrival = 0; arrival < DAY; arrival += 1) {

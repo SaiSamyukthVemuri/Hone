@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({ exchange: vi.fn(), reconcile: vi.fn(), rows: vi.fn(), practitioners: vi.fn(), from: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { exchangeCodeForSession: h.exchange }, rpc: h.reconcile, from: h.from }),
 }));
 vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: vi.fn(), captureServerEvent: vi.fn() }));
 import { GET } from "@/app/(auth)/auth/callback/route";
-
 const ORIGIN = "https://hone.example.test";
 const USER = "11111111-2222-4333-8444-555555555555";
 const req = (next?: string) => {
@@ -16,7 +14,6 @@ const req = (next?: string) => {
   return new Request(u);
 };
 const loc = async (next?: string) => (await GET(req(next))).headers.get("location");
-
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "true");
@@ -32,7 +29,6 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.unstubAllEnvs());
-
 describe("repeat sign-in routing for an active receptionist", () => {
   it("no_invitation + active receptionist row + desk on lands on /desk, not /dashboard", async () => {
     expect(await loc()).toBe(`${ORIGIN}/desk`);

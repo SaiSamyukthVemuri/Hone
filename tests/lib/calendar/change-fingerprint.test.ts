@@ -3,14 +3,12 @@ import {
   calendarFingerprint,
   type FingerprintRows,
 } from "@/lib/calendar/change-fingerprint";
-
 const A1 = "00000000-0000-4000-8000-0000000000a1";
 const A2 = "00000000-0000-4000-8000-0000000000a2";
 const B1 = "00000000-0000-4000-8000-0000000000b1";
 const O1 = "00000000-0000-4000-8000-0000000000c1";
 const R1 = "00000000-0000-4000-8000-0000000000d1";
 const X1 = "00000000-0000-4000-8000-0000000000e1";
-
 function rows(over: Partial<FingerprintRows> = {}): FingerprintRows {
   return {
     appointments: [
@@ -27,9 +25,7 @@ function rows(over: Partial<FingerprintRows> = {}): FingerprintRows {
     ...over,
   };
 }
-
 const fp = (r: FingerprintRows) => calendarFingerprint(r);
-
 describe("the shape of a fingerprint", () => {
   it("is 32 lowercase hex characters and says nothing about its inputs", () => {
     expect(fp(rows())).toMatch(/^[0-9a-f]{32}$/);
@@ -46,10 +42,8 @@ describe("the shape of a fingerprint", () => {
     expect(fp(empty)).not.toBe(fp(rows({ appointments: [{ id: A1, updated_at: "x" }], timedBlocks: [], blockouts: [], occurrences: [] })));
   });
 });
-
 describe("every change the calendar draws moves it", () => {
   const base = fp(rows());
-
   it("an appointment inserted", () => {
     expect(fp(rows({ appointments: [...rows().appointments, { id: "00000000-0000-4000-8000-0000000000a3", updated_at: "2026-11-18T11:00:00+00:00" }] }))).not.toBe(base);
   });
@@ -102,7 +96,6 @@ describe("every change the calendar draws moves it", () => {
     expect(fp(asAppointment)).not.toBe(fp(asBlockout));
   });
 });
-
 describe("what it deliberately does NOT cover (these stay on the slower 60 s cycle)", () => {
   it("client names, service names, colours and notes are not inputs: extra fields change nothing", () => {
     const base = fp(rows());
@@ -113,7 +106,6 @@ describe("what it deliberately does NOT cover (these stay on the slower 60 s cyc
     expect(fp(withExtras)).toBe(base);
   });
 });
-
 describe("what the page draws from and what the probe reads agree", () => {
   const full = rows({
     appointments: rows().appointments.map((r) => ({ ...r, studio_id: "s", client: { id: "c", name: "N" }, service: { id: "v", name: "S" }, status: "confirmed" })) as FingerprintRows["appointments"],

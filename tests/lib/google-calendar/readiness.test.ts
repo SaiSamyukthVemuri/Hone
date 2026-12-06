@@ -11,9 +11,7 @@ import {
   CALENDAR_EVENTS_OWNED_SCOPE,
   CALENDAR_APP_CREATED_SCOPE,
 } from "@/lib/google-calendar/destination-scopes";
-
 const EVENTS_BROAD = "https://www.googleapis.com/auth/calendar.events";
-
 function input(overrides: Partial<ReadinessInput> = {}): ReadinessInput {
   return {
     connectionStatus: "connected",
@@ -28,7 +26,6 @@ function input(overrides: Partial<ReadinessInput> = {}): ReadinessInput {
     ...overrides,
   };
 }
-
 describe("deriveConnectionReadiness — connection health", () => {
   it("disconnected / error", () => {
     expect(deriveConnectionReadiness(input({ connectionStatus: "disconnected" }))).toBe("disconnected");
@@ -41,7 +38,6 @@ describe("deriveConnectionReadiness — connection health", () => {
     expect(deriveConnectionReadiness(input({ grantedScopes: ["openid"] }))).toBe("reconnect_required");
   });
 });
-
 describe("deriveConnectionReadiness — destination progression", () => {
   it("connected_no_destination when no mode is chosen (NULL never defaults to a mode)", () => {
     expect(deriveConnectionReadiness(input({ destinationMode: null }))).toBe("connected_no_destination");
@@ -49,7 +45,6 @@ describe("deriveConnectionReadiness — destination progression", () => {
       deriveConnectionReadiness(input({ destinationMode: null, grantedScopes: [CALENDAR_DISCOVERY_SCOPE, CALENDAR_EVENTS_OWNED_SCOPE] })),
     ).toBe("connected_no_destination");
   });
-
   it("needs_attention when provisioning was ambiguous (outranks progress)", () => {
     expect(
       deriveConnectionReadiness(
@@ -57,7 +52,6 @@ describe("deriveConnectionReadiness — destination progression", () => {
       ),
     ).toBe("needs_attention");
   });
-
   it("dedicated_permission_required: dedicated mode, app.created not yet granted", () => {
     expect(
       deriveConnectionReadiness(
@@ -89,7 +83,6 @@ describe("deriveConnectionReadiness — destination progression", () => {
       ),
     ).toBe("outbound_scope_ready");
   });
-
   it("existing_permission_required: existing mode, events.owned not yet granted", () => {
     expect(
       deriveConnectionReadiness(
@@ -106,7 +99,6 @@ describe("deriveConnectionReadiness — destination progression", () => {
     expect(deriveConnectionReadiness(input())).toBe("outbound_scope_ready");
   });
 });
-
 describe("deriveConnectionReadiness — exact-scope prefix protection", () => {
   it("broad calendar.events does NOT satisfy existing_owned -> permission still required", () => {
     expect(
@@ -133,7 +125,6 @@ describe("deriveConnectionReadiness — exact-scope prefix protection", () => {
     ).toBe("existing_permission_required");
   });
 });
-
 describe("readiness helper predicates", () => {
   it("needsEventScope / needsDestinationSetup / isOutboundReady", () => {
     expect(readinessNeedsEventScope("dedicated_permission_required")).toBe(true);

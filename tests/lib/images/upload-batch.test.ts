@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { runUploadBatch, selectUploads, type UploadBatchFile } from "@/lib/images/upload-batch";
 import { validateTreatmentImageUpload } from "@/lib/images/treatment-images";
-
 function file(name: string, type = "image/jpeg", size = 1000): UploadBatchFile {
   return { name, type, size };
 }
-
 describe("runUploadBatch", () => {
   it("keeps a file whose upload failed so it can be retried, and drops the uploaded ones", async () => {
     const a = file("a.jpg");
@@ -21,7 +19,6 @@ describe("runUploadBatch", () => {
     expect(outcome.results[1].error).toBe("Could not store the image. Please retry.");
     expect(outcome.anyUploaded).toBe(true);
   });
-
   it("keeps a file whose upload threw (network drop) for retry", async () => {
     const a = file("camera.jpg");
     const outcome = await runUploadBatch({
@@ -35,7 +32,6 @@ describe("runUploadBatch", () => {
     expect(outcome.results[0]).toMatchObject({ status: "failed", error: "Upload failed. Please try again." });
     expect(outcome.anyUploaded).toBe(false);
   });
-
   it("does not offer a retry for a file the validator rejects, because it would fail again", async () => {
     const pdf = file("scan.pdf", "application/pdf");
     const calls: string[] = [];
@@ -51,7 +47,6 @@ describe("runUploadBatch", () => {
     expect(outcome.retry).toEqual([]);
     expect(outcome.results[0].status).toBe("failed");
   });
-
   it("retrying the kept file uploads it once and leaves nothing to retry", async () => {
     const a = file("a.jpg");
     let attempts = 0;
@@ -66,7 +61,6 @@ describe("runUploadBatch", () => {
     expect(second.retry).toEqual([]);
     expect(second.results).toEqual([{ name: "a.jpg", status: "uploaded" }]);
   });
-
   it("reports each file's progress in order and keeps the label-not-saved note", async () => {
     const snapshots: string[][] = [];
     await runUploadBatch({
@@ -80,7 +74,6 @@ describe("runUploadBatch", () => {
     expect(snapshots).toContainEqual(["uploaded", "uploading"]);
     expect(snapshots.at(-1)).toEqual(["uploaded", "uploaded"]);
   });
-
   it("carries the label-not-saved note on an uploaded file", async () => {
     const outcome = await runUploadBatch({
       files: [file("a.jpg")],
@@ -94,7 +87,6 @@ describe("runUploadBatch", () => {
     });
   });
 });
-
 describe("selectUploads", () => {
   it("gives each picked file one id at selection, and a retry resends that same id", async () => {
     let n = 0;

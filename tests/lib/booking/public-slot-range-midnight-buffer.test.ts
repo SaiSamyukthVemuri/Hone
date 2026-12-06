@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
-
 const TZ = "America/Toronto";
-
 const soon = new Date(Date.now() + 45 * 24 * 3600 * 1000);
 soon.setUTCDate(15);
 const DATE = soon.toISOString().slice(0, 10);
@@ -10,19 +8,16 @@ const PREV = new Date(soon.getTime() - 24 * 3600 * 1000)
   .toISOString()
   .slice(0, 10);
 const at = (hhmm: string) => utcInstantFromLocal(DATE, hhmm, TZ).toISOString();
-
 const PREV_APPT = {
   starts_at: utcInstantFromLocal(PREV, "23:00", TZ).toISOString(),
   ends_at: utcInstantFromLocal(PREV, "23:50", TZ).toISOString(),
   source_kind: "appointment",
   source_id: "appt-prev",
 };
-
 const scenario = {
   bufferMinutes: 30,
   endsAtBounds: [] as string[],
 };
-
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => ({
     id: "studio-1",
@@ -33,7 +28,6 @@ vi.mock("@/lib/booking/queries", () => ({
     public_booking_horizon_months: 3,
   }),
 }));
-
 vi.mock("@/lib/booking/studio-wide-availability", () => ({
   getStudioWideDefaultsSafe: async () =>
     [0, 1, 2, 3, 4, 5, 6].map((dow) => ({
@@ -44,7 +38,6 @@ vi.mock("@/lib/booking/studio-wide-availability", () => ({
     })),
   getStudioWideOverridesSafe: async () => [],
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -52,7 +45,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       const self = () => chain;
       let endsAtGt: string | null = null;
       let startsAtLt: string | null = null;
-
       const settle = () => {
         if (table === "services") {
           return {
@@ -79,7 +71,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         );
         return { data: rows, error: null };
       };
-
       Object.assign(chain, {
         select: self,
         eq: self,
@@ -108,9 +99,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { fetchPublicSlotsForDates } = await import("@/lib/booking/public-slot-range");
-
 async function run(bufferMinutes: number) {
   scenario.bufferMinutes = bufferMinutes;
   scenario.endsAtBounds.length = 0;
@@ -121,7 +110,6 @@ async function run(bufferMinutes: number) {
   });
   return out;
 }
-
 const startsFor = (out: unknown): string[] => {
   const r = out as {
     ok?: boolean;
@@ -138,7 +126,6 @@ const startsFor = (out: unknown): string[] => {
   expect(Array.isArray(r.slots), "the result carried no slot list").toBe(true);
   return (r.slots ?? []).map((x) => x.start);
 };
-
 describe("WAIT-v4 PR0 · the RANGE loader widens its reservation window too", () => {
   it("asks for reservations from one buffer BEFORE the range start", async () => {
     await run(30);
@@ -153,7 +140,6 @@ describe("WAIT-v4 PR0 · the RANGE loader widens its reservation window too", ()
       "the range loader reverted to the un-widened midnight bound",
     ).not.toContain(rangeStart.toISOString());
   });
-
   it("therefore LOADS the prior appointment and withholds 00:00", async () => {
     const out = await run(30);
     const starts = startsFor(out);
@@ -163,7 +149,6 @@ describe("WAIT-v4 PR0 · the RANGE loader widens its reservation window too", ()
     ).not.toContain(at("00:00"));
     expect(starts[0]).toBe(at("00:20"));
   });
-
   it("CONTROL — with no buffer the bound is the range start and 00:00 stands", async () => {
     const out = await run(0);
     const rangeStart = utcInstantFromLocal(DATE, "00:00", TZ);

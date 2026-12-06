@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { hitsFromRows, likePattern, mergeReleased, normalizeQuery, SECTION_OF_STATUS } from "@/lib/waitlist/entry-search";
 import { describeInvitation, historyFromRows, outcomeOf, type InvitationFacts } from "@/lib/waitlist/invitation-history";
 import { InvitationFacts as FactsView } from "@/components/waitlist/invitation-facts";
-
 const ROOT = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const E1 = "00000000-0000-4000-8000-0000000000e1";
@@ -16,7 +15,6 @@ const base: InvitationFacts = {
   invitationId: "i1", issuedAt: "2026-11-10T15:00:00Z", expiresAt: "2026-11-12T15:00:00Z",
   redeemedAt: null, expiredAt: null, releasedAt: null, declinedAt: null,
 };
-
 describe("search input", () => {
   it("needs two characters, collapses spaces, bounds length, escapes LIKE wildcards", () => {
     expect(normalizeQuery("a")).toBeNull();
@@ -26,7 +24,6 @@ describe("search input", () => {
     expect(likePattern("50%_off\\")).toBe("%50\\%\\_off\\\\%");
   });
 });
-
 describe("search results are labelled by section, and same-name people stay separate", () => {
   it("maps every status to one section", () => {
     expect(SECTION_OF_STATUS).toMatchObject({
@@ -43,7 +40,6 @@ describe("search results are labelled by section, and same-name people stay sepa
     expect(hits.map((h) => [h.id, h.section])).toEqual([[E1, "Active"], [E2, "Archived"]]);
   });
 });
-
 describe("the Released list shows the MOST RECENT outcomes first", () => {
   const row = (id: string, status: string, col: string, at: string) => ({ id, name: `n-${id}`, status, joined_at: "2020-01-01T00:00:00Z", [col]: at });
   it("orders expired and released together by their recorded outcome time, newest first, not by join date", () => {
@@ -102,7 +98,6 @@ describe("the Released list shows the MOST RECENT outcomes first", () => {
     expect(fn.slice(0, fn.indexOf("\n}\n"))).not.toContain('order("joined_at"');
   });
 });
-
 describe("invitation facts: recorded, never inferred", () => {
   it("separates the deadline from the expiry-recorded time", () => {
     const f = { ...base, expiredAt: "2026-11-13T09:30:00Z" };
@@ -146,7 +141,6 @@ describe("invitation facts: recorded, never inferred", () => {
     expect(html([{ ...base, expiredAt: "2026-11-13T09:30:00Z" }])).toContain("Expiry recorded at");
   });
 });
-
 describe("source guards", () => {
   const SEARCH = read("app/(app)/settings/waitlist/search/page.tsx");
   const NEW = ["lib/waitlist/entry-search.ts", "lib/waitlist/invitation-history.ts", "lib/waitlist/invitation-history-server.ts", "components/waitlist/invitation-facts.tsx", "app/(app)/settings/waitlist/search/page.tsx"];

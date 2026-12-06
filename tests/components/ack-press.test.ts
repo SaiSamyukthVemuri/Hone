@@ -1,12 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 import { describe, expect, it } from "vitest";
-
 import { ACK_PRESS } from "@/components/ui/control-base";
-
 const read = (f: string) => readFileSync(path.join(process.cwd(), f), "utf8");
-
 describe("ACK_PRESS", () => {
   const classes = ACK_PRESS.split(/\s+/);
   it("every utility is an :active state, so it paints only while pressed", () => {

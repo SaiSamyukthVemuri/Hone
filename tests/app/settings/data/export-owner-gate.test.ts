@@ -6,7 +6,6 @@ import {
   exportSpec,
 } from "@/lib/export/resource-registry";
 import path from "node:path";
-
 const ACTIONS = readFileSync(
   path.resolve(
     __dirname,
@@ -14,7 +13,6 @@ const ACTIONS = readFileSync(
   ),
   "utf8",
 );
-
 function codeOnly(src: string): string {
   return src
     .split("\n")
@@ -25,38 +23,32 @@ const CODE = codeOnly(ACTIONS);
 const WRITER = codeOnly(readFileSync(path.resolve(__dirname, "../../../../lib/audit/governed-writes.ts"), "utf8"));
 const AUDIT_SQL = readFileSync(path.resolve(__dirname, "../../../../supabase/migrations/0242_close_direct_generic_audit_inserts.sql"), "utf8");
 const EXPORT_WRITER = WRITER.slice(WRITER.indexOf("export async function recordStudioExportAudit"));
-
 describe("export: owner-only gate", () => {
   it("refuses non-owner practitioners with a generic error", () => {
     expect(CODE).toMatch(
       /if \(practitioner\.role !== "owner"\) \{\s*\n?\s*return \{ ok: false, error: "You do not have permission to export data\." \};/,
     );
   });
-
   it("the gate runs before ANY table read", () => {
     const gateIdx = CODE.indexOf('practitioner.role !== "owner"');
     const firstReadIdx = CODE.indexOf('.from("clients")');
     expect(gateIdx).toBeGreaterThan(-1);
     expect(firstReadIdx).toBeGreaterThan(gateIdx);
   });
-
   it("the refusal does not leak the role model or table names", () => {
     const refusal = "You do not have permission to export data.";
     expect(refusal).not.toMatch(/owner|role|admin/i);
   });
-
   it("the inactive-practitioner gate is still present", () => {
     expect(CODE).toMatch(/Inactive practitioners cannot export data\./);
   });
 });
-
 describe("export: audit trail", () => {
   it("a successful export writes an audit_logs row with the studio_export action", () => {
     expect(EXPORT_WRITER).toContain('admin.rpc("record_studio_export_audit_governed"');
     expect(EXPORT_WRITER).toContain("p_actor_id: practitioner.id");
     expect(AUDIT_SQL).toContain("v_actor,'studio_export','studio',p_studio_id");
   });
-
   it("the audit row carries entity + metadata (filename, files, row counts)", () => {
     expect(AUDIT_SQL).toContain("v_actor,'studio_export','studio',p_studio_id");
     expect(EXPORT_WRITER).toContain("p_studio_id: studio.id");
@@ -66,7 +58,6 @@ describe("export: audit trail", () => {
     expect(CODE).toMatch(/files: \[\.\.\.writtenCsvNames, "manifest\.json", "README\.txt"\]/);
     expect(CODE).not.toMatch(/"record_keeping_sterile_items\.csv",\s*\n\s*"record_keeping/);
   });
-
   it("audit insert happens after the zip is built and before the success return", () => {
     const zipIdx = CODE.indexOf("zip.generateAsync");
     const auditIdx = CODE.indexOf("await recordStudioExportAudit(");
@@ -75,13 +66,11 @@ describe("export: audit trail", () => {
     expect(auditIdx).toBeGreaterThan(zipIdx);
     expect(returnIdx).toBeGreaterThan(auditIdx);
   });
-
   it("fails CLOSED: an audit-write failure withholds the export", () => {
     expect(CODE).toMatch(
       /if \(auditError\) \{\s*\n?\s*return \{\s*\n?\s*ok: false,\s*\n?\s*error: "Could not record the export audit entry\. Try again\.",/,
     );
   });
-
   it("the audit row never contains client data (metadata is names + counts only)", () => {
     const auditBlock = CODE.slice(
       CODE.indexOf("await recordStudioExportAudit("),
@@ -90,20 +79,17 @@ describe("export: audit trail", () => {
     expect(auditBlock).not.toMatch(/base64|allergies|skin_notes|email:|phone/);
   });
 });
-
 describe("PR #189 boundaries (export action)", () => {
   it("no payment / Stripe / SMS surface", () => {
     expect(CODE).not.toMatch(
       /paymentIntents|refunds\.create|charges\.create|checkout\.sessions|STRIPE_ALLOW_LIVE_MODE|twilio|sendSms/i,
     );
   });
-
   it("keeps export reads RLS-scoped; only the governed audit writer is privileged", () => {
     expect(ACTIONS).toMatch(/from "@\/lib\/supabase\/server"/);
     expect(ACTIONS).not.toMatch(/admin-server/);
   });
 });
-
 describe("PR #312: record-keeping / inspection CSVs", () => {
   it("the ZIP includes all four record-keeping CSVs", () => {
     for (const resource of [
@@ -118,7 +104,6 @@ describe("PR #312: record-keeping / inspection CSVs", () => {
       expect(expectedCsvFiles().has(spec.file)).toBe(true);
     }
   });
-
   it("the sterile-items export SELECTS and EMITS date_discarded, and filters nothing", () => {
     const from = CODE.indexOf('fetchExportRows("record_keeping_sterile_items"');
     expect(from).toBeGreaterThan(-1);
@@ -130,7 +115,6 @@ describe("PR #312: record-keeping / inspection CSVs", () => {
     expect(load).toMatch(/date_discarded/);
     expect(load).not.toMatch(/\.is\("date_discarded"/);
     expect(load).not.toMatch(/\.not\("date_discarded"/);
-
     const spec = exportSpec("record_keeping_sterile_items");
     expect(spec.csvHeaders).toContain("date_discarded");
     expect(spec.csvHeaders).toContain("expiry_date");
@@ -138,25 +122,20 @@ describe("PR #312: record-keeping / inspection CSVs", () => {
     expect(spec.excludedColumns.map((c) => c.column)).not.toContain("date_discarded");
     expect(spec.rowScope).toMatch(/discarded stock included/i);
   });
-
   it("the practitioners export carries INACTIVE rows, and the registry says so", () => {
     const from = CODE.indexOf('fetchExportRows("practitioners"');
     expect(from).toBeGreaterThan(-1);
     const load = CODE.slice(from, from + 500);
-
     expect(load).toMatch(/\.eq\("studio_id", studio\.id\)/);
     expect(load).not.toMatch(/\.eq\("active"/);
-
     const spec = exportSpec("practitioners");
     expect(spec.rowScope).not.toMatch(/ACTIVE practitioners only/i);
     expect(spec.rowScope).not.toMatch(/filters active/i);
     expect(spec.rowScope).not.toMatch(/constant true/i);
     expect(spec.rowScope).toMatch(/inactive/i);
-
     expect(spec.csvHeaders).toContain("active");
     expect(spec.includedColumns).toContain("active");
   });
-
   it("reads each record-keeping table via the RLS client, studio-scoped", () => {
     for (const table of [
       "record_keeping_sterile_items",
@@ -173,14 +152,12 @@ describe("PR #312: record-keeping / inspection CSVs", () => {
     }
     expect(ACTIONS).not.toMatch(/createAdminClient|admin-server/);
   });
-
   it("exposure incidents stay behind the owner gate (before any read)", () => {
     const gateIdx = CODE.indexOf('practitioner.role !== "owner"');
     const exposureIdx = CODE.indexOf('.from("record_keeping_exposure_incidents")');
     expect(gateIdx).toBeGreaterThan(-1);
     expect(exposureIdx).toBeGreaterThan(gateIdx);
   });
-
   it("audit export is REDUCED — no full changes value-snapshot JSON or metadata", () => {
     const load = CODE.slice(
       CODE.indexOf('fetchExportRows("record_keeping_audit_events"'),
@@ -197,13 +174,11 @@ describe("PR #312: record-keeping / inspection CSVs", () => {
     );
     expect(csv).not.toMatch(/"changes"|"metadata"/);
   });
-
   it("no treatment_images CSV, no image binaries, no storage paths/buckets, no payment tables", () => {
     expect(CODE).not.toMatch(/treatment_images\.csv/);
     expect(CODE).not.toMatch(/storage_path|storage_bucket|createSignedUrl|signedUrl/);
     expect(CODE).not.toMatch(/\.from\("(payment_charge_attempts|appointment_payments|payment_consents|client_payment_methods)"\)/);
   });
-
   it("README warns the export contains sensitive record-keeping data", () => {
     expect(ACTIONS).toMatch(/SENSITIVE DATA/);
     expect(ACTIONS).toMatch(/exposure-incident log/i);
@@ -215,12 +190,10 @@ describe("PR #312: record-keeping / inspection CSVs", () => {
       40,
     );
   });
-
   it("no migration/schema/RLS change ships from the action (source is read-only)", () => {
     expect(CODE).not.toMatch(/alter table|create policy|drop policy|create table|\.rpc\(/i);
   });
 });
-
 const auditState = vi.hoisted(() => ({
   actor: { id: "actor-A", active: true, role: "owner" },
   studio: { id: "studio-A", name: "Studio A" },
@@ -310,7 +283,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   },
 }));
 import { recordClientArchiveAudit, recordStudioExportAudit } from "@/lib/audit/governed-writes";
-
 function exportAuditInput() {
   return {
     expectedStudioId: "studio-A", filename: "hone-export-studio-a-2026-10-21.zip",
@@ -318,7 +290,6 @@ function exportAuditInput() {
     rowCounts: Object.fromEntries(exportedResources().map(({ resource }) => [resource, 0])),
   };
 }
-
 describe("SEC-003 governed archive/export writer", () => {
   beforeEach(() => {
     auditState.actor = { id: "actor-A", active: true, role: "owner" };

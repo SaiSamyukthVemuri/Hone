@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 type Rows = { data: unknown; error: unknown };
-
 const responses: Record<string, Rows> = {
   sessions: {
     data: {
@@ -22,9 +20,7 @@ const responses: Record<string, Rows> = {
   },
   client_pricing: { data: [], error: null },
 };
-
 const resolverCalls: unknown[] = [];
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ((globalThis as { __mkSb?: () => unknown }).__mkSb = () => ({
     from: (table: string) => {
@@ -42,7 +38,6 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => (globalThis as { __mkSb?: () => unknown }).__mkSb!(),
 }));
-
 vi.mock("@/lib/billing/session-payment-amount", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   const real = actual.resolveAuthoritativeSessionPaymentAmount as (
@@ -56,16 +51,13 @@ vi.mock("@/lib/billing/session-payment-amount", async (importOriginal) => {
     },
   };
 });
-
 import { getAuthoritativeSessionPaymentAmount } from "@/lib/billing/authoritative-session-payment";
-
 const ARGS = {
   studioId: "studio-1",
   sessionId: "sess-1",
   studioTimezone: "America/Toronto",
   viewerIsOwner: true,
 };
-
 beforeEach(() => {
   resolverCalls.length = 0;
   responses.sessions = {
@@ -88,7 +80,6 @@ beforeEach(() => {
   responses.client_pricing = { data: [], error: null };
 });
 afterEach(() => vi.clearAllMocks());
-
 describe("authoritative pricing reads distinguish FAILURE from EMPTY", () => {
   it("A1 sessions query error -> ok:false, resolver never called", async () => {
     responses.sessions = { data: null, error: { message: "boom" } };
@@ -97,7 +88,6 @@ describe("authoritative pricing reads distinguish FAILURE from EMPTY", () => {
     expect(!load.ok && load.failure.kind).toBe("read_failed");
     expect(resolverCalls).toHaveLength(0);
   });
-
   it("A2 appointments/service query error -> ok:false, resolver never called", async () => {
     responses.appointments = { data: null, error: { message: "boom" } };
     const load = await getAuthoritativeSessionPaymentAmount(ARGS);
@@ -105,7 +95,6 @@ describe("authoritative pricing reads distinguish FAILURE from EMPTY", () => {
     expect(!load.ok && load.failure.kind).toBe("read_failed");
     expect(resolverCalls).toHaveLength(0);
   });
-
   it("A3 client_pricing query error -> ok:false, resolver never called", async () => {
     responses.client_pricing = { data: null, error: { message: "boom" } };
     const load = await getAuthoritativeSessionPaymentAmount(ARGS);
@@ -113,21 +102,18 @@ describe("authoritative pricing reads distinguish FAILURE from EMPTY", () => {
     expect(!load.ok && load.failure.kind).toBe("read_failed");
     expect(resolverCalls).toHaveLength(0);
   });
-
   it("A4 successful sessions query with NO row still means session_not_found", async () => {
     responses.sessions = { data: null, error: null };
     const load = await getAuthoritativeSessionPaymentAmount(ARGS);
     expect(load.ok).toBe(false);
     expect(!load.ok && load.failure.kind).toBe("session_not_found");
   });
-
   it("A5 successful appointment query with no matching lineage is preserved", async () => {
     responses.appointments = { data: null, error: null };
     const load = await getAuthoritativeSessionPaymentAmount(ARGS);
     expect(load.ok).toBe(false);
     expect(!load.ok && load.failure.kind).toBe("appointment_lineage_mismatch");
   });
-
   it("A6 client_pricing ZERO ROWS is a valid empty set — the menu price applies", async () => {
     responses.client_pricing = { data: [], error: null };
     const load = await getAuthoritativeSessionPaymentAmount(ARGS);
@@ -138,7 +124,6 @@ describe("authoritative pricing reads distinguish FAILURE from EMPTY", () => {
     );
     expect(resolverCalls).toHaveLength(1);
   });
-
   it("A7 client_pricing ERROR with a positive menu price MUST NOT resolve to the menu price", async () => {
     responses.client_pricing = { data: null, error: { message: "boom" } };
     const load = await getAuthoritativeSessionPaymentAmount(ARGS);
@@ -146,7 +131,6 @@ describe("authoritative pricing reads distinguish FAILURE from EMPTY", () => {
     expect(JSON.stringify(load)).not.toContain("10000");
     expect(resolverCalls).toHaveLength(0);
   });
-
   it("A8 client_pricing with ambiguous current rows still blocks", async () => {
     responses.client_pricing = {
       data: [
@@ -169,7 +153,6 @@ describe("authoritative pricing reads distinguish FAILURE from EMPTY", () => {
     expect(load.ok).toBe(true);
     expect(load.ok && load.result.kind).toBe("ambiguous_custom_pricing");
   });
-
   it("A9 one authoritative custom price resolves, and it wins over the menu", async () => {
     responses.client_pricing = {
       data: [
@@ -189,7 +172,6 @@ describe("authoritative pricing reads distinguish FAILURE from EMPTY", () => {
       8_000,
     );
   });
-
   it("a read failure never exposes database internals to the practitioner", async () => {
     const { loadFailureMessage } = await import(
       "@/lib/billing/authoritative-session-payment"

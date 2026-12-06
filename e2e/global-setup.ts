@@ -13,7 +13,6 @@ import {
   SENTRY_EGRESS_MARK_ENV,
 } from "./helpers/sentry-egress";
 import { assertTwilioEgressFakeWired } from "./helpers/twilio-egress";
-
 function laneFor(configFile: string | undefined): string {
   const f = configFile ? basename(configFile) : "";
   if (f.includes("payment")) return "browser e2e (payment / fake-stripe)";
@@ -22,7 +21,6 @@ function laneFor(configFile: string | undefined): string {
   if (f.includes("playwright.config")) return "browser e2e (local stack)";
   return `browser e2e (${f || "unknown config"})`;
 }
-
 function checkoutIdentity(): { branch: string; sha: string } {
   const git = (args: string[]) => {
     try {
@@ -36,15 +34,12 @@ function checkoutIdentity(): { branch: string; sha: string } {
     sha: git(["rev-parse", "HEAD"]),
   };
 }
-
 export default async function globalSetup(config: FullConfig): Promise<void> {
   assertSentryEgressGuardWired(config.webServer?.env);
   process.env[SENTRY_EGRESS_MARK_ENV] = String(markSentryEgress().offset);
   assertTwilioEgressFakeWired(config.webServer?.env);
-
   const lane = laneFor(config.configFile);
   const context = checkoutIdentity();
-
   const verdict = await runSchemaPreflight(
     {
       lane,
@@ -52,11 +47,9 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     },
     context,
   );
-
   if (verdict.ok) {
     const fingerprint = fingerprintDatabaseState(verdict.state);
     process.env[SCHEMA_FINGERPRINT_ENV] = fingerprint;
-
     console.log(
       `[e2e schema preflight] OK — ${lane}: ${verdict.matched} migration(s) match between ` +
         `${context.branch}@${context.sha.slice(0, 8)} and the local Supabase stack ` +

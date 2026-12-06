@@ -5,7 +5,6 @@ import {
   computeIntakeLinkStatus,
   INTAKE_LINK_CLOSE_TO_EXPIRY_DAYS,
 } from "@/lib/intake/link-status";
-
 const root = path.resolve(__dirname, "../../../");
 const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 const codeOnly = (src: string) =>
@@ -13,7 +12,6 @@ const codeOnly = (src: string) =>
     .split("\n")
     .filter((l) => !/^\s*\/\//.test(l) && !/^\s*--/.test(l))
     .join("\n");
-
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.parse("2026-07-01T12:00:00.000Z");
 const base = {
@@ -22,7 +20,6 @@ const base = {
   intake_link_expires_at: null as string | null,
   intake_link_send_count: 0 as number | null,
 };
-
 describe("migration 0097 adds safe intake-link metadata columns", () => {
   const MIG = read("supabase/migrations/0097_intake_link_metadata.sql");
   it("adds the three columns, nullable / default-safe, non-destructive", () => {
@@ -37,7 +34,6 @@ describe("migration 0097 adds safe intake-link metadata columns", () => {
     expect(sql).not.toMatch(/drop column|drop table|token/i);
   });
 });
-
 describe("computeIntakeLinkStatus", () => {
   it("healthy: many days left → Resend intake link (count < 2)", () => {
     const s = computeIntakeLinkStatus(
@@ -49,7 +45,6 @@ describe("computeIntakeLinkStatus", () => {
     expect(s.usingFallback).toBe(false);
     expect(s.buttonLabel).toBe("Resend intake link");
   });
-
   it("healthy but resent (send_count >= 2) → Resend again", () => {
     const s = computeIntakeLinkStatus(
       { ...base, intake_link_expires_at: new Date(NOW + 8 * DAY).toISOString(), intake_link_send_count: 3 },
@@ -58,7 +53,6 @@ describe("computeIntakeLinkStatus", () => {
     expect(s.state).toBe("healthy");
     expect(s.buttonLabel).toBe("Resend again");
   });
-
   it("close to expiry (<= threshold days) → Send fresh link", () => {
     const s = computeIntakeLinkStatus(
       { ...base, intake_link_expires_at: new Date(NOW + INTAKE_LINK_CLOSE_TO_EXPIRY_DAYS * DAY).toISOString() },
@@ -67,7 +61,6 @@ describe("computeIntakeLinkStatus", () => {
     expect(s.state).toBe("closeToExpiry");
     expect(s.buttonLabel).toBe("Send fresh link");
   });
-
   it("expired → Send fresh link, negative daysLeft", () => {
     const s = computeIntakeLinkStatus(
       { ...base, intake_link_expires_at: new Date(NOW - 2 * DAY).toISOString() },
@@ -77,7 +70,6 @@ describe("computeIntakeLinkStatus", () => {
     expect(s.daysLeft).toBeLessThan(0);
     expect(s.buttonLabel).toBe("Send fresh link");
   });
-
   it("legacy null metadata → usingFallback from started_at + TTL", () => {
     const s = computeIntakeLinkStatus(base, NOW);
     expect(s.usingFallback).toBe(true);
@@ -86,11 +78,9 @@ describe("computeIntakeLinkStatus", () => {
     expect(s.sendCount).toBe(0);
   });
 });
-
 describe("stamping helper + every mint path stamps metadata", () => {
   const QUERIES = read("lib/intake/queries.ts");
   const ACTIONS = read("app/(app)/clients/[id]/intake/actions.ts");
-
   it("stampIntakeLinkIssued refreshes expiry + increments count; sets last_sent_at only when emailed", () => {
     expect(QUERIES).toMatch(/export async function stampIntakeLinkIssued/);
     expect(QUERIES).toMatch(/intake_link_expires_at: expiresAt/);
@@ -99,58 +89,47 @@ describe("stamping helper + every mint path stamps metadata", () => {
     expect(QUERIES).toMatch(/patch\.intake_link_last_sent_at/);
     expect(QUERIES).not.toMatch(/stampIntakeLinkIssued[\s\S]{0,600}responses/);
   });
-
   it("booking/reschedule (ensureIntakeForClient) stamps emailed", () => {
     expect(QUERIES).toMatch(/stampIntakeLinkIssued\(admin, intakeId, \{ emailed: params\.emailed \?\? true \}\)/);
   });
-
   it("resend email stamps emailed=true; copy link stamps emailed=false", () => {
     expect(ACTIONS).toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), intake\.id, \{\s*emailed: true,?\s*\}\)/);
     expect(ACTIONS).toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), intake\.id, \{\s*emailed: false,?\s*\}\)/);
   });
-
   it("request-update stamps emailed only when actually emailed", () => {
     expect(ACTIONS).toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), created\.id, \{\s*emailed: emailSent,?\s*\}\)/);
   });
-
   it("no raw token stored + no token/PII logging in the stamp", () => {
     expect(QUERIES).not.toMatch(/intake_link_token|token:/);
     expect(QUERIES).toMatch(/Failed to stamp intake link metadata/);
     expect(QUERIES).not.toMatch(/console\.[a-z]+\([^)]*token/i);
   });
 });
-
 describe("smart status UI on the resend card", () => {
   const CARD = read("app/(app)/clients/[id]/intake/IntakeResendCard.tsx");
   const CARD_CODE = codeOnly(CARD);
   const OVERVIEW = read("app/(app)/clients/[id]/page.tsx");
   const PAGE = read("app/(app)/clients/[id]/intake/page.tsx");
-
   it("renders normal-state status lines", () => {
     expect(CARD).toMatch(/Intake link emailed/);
     expect(CARD).toMatch(/Current link expires/);
     expect(CARD).toMatch(/days left|day} left|day left/);
     expect(CARD).toMatch(/Client has not submitted yet\./);
   });
-
   it("renders close-to-expiry and expired copy with Send fresh link", () => {
     expect(CARD).toMatch(/This intake link expires soon\. Send a fresh link so the client can\s*continue\./);
     expect(CARD).toMatch(/This intake link has likely expired\. Send a fresh link\./);
   });
-
   it("keeps the legacy started_at fallback hedge", () => {
     expect(CARD).toMatch(/The previous link may have expired\./);
     expect(CARD).toMatch(/status\.usingFallback && linkMaybeExpired/);
   });
-
   it("uses the computed dynamic button label", () => {
     expect(CARD).toMatch(/status\.buttonLabel/);
   });
-
   it("does not overclaim delivery/receipt/opened/completed", () => {
     expect(CARD_CODE).not.toMatch(/\b(delivered|received|opened by|has opened)\b/i);
   });
-
   it("both surfaces compute + pass the status", () => {
     expect(PAGE).toMatch(/status=\{computeIntakeLinkStatus\(intake, Date\.now\(\)\)\}/);
     expect(OVERVIEW).toMatch(/status=\{computeIntakeLinkStatus\(intake, Date\.now\(\)\)\}/);
@@ -158,7 +137,6 @@ describe("smart status UI on the resend card", () => {
     expect(OVERVIEW).toMatch(/linkMaybeExpired=/);
   });
 });
-
 const issue = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, inserts: [] as Array<Record<string, unknown>> }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from: () => {
   let inserted: Record<string, unknown> | null = null;
@@ -176,7 +154,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from
 } }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/intake/tokens", () => ({ generateIntakeToken: () => "synthetic-token" }));
-
 describe("0246 CAS decoder-first issuance remains unverified", () => {
   it("both real creation helpers explicitly issue NULL, never a known catalogue", async () => {
     const { ensureIntakeForClient, createIntakeRequestForClient } = await import("@/lib/intake/queries");
@@ -197,7 +174,6 @@ describe("0246 CAS decoder-first issuance remains unverified", () => {
     expect(issue.inserts[0].revision).toBe(1);
     expect(issue.inserts[1].revision).toBe(0);
   });
-
   it.each(["legacy", "known"])("reusing a %s in-progress row preserves its snapshot and answers", async (kind) => {
     const { ensureIntakeForClient } = await import("@/lib/intake/queries");
     const { ISSUED_QUESTIONNAIRE, questionnaireForRow } = await import("@/lib/intake/questionnaire");
@@ -213,7 +189,6 @@ describe("0246 CAS decoder-first issuance remains unverified", () => {
     expect(questionnaireForRow(row.questionnaire_snapshot).kind).toBe(kind);
     expect(issue.rows[0].intake_link_send_count).toBe(1);
   });
-
   it("reissue leaves a known submitted history row intact while issuing NULL", async () => {
     const { createIntakeRequestForClient, ensureIntakeForClient } = await import("@/lib/intake/queries");
     const { ISSUED_QUESTIONNAIRE } = await import("@/lib/intake/questionnaire");

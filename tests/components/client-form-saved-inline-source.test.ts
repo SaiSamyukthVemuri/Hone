@@ -1,10 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const form = readFileSync("components/client-form.tsx", "utf8");
 const edit = readFileSync("app/(app)/clients/[id]/edit/page.tsx", "utf8");
 const create = readFileSync("app/(app)/clients/new/page.tsx", "utf8");
-
 describe("the client form's soft save", () => {
   it('sets "Saved." in exactly one place: after runClientSave returned a saved outcome carrying an in-app profile address', () => {
     expect((form.match(/setSaved\(true\)/g) ?? []).length).toBe(1);

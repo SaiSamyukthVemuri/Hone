@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
-
 const update = readFileSync("app/(app)/clients/[id]/actions.ts", "utf8");
 const create = readFileSync("app/(app)/clients/new/actions.ts", "utf8");
 const legal = readFileSync("app/(app)/clients/[id]/legal-identity-actions.ts", "utf8");
-
 describe("no automatic name changes", () => {
   it("the edit writes preferred_name only inside the submitted-field guard", () => {
     const plan = readFileSync("lib/clients/profile-baseline.ts", "utf8");

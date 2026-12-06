@@ -1,13 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio } from "./helpers/seed";
-
 const T = 20_000;
 const SETTLE = 400;
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).color);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
-
 async function threeStates(page: Page, row: Locator, label: string, measure: (l: Locator) => Promise<string>, distinctPressed: boolean) {
   await page.mouse.move(1, 1);
   await page.waitForTimeout(SETTLE);
@@ -25,7 +23,6 @@ async function threeStates(page: Page, row: Locator, label: string, measure: (l:
   if (distinctPressed) expect(pressed, `${label}: pressed differs from hover`).not.toBe(hover);
   await page.mouse.move(1, 1);
 }
-
 async function focusRing(page: Page, row: Locator, label: string) {
   await row.evaluate((e) => (e as HTMLElement).blur());
   const rest = await ring(row);
@@ -35,14 +32,12 @@ async function focusRing(page: Page, row: Locator, label: string) {
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
-
 async function open(page: Page) {
   const seed = await seedE2eStudio();
   await loginAsOwner(page, seed);
   await page.goto("/settings/availability");
   await expect(page.getByRole("button", { name: "Edit Monday" })).toBeVisible({ timeout: T });
 }
-
 async function check(page: Page, floor: number) {
   await open(page);
   const preset = page.getByRole("button", { name: "Weekdays 9–5" });
@@ -61,7 +56,6 @@ async function check(page: Page, floor: number) {
     await threeStates(page, row, label, measure, distinct);
     await focusRing(page, row, label);
   }
-
   await page.getByRole("button", { name: "Edit Monday" }).click();
   await expect(page.getByLabel("Monday opens")).toBeVisible({ timeout: T });
   const monday = page.getByRole("button", { name: "Edit Monday" });
@@ -79,7 +73,6 @@ async function check(page: Page, floor: number) {
   await page.mouse.move(1, 1);
   expect(editedFill, "the edited day's fill differs from a resting day").not.toBe(restFill);
   expect(editedFill, "the edited day's fill differs from a hovered day").not.toBe(hoverFill);
-
   const editor: Array<[string, Locator, (l: Locator) => Promise<string>, boolean]> = [
     ["Save", page.getByRole("button", { name: /^Save$/ }), bg, true],
     ["Cancel", page.getByRole("button", { name: /^Cancel$/ }).first(), bg, true],
@@ -94,20 +87,16 @@ async function check(page: Page, floor: number) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, "no horizontal scroll").toBeLessThanOrEqual(0);
 }
-
 test("desktop: the availability buttons show hover, pressed and focus", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await check(page, 32);
 });
-
 test("390 px: the availability buttons show hover, pressed and focus, and the page does not scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await check(page, 32);
 });
-
 test.describe("on a touch device", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-
   test("the availability buttons are at least 44px tall where the pointer is coarse", async ({ page }) => {
     await open(page);
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "touch emulation must be in effect").toBe(true);

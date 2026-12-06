@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 type Rec = { table: string; n: number; columns: string; filters: string[] };
 const recs: Rec[] = [];
 const calls = new Map<string, number>();
 const data: Record<string, unknown[]> = {};
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
@@ -22,19 +20,15 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 import { getMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
-
 const NOW = "2026-10-24T12:00:00.000Z";
 const client = (over: Record<string, unknown> = {}) => ({ id: "c1", name: "Rae T.", archived_at: null, ...over });
 const appt = (over: Record<string, unknown> = {}) => ({ id: "a1", client_id: "c1", starts_at: "2026-10-23T15:00:00.000Z", client: client(), sessions: [{ id: "s1" }], ...over });
-
 beforeEach(() => {
   recs.length = 0;
   calls.clear();
   for (const k of Object.keys(data)) delete data[k];
 });
-
 describe("the unfinished-visit read", () => {
   it("is ONE appointments read (sessions embedded inner): CONFIRMED, already ended, studio-scoped, live sessions only", async () => {
     await getMissingRecordsAssistant("studio-1", NOW);
@@ -48,14 +42,12 @@ describe("the unfinished-visit read", () => {
     expect(open!.filters).toContain("is:sessions.deleted_at=null");
     expect(open!.columns).not.toMatch(/payment|charge|stripe|postcare/i);
   });
-
   it("is bounded DETERMINISTICALLY: most recently ended first, id as the tie-break, THEN the cap (past the cap the newest are shown)", async () => {
     await getMissingRecordsAssistant("studio-1", NOW);
     const open = recs.find((r) => r.table === "appointments" && r.columns.includes("sessions!inner"))!;
     const tail = open.filters.filter((f) => /^(order|limit):/.test(f));
     expect(tail).toEqual(['order:ends_at={"ascending":false}', 'order:id={"ascending":false}', "limit:100"]);
   });
-
   it("turns the rows into Finish-visit items: one per appointment, archived clients skipped, either embed shape accepted", async () => {
     data["open"] = [
       appt(),
@@ -73,7 +65,6 @@ describe("the unfinished-visit read", () => {
       chip: "Not finished",
     });
   });
-
   it("no matching rows: no unfinished items, and the rest of the assistant is unchanged", async () => {
     const out = await getMissingRecordsAssistant("studio-1", NOW);
     expect(out.items.filter((i) => i.type === "unfinished")).toEqual([]);

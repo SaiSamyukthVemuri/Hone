@@ -10,9 +10,7 @@ import {
   seedPinnedNote,
   sql,
 } from "./helpers/seed";
-
 const T = 20_000;
-
 test("visit card: one action row, yellow pins, blue reminder, last visit details open with no click", async ({ page }) => {
   const studio = await seedE2eStudio();
   const { clientId, appointmentId } = await seedE2eDashboardMemoryClient(studio, {
@@ -25,13 +23,11 @@ test("visit card: one action row, yellow pins, blue reminder, last visit details
   await page.goto("/dashboard");
   const row = page.locator(`#appointment-${appointmentId}`);
   await expect(row).toBeVisible({ timeout: T });
-
   await test.step("4. the details are open on FIRST render, no click", async () => {
     const toggle = row.getByTestId("dashboard-memory-toggle");
     await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: T });
     await expect(row.getByTestId("dashboard-memory-full")).toContainText("27.12 MHz", { timeout: T });
   });
-
   await test.step("1. one action row, one size, grouped", async () => {
     const group = row.getByTestId("today-row-actions");
     await expect(group).toHaveCount(1);
@@ -74,7 +70,6 @@ test("visit card: one action row, yellow pins, blue reminder, last visit details
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   });
-
   await test.step("2 + 3. pinned note is yellow, the reminder is its own blue box", async () => {
     const reminder = row.getByTestId("dashboard-prep-remember");
     await expect(reminder).toContainText("From last visit, for today");
@@ -89,7 +84,6 @@ test("visit card: one action row, yellow pins, blue reminder, last visit details
     expect(await reminder.evaluate((e, p) => e.contains(p), await pinned.elementHandle())).toBe(false);
   });
 });
-
 test("Checkout is owner-only: the owner sees it on the visit card, a signed-in practitioner sees the same card without it", async ({ page, browser, baseURL }) => {
   const studio = await seedE2eStudio();
   const serviceId = await getE2eServiceId(studio.studioId);
@@ -108,7 +102,6 @@ test("Checkout is owner-only: the owner sees it on the visit card, a signed-in p
     withService: true,
   });
   await sql("update public.appointments set practitioner_id = $2 where id = $1", [appointmentId, member.practitionerId]);
-
   await test.step("the owner sees Check out on the card", async () => {
     await loginAsOwner(page, studio);
     await page.goto("/dashboard");
@@ -117,7 +110,6 @@ test("Checkout is owner-only: the owner sees it on the visit card, a signed-in p
     await expect(row.getByTestId("today-rebook")).toBeVisible();
     await expect(row.getByRole("button", { name: "Checkout", exact: true })).toHaveCount(1);
   });
-
   await test.step("a signed-in practitioner sees the same visit card with NO Check out", async () => {
     const context = await browser.newContext({ baseURL: baseURL ?? undefined, viewport: page.viewportSize() ?? undefined });
     try {
@@ -136,12 +128,10 @@ test("Checkout is owner-only: the owner sees it on the visit card, a signed-in p
     }
   });
 });
-
 test("a pinned note saves while the last visit details are still loading, and survives a reload", async ({ page }) => {
   const studio = await seedE2eStudio();
   const { clientId, appointmentId } = await seedE2eDashboardMemoryClient(studio, { cautionNote: null });
   await loginAsOwner(page, studio);
-
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let heldRequests = 0;
@@ -152,19 +142,16 @@ test("a pinned note saves while the last visit details are still loading, and su
     released = true;
     await route.continue();
   });
-
   await page.goto("/dashboard");
   const row = page.locator(`#appointment-${appointmentId}`);
   await expect(row).toBeVisible({ timeout: T });
   await expect.poll(() => heldRequests, { timeout: T }).toBeGreaterThan(0);
   await expect(row.getByTestId("dashboard-memory-loading")).toBeVisible();
-
   const message = "Allergic to adhesive tape.";
   await row.getByRole("button", { name: /^Add pinned note for / }).click();
   const input = row.getByRole("textbox", { name: /^Pinned note for / });
   await input.fill(message);
   await input.press("Enter");
-
   await expect(input).toBeHidden({ timeout: T });
   await expect(row.getByText("Pinned", { exact: true })).toBeVisible({ timeout: T });
   await expect(row.getByText(message, { exact: true })).toBeVisible({ timeout: T });
@@ -172,11 +159,9 @@ test("a pinned note saves while the last visit details are still loading, and su
   await expect(row.getByTestId("dashboard-memory-loading")).toBeVisible();
   const saved = await sql<{ text: string }>("select text from public.client_pinned_notes where studio_id = $1 and client_id = $2", [studio.studioId, clientId]);
   expect(saved.map((n) => n.text)).toEqual([message]);
-
   await page.reload();
   await expect(row.getByText(message, { exact: true })).toBeVisible({ timeout: T });
   expect(released).toBe(false);
-
   release();
   await expect(row.getByTestId("dashboard-memory-full")).toContainText("27.12 MHz", { timeout: T });
   await expect(row.getByText(message, { exact: true })).toBeVisible();

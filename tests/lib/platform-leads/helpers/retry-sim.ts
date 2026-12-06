@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-
 const SQL = readFileSync("supabase/migrations/0213_platform_lead_alerts.sql", "utf8");
 const minutes = (lit: string) => {
   const [n, unit] = lit.split(" ");
@@ -10,7 +9,6 @@ export const CUTOFF = minutes(SQL.match(/first_attempted_at > v_now - interval '
 export const WINDOW = minutes(SQL.match(/coalesce\(a\.retry_requested_at, a\.event_at\) > v_now - interval '([^']+)'/)![1]);
 export const MAX_ATTEMPTS = Number(SQL.match(/a\.attempt_count < (\d+)/)![1]);
 export const FAIR_ORDER = /order by a\.next_attempt_at, a\.created_at/.test(SQL);
-
 export type Trigger = { everyMin: number; atMinuteOfDay?: number; budgetMs: number; max: number };
 export type SimConfig = {
   arrivals: number[];
@@ -24,7 +22,6 @@ export type SimConfig = {
 };
 type Alert = { id: number; arrival: number; first: number | null; attempts: number; due: number; status: "pending" | "accepted" | "failed" | "expired"; lastAttempt: number };
 export type SimResult = { accepted: number; failed: number; expired: number; pending: number; attempts: number; maxWaitMin: number; total: number };
-
 export function simulate(c: SimConfig): SimResult {
   const alerts: Alert[] = c.arrivals.map((t, id) => ({ id, arrival: t, first: null, attempts: 0, due: t, status: "pending", lastAttempt: t }));
   const up = (t: number) => t < c.outage[0] || t >= c.outage[1];

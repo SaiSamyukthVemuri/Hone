@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 import { useUnsavedGuard } from "@/lib/sessions/use-unsaved-guard";
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -16,7 +13,6 @@ afterEach(() => {
   root = host = null;
   vi.restoreAllMocks();
 });
-
 function Probe({ onLeave }: { onLeave: (proceed: () => void) => void }) {
   useUnsavedGuard(true, onLeave);
   return createElement("a", { id: "x", href: "/elsewhere" }, "x");
@@ -26,7 +22,6 @@ const unload = () => {
   window.dispatchEvent(e);
   return e.defaultPrevented;
 };
-
 describe("a confirmed departure is not asked about twice", () => {
   it("beforeunload is held while dirty, passes once the app's dialog was confirmed, and re-arms if the navigation does not happen", async () => {
     vi.useFakeTimers();

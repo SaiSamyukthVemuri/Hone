@@ -1,24 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
-
 const DIR = "lib/waitlist/mobile-verification";
-
 const PROVIDER_DIR_FILES = readdirSync(path.join(ROOT, DIR))
   .filter((f) => f.endsWith(".ts"))
   .sort()
   .map((f) => `${DIR}/${f}`);
-
 const MODULE_FILES: readonly string[] = [
   ...PROVIDER_DIR_FILES,
   "lib/waitlist/mobile-verification-server.ts",
   "lib/waitlist/mobile-verification-flow.ts",
   "lib/waitlist/profile-completion-server.ts",
 ];
-
 function commentsOf(src: string): string {
   const out: string[] = [];
   for (const line of src.split("\n")) {
@@ -27,11 +22,9 @@ function commentsOf(src: string): string {
   }
   return out.join("\n");
 }
-
 function codeOf(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/^\s*\/\/.*$/gm, " ");
 }
-
 function claimSentences(src: string): string[] {
   return commentsOf(src)
     .replace(/\s+/g, " ")
@@ -39,10 +32,8 @@ function claimSentences(src: string): string[] {
     .map((x) => x.trim())
     .filter(Boolean);
 }
-
 describe("the resolver's default is fail-closed, in code", () => {
   const SRC = read(`${DIR}/index.ts`);
-
   it("resolveMobileVerificationProvider returns the fail-closed provider", () => {
     const body = SRC.slice(SRC.indexOf("export function resolveMobileVerificationProvider"));
     const upToBrace = body.slice(0, body.indexOf("\n}"));
@@ -51,7 +42,6 @@ describe("the resolver's default is fail-closed, in code", () => {
     );
     expect(upToBrace).toMatch(/return\s+failClosed\b/);
   });
-
   it("the fake is never the fallback of a conditional in the resolver", () => {
     const body = SRC.slice(SRC.indexOf("export function resolveMobileVerificationProvider"));
     const upToBrace = body.slice(0, body.indexOf("\n}"));
@@ -61,7 +51,6 @@ describe("the resolver's default is fail-closed, in code", () => {
     expect(upToBrace).not.toMatch(/\|\|\s*fake\b/);
     expect(upToBrace).not.toMatch(/\?\?\s*fake\b/);
   });
-
   it("the fake is only ever handed out by the explicitly named accessor", () => {
     const returnsFake = [...SRC.matchAll(/return\s+fake\b/g)];
     expect(returnsFake).toHaveLength(1);
@@ -72,15 +61,11 @@ describe("the resolver's default is fail-closed, in code", () => {
     ).toMatch(/export function fakeMobileVerificationProvider/);
   });
 });
-
 const HISTORICAL_MARKER = "[historical]";
-
 function excused(line: string): boolean {
   return line.includes(HISTORICAL_MARKER);
 }
-
 describe("no file in this boundary CLAIMS the fake is the default", () => {
-
   it("the hand-written list covers every file in the provider directory", () => {
     for (const f of PROVIDER_DIR_FILES) {
       expect(MODULE_FILES, `${f} is not scanned`).toContain(f);
@@ -89,7 +74,6 @@ describe("no file in this boundary CLAIMS the fake is the default", () => {
       4,
     );
   });
-
   it("NEGATIVE CONTROL: no sentence structure can excuse a present-tense claim", () => {
     for (const stale of [
       "The fake is the default when the real adapter was not enabled.",
@@ -113,7 +97,6 @@ describe("no file in this boundary CLAIMS the fake is the default", () => {
     [/default(?:s)?\s+(?:is|to)\s+the\s+fake/i, "says the default is/defaults to the fake"],
     [/fake[- ]by[- ]default/i, "says fake-by-default"],
   ];
-
   for (const rel of MODULE_FILES) {
     it(`${rel.split("/").pop()} makes no stale fake-default claim`, () => {
       const lines = commentsOf(read(rel)).split("\n").map((l) => l.replace(/\s+/g, " ").trim());
@@ -128,17 +111,14 @@ describe("no file in this boundary CLAIMS the fake is the default", () => {
     });
   }
 });
-
 describe("the documented outage rule is the rule both paths follow", () => {
   const SRC = read("lib/waitlist/mobile-verification-server.ts");
-
   it("neither entry point ends in a catch-all that reports not_proved", () => {
     expect(
       codeOf(SRC),
       "a catch-all `!== approved` misreports unknown outcomes",
     ).not.toMatch(/!==\s*"approved"[\s\S]{0,80}not_proved/);
   });
-
   it("both switches map an unknown outcome to unavailable", () => {
     const defaults = [...codeOf(SRC).matchAll(/default:[\s\S]{0,260}?return\s*\{[^}]*\}/g)].map(
       (m) => m[0],
@@ -151,14 +131,12 @@ describe("the documented outage rule is the rule both paths follow", () => {
     }
   });
 });
-
 describe("the fake's approving code cannot reach the promotion path", () => {
   it("the server module never references the fake or its code", () => {
     const SRC = read("lib/waitlist/mobile-verification-server.ts");
     expect(SRC).not.toMatch(/FAKE_VERIFICATION_CODE/);
     expect(SRC).not.toMatch(/FakeMobileVerificationProvider/);
   });
-
   it("the fail-closed provider can return no approval at all", () => {
     const SRC = read(`${DIR}/fail-closed-provider.ts`);
     const code = SRC.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/^\s*\/\/.*$/gm, " ");
@@ -167,13 +145,10 @@ describe("the fake's approving code cannot reach the promotion path", () => {
     expect([...code.matchAll(/return\s+"unavailable"/g)]).toHaveLength(2);
   });
 });
-
 const ADAPTER = `${DIR}/twilio-verify-provider.ts`;
 const FLOW = "lib/waitlist/mobile-verification-flow.ts";
-
 describe("the live path is reachable only through the flag", () => {
   const SRC = read(`${DIR}/index.ts`);
-
   it("the resolver's armed branch is guarded by liveMobileVerificationArmed", () => {
     const body = SRC.slice(SRC.indexOf("export function resolveMobileVerificationProvider"));
     const upToBrace = body.slice(0, body.indexOf("\n}"));
@@ -186,7 +161,6 @@ describe("the live path is reachable only through the flag", () => {
       failClosedReturn,
     );
   });
-
   it("all four configuration inputs are required by the ONE shared predicate", () => {
     const ARMING = read(`${DIR}/arming.ts`);
     const body = ARMING.slice(ARMING.indexOf("export function liveMobileVerificationArmed"));
@@ -206,7 +180,6 @@ describe("the live path is reachable only through the flag", () => {
     }
     expect(definers).toEqual([`${DIR}/arming.ts`]);
   });
-
   it("THE ADAPTER RE-CHECKS THE PREDICATE ITSELF, on every call", () => {
     const CODE = codeOf(read(ADAPTER));
     expect(CODE, "the adapter does not consult the arming predicate").toContain(
@@ -221,7 +194,6 @@ describe("the live path is reachable only through the flag", () => {
       body.indexOf("process.env"),
     );
   });
-
   it("nothing but the resolver decides which provider to use", () => {
     const offenders: string[] = [];
     const walk = (dir: string) => {
@@ -242,14 +214,12 @@ describe("the live path is reachable only through the flag", () => {
     expect(offenders, "a live provider is constructed outside the resolver").toEqual([]);
   });
 });
-
 describe("the rollback the code documents is the rollback that works", () => {
   it("the arming module states that rollback requires a redeploy", () => {
     const ARMING = commentsOf(read(`${DIR}/arming.ts`)).replace(/\s+/g, " ");
     expect(ARMING, "the redeploy requirement is not stated").toMatch(/redeploy/i);
     expect(ARMING, "the hosting model that causes it is not named").toMatch(/Vercel/i);
   });
-
   it("no file in the boundary claims a rollback needs no redeploy", () => {
     for (const rel of MODULE_FILES) {
       const lines = commentsOf(read(rel))
@@ -264,17 +234,14 @@ describe("the rollback the code documents is the rollback that works", () => {
     }
   });
 });
-
 describe("the adapter cannot leak what it holds", () => {
   const SRC = read(ADAPTER);
   const CODE = codeOf(SRC);
-
   it("emits NO logs at all", () => {
     expect(CODE).not.toMatch(/console\./);
     expect(CODE).not.toMatch(/\blogger\b/);
     expect(CODE).not.toMatch(/captureException|Sentry/);
   });
-
   it("reads the Auth Token in exactly one place and never interpolates it into a message", () => {
     expect([...CODE.matchAll(/TWILIO_AUTH_TOKEN/g)]).toHaveLength(1);
     const interpolations = [...CODE.matchAll(/\$\{[^}]*authToken[^}]*\}/g)];
@@ -286,40 +253,33 @@ describe("the adapter cannot leak what it holds", () => {
     expect(around, "the token's one interpolation is not the Basic header").toContain("Basic");
     expect(CODE).not.toMatch(/(Error|message|throw)[^\n]*authToken/);
   });
-
   it("never stringifies a provider response", () => {
     expect(CODE).not.toMatch(/JSON\.stringify\s*\(\s*(json|res|body)/);
     expect(CODE).not.toMatch(/String\s*\(\s*(json|res\.json)/);
   });
-
   it("every request is bounded by a timeout", () => {
     expect(CODE).toContain("AbortController");
     expect(CODE).toMatch(/setTimeout\(\s*\(\)\s*=>\s*controller\.abort\(\)/);
     expect(CODE).toMatch(/signal:\s*controller\.signal/);
     expect(CODE).toContain("clearTimeout");
   });
-
   it("reads its configuration per call, not at module load", () => {
     expect(CODE).not.toMatch(/^const\s+\w+\s*=\s*process\.env/m);
     expect(CODE).toMatch(/function readConfig/);
   });
 });
-
 describe("the adapter's approval is the only approval", () => {
   const CODE = codeOf(read(ADAPTER));
-
   it("`approved` is returned from exactly one place, in check", () => {
     const approvals = [...CODE.matchAll(/return\s+"approved"/g)];
     expect(approvals).toHaveLength(1);
     const checkAt = CODE.indexOf("async check(");
     expect(approvals[0].index, "an approval is returned outside check()").toBeGreaterThan(checkAt);
   });
-
   it("start has no path to an approval at all", () => {
     const start = CODE.slice(CODE.indexOf("async start("), CODE.indexOf("async check("));
     expect(start).not.toContain('"approved"');
   });
-
   it("an unrecognised provider status is never a rejection", () => {
     const defaults = [...CODE.matchAll(/default:[\s\S]{0,120}?return\s+"(\w+)"/g)].map(
       (m) => m[1],
@@ -328,10 +288,8 @@ describe("the adapter's approval is the only approval", () => {
     for (const d of defaults) expect(d).toBe("unavailable");
   });
 });
-
 describe("the two operations keep separate code sets", () => {
   const CODE = codeOf(read(ADAPTER));
-
   it("no single shared rate-limit set exists", () => {
     expect(CODE, "a shared set invites the 60202 defect back").not.toMatch(
       /const RATE_LIMIT_CODES\b/,
@@ -339,7 +297,6 @@ describe("the two operations keep separate code sets", () => {
     expect(CODE).toMatch(/const START_RATE_LIMIT_CODES\b/);
     expect(CODE).toMatch(/const CHECK_RATE_LIMIT_CODES\b/);
   });
-
   it("the check path consults its TERMINAL codes before its window codes", () => {
     const check = CODE.slice(CODE.indexOf("async check("));
     const rejectAt = check.indexOf("CHECK_REJECTION_CODES");
@@ -348,7 +305,6 @@ describe("the two operations keep separate code sets", () => {
     expect(limitAt).toBeGreaterThan(-1);
     expect(rejectAt, "window codes are consulted before terminal ones").toBeLessThan(limitAt);
   });
-
   it("THE CODE TABLE OUTRANKS EVERY STATUS-CLASS BRANCH, in both operations", () => {
     for (const [op, first] of [
       ["async start(", "START_RATE_LIMIT_CODES"],
@@ -374,7 +330,6 @@ describe("the two operations keep separate code sets", () => {
       }
     }
   });
-
   it("no code appears in both a rejection set and a rate-limit set", () => {
     const setOf = (name: string): number[] => {
       const at = CODE.indexOf(`const ${name}`);
@@ -389,7 +344,6 @@ describe("the two operations keep separate code sets", () => {
     expect(reject.size, "the terminal set is empty, so the ordering proves nothing").toBeGreaterThan(0);
   });
 });
-
 describe("the promoting command still has exactly one caller", () => {
   it("mark_waitlist_mobile_verified has exactly ONE call site, not one file", () => {
     let callSites = 0;
@@ -417,7 +371,6 @@ describe("the promoting command still has exactly one caller", () => {
     expect(callSites, "the promoting command is invoked more than once").toBe(1);
   });
 });
-
 describe("the canonical limiter-order policy describes the order that ships", () => {
   const POLICY = read("lib/waitlist/delivery/policy.ts");
   const BLOCK = (() => {
@@ -425,7 +378,6 @@ describe("the canonical limiter-order policy describes the order that ships", ()
     expect(at, "the B2b-2 budget block is gone").toBeGreaterThan(-1);
     return POLICY.slice(at, POLICY.indexOf("export const PROOF_REQUEST_LIMITS"));
   })();
-
   it("states the pre-resolution IP gate FIRST, then resolution, then the entry gate", () => {
     const flat = BLOCK.replace(/\s+/g, " ");
     const ip = flat.search(/PRE-RESOLUTION IP GATE/i);
@@ -437,7 +389,6 @@ describe("the canonical limiter-order policy describes the order that ships", ()
     expect(ip, "the policy puts resolution before the IP gate").toBeLessThan(resolution);
     expect(resolution, "the policy puts the entry gate before resolution").toBeLessThan(entry);
   });
-
   it("does NOT claim the entry dimension is checked first", () => {
     const offending = BLOCK.split("\n")
       .map((l) => l.replace(/\s+/g, " ").trim())
@@ -447,7 +398,6 @@ describe("the canonical limiter-order policy describes the order that ships", ()
       `the canonical policy claims the entry dimension is checked first: ${offending.join(" / ")}`,
     ).toEqual([]);
   });
-
   it("records the three properties the ordering depends on", () => {
     const flat = BLOCK.replace(/\s+/g, " ");
     expect(flat, "one-IP-charge-per-request is not stated").toMatch(/ONE REQUEST SPENDS ONE IP BUDGET/i);
@@ -456,16 +406,13 @@ describe("the canonical limiter-order policy describes the order that ships", ()
     expect(flat, "the not-authorization caveat is not stated").toMatch(/NOT AUTHORIZATION/i);
   });
 });
-
 describe("the adapter states its precedence invariant ONCE, and correctly", () => {
   const COMMENTS = commentsOf(read(ADAPTER)).replace(/\s+/g, " ");
-
   it("says the error code outranks the status class", () => {
     expect(COMMENTS, "the correct precedence is not stated").toMatch(
       /recognized error code outranks the generic HTTP status class|error code outranks/i,
     );
   });
-
   it("does NOT still say the status class decides first", () => {
     const lines = commentsOf(read(ADAPTER))
       .split("\n")
@@ -479,16 +426,13 @@ describe("the adapter states its precedence invariant ONCE, and correctly", () =
     ).toEqual([]);
   });
 });
-
 describe("the authorized flow keeps its seam open and its surface narrow", () => {
   const SRC = read(FLOW);
   const CODE = codeOf(SRC);
-
   it("ships NO default resolver, so a surface must name its authorization", () => {
     expect(CODE).not.toMatch(/resolve\s*:\s*VerificationContextResolver\s*=/);
     expect(CODE).not.toMatch(/resolve\s*=\s*\w/);
   });
-
   it("accepts no phone number from a caller, at any entry point", () => {
     expect(CODE).not.toMatch(/e164/);
     const signatures = [...CODE.matchAll(/export async function \w+\(([\s\S]*?)\)\s*:/g)].map(
@@ -500,11 +444,9 @@ describe("the authorized flow keeps its seam open and its surface narrow", () =>
       expect(sig).not.toMatch(/destination/i);
     }
   });
-
   it("emits no logs of its own", () => {
     expect(CODE).not.toMatch(/console\./);
   });
-
   it("the unresolved-context refusal has exactly one site, and is not_proved", () => {
     expect([...CODE.matchAll(/const UNRESOLVED_CONTEXT_REFUSAL/g)]).toHaveLength(1);
     const funnelAt = CODE.indexOf("function afterResolution");
@@ -519,7 +461,6 @@ describe("the authorized flow keeps its seam open and its surface narrow", () =>
       "an unresolved context must not report an outage; that distinguishes it from a refusal",
     ).not.toMatch(/UNRESOLVED_CONTEXT_REFUSAL[^\n]*=\s*"unavailable"/);
   });
-
   it("EVERY return at or after resolution goes through the ONE funnel", () => {
     for (const fn of [
       "export async function runStartMobileVerification",
@@ -543,7 +484,6 @@ describe("the authorized flow keeps its seam open and its surface narrow", () =>
       }
     }
   });
-
   it("the funnel can only produce success or the coarse refusal", () => {
     const at = CODE.indexOf("function afterResolution");
     expect(at, "the funnel is gone").toBeGreaterThan(-1);
@@ -554,11 +494,9 @@ describe("the authorized flow keeps its seam open and its surface narrow", () =>
       expect(body, `the funnel can emit ${leak}`).not.toContain(leak);
     }
   });
-
   it("the flow never reads a lower-layer refusal code", () => {
     expect(CODE, "the flow reads a lower-layer code").not.toMatch(/outcome\.code/);
   });
-
   it("a POST-RESOLUTION denial never reports rate_limited", () => {
     for (const fn of [
       "export async function runStartMobileVerification",
@@ -577,12 +515,10 @@ describe("the authorized flow keeps its seam open and its surface narrow", () =>
       expect(body.slice(0, resolveAt)).toMatch(/code:\s*"rate_limited"/);
     }
   });
-
   it("the per-entry gate is still consulted in both operations", () => {
     expect([...CODE.matchAll(/limitMobileVerificationEntry\(/g)]).toHaveLength(2);
     expect([...CODE.matchAll(/limitMobileVerificationIp\(/g)]).toHaveLength(2);
   });
-
   it("never calls the promoting RPC itself", () => {
     expect(CODE).not.toContain("mark_waitlist_mobile_verified");
     expect(CODE).not.toContain("createAdminClient");

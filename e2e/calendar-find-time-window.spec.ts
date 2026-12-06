@@ -3,9 +3,7 @@ import { addDays } from "../lib/booking/tz";
 import { monthDayLabel } from "../app/(app)/calendar/calendar-format";
 import { loginAsOwner } from "./helpers/flows";
 import { getE2eServiceId, seedE2eDashboardClient, seedE2eMember, seedE2eStudio, seedE2eTodayAppointment, sql } from "./helpers/seed";
-
 const T = 30_000;
-
 async function setUp(page: Page) {
   const studio = await seedE2eStudio();
   const member = await seedE2eMember(studio);
@@ -18,14 +16,12 @@ async function setUp(page: Page) {
   await expect(find).toBeVisible({ timeout: T });
   return { studio, member, client, serviceId, find };
 }
-
 type Written = { appointments: string[]; sms: number; outbox: number };
 const written = async (studioId: string): Promise<Written> => ({
   appointments: (await sql<{ j: string }>("select to_jsonb(a)::text as j from public.appointments a where studio_id = $1 order by id", [studioId])).map((r) => r.j),
   sms: (await sql<{ n: number }>("select count(*)::int n from public.sms_outbound_messages where studio_id = $1", [studioId]))[0]!.n,
   outbox: (await sql<{ n: number }>("select count(*)::int n from public.calendar_sync_outbox where studio_id = $1", [studioId]))[0]!.n,
 });
-
 async function selections(page: Page, find: Locator, clientName: string) {
   return {
     rebookFor: await page.getByText(`Rebook for ${clientName}`).count(),
@@ -33,20 +29,17 @@ async function selections(page: Page, find: Locator, clientName: string) {
     practitioner: await find.getByLabel("Practitioner").inputValue(),
   };
 }
-
 test("Find time: the 7-day window is stated and checked beside the field, weeks two to six are searchable, selections are kept and nothing is booked", async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   const { studio, member, client, serviceId, find } = await setUp(page);
   const before = await written(studio.studioId);
   expect(before.appointments, "the one seeded visit").toHaveLength(1);
-
   await find.getByLabel("Practitioner").selectOption(member.practitionerId);
   const chosen = await selections(page, find, client.name);
   expect(chosen.service).toBe(serviceId);
   expect(chosen.practitioner).toBe(member.practitionerId);
   expect(chosen.rebookFor, "the client being rebooked is shown").toBeGreaterThan(0);
-
   const interval = find.getByLabel("Rebook in");
   await expect(interval).toHaveValue("1");
   await expect(find.getByRole("group", { name: "Duration" })).toHaveCount(0);
@@ -55,14 +48,11 @@ test("Find time: the 7-day window is stated and checked beside the field, weeks 
   await expect(find.getByRole("region", { name: "Available times" })).toBeVisible({ timeout: T });
   expect(await selections(page, find, client.name)).toEqual(chosen);
   await interval.selectOption("custom");
-
   const from = find.getByLabel("From");
   const through = find.getByLabel("Through");
   const search = find.getByRole("button", { name: "Search availability" });
-
   await expect(find.getByText("Search up to 7 days at a time.")).toBeVisible();
   await expect(find.locator("form")).toHaveAttribute("novalidate", "");
-
   const start = await from.inputValue();
   const farThrough = addDays(start, 18);
   await through.fill(farThrough);
@@ -77,7 +67,6 @@ test("Find time: the 7-day window is stated and checked beside the field, weeks 
   await expect(find.getByRole("region", { name: "Available times" })).toHaveCount(0);
   await expect(through).toHaveValue(farThrough);
   expect(await selections(page, find, client.name)).toEqual(chosen);
-
   const week3 = addDays(start, 14);
   await from.fill(week3);
   await expect(through).toHaveValue(farThrough);
@@ -93,7 +82,6 @@ test("Find time: the 7-day window is stated and checked beside the field, weeks 
   await expect(notice).toContainText("so the search stays within 7 days of");
   await expect(error).toHaveCount(0);
   expect(await selections(page, find, client.name)).toEqual(chosen);
-
   for (const offset of [7, 14, 21, 28, 35, 41]) {
     const first = addDays(start, offset);
     await from.fill(first);
@@ -106,7 +94,6 @@ test("Find time: the 7-day window is stated and checked beside the field, weeks 
   }
   await through.fill(addDays(addDays(start, 41), 7));
   await expect(error).toContainText("The latest Through date for this From is");
-
   const today = (await from.getAttribute("min"))!;
   const weekday = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
   const lastDay = addDays(start, 6);
@@ -130,6 +117,5 @@ test("Find time: the 7-day window is stated and checked beside the field, weeks 
   await expect(results.getByRole("heading", { level: 4 }), "one day, one opening").toHaveCount(1);
   await expect(results.getByRole("button")).toHaveCount(1);
   await expect(results.getByText(/Continue from/)).toHaveCount(0);
-
   expect(await written(studio.studioId), "a search creates nothing").toEqual(before);
 });

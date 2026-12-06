@@ -3,11 +3,8 @@ import { seedE2eStudio, getStudioWeeklyDefaults, type E2eSeed } from "./helpers/
 import { loginAsOwner } from "./helpers/flows";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
-
 let seed: E2eSeed;
-
 type Row = Awaited<ReturnType<typeof getStudioWeeklyDefaults>>[number];
-
 function hours(rows: Row[]): Record<number, string> {
   const out: Record<number, string> = {};
   for (const r of rows) {
@@ -18,19 +15,15 @@ function hours(rows: Row[]): Record<number, string> {
   }
   return out;
 }
-
 async function openDay(page: Page, day: string) {
   await page.getByRole("button", { name: `Edit ${day}` }).click();
   await expect(page.getByLabel(`${day} opens`)).toBeVisible();
 }
-
 test.beforeAll(async () => {
   expect(E2E_APP_ORIGIN).toMatch(/^https?:\/\/(localhost|127\.0\.0\.1)/);
   seed = await seedE2eStudio();
 });
-
 const APP_ORIGIN = new URL(E2E_APP_ORIGIN).origin;
-
 async function withoutHttpsUpgrade(route: Route) {
   const request = route.request();
   if (request.resourceType() !== "document" || request.method() !== "GET") return route.fallback();
@@ -50,12 +43,10 @@ async function withoutHttpsUpgrade(route: Route) {
   }
   return route.fulfill({ response, headers });
 }
-
 test.beforeEach(async ({ context, browserName }) => {
   if (browserName !== "webkit") return;
   await context.route("**/*", withoutHttpsUpgrade);
 });
-
 async function signIn(page: Page, browserName: string) {
   if (browserName !== "webkit") return loginAsOwner(page, seed);
   await page.goto("/login");
@@ -67,7 +58,6 @@ async function signIn(page: Page, browserName: string) {
   const landed = await page.context().request.get(link);
   expect(new URL(landed.url()).pathname, "the magic link signs in and lands on /dashboard").toBe("/dashboard");
 }
-
 async function typeMondayChromium(page: Page, opens: Locator, closes: Locator) {
   await opens.focus();
   await page.keyboard.type("0830AM");
@@ -76,7 +66,6 @@ async function typeMondayChromium(page: Page, opens: Locator, closes: Locator) {
   await expect(opens).toHaveValue("08:30");
   await expect(closes).toHaveValue("16:45");
 }
-
 async function enterMondayWebKit(opens: Locator, closes: Locator) {
   test.info().annotations.push({
     type: "engine-limit",
@@ -87,10 +76,8 @@ async function enterMondayWebKit(opens: Locator, closes: Locator) {
   await closes.fill("16:45");
   await expect(closes).toHaveValue("16:45");
 }
-
 test.describe("weekly hours: shared studio state", () => {
   test.describe.configure({ mode: "serial" });
-
   test("an owner types Monday's hours with the keyboard, saves, and they survive a reload", async ({
     page,
     browserName,
@@ -98,24 +85,19 @@ test.describe("weekly hours: shared studio state", () => {
     await signIn(page, browserName);
     await page.goto("/settings/availability");
     await openDay(page, "Monday");
-
     const opens = page.getByLabel("Monday opens");
     const closes = page.getByLabel("Monday closes");
     await expect(opens).toHaveAttribute("type", "time");
-
     await (browserName === "webkit" ? enterMondayWebKit(opens, closes) : typeMondayChromium(page, opens, closes));
-
     await page.getByRole("button", { name: /^Save$/ }).click();
     await expect
       .poll(async () => hours(await getStudioWeeklyDefaults(seed.studioId))[1])
       .toBe("08:30-16:45");
-
     await page.reload();
     await openDay(page, "Monday");
     await expect(page.getByLabel("Monday opens")).toHaveValue("08:30");
     await expect(page.getByLabel("Monday closes")).toHaveValue("16:45");
   });
-
   test("re-saving an existing day without an edit leaves the stored week unchanged", async ({
     page,
     browserName,
@@ -128,19 +110,15 @@ test.describe("weekly hours: shared studio state", () => {
       .poll(async () => hours(await getStudioWeeklyDefaults(seed.studioId))[2])
       .toBe("10:00-18:00");
     const before = hours(await getStudioWeeklyDefaults(seed.studioId));
-
     await openDay(page, "Tuesday");
     await expect(page.getByLabel("Tuesday opens")).toHaveValue("10:00");
     await expect(page.getByLabel("Tuesday closes")).toHaveValue("18:00");
     await page.getByRole("button", { name: /^Save$/ }).click();
     await expect(page.getByLabel("Tuesday opens")).toBeHidden();
-
     expect(hours(await getStudioWeeklyDefaults(seed.studioId))).toEqual(before);
   });
-
   test.describe("touch", () => {
     test.use({ hasTouch: true, viewport: { width: 834, height: 1194 } });
-
     test("a tap reaches the hour field and focuses it; nothing overlays it", async ({ page, browserName }) => {
       await signIn(page, browserName);
       await page.goto("/settings/availability");
@@ -150,7 +128,6 @@ test.describe("weekly hours: shared studio state", () => {
       await expect(opens).toBeFocused();
       await expect(opens).toHaveAttribute("type", "time");
     });
-
     test("iPad-sized touch: an edited day saves and survives a reload", async ({ page, browserName }) => {
       await signIn(page, browserName);
       await page.goto("/settings/availability");
@@ -167,10 +144,8 @@ test.describe("weekly hours: shared studio state", () => {
       await expect(page.getByLabel("Thursday closes")).toHaveValue("15:45");
     });
   });
-
   test.describe("phone", () => {
     test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-
     test("phone-sized touch: both hour fields are reachable inside the viewport, the page does not scroll sideways, and an edit saves", async ({
       page,
       browserName,
@@ -184,7 +159,6 @@ test.describe("weekly hours: shared studio state", () => {
       await expect(opens).toBeFocused();
       await closes.tap();
       await expect(closes).toBeFocused();
-
       for (const field of [opens, closes]) {
         await field.scrollIntoViewIfNeeded();
         const box = await field.boundingBox();
@@ -195,7 +169,6 @@ test.describe("weekly hours: shared studio state", () => {
       }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, "no horizontal page scroll with the day editor open").toBeLessThanOrEqual(0);
-
       await opens.fill("06:30");
       await closes.fill("14:00");
       await page.getByRole("button", { name: /^Save$/ }).tap();
@@ -208,7 +181,6 @@ test.describe("weekly hours: shared studio state", () => {
       await expect(page.getByLabel("Friday closes")).toHaveValue("14:00");
     });
   });
-
   test("an owner adjusts the hour and the minute with ArrowUp and ArrowDown", async ({ page, browserName }) => {
     await signIn(page, browserName);
     await page.goto("/settings/availability");
@@ -216,7 +188,6 @@ test.describe("weekly hours: shared studio state", () => {
     const opens = page.getByLabel("Wednesday opens");
     const toMinutes = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
     const before = await opens.inputValue();
-
     if (browserName === "webkit") {
       test.info().annotations.push({
         type: "engine-limit",
@@ -237,7 +208,6 @@ test.describe("weekly hours: shared studio state", () => {
     expect(Math.abs(toMinutes(hourUp) - toMinutes(before)) % 60, "by whole hours (wrapping at midnight allowed)").toBe(0);
     await page.keyboard.press("ArrowDown");
     await expect(opens).toHaveValue(before);
-
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowUp");
     const minuteUp = await opens.inputValue();
@@ -247,22 +217,18 @@ test.describe("weekly hours: shared studio state", () => {
     await expect(opens).toHaveValue(before);
   });
 });
-
 const REPRO_VIEWPORTS = [
   { name: "desktop Safari", viewport: { width: 1280, height: 560 }, hasTouch: false },
   { name: "iPad", viewport: { width: 834, height: 1194 }, hasTouch: true },
 ] as const;
-
 for (const vp of REPRO_VIEWPORTS) {
   test.describe(`webkit hour fields: ${vp.name}`, () => {
     test.use({ viewport: vp.viewport, hasTouch: vp.hasTouch });
-
     test("typing and scrolling over the hour field behave like a bare time input", async ({ page, browserName }) => {
       if (browserName !== "webkit") return;
       await signIn(page, browserName);
       await page.goto("/settings/availability");
       await openDay(page, "Monday");
-
       const opens = page.getByLabel("Monday opens");
       await opens.scrollIntoViewIfNeeded();
       await page.evaluate(() => {
@@ -275,10 +241,8 @@ for (const vp of REPRO_VIEWPORTS) {
         document.body.appendChild(c);
       });
       const control = page.locator("#hon62-control");
-
       const startApp = await opens.inputValue();
       await control.fill(startApp);
-
       for (const field of [opens, control]) {
         await field.focus();
         await page.keyboard.type("08");
@@ -287,7 +251,6 @@ for (const vp of REPRO_VIEWPORTS) {
       }
       const typedApp = await opens.inputValue();
       const typedControl = await control.inputValue();
-
       const scrollable = await page.evaluate(
         () => document.scrollingElement!.scrollHeight > window.innerHeight + 8,
       );
@@ -301,7 +264,6 @@ for (const vp of REPRO_VIEWPORTS) {
       const y1 = await page.evaluate(() => window.scrollY);
       const valueAfterWheel = await opens.inputValue();
       const stillAttached = await opens.isVisible();
-
       console.log(
         "HON62-REPRO " +
           JSON.stringify({
@@ -315,7 +277,6 @@ for (const vp of REPRO_VIEWPORTS) {
             fieldStillVisible: stillAttached,
           }),
       );
-
       expect.soft(valueAfterWheel, "the wheel over the field must not edit it").toBe(valueBeforeWheel);
       if (scrollable) expect.soft(y1, "the wheel over the field scrolls the page").toBeGreaterThan(y0);
       expect.soft(typedApp, "the editor keeps what a bare time input keeps").toBe(typedControl);

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import {
   recordSetupSubmission,
   type MachineDb,
@@ -13,17 +12,14 @@ import {
   keyForSave,
   outcomeFromRecordResult,
 } from "@/lib/machines/save-attempt";
-
 const DROPPED_CONNECTION: MachineDbError = {
   message: "TypeError: fetch failed",
   code: "",
 };
-
 const REAL_REFUSAL: MachineDbError = {
   message: "At least one settings group is required.",
   code: "P0001",
 };
-
 function dbReturning(error: MachineDbError): MachineDb {
   return {
     rpc: async () => ({ data: null, error }),
@@ -32,7 +28,6 @@ function dbReturning(error: MachineDbError): MachineDb {
     },
   } as unknown as MachineDb;
 }
-
 function dbReturningBody(data: unknown): MachineDb {
   return {
     rpc: async () => ({ data, error: null }),
@@ -41,7 +36,6 @@ function dbReturningBody(data: unknown): MachineDb {
     },
   } as unknown as MachineDb;
 }
-
 const INPUT = {
   blockId: "block-1",
   machineId: "dev-1",
@@ -67,7 +61,6 @@ const INPUT = {
     },
   ],
 };
-
 async function chain(error: MachineDbError) {
   const queried = await recordSetupSubmission(dbReturning(error), INPUT);
   const asAction = queried.ok
@@ -80,7 +73,6 @@ async function chain(error: MachineDbError) {
   const relayed = relayRecordResult(asAction);
   return outcomeFromRecordResult(relayed, INPUT.groups.length);
 }
-
 async function chainOfBody(data: unknown) {
   const queried = await recordSetupSubmission(dbReturningBody(data), INPUT);
   const asAction = queried.ok
@@ -92,7 +84,6 @@ async function chainOfBody(data: unknown) {
       };
   return outcomeFromRecordResult(relayRecordResult(asAction), INPUT.groups.length);
 }
-
 describe("a malformed SUCCESS is unresolved, not a refusal", () => {
   for (const [label, body] of [
     ["an empty object", {}],
@@ -105,7 +96,6 @@ describe("a malformed SUCCESS is unresolved, not a refusal", () => {
       expect(await chainOfBody(body)).toEqual({ kind: "unknown" });
     });
   }
-
   it("so the draft stays frozen and the retry key is KEPT", async () => {
     const key = keyForSave(initialSaveState(), () => "retry-key-00000001");
     const state = afterOutcome(initialSaveState(), key, await chainOfBody({}));
@@ -116,22 +106,18 @@ describe("a malformed SUCCESS is unresolved, not a refusal", () => {
       "the key was released, so a later save would append a duplicate capture",
     ).toBe("retry-key-00000001");
   });
-
   it("CONTROL: a WELL-FORMED success still succeeds", async () => {
     const out = await chainOfBody({ submission_id: "sub-1", groups: 1, readings: 3 });
     expect(out.kind).toBe("saved");
   });
 });
-
 describe("a dropped connection reaches the practitioner as UNKNOWN", () => {
   it("the whole chain ends in the unknown outcome, not a refusal", async () => {
     expect(await chain(DROPPED_CONNECTION)).toEqual({ kind: "unknown" });
   });
-
   it("and the draft is FROZEN with the retry key preserved", async () => {
     const key = keyForSave(initialSaveState(), () => "retry-key-00000001");
     const state = afterOutcome(initialSaveState(), key, await chain(DROPPED_CONNECTION));
-
     expect(canEditDraft(state, false), "the draft stayed editable").toBe(false);
     expect(state.unresolved).toBe(true);
     expect(
@@ -139,11 +125,9 @@ describe("a dropped connection reaches the practitioner as UNKNOWN", () => {
       "the retry key was released, so the next save would mint a new one",
     ).toBe("retry-key-00000001");
   });
-
   it("CONTROL: a real database refusal still unfreezes and stays editable", async () => {
     const outcome = await chain(REAL_REFUSAL);
     expect(outcome.kind).toBe("refused");
-
     const key = keyForSave(initialSaveState(), () => "retry-key-00000001");
     const state = afterOutcome(initialSaveState(), key, outcome);
     expect(
@@ -152,7 +136,6 @@ describe("a dropped connection reaches the practitioner as UNKNOWN", () => {
     ).toBe(true);
     expect(state.unresolved).toBe(false);
   });
-
   it("but a refusal she has NOT yet received still holds the draft", async () => {
     const outcome = await chain(REAL_REFUSAL);
     const key = keyForSave(initialSaveState(), () => "retry-key-00000001");

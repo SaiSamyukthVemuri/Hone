@@ -9,16 +9,13 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let a: SeededStudio;
 let b: SeededStudio;
 let aBlockId: string;
 let bBlockId: string;
-
 const INS = `insert into public.session_block_areas
   (session_block_id, studio_id, area, laterality, display_order)
   values ($1, $2, $3, $4, coalesce($5, 0)) returning id, studio_id`;
-
 beforeAll(async () => {
   a = await seedStudio("sba-a");
   b = await seedStudio("sba-b");
@@ -28,7 +25,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 describe("create + read (member reads what the trusted path wrote)", () => {
   it("records multiple areas with different laterality under one block", async () => {
     const r1 = await adminQuery(INS, [aBlockId, a.studioId, "Cheek", "left", 0]);
@@ -47,7 +43,6 @@ describe("create + read (member reads what the trusted path wrote)", () => {
       { area: "Sideburn", laterality: "right" },
     ]);
   });
-
   it("allows the same area with a DIFFERENT laterality (left + right cheek)", async () => {
     const { blockId } = await seedSession(a);
     await adminQuery(INS, [blockId, a.studioId, "Cheek", "left", 0]);
@@ -61,7 +56,6 @@ describe("create + read (member reads what the trusted path wrote)", () => {
     expect(n.rows[0].n).toBe(2);
   });
 });
-
 describe("constraints", () => {
   it("rejects a duplicate (area, laterality) pair in one block", async () => {
     const { blockId } = await seedSession(a);
@@ -77,7 +71,6 @@ describe("constraints", () => {
     await expect(adminQuery(INS, [aBlockId, a.studioId, "   ", "left", 0])).rejects.toThrow();
   });
 });
-
 describe("tenant isolation + studio-derive", () => {
   it("studio B cannot READ studio A's block areas", async () => {
     await asUser(b.userId, async (q) => {
@@ -120,7 +113,6 @@ describe("tenant isolation + studio-derive", () => {
     await expect(adminQuery(INS, [randomUUID(), a.studioId, "Cheek", "left", 0])).rejects.toThrow();
   });
 });
-
 describe("editable + cascade", () => {
   it("a DRAFT area set stays editable (update + delete) through the trusted path", async () => {
     const { blockId } = await seedSession(a);
@@ -163,9 +155,7 @@ describe("editable + cascade", () => {
     expect(g.rows[0].n).toBe(0);
   });
 });
-
 const AREAS = (arr: Array<{ area: string; laterality: string }>) => JSON.stringify(arr);
-
 describe("0129 — atomic block + area writes (RPCs)", () => {
   it("create_session_block_with_areas creates the block + areas + projection together", async () => {
     const { sessionId } = await seedSession(a);
@@ -188,7 +178,6 @@ describe("0129 — atomic block + area writes (RPCs)", () => {
     const b0 = await adminQuery(`select primary_area, side from public.session_blocks where id=$1`, [blockId]);
     expect(b0.rows[0]).toMatchObject({ primary_area: "Cheeks", side: "left" });
   });
-
   it("update_session_block_with_areas replaces the whole set", async () => {
     const { sessionId, blockId } = await seedSession(a);
     await asUser(a.userId, (q) =>
@@ -201,7 +190,6 @@ describe("0129 — atomic block + area writes (RPCs)", () => {
       `select area, laterality from public.session_block_areas where session_block_id=$1`, [blockId]);
     expect(areas.rows).toEqual([{ area: "Neck", laterality: "midline" }]);
   });
-
   it("ATOMIC: a failed replacement preserves the prior area set (NO data loss)", async () => {
     const { sessionId, blockId } = await seedSession(a);
     await asUser(a.userId, (q) =>
@@ -222,7 +210,6 @@ describe("0129 — atomic block + area writes (RPCs)", () => {
       { area: "Upper lip", laterality: "right" },
     ]);
   });
-
   it("a non-member cannot call the create RPC (is_studio_member gate)", async () => {
     const { sessionId } = await seedSession(a);
     await expect(
@@ -231,7 +218,6 @@ describe("0129 — atomic block + area writes (RPCs)", () => {
           [a.studioId, sessionId, AREAS([{ area: "Chin", laterality: "left" }])])),
     ).rejects.toThrow(/not authorized/i);
   });
-
   it("a member cannot update a block in ANOTHER studio via the RPC", async () => {
     await expect(
       asUser(b.userId, (q) =>
@@ -240,7 +226,6 @@ describe("0129 — atomic block + area writes (RPCs)", () => {
     ).rejects.toThrow();
   });
 });
-
 describe("0129 — area-set transitions are canonical + atomic (no stale rows)", () => {
   const readAreas = async (blockId: string) =>
     (
@@ -260,7 +245,6 @@ describe("0129 — area-set transitions are canonical + atomic (no stale rows)",
   const blockUpdatedAt = async (bid: string) =>
     (await adminQuery(`select updated_at::text as updated_at from public.session_blocks where id=$1`, [bid]))
       .rows[0].updated_at as string;
-
   it("legacy-one → structured-one, then one → many, many → one, many → different many, many → zero", async () => {
     const { sessionId, blockId } = await seedSession(a);
     await upd(a.userId, sessionId, blockId, [{ area: "Chin", laterality: "bilateral" }]);
@@ -276,14 +260,12 @@ describe("0129 — area-set transitions are canonical + atomic (no stale rows)",
     const b0 = await adminQuery(`select count(*)::int n from public.session_blocks where id=$1 and deleted_at is null`, [blockId]);
     expect(b0.rows[0].n).toBe(1);
   });
-
   it("reorder-only persists deterministic display_order", async () => {
     const { sessionId, blockId } = await seedSession(a);
     await upd(a.userId, sessionId, blockId, [{ area: "Cheeks", laterality: "left" }, { area: "Chin", laterality: "bilateral" }]);
     await upd(a.userId, sessionId, blockId, [{ area: "Chin", laterality: "bilateral" }, { area: "Cheeks", laterality: "left" }]);
     expect((await readAreas(blockId)).map((r) => r.area)).toEqual(["Chin", "Cheeks"]);
   });
-
   it("stale-version conflict: an outdated expected_updated_at is rejected; current succeeds", async () => {
     const { sessionId, blockId } = await seedSession(a);
     const v0 = await blockUpdatedAt(blockId);
@@ -296,7 +278,6 @@ describe("0129 — area-set transitions are canonical + atomic (no stale rows)",
     await upd(a.userId, sessionId, blockId, [{ area: "Neck", laterality: "left" }], v1);
     expect((await readAreas(blockId)).map((r) => r.area)).toEqual(["Neck"]);
   });
-
   it("injection: extra JSON keys cannot re-tenant the block or change session/id", async () => {
     const { sessionId, blockId } = await seedSession(a);
     await asUser(a.userId, (q) =>

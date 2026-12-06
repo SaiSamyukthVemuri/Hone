@@ -1,16 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 import { readMoneyForAppointments } from "@/lib/finance/statement-money-read";
 import { buildStatement } from "@/lib/finance/statement";
 import { assembleClientInputs } from "@/lib/finance/statement-document-assemble";
 import { classifyVisit } from "@/lib/finance/statement-document";
 import { studioVisitStatus } from "@/lib/finance/statement-methods";
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const A = "22222222-2222-4222-8222-222222222222";
 const T = "2026-11-10T15:00:00.000Z";
-
 type Tables = Partial<Record<string, unknown[]>>;
 function fake(tables: Tables, failing?: string) {
   return {
@@ -36,7 +33,6 @@ function fake(tables: Tables, failing?: string) {
 }
 const SESSIONS = [{ id: "s1", appointment_id: A }];
 const card = (cents: number) => ({ session_id: "s1", appointment_id: A, charge_reason: "session_payment", status: "succeeded", amount_cents: cents, currency: "cad", stripe_livemode: true, refund_status: null, refund_amount_cents: null, stripe_refund_status: null, stripe_refund_id: null, stripe_charge_refund_event_id: null });
-
 const LEDGER: Tables = {
   sessions: SESSIONS,
   payment_charge_attempts: [card(10000)],
@@ -52,13 +48,11 @@ const LEDGER: Tables = {
     { appointment_id: A, amount_cents: 2500, currency: "cad", status: "succeeded", legacy: true },
   ],
 };
-
 async function build(tables: Tables) {
   const money = await readMoneyForAppointments(fake(tables), STUDIO, [A]);
   if (!money.ok) throw new Error("read failed");
   return { money, st: buildStatement({ studioCurrency: "cad", appointments: [{ id: A, practitionerId: null, startsAt: T }], cardRows: money.cardRows, settlementRows: money.settlementRows, legacyFeeRows: money.legacyFeeRows }) };
 }
-
 describe("the statement itemises a visit paid in parts", () => {
   it("lists each payment at its full amount, the refund as its own line, and the unconfirmed transfer as owed, never as money", async () => {
     const { st } = await build(LEDGER);
@@ -104,7 +98,6 @@ describe("the statement itemises a visit paid in parts", () => {
     expect(st.all.kinds.collected_cash.cents).toBe(5000);
   });
 });
-
 describe("the client document judges a visit against its bill", () => {
   async function doc(tables: Tables) {
     const { money } = await build(tables);

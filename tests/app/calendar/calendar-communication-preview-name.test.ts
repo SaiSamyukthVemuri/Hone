@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { buildPostcareEmail } from "@/lib/email/templates/postcare";
-
 const page = readFileSync("app/(app)/calendar/[id]/page.tsx", "utf8");
 const actions = readFileSync("app/(app)/calendar/actions.ts", "utf8");
 const send = readFileSync("lib/email/send-appointment.ts", "utf8");
 const code = (s: string) => s.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
-
 describe("postcare preview and send use the same name", () => {
   it("the page captures the stored name before the display name replaces it, and gives only that to the preview", () => {
     const body = code(page);

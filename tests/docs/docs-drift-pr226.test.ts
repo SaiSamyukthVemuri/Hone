@@ -1,18 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
 }
-
 const README = read("README.md");
 const CONTRIBUTING = read("CONTRIBUTING.md");
 const OVERVIEW = read("docs/00_PRODUCT_OVERVIEW.md");
 const SECURITY = read("docs/03_SECURITY_AND_PRIVACY.md");
 const OPS_RUNBOOK = read("docs/11_RUNBOOK.md");
 const HANDOFF = read("docs/14_AI_HANDOFF.md");
-
 describe("canonical charge path", () => {
   it("CONTRIBUTING points at the gate script; the script allows paymentIntents.create only in session-payment-charge.ts", () => {
     expect(CONTRIBUTING).toMatch(/scripts\/check-stripe-gates\.mjs/);
@@ -26,7 +23,6 @@ describe("canonical charge path", () => {
     expect(intents).toMatch(/"lib\/billing\/session-payment-charge\.ts"/);
     expect(intents).not.toMatch(/manual-fee-charge/);
   });
-
   it("no doc presents the deleted executor as the active charge path", () => {
     for (const [name, doc] of [
       ["README", README],
@@ -40,7 +36,6 @@ describe("canonical charge path", () => {
       expect(lines, `${name} still presents manual-fee-charge.ts as active`).toEqual([]);
     }
   });
-
   it("docs/11 dormancy recipe expects the canonical executor and checks both ledgers", () => {
     expect(OPS_RUNBOOK).toMatch(
       /PASS paymentIntents\.create \(1 occurrence in lib\/billing\/session-payment-charge\.ts\)/,
@@ -49,7 +44,6 @@ describe("canonical charge path", () => {
       /payment_charge_attempts where stripe_livemode = true/,
     );
   });
-
   it("docs/14 current-guidance sections name the canonical path and real refund count", () => {
     expect(HANDOFF).toMatch(
       /allowed only in `lib\/billing\/session-payment-charge\.ts`/,
@@ -59,28 +53,24 @@ describe("canonical charge path", () => {
     );
     expect(HANDOFF).not.toMatch(/allowed only in `lib\/billing\/manual-fee-charge\.ts`/);
   });
-
   it("README names the canonical payment_charge_attempts ledger + current live-payment posture", () => {
     expect(README).toMatch(/`payment_charge_attempts` ledger/);
     expect(README).toMatch(/live for approved studios/i);
     expect(README).toMatch(/broad self-serve live-payment rollout is not complete|broad self-serve live payments are not ready/i);
   });
 });
-
 describe("DB/RLS and types coverage acknowledged", () => {
   it("README describes the db-integration job and both DB-lane checks", () => {
     expect(README).toMatch(/db-integration/);
     expect(README).toMatch(/npm run test:db/);
     expect(README).toMatch(/npm run check:db-types/);
   });
-
   it("docs/00 no longer claims the DB/RLS suite is not built", () => {
     expect(OVERVIEW).not.toMatch(
       /Full Supabase-local DB integration coverage, an RLS policy suite, and browser E2E coverage are NOT yet built/,
     );
     expect(OVERVIEW).toMatch(/db-integration/);
   });
-
   it("docs/00 states browser E2E is shipped, not missing", () => {
     expect(OVERVIEW).not.toMatch(/Browser E2E coverage is the piece still NOT built/);
     expect(OVERVIEW).not.toMatch(/browser E2E remains deferred/i);
@@ -93,7 +83,6 @@ describe("DB/RLS and types coverage acknowledged", () => {
       /\*\*Manual smoke \(docs\/12\) remains\s+complementary and is not replaced by synthetic E2E\*\*/,
     );
   });
-
   it("the browser E2E infrastructure the docs claim actually exists", () => {
     expect(existsSync(path.resolve(__dirname, "../..", "playwright.config.ts"))).toBe(true);
     const specs = readdirSync(path.resolve(__dirname, "../..", "e2e")).filter((f) =>
@@ -109,13 +98,11 @@ describe("DB/RLS and types coverage acknowledged", () => {
     expect(read("package.json")).toMatch(/"test:e2e":\s*"playwright test"/);
     expect(read("playwright.config.ts")).toMatch(/testDir:\s*"\.\/e2e"/);
   });
-
   it("docs/03 reflects the DB lane and the pinned CLI grants-parity rule", () => {
     expect(SECURITY).not.toMatch(/RLS policy suite, and browser E2E coverage remain deferred/);
     expect(SECURITY).toMatch(/Supabase CLI pinned to 2\.102\.0 for grants parity/);
   });
 });
-
 describe("product reality acknowledged", () => {
   it("docs/00 names the post-hardening capabilities", () => {
     expect(OVERVIEW).toMatch(/per-client procedure record pulls with filtered print \(PR #223\)/);
@@ -123,13 +110,11 @@ describe("product reality acknowledged", () => {
     expect(OVERVIEW).toMatch(/charted within 24h, PR #225/);
     expect(OVERVIEW).toMatch(/internal operator runbook \(docs\/20, PR #224\)/);
   });
-
   it("docs/00 states the supervised-pilot vs paid-launch line", () => {
     expect(OVERVIEW).toMatch(
       /safe for the supervised Chloe\/Laura pilot[\s\S]{0,90}NOT ready for first paid customers, broad self-serve launch/,
     );
   });
-
   it("live-payment posture is current across the touched docs (supervised live; still-off items documented)", () => {
     expect(README).not.toMatch(/Live payments remain blocked/);
     expect(README).toMatch(/live for approved studios/i);

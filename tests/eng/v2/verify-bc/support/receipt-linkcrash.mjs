@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-
 const [modulePath, dir, recJson] = process.argv.slice(2);
 const isTemp = (p) => typeof p === "string" && !/\/\d{8}T\d{6}Z-pr\d+-\d+-[0-9a-f]{16}\.json$/.test(p);
 for (const name of ["unlinkSync", "rmSync", "rmdirSync"]) {

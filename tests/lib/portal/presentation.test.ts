@@ -1,15 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultPortalPresentation, formatPortalCopy, parsePortalPresentation, resolvePortalPresentation } from "@/lib/portal/presentation";
 import { getPublishedPortalPresentation } from "@/lib/portal/presentation-server";
-
 vi.mock("server-only", () => ({}));
 const { admin } = vi.hoisted(() => ({ admin: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: admin }));
-
 const first = "d6d5e7a0-7ad0-43ca-a19f-27a230fff58d";
-
 afterEach(() => { vi.restoreAllMocks(); admin.mockReset(); });
-
 describe("portal presentation", () => {
   it("resolves only declared placeholders using the correct studio and public contact name", () => {
     expect(formatPortalCopy("{studio} · {owner} · {client}", { studioName: "Studio $&", ownerName: "", clientName: "Lee" }))

@@ -8,21 +8,17 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 let A: SeededStudio;
 let B: SeededStudio;
 let serviceA: string;
 let serviceB: string;
-
 let slotDay = 0;
 function nextSlot(): { start: string; end: string } {
   slotDay += 1;
   const day = String(slotDay).padStart(2, "0");
   return { start: `2032-04-${day}T10:00:00Z`, end: `2032-04-${day}T11:00:00Z` };
 }
-
 async function insertAppt(opts: {
   studioId: string;
   clientId: string;
@@ -41,7 +37,6 @@ async function insertAppt(opts: {
   );
   return r.rows[0].id as string;
 }
-
 beforeAll(async () => {
   A = await seedStudio("appt-tc-A");
   B = await seedStudio("appt-tc-B");
@@ -61,11 +56,9 @@ beforeAll(async () => {
   );
   serviceB = sb.rows[0].id as string;
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("0151: same-studio appointment creation succeeds", () => {
   it("(1) accepts an appointment whose client + service + practitioner are all same-studio", async () => {
     const id = await insertAppt({
@@ -84,10 +77,8 @@ describe("0151: same-studio appointment creation succeeds", () => {
     expect(r.rows[0].practitioner_id).toBe(A.practitionerId);
   });
 });
-
 describe("0151: cross-studio references are rejected (23503)", () => {
   const isFk = (e: unknown) => (e as { code?: string })?.code === "23503";
-
   it("(2) Alpha appointment + Beta client -> rejected", async () => {
     await expect(insertAppt({ studioId: A.studioId, clientId: B.clientId })).rejects.toMatchObject({ code: "23503" });
   });
@@ -101,7 +92,6 @@ describe("0151: cross-studio references are rejected (23503)", () => {
       insertAppt({ studioId: A.studioId, clientId: A.clientId, practitionerId: B.practitionerId }),
     ).rejects.toMatchObject({ code: "23503" });
   });
-
   it("(5) symmetric: Beta appointment + Alpha client / service / practitioner all rejected", async () => {
     await expect(insertAppt({ studioId: B.studioId, clientId: A.clientId })).rejects.toMatchObject({ code: "23503" });
     await expect(
@@ -111,7 +101,6 @@ describe("0151: cross-studio references are rejected (23503)", () => {
       insertAppt({ studioId: B.studioId, clientId: B.clientId, practitionerId: A.practitionerId }),
     ).rejects.toMatchObject({ code: "23503" });
   });
-
   it("(T4.1) postgres — the only role that can still INSERT — is blocked by the composite FK", async () => {
     const { start, end } = nextSlot();
     await expect(
@@ -126,7 +115,6 @@ describe("0151: cross-studio references are rejected (23503)", () => {
     ).rejects.toMatchObject({ code: "23503" });
     void isFk;
   });
-
   it("(T4.1b) postgres CAN insert the same-studio row — so 23503 above is the FK, not a lost privilege", async () => {
     const { start, end } = nextSlot();
     await expect(
@@ -140,7 +128,6 @@ describe("0151: cross-studio references are rejected (23503)", () => {
       ),
     ).resolves.toBeDefined();
   });
-
   it("(T4.1c) B5/0174: service_role is refused BEFORE the FK is consulted — by privilege", async () => {
     const { start, end } = nextSlot();
     let failure: { code?: string; message?: string } | null = null;
@@ -163,7 +150,6 @@ describe("0151: cross-studio references are rejected (23503)", () => {
     expect(failure!.message).toMatch(/permission denied for table appointments/i);
     expect(failure!.message).not.toMatch(/row-level security/i);
   });
-
   it("(T4.5) an authenticated Alpha owner can no longer insert AT ALL — refused by privilege, before the FK", async () => {
     const { start, end } = nextSlot();
     let failure: { code?: string; message?: string } | null = null;
@@ -187,7 +173,6 @@ describe("0151: cross-studio references are rejected (23503)", () => {
       /row-level security/i,
     );
   });
-
   it("(T4.5b) the same authenticated owner is refused even for a fully VALID same-studio row", async () => {
     const { start, end } = nextSlot();
     let failure: { code?: string; message?: string } | null = null;
@@ -209,7 +194,6 @@ describe("0151: cross-studio references are rejected (23503)", () => {
     expect(failure!.message).toMatch(/permission denied/i);
   });
 });
-
 describe("0151: rejected inserts leave no appointment / reservation / audit row (6)", () => {
   it("(6) a rejected cross-studio insert creates no partial rows", async () => {
     const before = await adminQuery(
@@ -236,7 +220,6 @@ describe("0151: rejected inserts leave no appointment / reservation / audit row 
     expect(after.rows[0].audit).toBe(before.rows[0].audit);
   });
 });
-
 describe("0151: delete semantics preserved (8,9,10,11)", () => {
   it("(9) service deletion nulls only service_id; (11) studio_id preserved", async () => {
     const svc = (
@@ -256,7 +239,6 @@ describe("0151: delete semantics preserved (8,9,10,11)", () => {
     expect(r.rows[0].studio_id).toBe(A.studioId);
     expect(r.rows[0].practitioner_id).toBe(A.practitionerId);
   });
-
   it("(10) practitioner deletion nulls only practitioner_id; (11) studio_id preserved", async () => {
     const pracId = randomUUID();
     const uid = randomUUID();
@@ -276,7 +258,6 @@ describe("0151: delete semantics preserved (8,9,10,11)", () => {
     expect(r.rows[0].studio_id).toBe(A.studioId);
     expect(r.rows[0].service_id).toBe(serviceA);
   });
-
   it("(8) client deletion cascades its same-studio appointments", async () => {
     const cid = randomUUID();
     await adminQuery(`insert into public.clients (id, studio_id, name) values ($1,$2,'Cascade Client')`, [cid, A.studioId]);
@@ -286,7 +267,6 @@ describe("0151: delete semantics preserved (8,9,10,11)", () => {
     expect(r.rows[0].n).toBe(0);
   });
 });
-
 describe("0151: RLS confidentiality unchanged (12)", () => {
   it("(12) a foreign-studio member still cannot read studio A's appointments", async () => {
     const id = await insertAppt({ studioId: A.studioId, clientId: A.clientId, serviceId: serviceA, practitionerId: A.practitionerId });
@@ -296,7 +276,6 @@ describe("0151: RLS confidentiality unchanged (12)", () => {
     expect(asAlpha.rowCount).toBe(1);
   });
 });
-
 describe("0151: exactly one FK per parent (13) + correct definitions (7,15)", () => {
   async function fkDefs(parent: string): Promise<string[]> {
     const r = await adminQuery(
@@ -308,19 +287,16 @@ describe("0151: exactly one FK per parent (13) + correct definitions (7,15)", ()
     );
     return r.rows.map((x) => x.def as string);
   }
-
   it("(13) exactly one appointments FK to each of clients / services — and FOUR to practitioners after B5", async () => {
     expect(await fkDefs("clients")).toHaveLength(1);
     expect(await fkDefs("services")).toHaveLength(1);
     const prac = await fkDefs("practitioners");
     expect(prac).toHaveLength(4);
   });
-
   it("(B5) the three attribution FKs are composite same-studio and RESTRICT", async () => {
     const defs = await fkDefs("practitioners");
     const byCol = (col: string) =>
       defs.find((d) => d.includes(`FOREIGN KEY (${col}, studio_id)`));
-
     for (const col of [
       "created_by_practitioner_id",
       "cancelled_by_practitioner_id",
@@ -332,7 +308,6 @@ describe("0151: exactly one FK per parent (13) + correct definitions (7,15)", ()
       expect(d!).toMatch(/ON DELETE RESTRICT/);
     }
   });
-
   it("(7,15) each is the composite (child_id, studio_id) FK with the mirrored ON DELETE action", async () => {
     const [client] = await fkDefs("clients");
     const [service] = await fkDefs("services");
@@ -353,7 +328,6 @@ describe("0151: exactly one FK per parent (13) + correct definitions (7,15)", ()
     expect(oldNames.rowCount).toBe(0);
   });
 });
-
 describe("0151: preflight fails safely on corrupt data, unchanged otherwise (14)", () => {
   it("(14) the preflight detects a cross-studio row and aborts, rolling back with no change", async () => {
     await expect(
@@ -377,7 +351,6 @@ describe("0151: preflight fails safely on corrupt data, unchanged otherwise (14)
          end $$;`,
       ),
     ).rejects.toThrow(/preflight failed: cross-studio appointment reference/);
-
     const fk = await adminQuery(
       `select 1 from pg_constraint where conname='appointments_client_same_studio_fk'
          and conrelid='public.appointments'::regclass`,

@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 const team = readFileSync("app/(app)/settings/team/page.tsx", "utf8");
 const review = readFileSync("app/(app)/calendar/check-practitioner/page.tsx", "utf8");
 const calendar = readFileSync("app/(app)/calendar/page.tsx", "utf8");
-
 describe("the Settings entry to the assignment review", () => {
   it("is unconditional: the reminder is the only conditional link, and the quiet entry is a separate element after it", () => {
     expect(team).toMatch(/\{showReviewLink && \(/);
@@ -27,7 +25,6 @@ describe("the Settings entry to the assignment review", () => {
     expect(team.match(/href="\/calendar\/check-practitioner"/g)!.length).toBe(2);
   });
 });
-
 describe("authorization is unchanged (a source pin)", () => {
   it("the review page still resolves the practitioner and answers 404 to everyone but an owner", () => {
     expect(review).toContain("requirePractitionerWithStudio()");
@@ -43,7 +40,6 @@ describe("authorization is unchanged (a source pin)", () => {
     expect(team).toContain("const showReviewLink = await shouldShowReviewLink(studio.id);");
   });
 });
-
 describe("behaviour of the real Team page, by role (queries mocked, page and components real)", () => {
   afterEach(() => { vi.resetModules(); vi.doUnmock("@/lib/supabase/queries"); });
   const load = async (role: string, reminder: boolean) => {
@@ -72,7 +68,6 @@ describe("behaviour of the real Team page, by role (queries mocked, page and com
   };
   const QUIET = 'data-testid="team-review-assignments-quiet"';
   const REMINDER = 'data-testid="team-review-assignments"';
-
   it("authorized solo owner, nothing to review: the quiet entry is shown, the reminder is not", async () => {
     const { html } = await load("owner", false);
     expect(html).toContain(QUIET);

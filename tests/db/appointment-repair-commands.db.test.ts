@@ -10,21 +10,16 @@ import {
   seedHistoricalAppointmentAudit,
   type SeededStudio,
 } from "./helpers/harness";
-
 afterAll(async () => {
   await closePool();
 });
-
 type TerminalStatus = "completed" | "no_show" | "cancelled";
-
 const BASELINE_ACTION: Record<TerminalStatus, string> = {
   completed: "marked_complete",
   no_show: "marked_no_show",
   cancelled: "cancelled",
 };
-
 const VALID_REASON = "Marked complete by mistake, client rebooked";
-
 async function seedService(studio: SeededStudio): Promise<string> {
   const id = randomUUID();
   await adminQuery(
@@ -34,7 +29,6 @@ async function seedService(studio: SeededStudio): Promise<string> {
   );
   return id;
 }
-
 async function seedPaymentSettings(
   studio: SeededStudio,
   stripeAccountId: string,
@@ -46,7 +40,6 @@ async function seedPaymentSettings(
     [studio.studioId, stripeAccountId],
   );
 }
-
 async function seedAppointment(
   studio: SeededStudio,
   opts: {
@@ -84,7 +77,6 @@ async function seedAppointment(
   }
   return id;
 }
-
 async function snapshotAppointment(id: string): Promise<string> {
   const r = await adminQuery(
     `select to_jsonb(a.*) j from public.appointments a where a.id = $1`,
@@ -92,7 +84,6 @@ async function snapshotAppointment(id: string): Promise<string> {
   );
   return JSON.stringify(r.rows[0]?.j ?? null);
 }
-
 async function auditCount(id: string): Promise<number> {
   const r = await adminQuery(
     `select count(*)::int n from public.appointment_audit where appointment_id = $1`,
@@ -100,7 +91,6 @@ async function auditCount(id: string): Promise<number> {
   );
   return r.rows[0].n as number;
 }
-
 async function revert(
   appointmentId: string,
   studioId: string,
@@ -114,7 +104,6 @@ async function revert(
   );
   return r.rows[0].code as string;
 }
-
 async function expectRefusal(
   appointmentId: string,
   run: () => Promise<string>,
@@ -131,19 +120,16 @@ async function expectRefusal(
     beforeAudit,
   );
 }
-
 describe("0173 — revert_appointment_outcome: actor gates", () => {
   it("a non-member is refused, and cannot use the command as an existence oracle", async () => {
     const studio = await seedStudio("b4-nonmember");
     const outsider = await seedStudio("b4-outsider");
     const appt = await seedAppointment(studio, { status: "completed" });
-
     await expectRefusal(
       appt,
       () => revert(appt, studio.studioId, outsider.userId, "completed"),
       "not_a_member",
     );
-
     const code = await revert(
       randomUUID(),
       studio.studioId,
@@ -152,7 +138,6 @@ describe("0173 — revert_appointment_outcome: actor gates", () => {
     );
     expect(code).toBe("not_a_member");
   });
-
   it("an INACTIVE member is refused exactly like a non-member", async () => {
     const studio = await seedStudio("b4-inactive");
     const appt = await seedAppointment(studio, { status: "completed" });
@@ -166,7 +151,6 @@ describe("0173 — revert_appointment_outcome: actor gates", () => {
       "not_a_member",
     );
   });
-
   it("a non-owner member cannot reverse an outcome", async () => {
     const studio = await seedStudio("b4-member");
     const member = await seedMember(studio, "b4-plain");
@@ -177,12 +161,10 @@ describe("0173 — revert_appointment_outcome: actor gates", () => {
       "not_owner",
     );
   });
-
   it("the browser cannot forge a role: the command reads it from the database", async () => {
     const studio = await seedStudio("b4-forge");
     const member = await seedMember(studio, "b4-forge-m");
     const appt = await seedAppointment(studio, { status: "completed" });
-
     expect(await revert(appt, studio.studioId, member.userId, "completed")).toBe(
       "not_owner",
     );
@@ -195,20 +177,17 @@ describe("0173 — revert_appointment_outcome: actor gates", () => {
     );
   });
 });
-
 describe("0173 — revert_appointment_outcome: scoping and existence", () => {
   it("a wrong studio id is refused as not-found, not as a cross-studio repair", async () => {
     const studio = await seedStudio("b4-wrongstudio");
     const other = await seedStudio("b4-wrongstudio-2");
     const appt = await seedAppointment(studio, { status: "completed" });
-
     await expectRefusal(
       appt,
       () => revert(appt, other.studioId, other.userId, "completed"),
       "appointment_not_found",
     );
   });
-
   it("an unknown appointment id is refused", async () => {
     const studio = await seedStudio("b4-unknown");
     const code = await revert(
@@ -219,12 +198,10 @@ describe("0173 — revert_appointment_outcome: scoping and existence", () => {
     );
     expect(code).toBe("appointment_not_found");
   });
-
   it("a cross-studio appointment is indistinguishable from a nonexistent one", async () => {
     const studio = await seedStudio("b4-oracle");
     const other = await seedStudio("b4-oracle-2");
     const realElsewhere = await seedAppointment(other, { status: "completed" });
-
     const realCode = await revert(
       realElsewhere,
       studio.studioId,
@@ -242,18 +219,15 @@ describe("0173 — revert_appointment_outcome: scoping and existence", () => {
     expect(realCode).toBe(fakeCode);
   });
 });
-
 describe("0173 — revert_appointment_outcome: status gates", () => {
   for (const status of ["completed", "no_show", "cancelled"] as const) {
     it(`restores a ${status} appointment to confirmed`, async () => {
       const studio = await seedStudio(`b4-ok-${status}`);
       const appt = await seedAppointment(studio, { status });
       const before = await auditCount(appt);
-
       expect(await revert(appt, studio.studioId, studio.userId, status)).toBe(
         "ok",
       );
-
       const row = await adminQuery(
         `select status, cancelled_at, cancelled_by, cancellation_reason
            from public.appointments where id = $1`,
@@ -266,7 +240,6 @@ describe("0173 — revert_appointment_outcome: status gates", () => {
       expect(await auditCount(appt)).toBe(before + 1);
     });
   }
-
   it("a stale expected status cannot overwrite a concurrent real change", async () => {
     const studio = await seedStudio("b4-stale");
     const appt = await seedAppointment(studio, { status: "completed" });
@@ -280,7 +253,6 @@ describe("0173 — revert_appointment_outcome: status gates", () => {
       "status_mismatch",
     );
   });
-
   it("an already-confirmed appointment has no outcome to correct", async () => {
     const studio = await seedStudio("b4-confirmed");
     const appt = await seedAppointment(studio, { status: "confirmed" });
@@ -290,17 +262,14 @@ describe("0173 — revert_appointment_outcome: status gates", () => {
       "not_terminal",
     );
   });
-
   it("a second identical invocation is refused truthfully, not silently re-applied", async () => {
     const studio = await seedStudio("b4-idem");
     const appt = await seedAppointment(studio, { status: "completed" });
-
     expect(await revert(appt, studio.studioId, studio.userId, "completed")).toBe(
       "ok",
     );
     const afterFirst = await snapshotAppointment(appt);
     const auditAfterFirst = await auditCount(appt);
-
     expect(await revert(appt, studio.studioId, studio.userId, "completed")).toBe(
       "status_mismatch",
     );
@@ -308,7 +277,6 @@ describe("0173 — revert_appointment_outcome: status gates", () => {
     expect(await auditCount(appt)).toBe(auditAfterFirst);
   });
 });
-
 describe("0173 — revert_appointment_outcome: reason", () => {
   it("an empty reason is refused", async () => {
     const studio = await seedStudio("b4-reason-empty");
@@ -319,7 +287,6 @@ describe("0173 — revert_appointment_outcome: reason", () => {
       "reason_too_short",
     );
   });
-
   it("a whitespace-only reason cannot satisfy the minimum — SQL owns the trim", async () => {
     const studio = await seedStudio("b4-reason-ws");
     const appt = await seedAppointment(studio, { status: "completed" });
@@ -330,7 +297,6 @@ describe("0173 — revert_appointment_outcome: reason", () => {
       "reason_too_short",
     );
   });
-
   it("a too-short reason is refused", async () => {
     const studio = await seedStudio("b4-reason-short");
     const appt = await seedAppointment(studio, { status: "completed" });
@@ -340,7 +306,6 @@ describe("0173 — revert_appointment_outcome: reason", () => {
       "reason_too_short",
     );
   });
-
   it("the stored reason is the TRIMMED text", async () => {
     const studio = await seedStudio("b4-reason-trim");
     const appt = await seedAppointment(studio, { status: "completed" });
@@ -361,7 +326,6 @@ describe("0173 — revert_appointment_outcome: reason", () => {
     expect(r.rows[0].reason).toBe(VALID_REASON);
   });
 });
-
 describe("0173 — revert_appointment_outcome: the repair window", () => {
   it("refuses when the establishing audit event is absent", async () => {
     const studio = await seedStudio("b4-nobaseline");
@@ -375,7 +339,6 @@ describe("0173 — revert_appointment_outcome: the repair window", () => {
       "no_audit_baseline",
     );
   });
-
   it("an audit row for a DIFFERENT action is not a baseline", async () => {
     const studio = await seedStudio("b4-wrongaction");
     const appt = await seedAppointment(studio, {
@@ -393,7 +356,6 @@ describe("0173 — revert_appointment_outcome: the repair window", () => {
       "no_audit_baseline",
     );
   });
-
   it("EXACTLY 72 hours is still inside the window (the boundary is inclusive)", async () => {
     const studio = await seedStudio("b4-boundary-in");
     const appt = await seedAppointment(studio, { status: "completed" });
@@ -417,7 +379,6 @@ describe("0173 — revert_appointment_outcome: the repair window", () => {
     });
     expect(code).toBe("ok");
   });
-
   it("one microsecond past 72 hours is outside the window", async () => {
     const studio = await seedStudio("b4-boundary-out");
     const appt = await seedAppointment(studio, { status: "completed" });
@@ -442,7 +403,6 @@ describe("0173 — revert_appointment_outcome: the repair window", () => {
     });
     expect(code).toBe("repair_window_expired");
   });
-
   it("a clearly expired outcome is refused and untouched", async () => {
     const studio = await seedStudio("b4-expired");
     const appt = await seedAppointment(studio, {
@@ -455,7 +415,6 @@ describe("0173 — revert_appointment_outcome: the repair window", () => {
       "repair_window_expired",
     );
   });
-
   it("the NEWEST establishing event wins when an outcome was set more than once", async () => {
     const studio = await seedStudio("b4-newest");
     const appt = await seedAppointment(studio, {
@@ -474,7 +433,6 @@ describe("0173 — revert_appointment_outcome: the repair window", () => {
     ).toBe("ok");
   });
 });
-
 describe("0173 — revert_appointment_outcome: blocking dependents", () => {
   it("blocks when the appointment was rescheduled to a successor", async () => {
     const studio = await seedStudio("b4-block-resched");
@@ -493,7 +451,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
       "blocked_rescheduled",
     );
   });
-
   it("blocks when an undeleted treatment session is linked", async () => {
     const studio = await seedStudio("b4-block-session");
     const appt = await seedAppointment(studio, { status: "completed" });
@@ -509,7 +466,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
       "blocked_linked_session",
     );
   });
-
   it("a SOFT-DELETED session does not block", async () => {
     const studio = await seedStudio("b4-block-session-soft");
     const appt = await seedAppointment(studio, { status: "completed" });
@@ -523,7 +479,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
       await revert(appt, studio.studioId, studio.userId, "completed"),
     ).toBe("ok");
   });
-
   it("blocks when aftercare has already been emailed", async () => {
     const studio = await seedStudio("b4-block-postcare");
     const appt = await seedAppointment(studio, { status: "completed" });
@@ -537,11 +492,9 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
       "blocked_postcare_sent",
     );
   });
-
   it("blocks when a manual fee has been attempted", async () => {
     const studio = await seedStudio("b4-block-fee");
     const appt = await seedAppointment(studio, { status: "no_show" });
-
     const acct = `acct_fee_${randomUUID().slice(0, 8)}`;
     await seedPaymentSettings(studio, acct);
     await adminQuery(
@@ -550,7 +503,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
        values ($1, $2, $3, false, $4)`,
       [studio.clientId, studio.studioId, acct, "cus_fee"],
     );
-
     const pmId = randomUUID();
     await adminQuery(
       `insert into public.client_payment_methods
@@ -560,7 +512,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
        values ($1, $2, $3, $4, false, 'cus_fee', 'pm_h', 'seti_h', 'visa', '4242', 12, 2030)`,
       [pmId, studio.studioId, studio.clientId, acct],
     );
-
     const tmplId = randomUUID();
     await adminQuery(
       `insert into public.consent_form_templates
@@ -576,7 +527,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
        values ($1, $2, $3, $4, 'Card authorization', 'body', 1, 'hash-h', 'Harness Client')`,
       [sigId, studio.studioId, studio.clientId, tmplId],
     );
-
     const ackId = randomUUID();
     await adminQuery(
       `insert into public.appointment_policy_acknowledgements
@@ -584,7 +534,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
        values ($1, $2, $3, $4, 'cancel', 'policy-hash-h')`,
       [ackId, studio.studioId, appt, studio.clientId],
     );
-
     await adminQuery(
       `insert into public.manual_fee_charge_attempts
          (studio_id, appointment_id, client_id, confirmed_by_practitioner_id,
@@ -602,14 +551,12 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
         ackId,
       ],
     );
-
     await expectRefusal(
       appt,
       () => revert(appt, studio.studioId, studio.userId, "no_show"),
       "blocked_manual_fee",
     );
   });
-
   it("blocks when a payment has moved past method_saved", async () => {
     const studio = await seedStudio("b4-block-pay");
     const serviceId = await seedService(studio);
@@ -617,7 +564,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
       status: "completed",
       serviceId,
     });
-
     const acct = `acct_pay_${randomUUID().slice(0, 8)}`;
     await seedPaymentSettings(studio, acct);
     await adminQuery(
@@ -626,7 +572,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
        values ($1, $2, $3, false, 'cus_pay')`,
       [studio.clientId, studio.studioId, acct],
     );
-
     const sessionId = randomUUID();
     await adminQuery(
       `insert into public.pending_booking_payment_sessions
@@ -645,7 +590,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
         `tok-${randomUUID().slice(0, 8)}`,
       ],
     );
-
     const consentId = randomUUID();
     await adminQuery(
       `insert into public.payment_consents
@@ -656,7 +600,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
                'v1', 'chash', 'Harness', now())`,
       [consentId, sessionId, studio.studioId, studio.clientId],
     );
-
     await adminQuery(
       `insert into public.appointment_payments
          (appointment_id, studio_id, client_id, pending_booking_payment_session_id,
@@ -674,7 +617,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
         `seti_${randomUUID().slice(0, 8)}`,
       ],
     );
-
     await expectRefusal(
       appt,
       () => revert(appt, studio.studioId, studio.userId, "completed"),
@@ -682,7 +624,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
     );
   });
 });
-
 describe("0173 — revert_appointment_outcome: slot collision (23P01)", () => {
   it("refuses with slot_conflict when the freed interval was re-let", async () => {
     const studio = await seedStudio("b4-collide");
@@ -695,14 +636,12 @@ describe("0173 — revert_appointment_outcome: slot collision (23P01)", () => {
       startsAt: "date_trunc('hour', now() + interval '45 days')",
     });
     expect(replacement).toBeTruthy();
-
     await expectRefusal(
       cancelled,
       () => revert(cancelled, studio.studioId, studio.userId, "cancelled"),
       "slot_conflict",
     );
   });
-
   it("the collision is real: the same restore succeeds once the occupier is gone", async () => {
     const studio = await seedStudio("b4-collide-control");
     const cancelled = await seedAppointment(studio, {
@@ -713,11 +652,9 @@ describe("0173 — revert_appointment_outcome: slot collision (23P01)", () => {
       status: "confirmed",
       startsAt: "date_trunc('hour', now() + interval '46 days')",
     });
-
     expect(
       await revert(cancelled, studio.studioId, studio.userId, "cancelled"),
     ).toBe("slot_conflict");
-
     await adminQuery(
       `update public.appointments set status = 'cancelled' where id = $1`,
       [replacement],
@@ -727,7 +664,6 @@ describe("0173 — revert_appointment_outcome: slot collision (23P01)", () => {
     ).toBe("ok");
   });
 });
-
 describe("0173 — set_appointment_notes", () => {
   async function setNotes(
     appointmentId: string,
@@ -741,12 +677,10 @@ describe("0173 — set_appointment_notes", () => {
     );
     return r.rows[0].code as string;
   }
-
   it("an ordinary ACTIVE member may correct notes", async () => {
     const studio = await seedStudio("b4-notes-member");
     const member = await seedMember(studio, "b4-notes-m");
     const appt = await seedAppointment(studio, { status: "confirmed" });
-
     expect(
       await setNotes(appt, studio.studioId, member.userId, "Parking round back"),
     ).toBe("ok");
@@ -756,18 +690,15 @@ describe("0173 — set_appointment_notes", () => {
     );
     expect(r.rows[0].notes).toBe("Parking round back");
   });
-
   it("a non-member and an inactive member are both refused", async () => {
     const studio = await seedStudio("b4-notes-foreign");
     const outsider = await seedStudio("b4-notes-outsider");
     const appt = await seedAppointment(studio, { status: "confirmed" });
-
     await expectRefusal(
       appt,
       () => setNotes(appt, studio.studioId, outsider.userId, "nope"),
       "not_a_member",
     );
-
     await adminQuery(
       `update public.practitioners set active = false where id = $1`,
       [studio.practitionerId],
@@ -778,7 +709,6 @@ describe("0173 — set_appointment_notes", () => {
       "not_a_member",
     );
   });
-
   it("a cross-studio appointment is not found", async () => {
     const studio = await seedStudio("b4-notes-cross");
     const other = await seedStudio("b4-notes-cross-2");
@@ -789,11 +719,9 @@ describe("0173 — set_appointment_notes", () => {
       "appointment_not_found",
     );
   });
-
   it("SQL owns the trim, and blank clears to NULL", async () => {
     const studio = await seedStudio("b4-notes-trim");
     const appt = await seedAppointment(studio, { status: "confirmed" });
-
     expect(
       await setNotes(appt, studio.studioId, studio.userId, "   spaced   "),
     ).toBe("ok");
@@ -802,7 +730,6 @@ describe("0173 — set_appointment_notes", () => {
       [appt],
     );
     expect(r.rows[0].notes).toBe("spaced");
-
     expect(await setNotes(appt, studio.studioId, studio.userId, "      ")).toBe(
       "ok",
     );
@@ -811,11 +738,9 @@ describe("0173 — set_appointment_notes", () => {
     ]);
     expect(r.rows[0].notes).toBeNull();
   });
-
   it("exactly 2000 characters is accepted; 2001 is refused and is a total no-op", async () => {
     const studio = await seedStudio("b4-notes-len");
     const appt = await seedAppointment(studio, { status: "confirmed" });
-
     expect(
       await setNotes(appt, studio.studioId, studio.userId, "x".repeat(2000)),
     ).toBe("ok");
@@ -824,14 +749,12 @@ describe("0173 — set_appointment_notes", () => {
       [appt],
     );
     expect(r.rows[0].n).toBe(2000);
-
     await expectRefusal(
       appt,
       () => setNotes(appt, studio.studioId, studio.userId, "x".repeat(2001)),
       "notes_too_long",
     );
   });
-
   it("the ceiling is measured AFTER the trim", async () => {
     const studio = await seedStudio("b4-notes-len-trim");
     const appt = await seedAppointment(studio, { status: "confirmed" });
@@ -844,17 +767,14 @@ describe("0173 — set_appointment_notes", () => {
       ),
     ).toBe("ok");
   });
-
   it("the audit records LENGTHS, never the note text", async () => {
     const studio = await seedStudio("b4-notes-audit");
     const appt = await seedAppointment(studio, { status: "confirmed" });
     const secret = "CLIENT SECRET NOTE 12345";
-
     await setNotes(appt, studio.studioId, studio.userId, "before");
     expect(await setNotes(appt, studio.studioId, studio.userId, secret)).toBe(
       "ok",
     );
-
     const r = await adminQuery(
       `select details from public.appointment_audit
         where appointment_id = $1 and action = 'notes_corrected'
@@ -865,7 +785,6 @@ describe("0173 — set_appointment_notes", () => {
     expect(details.previous_length).toBe(6);
     expect(details.new_length).toBe(secret.length);
     expect(details.cleared).toBe(false);
-
     const all = await adminQuery(
       `select coalesce(string_agg(details::text, ' '), '') blob
          from public.appointment_audit where appointment_id = $1`,
@@ -874,7 +793,6 @@ describe("0173 — set_appointment_notes", () => {
     expect(all.rows[0].blob).not.toContain(secret);
     expect(all.rows[0].blob).not.toContain("before");
   });
-
   it("writes exactly one audit row per successful correction", async () => {
     const studio = await seedStudio("b4-notes-count");
     const appt = await seedAppointment(studio, { status: "confirmed" });
@@ -884,7 +802,6 @@ describe("0173 — set_appointment_notes", () => {
     );
     expect(await auditCount(appt)).toBe(before + 1);
   });
-
   it("does not disturb scheduling fields", async () => {
     const studio = await seedStudio("b4-notes-sched");
     const appt = await seedAppointment(studio, { status: "confirmed" });
@@ -906,7 +823,6 @@ describe("0173 — set_appointment_notes", () => {
     expect(JSON.stringify(after.rows[0])).toBe(JSON.stringify(before.rows[0]));
   });
 });
-
 describe("0173 — EXECUTE grant matrix", () => {
   const FUNCTIONS = [
     "public.revert_appointment_outcome(uuid, uuid, uuid, text, text)",
@@ -915,7 +831,6 @@ describe("0173 — EXECUTE grant matrix", () => {
     "public.appointment_actor_role(uuid, uuid)",
     "public.appointment_has_blocking_dependents(uuid, uuid)",
   ];
-
   for (const fn of FUNCTIONS) {
     it(`${fn.split("(")[0]}: service_role only`, async () => {
       const r = await adminQuery(
@@ -931,7 +846,6 @@ describe("0173 — EXECUTE grant matrix", () => {
       expect(r.rows[0].pub, "PUBLIC must NOT execute").toBe(false);
     });
   }
-
   it("public.write_appointment_audit is INTERNAL: no role may execute it directly", async () => {
     const r = await adminQuery(
       `select has_function_privilege('service_role', $1, 'EXECUTE') svc,
@@ -945,12 +859,10 @@ describe("0173 — EXECUTE grant matrix", () => {
     expect(r.rows[0].anon, "anon must NOT execute").toBe(false);
     expect(r.rows[0].pub, "PUBLIC must NOT execute").toBe(false);
   });
-
   it("...and its B4 internal callers still audit successfully through it", async () => {
     const studio = await seedStudio("b5-wab-internal");
     const appt = await seedAppointment(studio, { status: "completed" });
     const before = await auditCount(appt);
-
     const observed = await asRole("service_role", async (q) => {
       const r = await q(
         `select public.revert_appointment_outcome($1, $2, $3, 'completed', $4) code`,
@@ -962,14 +874,12 @@ describe("0173 — EXECUTE grant matrix", () => {
       );
       return { code: r.rows[0].code as string, audit: n.rows[0].n as number };
     });
-
     expect(observed.code, "B4 repair must still succeed").toBe("ok");
     expect(
       observed.audit,
       "the internal helper still wrote exactly one audit row",
     ).toBe(before + 1);
   });
-
   it("a browser role calling the command is refused at the privilege layer", async () => {
     const studio = await seedStudio("b4-exec");
     const appt = await seedAppointment(studio, { status: "completed" });
@@ -990,7 +900,6 @@ describe("0173 — EXECUTE grant matrix", () => {
       expect(failure?.message ?? "").toMatch(/permission denied for function/i);
     }
   });
-
   it("B4 does not re-open direct appointment DML for the browser roles", async () => {
     const r = await adminQuery(
       `select r.rolname::text role,

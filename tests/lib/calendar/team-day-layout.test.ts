@@ -4,7 +4,6 @@ import {
   TEAM_DAY_COLUMN_MIN_WIDTH_REM,
   TEAM_DAY_RAIL_PX,
 } from "@/lib/calendar/team-day-layout";
-
 describe("teamDayGridTemplate", () => {
   it("shares the width equally: every column is minmax(MIN, 1fr), for 1, 2, 5 and 12 columns", () => {
     for (const n of [1, 2, 5, 12]) {

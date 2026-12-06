@@ -1,19 +1,15 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
 import { NOW, studio, studioClient, synthetic } from "./helpers-synthetic-studio";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-
 const digest = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 type Clients = { sort: "spend"; chip: "all"; page: number };
 const load = async (client: SupabaseClient, raw: Record<string, string>, clients?: Clients) => {
   const { loadOverview } = await import("@/lib/business-analytics/server/overview-read");
   return loadOverview({ role: "owner" }, studio, "cad", raw, { strict: false, ...(clients ? { clients } : {}) }, NOW, client);
 };
-
 const CASES: Array<{ name: string; raw: Record<string, string>; clients?: Clients; sha: string }> = [
   { name: "month to date", raw: {}, sha: "57d3d866b9cd77d7ca80d85f026fb9aedf250f65ba315bf7dc1613da07e52e1a" },
   { name: "previous month", raw: { period: "previous_month" }, sha: "ac3c6871dcc4c31bfdd230ce033d9dbc2cdf019506ea4dc33bab7f467dfb8b4b" },
@@ -23,7 +19,6 @@ const CASES: Array<{ name: string; raw: Record<string, string>; clients?: Client
   { name: "Clients tab, month to date", raw: {}, clients: { sort: "spend", chip: "all", page: 1 }, sha: "74bf3e2c1a39b85f3513a2f9a10fb1c8505cacdb21e4818dd0c8a801e0522066" },
   { name: "Clients tab, year to date, page 2", raw: { period: "year_to_date" }, clients: { sort: "spend", chip: "all", page: 2 }, sha: "c734a80d75f504ddf9cde86fd57e9818bdc0543ae88532dc4dcecdacbdc15bdc" },
 ];
-
 describe("the Overview build: golden output on a fixed synthetic studio", () => {
   const data = synthetic(1500);
   for (const c of CASES) {

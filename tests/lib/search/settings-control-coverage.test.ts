@@ -11,27 +11,21 @@ import {
   STRUCTURAL_LABEL_SOURCES,
   type SettingsControl,
 } from "./fixtures/settings-controls.census";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const OWNER: NavSearchContext = { isOwner: true, googleCalendarEnabled: true };
 const PRACTITIONER: NavSearchContext = {
   isOwner: false,
   googleCalendarEnabled: true,
 };
-
 const ENTRY_BY_ID = new Map(NAV_ENTRIES.map((e) => [e.id, e]));
-
 function ctxFor(control: SettingsControl): NavSearchContext {
   return control.role === "owner" ? OWNER : PRACTITIONER;
 }
-
 function routeOf(href: string): string {
   return href.split("#")[0].split("?")[0];
 }
-
 const searchable = SETTINGS_CONTROLS.filter((c) => c.decision === "searchable");
 const excluded = SETTINGS_CONTROLS.filter((c) => c.decision === "excluded");
-
 function relativeImportsOf(file: string): string[] {
   const src = readFileSync(file, "utf8");
   const out: string[] = [];
@@ -47,7 +41,6 @@ function relativeImportsOf(file: string): string[] {
   }
   return out;
 }
-
 function componentTree(entry: string, maxDepth = 3): string[] {
   const seen = new Set<string>([entry]);
   let frontier = [entry];
@@ -65,14 +58,12 @@ function componentTree(entry: string, maxDepth = 3): string[] {
   }
   return [...seen];
 }
-
 function pageFileFor(route: string): string {
   const rel = route.replace(/^\//, "");
   const candidate = path.join(ROOT, "app", "(app)", rel, "page.tsx");
   statSync(candidate);
   return candidate;
 }
-
 const sourceCache = new Map<string, string>();
 function sourceTextFor(route: string): string {
   const cached = sourceCache.get(route);
@@ -84,7 +75,6 @@ function sourceTextFor(route: string): string {
   sourceCache.set(route, text);
   return text;
 }
-
 const renderCache = new Map<string, string>();
 function renderSourceFor(route: string): string {
   const cached = renderCache.get(route);
@@ -98,11 +88,9 @@ function renderSourceFor(route: string): string {
   renderCache.set(route, text);
   return text;
 }
-
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-
 function rendersLabel(route: string, label: string): boolean {
   const src = renderSourceFor(route);
   const l = escapeRegExp(collapse(label));
@@ -112,11 +100,9 @@ function rendersLabel(route: string, label: string): boolean {
     new RegExp(`(?:label|title):\\s*"${l}"`),
   ].some((re) => re.test(src));
 }
-
 function collapse(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
-
 describe("census integrity — every audited control is still real", () => {
   it("audits a meaningful number of controls across every settings page", () => {
     expect(SETTINGS_CONTROLS.length).toBeGreaterThanOrEqual(50);
@@ -150,7 +136,6 @@ describe("census integrity — every audited control is still real", () => {
       );
     }
   });
-
   it("every audited label still appears in its page's source", () => {
     for (const control of SETTINGS_CONTROLS) {
       expect(
@@ -159,12 +144,10 @@ describe("census integrity — every audited control is still real", () => {
       ).toBe(true);
     }
   });
-
   it("no duplicate page+label rows", () => {
     const keys = SETTINGS_CONTROLS.map((c) => `${c.page}::${c.label}`);
     expect(new Set(keys).size).toBe(keys.length);
   });
-
   it("every excluded control gives a substantive reason and no entry", () => {
     for (const control of excluded) {
       expect(control.reason ?? "", control.label).toBeTruthy();
@@ -173,7 +156,6 @@ describe("census integrity — every audited control is still real", () => {
     }
   });
 });
-
 describe("control coverage — the exact visible label finds the setting", () => {
   it("every searchable control names a registry entry that exists", () => {
     for (const control of searchable) {
@@ -184,7 +166,6 @@ describe("control coverage — the exact visible label finds the setting", () =>
       ).toBe(true);
     }
   });
-
   it("searching the EXACT visible label returns that control's entry", () => {
     for (const control of searchable) {
       const matches = matchNavEntries(control.label, ctxFor(control));
@@ -197,7 +178,6 @@ describe("control coverage — the exact visible label finds the setting", () =>
       ).toContain(control.entryId);
     }
   });
-
   it("every searchable control's entry points at the page it lives on", () => {
     for (const control of searchable) {
       const entry = ENTRY_BY_ID.get(control.entryId!)!;
@@ -207,7 +187,6 @@ describe("control coverage — the exact visible label finds the setting", () =>
       ).toBe(control.page);
     }
   });
-
   it("entry visibility is never looser than the control's own role", () => {
     for (const control of searchable) {
       const entry = ENTRY_BY_ID.get(control.entryId!)!;
@@ -219,14 +198,12 @@ describe("control coverage — the exact visible label finds the setting", () =>
       }
     }
   });
-
   it("a flag-gated control carries the flag through to its entry", () => {
     for (const control of searchable.filter((c) => c.flag)) {
       const entry = ENTRY_BY_ID.get(control.entryId!)!;
       expect(entry.requiresFlag, control.label).toBe(control.flag);
     }
   });
-
   it("owner-only controls are unreachable from a practitioner context", () => {
     for (const control of searchable.filter((c) => c.role === "owner")) {
       const ids = matchNavEntries(control.label, PRACTITIONER).map(
@@ -239,7 +216,6 @@ describe("control coverage — the exact visible label finds the setting", () =>
     }
   });
 });
-
 describe("anchors keep sibling controls distinct", () => {
   it("every control-level entry lands on the view that holds it, with no anchor", () => {
     const views = new Set<string>();
@@ -251,7 +227,6 @@ describe("anchors keep sibling controls distinct", () => {
     }
     expect(views.size).toBeGreaterThanOrEqual(8);
   });
-
   it("all nine Booking controls resolve to a Booking view, link or window", () => {
     const booking = searchable.filter((c) =>
       c.page.startsWith("/settings/booking/"),
@@ -264,7 +239,6 @@ describe("anchors keep sibling controls distinct", () => {
     }
   });
 });
-
 function extractLabels(src: string): string[] {
   const out = new Set<string>();
   const patterns = [
@@ -285,7 +259,6 @@ function extractLabels(src: string): string[] {
   }
   return [...out];
 }
-
 describe("structural sweep — a new control cannot slip in unaudited", () => {
   it("the sweep still finds the labels it is supposed to find", () => {
     for (const { file, minLabels } of STRUCTURAL_LABEL_SOURCES) {
@@ -296,13 +269,11 @@ describe("structural sweep — a new control cannot slip in unaudited", () => {
       ).toBeGreaterThanOrEqual(minLabels);
     }
   });
-
   it("every swept label has an explicit census decision", () => {
     const censusLabels = new Set(
       SETTINGS_CONTROLS.map((c) => `${c.page}::${collapse(c.label)}`),
     );
     const undecided: string[] = [];
-
     for (const { file, pages } of STRUCTURAL_LABEL_SOURCES) {
       for (const label of extractLabels(
         readFileSync(path.join(ROOT, file), "utf8"),
@@ -312,7 +283,6 @@ describe("structural sweep — a new control cannot slip in unaudited", () => {
         }
       }
     }
-
     expect(
       undecided.sort(),
       [
@@ -325,7 +295,6 @@ describe("structural sweep — a new control cannot slip in unaudited", () => {
     ).toEqual([]);
   });
 });
-
 describe("regression — the reported production failure", () => {
   const horizonQueries = [
     "booking horizon",
@@ -343,7 +312,6 @@ describe("regression — the reported production failure", () => {
     "booking range",
     "how far out",
   ];
-
   it("every way Sam might phrase it resolves to Booking horizon", () => {
     for (const query of horizonQueries) {
       const ids = matchNavEntries(query, OWNER).map((m) => m.entry.id);
@@ -352,7 +320,6 @@ describe("regression — the reported production failure", () => {
       );
     }
   });
-
   it("the exact visible label ranks it FIRST, not merely somewhere", () => {
     for (const query of ["booking horizon", "horizon", "how far ahead"]) {
       expect(matchNavEntries(query, OWNER)[0]?.entry.title, query).toBe(
@@ -360,7 +327,6 @@ describe("regression — the reported production failure", () => {
       );
     }
   });
-
   it("it lands on the control, and that anchor exists in the page", () => {
     const entry = ENTRY_BY_ID.get("settings-booking-horizon")!;
     expect(entry.href).toBe("/settings/booking/window");
@@ -368,17 +334,14 @@ describe("regression — the reported production failure", () => {
       'id="booking-horizon"',
     );
   });
-
   it("its description is the helper copy the practitioner already read", () => {
     expect(ENTRY_BY_ID.get("settings-booking-horizon")!.description).toBe(
       "Choose how far ahead clients can book online",
     );
   });
-
   it("is owner-only, matching the page's own gate", () => {
     expect(matchNavEntries("booking horizon", PRACTITIONER)).toEqual([]);
   });
-
   it("the generic Booking entry still works and does not swamp it", () => {
     expect(matchNavEntries("booking", OWNER)[0]?.entry.title).toBe("Booking");
     expect(matchNavEntries("booking horizon", OWNER)[0]?.entry.title).toBe(
@@ -386,7 +349,6 @@ describe("regression — the reported production failure", () => {
     );
   });
 });
-
 describe("settings pages are all represented", () => {
   it("every settings route directory has at least one audited control or a documented reason", () => {
     const dir = path.join(ROOT, "app", "(app)", "settings");
@@ -399,7 +361,6 @@ describe("settings pages are all represented", () => {
         }
       })
       .map((name) => `/settings/${name}`);
-
     expect(routes.length).toBeGreaterThanOrEqual(14);
     const audited = new Set(SETTINGS_CONTROLS.map((c) => c.page));
     const exempt = new Set<string>([

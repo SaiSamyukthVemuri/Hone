@@ -1,39 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
-
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const APPT_ID = "66666666-6666-4666-8666-666666666666";
-
 const ENTRY_ID = "e0e0e0e0-e0e0-4e0e-8e0e-e0e0e0e0e0e0";
 const INVITATION_ID = "11111111-1111-4111-8111-111111111111";
-
 const NEW_CLIENT_ID = "33333333-3333-4333-8333-333333333333";
 const EXISTING_CLIENT_ID = "44444444-4444-4444-8444-444444444444";
 const RACE_WINNER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-
 const SLUG = "waitlisted-studio";
 const TOKEN = "a".repeat(64);
 const CAP = "b".repeat(64);
 const INVITED_EMAIL = "chloe@example.test";
 const INVITED_HASH = createHash("sha256").update(INVITED_EMAIL, "utf8").digest("hex");
-
 const START = new Date("2026-10-07T14:00:00.000Z");
 const FROZEN_NOW = new Date("2026-10-01T12:00:00.000Z");
 const START_ISO = START.toISOString();
-
 type RpcCall = { fn: string; args: Record<string, unknown> };
 const rpcCalls: RpcCall[] = [];
 const logLines: string[] = [];
-
 const queue = {
   status: "invited" as "invited" | "converted",
   convertedClientId: null as string | null,
   convertedAt: null as string | null,
   invitationRedeemed: false,
 };
-
 function recordConversion(args: Record<string, unknown>): string {
   const studioId = args.p_studio_id;
   const entryId = args.p_entry_id;
@@ -51,7 +43,6 @@ function recordConversion(args: Record<string, unknown>): string {
   queue.convertedAt = new Date().toISOString();
   return "converted";
 }
-
 const scenario = {
   clientPath: "new" as "new" | "existing" | "unique_race",
   redeemResult: "redeemed" as string,
@@ -67,10 +58,8 @@ const scenario = {
   commandClient: null as null | { id: string; name: string },
   clientsById: {} as Record<string, { name: string; preferred_name: string | null }>,
 };
-
 const loaderReads: string[] = [];
 const notifications: Array<{ body: string; clientId: string | null }> = [];
-
 function makeChain(table: string) {
   const chain: Record<string, unknown> = {};
   const self = () => chain as never;
@@ -184,7 +173,6 @@ function makeChain(table: string) {
   });
   return chain;
 }
-
 const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string, args: Record<string, unknown> = {}) => {
@@ -294,7 +282,6 @@ const admin = {
     return { data: null, error: null };
   },
 };
-
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/new-client-admission")>();
@@ -311,7 +298,6 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
     ),
   };
 });
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     if (
@@ -391,9 +377,7 @@ vi.mock("@/lib/notifications/practitioner-notifications", () => ({
     notifications.push({ body: p.body, clientId: p.clientId });
   },
 }));
-
 const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
-
 function form(over: Record<string, string> = {}) {
   const fd = new FormData();
   fd.set("slug", SLUG);
@@ -409,9 +393,7 @@ function form(over: Record<string, string> = {}) {
   }
   return fd;
 }
-
 const invited = () => form({ invitation_token: TOKEN, invitation_capability: CAP });
-
 const conversions = () => rpcCalls.filter((c) => c.fn === "record_new_client_waitlist_conversion");
 const atomicBookings = () =>
   rpcCalls.filter(
@@ -424,7 +406,6 @@ const ordinaryBookings = () =>
       (c.fn === "create_public_appointment_for_new_client" && c.args.p_entry_id == null),
   );
 const indexOfCall = (fn: string) => rpcCalls.findIndex((c) => c.fn === fn);
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(FROZEN_NOW);
@@ -461,7 +442,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
-
 describe("A — a successful invitation booking converts the entry, atomically", () => {
   it("JOURNEY — invited, redeemed, booked and converted by ONE command", async () => {
     const res = await publicBookAppointmentAction(invited());
@@ -469,18 +449,15 @@ describe("A — a successful invitation booking converts the entry, atomically",
     expect(queue.status).toBe("converted");
     expect(queue.convertedClientId).toBe(NEW_CLIENT_ID);
   });
-
   it("calls 0195 EXACTLY ONCE, and never the ordinary command beside it", async () => {
     await publicBookAppointmentAction(invited());
     expect(atomicBookings()).toHaveLength(1);
     expect(ordinaryBookings()).toHaveLength(0);
   });
-
   it("there is NO second conversion writer", async () => {
     await publicBookAppointmentAction(invited());
     expect(conversions()).toHaveLength(0);
   });
-
   it("passes authoritative studio, entry, client, service and time", async () => {
     await publicBookAppointmentAction(invited());
     const call = atomicBookings()[0];
@@ -493,7 +470,6 @@ describe("A — a successful invitation booking converts the entry, atomically",
     expect(call.args.p_entry_id).not.toBe(INVITATION_ID);
     expect(call.args.p_entry_id).not.toBe(NEW_CLIENT_ID);
   });
-
   it("ignores an entry id smuggled through the browser payload", async () => {
     const forged = "ffffffff-ffff-4fff-8fff-ffffffffffff";
     await publicBookAppointmentAction(
@@ -509,7 +485,6 @@ describe("A — a successful invitation booking converts the entry, atomically",
     expect(call.args.p_entry_id).toBe(ENTRY_ID);
     expect(call.args.p_studio_id).toBe(STUDIO_ID);
   });
-
   it("redeems BEFORE it books, and books once", async () => {
     await publicBookAppointmentAction(invited());
     const redeem = indexOfCall("redeem_new_client_waitlist_invitation_verified");
@@ -518,7 +493,6 @@ describe("A — a successful invitation booking converts the entry, atomically",
     expect(book).toBeGreaterThan(redeem);
   });
 });
-
 describe("B — 0195 refusals are refusals, and nothing is retried", () => {
   const INVITATION_REFUSALS = [
     "not_redeemed",
@@ -531,7 +505,6 @@ describe("B — 0195 refusals are refusals, and nothing is retried", () => {
     "client_not_found",
     "invalid_input",
   ];
-
   for (const refusal of INVITATION_REFUSALS) {
     it(`${refusal} is never rendered as a booking`, async () => {
       scenario.waitlistResult = refusal;
@@ -553,7 +526,6 @@ describe("B — 0195 refusals are refusals, and nothing is retried", () => {
       expect(queue.status).toBe("invited");
     });
   }
-
   it("an UNRECOGNISED result fails closed rather than being waved through", async () => {
     for (const unknown of ["newly_invented_refusal", "created", "", "converted"]) {
       rpcCalls.length = 0;
@@ -564,7 +536,6 @@ describe("B — 0195 refusals are refusals, and nothing is retried", () => {
       expect(queue.status).toBe("invited");
     }
   });
-
   it("a CONVERSION refusal takes the appointment with it", async () => {
     scenario.waitlistResult = "conversion:not_redeemed";
     const res = await publicBookAppointmentAction(invited());
@@ -572,7 +543,6 @@ describe("B — 0195 refusals are refusals, and nothing is retried", () => {
     expect(queue.status).toBe("invited");
     expect(conversions()).toHaveLength(0);
   });
-
   it("a transport failure is not turned into a definite booking", async () => {
     scenario.bookingError = { message: "connection reset", code: "PGRST000" };
     const res = await publicBookAppointmentAction(invited());
@@ -581,7 +551,6 @@ describe("B — 0195 refusals are refusals, and nothing is retried", () => {
     expect(ordinaryBookings()).toHaveLength(0);
   });
 });
-
 describe("G/H — the atomic command is reachable ONLY by a proven invitation", () => {
   it("an ordinary visitor never reaches 0195", async () => {
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
@@ -591,7 +560,6 @@ describe("G/H — the atomic command is reachable ONLY by a proven invitation", 
     expect(atomicBookings()).toHaveLength(0);
     expect(conversions()).toHaveLength(0);
   });
-
   it("a token WITHOUT a capability cannot reach 0195", async () => {
     const res = await publicBookAppointmentAction(form({ invitation_token: TOKEN }));
     expect(res.ok).toBe(false);
@@ -599,7 +567,6 @@ describe("G/H — the atomic command is reachable ONLY by a proven invitation", 
     expect(ordinaryBookings()).toHaveLength(0);
     expect(queue.status).toBe("invited");
   });
-
   it("a refused redemption cannot reach 0195", async () => {
     scenario.redeemResult = "already_redeemed";
     const res = await publicBookAppointmentAction(invited());
@@ -609,43 +576,33 @@ describe("G/H — the atomic command is reachable ONLY by a proven invitation", 
     expect(queue.status).toBe("invited");
   });
 });
-
 describe("the OUTER post-commit guard is still load-bearing", () => {
   it("a throw the command binding cannot see never un-books a durable booking", async () => {
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
     scenario.adminFactoryThrows = true;
-
     const out = await publicBookAppointmentAction(form());
-
     expect(out.ok, "a post-commit throw flipped a durable booking to a failure").toBe(true);
     expect(indexOfCall("create_public_appointment_for_new_client")).toBeGreaterThanOrEqual(0);
   });
 });
-
 describe("D — ordinary public booking is untouched", () => {
   it("a non-invitation booking issues ZERO conversions", async () => {
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
-
     const out = await publicBookAppointmentAction(form());
-
     expect(out.ok).toBe(true);
     expect(conversions()).toHaveLength(0);
     expect(queue.status).toBe("invited");
     expect(indexOfCall("create_public_appointment_for_new_client")).toBeGreaterThanOrEqual(0);
   });
-
   it("an EXISTING client booking without an invitation issues ZERO conversions", async () => {
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
     scenario.clientPath = "existing";
-
     const out = await publicBookAppointmentAction(form({ client_type: "existing" }));
-
     expect(out.ok).toBe(false);
     expect(indexOfCall("create_public_appointment")).toBe(-1);
     expect(conversions()).toHaveLength(0);
   });
 });
-
 describe("E — a spent invitation whose booking failed leaves the entry alone", () => {
   it("a refused 0195 leaves the entry invited and records no conversion", async () => {
     scenario.waitlistResult = "scope_weekday_not_allowed";
@@ -654,7 +611,6 @@ describe("E — a spent invitation whose booking failed leaves the entry alone",
     expect(queue.status).toBe("invited");
     expect(conversions()).toHaveLength(0);
   });
-
   it("the existing invitation_consumed recovery behaviour is intact", async () => {
     scenario.waitlistResult = "scope_date_out_of_range";
     const res = await publicBookAppointmentAction(invited());
@@ -666,21 +622,18 @@ describe("E — a spent invitation whose booking failed leaves the entry alone",
     expect(joined).not.toContain(CAP);
     expect(joined).not.toContain(INVITED_EMAIL);
   });
-
   it("`created_and_converted` with no appointment id fails closed", async () => {
     scenario.suppressAppointmentId = true;
     const res = await publicBookAppointmentAction(invited());
     expect(res.ok).toBe(false);
   });
 });
-
 describe("F — booked-but-unconverted is now unreachable, not merely logged", () => {
   it("there is no post-commit conversion left to fail", async () => {
     await publicBookAppointmentAction(invited());
     expect(conversions()).toHaveLength(0);
     expect(queue.status).toBe("converted");
   });
-
   it("success and conversion are the SAME answer, never two", async () => {
     for (const result of ["created_and_converted", "not_redeemed", "recipient_mismatch"]) {
       rpcCalls.length = 0;
@@ -690,7 +643,6 @@ describe("F — booked-but-unconverted is now unreachable, not merely logged", (
       expect(queue.status === "converted", `${result}`).toBe(res.ok);
     }
   });
-
   it("no secret ever reaches the log", async () => {
     scenario.waitlistResult = "recipient_mismatch";
     await publicBookAppointmentAction(invited());
@@ -701,34 +653,27 @@ describe("F — booked-but-unconverted is now unreachable, not merely logged", (
     expect(joined).not.toContain(INVITED_HASH);
   });
 });
-
 describe("G — every client resolution path converts the client it actually booked", () => {
   it.each([
     ["a brand new client the command creates", "new" as const, NEW_CLIENT_ID],
     ["an already-active client under the invited address", "existing" as const, EXISTING_CLIENT_ID],
   ])("%s", async (_label, path, expectedClientId) => {
     scenario.clientPath = path;
-
     const out = await publicBookAppointmentAction(invited());
-
     expect(out.ok).toBe(true);
     const booked = atomicBookings()[0];
     expect(queue.convertedClientId).toBe(expectedClientId);
     expect(booked?.args.p_client_id).toBe(path === "existing" ? expectedClientId : null);
     expect(conversions()).toHaveLength(0);
   });
-
   it("the two branches really do resolve to different clients", () => {
     expect(new Set([NEW_CLIENT_ID, EXISTING_CLIENT_ID]).size).toBe(2);
   });
-
   it("a SELF-DECLARED existing client never reaches an invitation booking", async () => {
     scenario.clientPath = "existing";
-
     const out = await publicBookAppointmentAction(
       form({ invitation_token: TOKEN, invitation_capability: CAP, client_type: "existing" }),
     );
-
     expect(out.ok).toBe(false);
     expect(indexOfCall("redeem_new_client_waitlist_invitation_verified")).toBe(-1);
     expect(conversions()).toHaveLength(0);
@@ -736,7 +681,6 @@ describe("G — every client resolution path converts the client it actually boo
     expect(queue.status).toBe("invited");
   });
 });
-
 describe("the fixture enforces 0192's preconditions (so the controls above can bite)", () => {
   it("refuses a conversion on an entry with no redeemed invitation", () => {
     queue.invitationRedeemed = false;
@@ -749,7 +693,6 @@ describe("the fixture enforces 0192's preconditions (so the controls above can b
     ).toBe("not_redeemed");
     expect(queue.status).toBe("invited");
   });
-
   it("refuses a second conversion rather than re-stamping", () => {
     queue.invitationRedeemed = true;
     expect(
@@ -768,7 +711,6 @@ describe("the fixture enforces 0192's preconditions (so the controls above can b
     ).toBe("not_invited");
     expect(queue.convertedClientId, "the first client wins").toBe(NEW_CLIENT_ID);
   });
-
   it("refuses a client that is not the studio's, and a null argument", () => {
     queue.invitationRedeemed = true;
     expect(
@@ -784,7 +726,6 @@ describe("the fixture enforces 0192's preconditions (so the controls above can b
     expect(queue.status).toBe("invited");
   });
 });
-
 describe("A — a transport failure on the atomic path is INDETERMINATE", () => {
   it("is never reported as consumed-without-booking", async () => {
     scenario.bookingError = { message: "connection reset", code: "PGRST000" };
@@ -794,7 +735,6 @@ describe("A — a transport failure on the atomic path is INDETERMINATE", () => 
     expect(out.code).toBe("invitation_booking_indeterminate");
     expect(out.code).not.toBe("invitation_consumed");
   });
-
   it("attempts the booking exactly ONCE and never falls back", async () => {
     scenario.bookingError = { message: "connection reset" };
     await publicBookAppointmentAction(invited());
@@ -811,7 +751,6 @@ describe("A — a transport failure on the atomic path is INDETERMINATE", () => 
       rpcCalls.filter((c) => c.fn === "redeem_new_client_waitlist_invitation_verified").length,
     ).toBeLessThanOrEqual(1);
   });
-
   it("logs an INDETERMINATE event, not a consumed-without-booking one", async () => {
     scenario.bookingError = { message: "connection reset" };
     await publicBookAppointmentAction(invited());
@@ -824,7 +763,6 @@ describe("A — a transport failure on the atomic path is INDETERMINATE", () => 
     expect(joined).not.toContain(INVITED_EMAIL);
     expect(joined).not.toContain(INVITED_HASH);
   });
-
   it("F — the copy claims NEITHER outcome and never advises rebooking", async () => {
     scenario.bookingError = { message: "connection reset" };
     const out = await publicBookAppointmentAction(invited());
@@ -844,7 +782,6 @@ describe("A — a transport failure on the atomic path is INDETERMINATE", () => 
     expect(copy).toContain("contact the studio");
   });
 });
-
 describe("B — a DETERMINISTIC refusal still means no booking exists", () => {
   it("keeps consumed-without-booking, and cannot become indeterminate", async () => {
     for (const refusal of ["scope_weekday_not_allowed", "not_redeemed", "recipient_mismatch"]) {
@@ -862,10 +799,8 @@ describe("B — a DETERMINISTIC refusal still means no booking exists", () => {
     }
   });
 });
-
 describe("the practitioner notification names the client by display name (invitation booking of an existing client)", () => {
   const ADOPTED_ID = RACE_WINNER_ID;
-
   it("uses the preferred name from the lookup row, with NO extra client read, when the command reports the same client", async () => {
     scenario.clientPath = "existing";
     scenario.existingPreferred = "Lookup Pref";
@@ -875,7 +810,6 @@ describe("the practitioner notification names the client by display name (invita
     expect(notifications[0].body).toMatch(/^Lookup Pref booked /);
     expect(loaderReads).toEqual([]);
   });
-
   it("an ADOPTED row (the command reports a different client id and name): the lookup row's preferred name is NOT used; the loader reads the command's id", async () => {
     scenario.clientPath = "existing";
     scenario.existingPreferred = "Lookup Pref";

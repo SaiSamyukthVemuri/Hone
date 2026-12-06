@@ -6,10 +6,8 @@ import {
   SERVICE_ROLE_ALLOWLIST,
   type ServiceRoleAllowlistEntry,
 } from "./service-role-allowlist";
-
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const FACTORY = "lib/supabase/admin-server.ts";
-
 function liveCallSites(): string[] {
   const out = execSync(
     `grep -rlE "createAdminClient\\(\\)" app lib --include='*.ts' --include='*.tsx' 2>/dev/null || true`,
@@ -25,32 +23,26 @@ function liveCallSites(): string[] {
     .sort();
   return Array.from(new Set(out));
 }
-
 const ALLOWLIST_PATHS = SERVICE_ROLE_ALLOWLIST.map((e) => e.path).sort();
-
 const HINT =
   "\n\nservice-role drift: createAdminClient() bypasses RLS. Update " +
   "tests/security/service-role-allowlist.ts — add/remove the entry with a " +
   "{ path, purpose, why, scopeGuard } where scopeGuard is a real token/" +
   "signature/studio/client/appointment guard string present in the file.";
-
 describe("service-role allowlist: the live call-site set == the allowlist", () => {
   it("has no NEW unallowlisted createAdminClient() usage", () => {
     const live = liveCallSites();
     const missing = live.filter((p) => !ALLOWLIST_PATHS.includes(p));
     expect(missing, `Unallowlisted service-role usage: ${missing.join(", ")}${HINT}`).toEqual([]);
   });
-
   it("has no STALE allowlist entries (listed but no longer a call site)", () => {
     const live = liveCallSites();
     const stale = ALLOWLIST_PATHS.filter((p) => !live.includes(p));
     expect(stale, `Stale allowlist entries (remove them): ${stale.join(", ")}${HINT}`).toEqual([]);
   });
-
   it("the two sets are exactly equal", () => {
     expect(liveCallSites()).toEqual(ALLOWLIST_PATHS);
   });
-
   it("createAdminClient is only constructed in the allowlisted factory", () => {
     const factory = readFileSync(path.join(REPO_ROOT, FACTORY), "utf8");
     expect(factory).toMatch(/export function createAdminClient\(/);
@@ -63,7 +55,6 @@ describe("service-role allowlist: the live call-site set == the allowlist", () =
     expect(directKey, "Direct service-role client outside the factory").toBe("");
   });
 });
-
 describe("service-role allowlist: every entry is justified", () => {
   it("no duplicate paths", () => {
     const seen = new Set<string>();
@@ -72,7 +63,6 @@ describe("service-role allowlist: every entry is justified", () => {
       seen.add(e.path);
     }
   });
-
   it("every entry has a non-empty purpose, why, and scopeGuard", () => {
     for (const e of SERVICE_ROLE_ALLOWLIST) {
       expect(e.purpose.trim().length, `${e.path}: empty purpose`).toBeGreaterThan(0);
@@ -80,7 +70,6 @@ describe("service-role allowlist: every entry is justified", () => {
       expect(e.scopeGuard.trim().length, `${e.path}: empty scopeGuard`).toBeGreaterThan(0);
     }
   });
-
   it("each scopeGuard string is actually present in its file (unless justificationOnly)", () => {
     for (const e of SERVICE_ROLE_ALLOWLIST) {
       if (e.justificationOnly) {
@@ -94,7 +83,6 @@ describe("service-role allowlist: every entry is justified", () => {
       ).toBe(true);
     }
   });
-
   it("keeps the justificationOnly escape hatch rare (< 5% of entries)", () => {
     const jo = SERVICE_ROLE_ALLOWLIST.filter((e) => e.justificationOnly).length;
     expect(jo).toBeLessThan(Math.ceil(SERVICE_ROLE_ALLOWLIST.length * 0.05));

@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { syncBuiltinESMExports } from "node:module";
-
 const [modulePath, dir, name, hostile, at, mutant] = process.argv.slice(2);
 const target = path.join(dir, name);
 const seen = [];

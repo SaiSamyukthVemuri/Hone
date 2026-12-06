@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-
 const rpcCalls: Array<{ args: Record<string, unknown> }> = [];
-
 function rpcResponse(_args: Record<string, unknown>) {
   return {
     data: [
@@ -15,7 +13,6 @@ function rpcResponse(_args: Record<string, unknown>) {
     error: null,
   };
 }
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async (_name: string, args: Record<string, unknown>) => {
@@ -49,18 +46,14 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": "203.0.113.7" }),
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
-
 vi.mock("@/lib/rate-limit/public", () => ({
   limitTokenRoute: async () => ({ allowed: true }),
   RATE_LIMIT_MESSAGE: "rate limited",
 }));
-
 vi.mock("@/lib/booking/tokens", async (orig) => {
   const actual = (await orig()) as Record<string, unknown>;
   return {
@@ -68,9 +61,7 @@ vi.mock("@/lib/booking/tokens", async (orig) => {
     verifyCancellationToken: () => ({ ok: true, appointment_id: "appt-1" }),
   };
 });
-
 import { publicCancelAppointmentAction } from "@/app/cancel/[token]/actions";
-
 function fd(): FormData {
   const f = new FormData();
   f.set("token", "raw-token");
@@ -79,26 +70,21 @@ function fd(): FormData {
   f.set("presented_policy_hash", "a".repeat(64));
   return f;
 }
-
 beforeEach(() => {
   rpcCalls.length = 0;
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
-
 describe("B7 — the action defers to the database on policy", () => {
   it("a no-policy render + a policy added since => policy_changed reaches the caller", async () => {
     const f = new FormData();
     f.set("token", "raw-token");
     f.set("reason", "schedule_changed");
     f.set("presented_policy_hash", "e".repeat(64));
-
     const res = await publicCancelAppointmentAction(f);
-
     expect(rpcCalls, "the action must call the command, not pre-empt it").toHaveLength(1);
     expect(rpcCalls[0].args.p_acknowledged_policy).toBe(false);
     expect(rpcCalls[0].args.p_presented_policy_hash).toBe("e".repeat(64));
-
     expect(res.ok).toBe(false);
     if (res.ok === false) {
       expect(res.code).toBe("policy_changed");
@@ -106,7 +92,6 @@ describe("B7 — the action defers to the database on policy", () => {
       expect(res.error).not.toMatch(/must acknowledge|acknowledge the/i);
     }
   });
-
   it("does not read the studio policy itself before calling the command", async () => {
     const f = new FormData();
     f.set("token", "raw-token");

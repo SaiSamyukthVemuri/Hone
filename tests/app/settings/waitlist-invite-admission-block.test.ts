@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const getCurrentPractitionerWithStudio = vi.fn();
 const getNewClientAdmissionMode = vi.fn();
 const inviteToBook = vi.fn();
 const readRule = vi.fn();
-
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/app/(app)/settings/waitlist/window-capacity-actions", () => ({ estimateWindowCapacityAction: async () => ({ ok: true, fit: 5, outstanding: 0, open: 5, outstandingScope: "window" }) }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -27,10 +25,8 @@ vi.mock("@/lib/waitlist/invite-to-book-adapter", async (orig) => ({
   ...((await orig()) as object),
   admissionCommandAdapter: { inviteToBook: (...a: unknown[]) => inviteToBook(...a), capabilities: {} },
 }));
-
 import { inviteToBookAction } from "@/app/(app)/settings/waitlist/invite-actions";
 import { INVITE_ADMISSION_CLOSED_COPY, INVITE_ADMISSION_UNREADABLE_COPY, invitationNoticeFor } from "@/lib/waitlist/invite-to-book-contract";
-
 const SERVICE = "11111111-1111-4111-8111-111111111111";
 const form = () => {
   const f = new FormData();
@@ -40,14 +36,12 @@ const form = () => {
   f.set("allowed_days_preset", "every");
   return f;
 };
-
 beforeEach(() => {
   for (const m of [getCurrentPractitionerWithStudio, getNewClientAdmissionMode, inviteToBook, readRule]) m.mockReset();
   getCurrentPractitionerWithStudio.mockResolvedValue({ studio: { id: "s", slug: "studio-a" }, practitioner: { role: "owner" } });
   inviteToBook.mockResolvedValue({ state: "refused" });
   readRule.mockResolvedValue("absent");
 });
-
 describe("inviteToBookAction under admission", () => {
   it.each([
     ["closed", { ok: true, mode: "closed", source: "persisted" }, "admission_closed"],
@@ -58,33 +52,28 @@ describe("inviteToBookAction under admission", () => {
     expect(r).toEqual({ outcome: null, reason });
     expect(inviteToBook).not.toHaveBeenCalled();
   });
-
   it("a CLOSED studio reaches the command once 0323 is applied", async () => {
     getNewClientAdmissionMode.mockResolvedValue({ ok: true, mode: "closed", source: "persisted" });
     readRule.mockResolvedValue("applied");
     await inviteToBookAction(form());
     expect(inviteToBook).toHaveBeenCalledTimes(1);
   });
-
   it("a CLOSED studio whose rule cannot be read is refused as UNREADABLE, not as closed", async () => {
     getNewClientAdmissionMode.mockResolvedValue({ ok: true, mode: "closed", source: "persisted" });
     readRule.mockResolvedValue("error");
     expect(await inviteToBookAction(form())).toEqual({ outcome: null, reason: "admission_unreadable" });
     expect(inviteToBook).not.toHaveBeenCalled();
   });
-
   it("fails closed, as UNREADABLE, when the studio cannot be resolved", async () => {
     getCurrentPractitionerWithStudio.mockRejectedValue(new Error("no session"));
     expect(await inviteToBookAction(form())).toEqual({ outcome: null, reason: "admission_unreadable" });
     expect(inviteToBook).not.toHaveBeenCalled();
   });
-
   it.each(["waitlist", "open"])("%s admission reaches the command", async (mode) => {
     getNewClientAdmissionMode.mockResolvedValue({ ok: true, mode, source: "persisted" });
     await inviteToBookAction(form());
     expect(inviteToBook).toHaveBeenCalledTimes(1);
   });
-
   it("the notice names the cause and the Settings → Booking fix, and says nothing was created", () => {
     const n = invitationNoticeFor(null, "admission_closed");
     expect(n.invitationExists).toBe(false);
@@ -93,7 +82,6 @@ describe("inviteToBookAction under admission", () => {
     expect(n.message).toContain("Settings → Booking");
     expect(n.message).toContain("No invitation was created");
   });
-
   it("the unreadable notice does not claim the mode is Closed", () => {
     const n = invitationNoticeFor(null, "admission_unreadable");
     expect(n.invitationExists).toBe(false);

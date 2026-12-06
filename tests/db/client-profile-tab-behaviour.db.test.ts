@@ -9,14 +9,11 @@ import {
   E2E_WEB_SERVER_ENV,
 } from "@/e2e/helpers/local-env";
 import { adminQuery, seedSession, seedStudio } from "@/tests/db/helpers/harness";
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const jar = vi.hoisted(() => new Map<string, string>());
-
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
@@ -24,7 +21,6 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string) => jar.set(name, value),
   }),
 }));
-
 class NotFoundSignal extends Error {}
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -44,7 +40,6 @@ vi.mock("next/navigation", async (importOriginal) => ({
     throw new NotFoundSignal("notFound");
   },
 }));
-
 const ALL_TABS: string[] = (() => {
   const file = path.resolve(__dirname, "../../components/profile-tab.ts");
   const src = readFileSync(file, "utf8");
@@ -54,7 +49,6 @@ const ALL_TABS: string[] = (() => {
   if (tabs.length === 0) throw new Error("ProfileTab union not found");
   return tabs;
 })();
-
 const T = {
   pinned: "TOKENPINNEDNOTE",
   personal: "TOKENPERSONALNOTES",
@@ -69,16 +63,13 @@ const T = {
   lastTreatment: "TOKENLASTTREATMENTAREA",
   reply: "TOKENMESSAGEREPLY",
 } as const;
-
 let clientId = "";
 let otherStudioClientId = "";
 const MISSING_CLIENT_ID = "00000000-0000-4000-8000-000000000000";
-
 let renderPage: (props: {
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | undefined>>;
 }) => Promise<unknown>;
-
 function captureTables(): { taken: string[]; restore: () => void } {
   const taken: string[] = [];
   const realFetch = globalThis.fetch;
@@ -96,7 +87,6 @@ function captureTables(): { taken: string[]; restore: () => void } {
   }) as typeof fetch;
   return { taken, restore: () => void (globalThis.fetch = realFetch) };
 }
-
 function visibleText(html: string): string {
   return html
     .replace(/<script[\s\S]*?<\/script>/g, " ")
@@ -111,7 +101,6 @@ function visibleText(html: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
-
 async function seen(tab: string, id = clientId): Promise<string> {
   const el = await renderPage({
     params: Promise.resolve({ id }),
@@ -120,15 +109,12 @@ async function seen(tab: string, id = clientId): Promise<string> {
   const { renderToStaticMarkup } = await import("react-dom/server");
   return visibleText(renderToStaticMarkup(el as never));
 }
-
 const rendered: Record<string, string> = {};
-
 describe("Client Profile — what each tab shows a practitioner", () => {
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
     process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
-
     const seed = await seedStudio(`perf2b-${randomUUID().slice(0, 6)}`);
     clientId = seed.clientId;
     const { blockId } = await seedSession(seed);
@@ -136,7 +122,6 @@ describe("Client Profile — what each tab shows a practitioner", () => {
       blockId,
       T.lastTreatment,
     ]);
-
     const { studioId, practitionerId } = seed;
     await adminQuery(
       `insert into public.client_pinned_notes (client_id, studio_id, text, created_by_practitioner_id)
@@ -190,10 +175,8 @@ describe("Client Profile — what each tab shows a practitioner", () => {
        values ($1, $2, 'submitted', 5, '{}'::jsonb, now(), now())`,
       [studioId, clientId],
     );
-
     const other = await seedStudio(`perf2b-other-${randomUUID().slice(0, 6)}`);
     otherStudioClientId = other.clientId;
-
     const email = `perf2b-${randomUUID().slice(0, 8)}@harness.local`;
     const password = `Pw-${randomUUID()}`;
     const created = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
@@ -211,7 +194,6 @@ describe("Client Profile — what each tab shows a practitioner", () => {
       "update public.practitioners set user_id = $2, email = $3 where id = $1",
       [practitionerId, authUser.id, email],
     );
-
     const token = await fetch(`${E2E_SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: { apikey: ANON, "Content-Type": "application/json" },
@@ -219,7 +201,6 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     });
     if (!token.ok) throw new Error(`local sign-in failed: ${token.status}`);
     const session = (await token.json()) as { access_token: string; refresh_token: string };
-
     const writer = createServerClient(E2E_SUPABASE_URL, ANON, {
       cookies: {
         getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
@@ -232,17 +213,13 @@ describe("Client Profile — what each tab shows a practitioner", () => {
       refresh_token: session.refresh_token,
     });
     if (jar.size === 0) throw new Error("no auth cookie was written");
-
     renderPage = (await import("@/app/(app)/clients/[id]/page")).default as typeof renderPage;
-
     for (const tab of ALL_TABS) rendered[tab] = await seen(tab);
   }, 120_000);
-
   it("renders every tab in the product contract", () => {
     expect(Object.keys(rendered).sort()).toEqual([...ALL_TABS].sort());
     for (const tab of ALL_TABS) expect(rendered[tab]).toContain("Log session");
   });
-
   it("shows each tab the data that tab owns", () => {
     expect(rendered.overview).toContain(T.pinned);
     expect(rendered.notes).toContain(T.pinned);
@@ -258,7 +235,6 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     expect(rendered.sessions).toContain(T.goal);
     expect(rendered.health).toContain("Awaiting review");
   });
-
   it("keeps Overview's deliberately shared dependencies rendering", () => {
     expect(rendered.overview).toContain(T.consultation);
     expect(rendered.overview).toContain(T.skinHair);
@@ -268,7 +244,6 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     expect(rendered.overview).toContain(T.lastTreatment);
     expect(rendered.sessions).toContain(T.lastTreatment);
   });
-
   it("does not carry a tab's own data onto tabs that defer it", () => {
     const deferred: Array<[string, string[]]> = [
       [T.personal, ALL_TABS.filter((t) => t !== "notes")],
@@ -290,7 +265,6 @@ describe("Client Profile — what each tab shows a practitioner", () => {
       }
     }
   });
-
   it("shows deferred data as soon as the owning tab is opened", async () => {
     for (const [away, owner, token] of [
       ["overview", "notes", T.personal],
@@ -305,7 +279,6 @@ describe("Client Profile — what each tab shows a practitioner", () => {
       expect(await seen(owner)).toContain(token);
     }
   }, 120_000);
-
   it("does no profile work for a client it must not serve, on ANY tab", async () => {
     for (const id of [MISSING_CLIENT_ID, otherStudioClientId]) {
       for (const tab of ALL_TABS) {

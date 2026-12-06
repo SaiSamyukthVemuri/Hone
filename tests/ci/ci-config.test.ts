@@ -13,16 +13,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-
 vi.setConfig({ testTimeout: 60_000 });
-
 const CI = readFileSync(".github/workflows/ci.yml", "utf8");
 const NIGHTLY = readFileSync(".github/workflows/nightly.yml", "utf8");
-
 const WORKFLOW_DIR = ".github/workflows";
-
 type Workflow = readonly [name: string, body: string];
-
 function readWorkflowDir(dir: string = WORKFLOW_DIR): Workflow[] {
   return readdirSync(dir)
     .filter((name) => /\.ya?ml$/.test(name))
@@ -30,15 +25,11 @@ function readWorkflowDir(dir: string = WORKFLOW_DIR): Workflow[] {
     .sort()
     .map((name): Workflow => [name, readFileSync(path.join(dir, name), "utf8")]);
 }
-
 const nodeRequire = createRequire(path.resolve("package.json"));
 const yaml = nodeRequire("js-yaml") as { load(src: string): unknown };
-
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
-
 type ParsedWorkflow = { file: string; body: string; doc: unknown; error: string | null };
-
 function parseAll(sources: readonly Workflow[]): ParsedWorkflow[] {
   return sources.map(({ 0: file, 1: body }) => {
     try {
@@ -48,14 +39,12 @@ function parseAll(sources: readonly Workflow[]): ParsedWorkflow[] {
     }
   });
 }
-
 type UseSite = {
   file: string;
   where: string;
   value: string;
   with: Record<string, unknown> | null;
 };
-
 function executableUses(file: string, doc: unknown): UseSite[] {
   const out: UseSite[] = [];
   if (!isRecord(doc) || !isRecord(doc.jobs)) return out;
@@ -78,10 +67,8 @@ function executableUses(file: string, doc: unknown): UseSite[] {
   }
   return out;
 }
-
 const allUses = (sources: readonly Workflow[]): UseSite[] =>
   parseAll(sources).flatMap(({ file, doc }) => executableUses(file, doc));
-
 function canonicalActionIdentity(value: string): string | null {
   if (value.startsWith("./") || value.startsWith("../")) return null;
   const at = value.lastIndexOf("@");
@@ -89,16 +76,13 @@ function canonicalActionIdentity(value: string): string | null {
   if (!/^[\w.-]+\/[\w./-]+$/.test(target)) return null;
   return target.toLowerCase();
 }
-
 function isImmutableRef(value: string): boolean {
   if (value.startsWith("./")) return true;
   const at = value.lastIndexOf("@");
   if (at <= 0) return false;
   return /^[0-9a-f]{40}$/.test(value.slice(at + 1)) && /^[\w.-]+\/[\w./-]+$/.test(value.slice(0, at));
 }
-
 type UsesLine = { file: string; line: number; value: string; annotation: string | null };
-
 function usesLines(file: string, body: string): UsesLine[] {
   const out: UsesLine[] = [];
   body.split("\n").forEach((raw, i) => {
@@ -109,7 +93,6 @@ function usesLines(file: string, body: string): UsesLine[] {
   });
   return out;
 }
-
 function splitScalarAndComment(rest: string): { value: string; annotation: string | null } {
   const s = rest.trim();
   for (const q of ['"', "'"]) {
@@ -123,9 +106,7 @@ function splitScalarAndComment(rest: string): { value: string; annotation: strin
   if (hash === -1) return { value: s, annotation: null };
   return { value: s.slice(0, hash).trim(), annotation: s.slice(hash + 1).replace(/^#/, "").trim() };
 }
-
 type TaggedString = { key: string | null; value: string };
-
 function taggedStrings(node: unknown, key: string | null = null, out: TaggedString[] = []): TaggedString[] {
   if (typeof node === "string") out.push({ key, value: node });
   else if (Array.isArray(node)) for (const v of node) taggedStrings(v, key, out);
@@ -137,9 +118,7 @@ function taggedStrings(node: unknown, key: string | null = null, out: TaggedStri
   }
   return out;
 }
-
 type ExpressionScan = { expressions: string[]; unterminated: string[] };
-
 function extractGithubExpressions(text: string): ExpressionScan {
   const expressions: string[] = [];
   const unterminated: string[] = [];
@@ -183,7 +162,6 @@ function extractGithubExpressions(text: string): ExpressionScan {
   }
   return { expressions, unterminated };
 }
-
 function stripExpressionLiterals(expr: string): string {
   let out = "";
   let i = 0;
@@ -210,12 +188,10 @@ function stripExpressionLiterals(expr: string): string {
   }
   return out;
 }
-
 function expressionReferencesSecrets(expr: string): boolean {
   const code = stripExpressionLiterals(expr);
   return /(?<![A-Za-z0-9_.-])secrets(?![A-Za-z0-9_-])/i.test(code);
 }
-
 function jobNames(yaml: string): string[] {
   const lines = yaml.split("\n");
   const start = lines.findIndex((l) => l === "jobs:");
@@ -228,7 +204,6 @@ function jobNames(yaml: string): string[] {
   }
   return out;
 }
-
 function shardTimeoutBudgets(): { extended: number; targeted: number } {
   const doc = yaml.load(CI) as { jobs: Record<string, Record<string, unknown>> };
   const expression = String(doc.jobs["browser-e2e-shard"]["timeout-minutes"]);
@@ -236,22 +211,18 @@ function shardTimeoutBudgets(): { extended: number; targeted: number } {
   if (!m) throw new Error("browser shard finite timeout branches missing in ci.yml");
   return { extended: Number(m[1]), targeted: Number(m[2]) };
 }
-
 describe("PR CI — path-aware lane selection", () => {
   const jobs = jobNames(CI);
-
   it("has a changed-path detection job that runs first", () => {
     expect(jobs).toContain("changes");
     expect(CI).toMatch(/id: classify/);
     expect(CI).toMatch(/scripts\/classify-changes\.mjs/);
   });
-
   it("diffs against the PR merge base, not merely the previous commit", () => {
     expect(CI).toMatch(/pull_request\.base\.sha/);
     expect(CI).toMatch(/git merge-base/);
     expect(CI).toMatch(/fetch-depth: 0/);
   });
-
   it("emits every documented boolean output", () => {
     for (const k of [
       "docs_only",
@@ -272,7 +243,6 @@ describe("PR CI — path-aware lane selection", () => {
       );
     }
   });
-
   it("preserves the existing required-check names", () => {
     for (const name of [
       "typecheck / lint / build / test / safety gates",
@@ -285,7 +255,6 @@ describe("PR CI — path-aware lane selection", () => {
       expect(CI, `required check "${name}" must still exist`).toContain(name);
     }
   });
-
   it("every expensive lane is gated on the classifier", () => {
     for (const job of [
       "validate",
@@ -303,26 +272,22 @@ describe("PR CI — path-aware lane selection", () => {
     expect((CI.match(/^ {4}if: \$\{\{ needs\.changes\.outputs\./gm) ?? []).length).toBe(3);
     expect((CI.match(/^ {4}if: \$\{\{ !cancelled\(\) && [^\n]*? && github\.event\.pull_request\.draft != true && \( needs\.changes\.outputs\./gm) ?? []).length).toBe(7);
   });
-
   it("the required browser check is a STABLE aggregator, not a dynamic shard name", () => {
     expect(CI).toMatch(/ {2}browser-e2e:\n {4}name: browser e2e \(local stack\)/);
     expect(CI).toMatch(/needs: \[changes, browser-e2e-shard, canonical-record\]/);
     expect(CI).toMatch(/if: always\(\)/);
   });
-
   it("the aggregator fails on a failed or cancelled shard and passes on a legitimate skip", () => {
     expect(CI).toMatch(/needs\.browser-e2e-shard\.result/);
     expect(CI).toMatch(/skipped\)/);
     expect(CI).toMatch(/browser_run.*= "true".*exit 1|exit 1/s);
     expect(CI).toMatch(/browser shard\(s\) passed/);
   });
-
   it("extended coverage creates exactly FOUR shards", () => {
     expect(CI).toContain("const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });");
     expect(CI).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/4/);
     expect(CI).toMatch(/fromJson\(needs\.changes\.outputs\.browser_shards\)/);
   });
-
   it("targeted coverage is split across THREE shards (four past 75 specs)", () => {
     expect(CI).toContain("m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 })");
     expect(CI).toMatch(/browser_specs \}\}\s+--shard=\$\{\{ matrix\.shard \}\}\/\$\{SHARD_TOTAL\}/);
@@ -330,24 +295,20 @@ describe("PR CI — path-aware lane selection", () => {
     // is proved by test IDENTITY and by enumeration over every group rather
     // than by a regex over this file: tests/ci/browser-shard-coverage.test.ts.
   });
-
   it("the aggregator requires all four extended shards", () => {
     expect(CI).toMatch(/EXPECTED=\$\(node -e/);
     expect(CI).toMatch(/must run exactly 4 shards/);
   });
-
   it("a CANCELLED shard fails the aggregator", () => {
     expect(CI).toMatch(/cancelled\)/);
     expect(CI).toMatch(/were CANCELLED[\s\S]{0,80}treated as failure/);
     const seg = CI.slice(CI.indexOf("cancelled)"), CI.indexOf("cancelled)") + 400);
     expect(seg).toMatch(/exit 1/);
   });
-
   it("a MISSING shard result fails the aggregator when coverage was required", () => {
     expect(CI).toMatch(/shard result is MISSING while browser coverage was required/);
     expect(CI).toMatch(/if \[ -z "\$\{SHARD_RESULT:-\}" \]/);
   });
-
   it("the shard hard timeouts EXCEED their performance targets", () => {
     const b = shardTimeoutBudgets();
     expect(b.targeted, "targeted hard timeout").toBe(19);
@@ -358,51 +319,43 @@ describe("PR CI — path-aware lane selection", () => {
     expect(CI).toMatch(/target <10 min per shard/i);
     expect(CI).toMatch(/FAILURE CEILING, not a performance target/i);
   });
-
   it("the ceiling clears SETUP plus tests, not just tests", () => {
     expect(CI).toMatch(/before the first test executes/i);
     expect(CI).toMatch(/508s/);
     expect(CI).toMatch(/266s/);
     expect(CI).toMatch(/straddled the ceiling/i);
   });
-
   it("records the evidence for the extended-ceiling correction", () => {
     expect(CI).toMatch(/31852791688/);
     expect(CI).toMatch(/60 of 81/);
     expect(CI).toMatch(/ALL 60 passed/);
     expect(CI).toMatch(/9m11s/);
   });
-
   it("records the evidence for the targeted-ceiling correction", () => {
     expect(CI).toMatch(/30814919019/);
     expect(CI).toMatch(/101\/105/);
     expect(CI).toMatch(/95\/105/);
     expect(CI).toMatch(/ZERO recorded test failures/i);
   });
-
   it("shard traces are uploaded independently", () => {
     expect(CI).toMatch(/playwright-traces-shard-\$\{\{ matrix\.shard \}\}/);
   });
-
   it("EVERY browser-driving job caches Playwright browsers", () => {
     const caches = CI.match(/path: ~\/\.cache\/ms-playwright/g) ?? [];
     expect(caches.length, "all five browser jobs must cache").toBe(5);
     expect((CI.match(/uses: actions\/cache@/g) ?? []).length).toBeGreaterThanOrEqual(4);
   });
-
   it("the cache key is bound to runner OS and the exact Playwright version", () => {
     expect(CI).toMatch(
       /key: playwright-\$\{\{ runner\.os \}\}-\$\{\{ steps\.pw\.outputs\.version \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/,
     );
     expect(CI).toMatch(/require\('@playwright\/test\/package\.json'\)\.version/);
   });
-
   it("a cache HIT skips the browser download; the system packages are installed either way", () => {
     expect((CI.match(/if: steps\.pw-cache\.outputs\.cache-hit != 'true'/g) ?? []).length).toBe(5);
     expect((CI.match(/run: npx playwright install chromium$/gm) ?? []).length).toBe(5);
     expect((CI.match(/run: bash scripts\/ci\/playwright-system-deps\.sh$/gm) ?? []).length).toBe(5);
   });
-
   it("no browser download runs unconditionally", () => {
     const lines = CI.split("\n");
     const unguarded: number[] = [];
@@ -414,13 +367,11 @@ describe("PR CI — path-aware lane selection", () => {
     });
     expect(unguarded, "every browser download must be behind a cache-miss guard").toEqual([]);
   });
-
   const PLAYWRIGHT_JOBS = ["browser-e2e-shard", "payment-browser-e2e", "mobile-completion-e2e", "google-browser-e2e"];
   type PwStep = { name?: string; id?: string; if?: string; uses?: string; run?: string; with?: Record<string, string>; "timeout-minutes"?: number };
   const pwSteps = (job: string): PwStep[] =>
     ((yaml.load(CI) as { jobs: Record<string, { steps: PwStep[] }> }).jobs[job]?.steps ?? []);
   const DEB_KEY = "pw-debs-${{ steps.img.outputs.id }}-${{ steps.pw.outputs.version }}";
-
   it.each(PLAYWRIGHT_JOBS)("%s: Playwright system .debs are restored and saved, keyed on runner image + Playwright version", (job) => {
     const steps = pwSteps(job);
     const at = (pred: (s: PwStep) => boolean) => steps.findIndex(pred);
@@ -442,7 +393,6 @@ describe("PR CI — path-aware lane selection", () => {
     expect(steps[save].if).toBe("steps.deb-cache.outputs.cache-hit != 'true'");
     expect(save).toBe(deps + 1);
   });
-
   it.each(PLAYWRIGHT_JOBS)("%s: the system-deps install always runs, bounded, through the script", (job) => {
     const steps = pwSteps(job);
     const deps = steps.filter((s) => (s.run ?? "").includes("scripts/ci/playwright-system-deps.sh"));
@@ -452,12 +402,10 @@ describe("PR CI — path-aware lane selection", () => {
     const miss = steps.find((s) => s.if === "steps.pw-cache.outputs.cache-hit != 'true'");
     expect(miss?.run).toBe("npx playwright install chromium");
   });
-
   it("no unbounded apt install remains in ci.yml", () => {
     expect(CI).not.toMatch(/playwright install --with-deps/);
     expect(CI).not.toMatch(/npx playwright install-deps/);
   });
-
   function unboundedPlaywrightInstalls(workflows: readonly Workflow[]): string[] {
     const faults: string[] = [];
     for (const [file, body] of workflows) {
@@ -470,11 +418,9 @@ describe("PR CI — path-aware lane selection", () => {
     }
     return faults;
   }
-
   it("NO workflow runs an unbounded Playwright apt install", () => {
     expect(unboundedPlaywrightInstalls(readWorkflowDir())).toEqual([]);
   });
-
   it("the all-workflows guard is not vacuous (fixture controls)", () => {
     expect(unboundedPlaywrightInstalls([["x.yml", "      - run: npx playwright install-deps chromium\n"]])).toEqual([
       "x.yml: an unbounded `playwright install-deps`",
@@ -485,7 +431,6 @@ describe("PR CI — path-aware lane selection", () => {
     ]);
     expect(unboundedPlaywrightInstalls([["z.yml", "      # npx playwright install-deps chromium (prose)\n"]])).toEqual([]);
   });
-
   it("nightly.yml: browser lanes restore -> bounded install -> save, gated on matrix.needs_browsers", () => {
     type Step = PwStep;
     const doc = yaml.load(NIGHTLY) as { jobs: Record<string, { steps?: Step[] }> };
@@ -507,7 +452,6 @@ describe("PR CI — path-aware lane selection", () => {
     const miss = steps.find((s) => s.id !== "pw-cache" && (s.if ?? "").includes("steps.pw-cache.outputs.cache-hit != 'true'"));
     expect(miss?.run).toBe("npx playwright install chromium");
   });
-
   const DEPS_SCRIPT = "scripts/ci/playwright-system-deps.sh";
   function scriptWorstCaseSeconds(script: string): number {
     const def = (name: string) => {
@@ -519,7 +463,6 @@ describe("PR CI — path-aware lane selection", () => {
     return first + kill + settle + repair + kill + retry + kill;
   }
   const SCRIPT_OVERHEAD_S = 30;
-
   it("the arithmetic is the script's: every bound it applies is one of the constants summed", () => {
     const script = readFileSync(DEPS_SCRIPT, "utf8");
     expect(script).toMatch(/timeout --kill-after="\$KILL_AFTER" "\$1" npx playwright install-deps "\$BROWSER"/);
@@ -527,7 +470,6 @@ describe("PR CI — path-aware lane selection", () => {
     expect(script).toMatch(/while \[ -n "\$busy" \] && \[ "\$waited" -lt "\$SETTLE" \]/);
     expect(script.match(/timeout --kill-after=/g)).toHaveLength(2);
   });
-
   it("EVERY workflow step running the script has timeout-minutes above its worst case", () => {
     const worst = scriptWorstCaseSeconds(readFileSync(DEPS_SCRIPT, "utf8")) + SCRIPT_OVERHEAD_S;
     const offenders: string[] = [];
@@ -546,7 +488,6 @@ describe("PR CI — path-aware lane selection", () => {
     expect(seen, "ci.yml x6 (incl. storage-photos and webkit-hon-62) + nightly.yml x1").toBe(7);
     expect(offenders).toEqual([]);
   });
-
   it("each Playwright job's hard timeout clears measured no-stall time + the install step's ceiling + 1 min", () => {
     const P90 = { targeted: 11.2, extended: 14.5, payment: 10.3, mobile: 5.8, google: 6.7 };
     const stepCeiling = (job: string) => pwSteps(job).find((s) => (s.run ?? "").includes(DEPS_SCRIPT))!["timeout-minutes"]!;
@@ -559,7 +500,6 @@ describe("PR CI — path-aware lane selection", () => {
     expect(jobBudget("mobile-completion-e2e")).toBeGreaterThanOrEqual(need(P90.mobile, "mobile-completion-e2e"));
     expect(jobBudget("google-browser-e2e")).toBeGreaterThanOrEqual(need(P90.google, "google-browser-e2e"));
   });
-
   it("the four nightly core browser shards and the nightly payment lane clear measured non-test time + tests + the install step's ceiling + 1 min", () => {
     const PROJECTED_NIGHTLY_SHARD = 28;
     const doc = yaml.load(NIGHTLY) as { jobs: Record<string, { strategy?: { matrix?: { include?: { lane: string; timeout: number }[] } } }> };
@@ -581,7 +521,6 @@ describe("PR CI — path-aware lane selection", () => {
     expect(pay.timeout, "nightly payment").toBe(23);
     expect(pay.timeout).toBeGreaterThanOrEqual(15.8 + ceiling + 1);
   });
-
   function installCommentDrift(sources: ReadonlyArray<readonly [string, string]>, script: string): string[] {
     const def = (name: string) => Number(new RegExp(`^${name}="\\$\\{[A-Z_]+:-(\\d+)\\}"$`, "m").exec(script)?.[1]);
     const allowed = new Set([...["FIRST", "RETRY", "KILL_AFTER", "SETTLE", "REPAIR"].map(def), scriptWorstCaseSeconds(script)]);
@@ -618,13 +557,11 @@ describe("PR CI — path-aware lane selection", () => {
     }
     return faults;
   }
-
   it("no workflow comment or CLAUDE.md paragraph states install bounds that differ from the script's constants", () => {
     const script = readFileSync(DEPS_SCRIPT, "utf8");
     const sources = [...readWorkflowDir(), ["CLAUDE.md", readFileSync("CLAUDE.md", "utf8")] as const];
     expect(installCommentDrift(sources, script)).toEqual([]);
   });
-
   it("the ci.yml install blocks name the script's bounds instead of restating them", () => {
     const blocks = CI.split("      # System packages: CACHED").slice(1).map((b) => b.split("      - name:")[0]);
     expect(blocks).toHaveLength(4);
@@ -634,7 +571,6 @@ describe("PR CI — path-aware lane selection", () => {
       expect(b).toContain("scripts/ci/playwright-system-deps.sh");
     }
   });
-
   it("the comment-drift guard is not vacuous (fixture controls)", () => {
     const script = readFileSync(DEPS_SCRIPT, "utf8");
     const yml = (c: string) => [["x.yml", `jobs:\n${c}\n      - name: y\n`]] as const;
@@ -648,7 +584,6 @@ describe("PR CI — path-aware lane selection", () => {
     expect(installCommentDrift(yml("      # cuts a stalled install off at 90 s and retries on archive.ubuntu.com (150 s)"), script)).toEqual([]);
     expect(installCommentDrift(yml("      # npm ci took 300 s on a slow runner"), script), "unrelated blocks are not judged").toEqual([]);
   });
-
   it("the script bounds the install, retries once on another mirror, and round-trips the .deb cache", () => {
     const script = readFileSync("scripts/ci/playwright-system-deps.sh", "utf8");
     expect(script).toMatch(/sudo env "PATH=\$PATH" timeout --kill-after="\$KILL_AFTER" "\$1" npx playwright install-deps "\$BROWSER"/);
@@ -668,22 +603,18 @@ describe("PR CI — path-aware lane selection", () => {
     expect(script).toMatch(/sed -i -E '[^']*archive\\\.ubuntu\\\.com[^']*archive\.ubuntu\.com/);
     expect(script).toContain('APT::Get::Upgrade "false"');
   });
-
   it("emits timing diagnostics including a timeout hint", () => {
     expect(CI).toMatch(/Timing diagnostics/);
     expect(CI).toMatch(/test duration \(s\)/);
     expect(CI).toMatch(/exceeded its timeout budget/);
   });
-
   it("docs-only skips the build/unit lane", () => {
     expect(CI).toMatch(/if: \$\{\{ needs\.changes\.outputs\.docs_only != 'true' \}\}/);
   });
-
   it("full_matrix_required can still force every lane", () => {
     const forced = CI.match(/needs\.changes\.outputs\.full_matrix_required == 'true'/g) ?? [];
     expect(forced.length).toBeGreaterThanOrEqual(5);
   });
-
   type GhCtx = { event_name: string; sha: string; ref: string; event: { pull_request?: { number: number } } };
   const concurrencyOf = (yaml: string) => {
     const block = /^concurrency:\n((?:[ \t]+.*\n)+)/m.exec(yaml)?.[1] ?? "";
@@ -732,7 +663,6 @@ describe("PR CI — path-aware lane selection", () => {
     "  cancel-in-progress: true",
     "",
   ].join("\n");
-
   it("PR runs cancel a superseded head of the same PR; push runs on production never cancel or replace each other", () => {
     expect(concurrencyProblems(CI)).toEqual([]);
     const { group, cancel } = concurrencyOf(CI);
@@ -741,14 +671,12 @@ describe("PR CI — path-aware lane selection", () => {
     expect(cancel).toBe("${{ github.event_name == 'pull_request' }}");
     expect(CI).not.toMatch(/cancel-in-progress:\s*true/);
   });
-
   it("NEGATIVE CONTROL: the previous rule (one group per ref, cancel always) is reported as breaking push runs", () => {
     const problems = concurrencyProblems(OLD_CONCURRENCY);
     expect(problems.some((p) => /two pushes share a group/.test(p))).toBe(true);
     expect(problems.some((p) => /push run is cancelled/.test(p))).toBe(true);
     expect(problems.some((p) => /superseded head|different PRs|PR run/.test(p))).toBe(false);
   });
-
   it("NEGATIVE CONTROL: each half of the fix is needed (a per-ref group with cancel off, and a per-sha group with cancel on, both fail)", () => {
     const cancelOffSharedGroup = OLD_CONCURRENCY.replace("cancel-in-progress: true", "cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
     expect(concurrencyProblems(cancelOffSharedGroup).join("|")).toMatch(/two pushes share a group/);
@@ -759,7 +687,6 @@ describe("PR CI — path-aware lane selection", () => {
     const noPrCancel = `concurrency:\n  group: ${group}\n  cancel-in-progress: false\n`;
     expect(concurrencyProblems(noPrCancel).join("|")).toMatch(/no longer cancels its superseded head/);
   });
-
   it("honours the documented latency budgets", () => {
     const budget = (job: string): number => {
       const m = new RegExp(`  ${job}:\\n(?:.*\\n)*?    timeout-minutes: (\\d+)`).exec(CI);
@@ -784,20 +711,17 @@ describe("PR CI — path-aware lane selection", () => {
     expect(b.extended).toBeGreaterThan(25);
     expect(b.extended).toBeLessThanOrEqual(35);
   });
-
   it("every job declares an explicit timeout", () => {
     const jobCount = jobNames(CI).length;
     const timeouts = (CI.match(/^ {4}timeout-minutes:/gm) ?? []).length;
     expect(timeouts).toBe(jobCount);
   });
-
   it("exposes the browser selection as job outputs", () => {
     for (const k of ["browser_run", "browser_extended", "browser_specs", "browser_shards", "browser_reason"]) {
       expect(CI, `${k} must be a job output`).toMatch(new RegExp(`${k}: \\$\\{\\{ steps\\.browser\\.outputs\\.${k} \\}\\}`));
     }
   });
 });
-
 describe("D7b: Supabase-starting jobs pull ghcr.io images authenticated, read-only", () => {
   it.each([["ci.yml", () => CI], ["nightly.yml", () => NIGHTLY]])("%s holds the ghcr.io login ONLY across a direct Supabase CLI start", (_n, body) => {
     const steps = body().split(/\n(?=      - )/);
@@ -838,7 +762,6 @@ describe("D7b: Supabase-starting jobs pull ghcr.io images authenticated, read-on
     expect(body()).not.toMatch(/SUPABASE_INTERNAL_IMAGE_REGISTRY/);
   });
 });
-
 describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGEST with a bounded back-off and a verified registry fallback", () => {
   const stepsOf = (body: string) => body.split(/\n(?=      - )/);
   const NAME = /^      - name: Pre-pull Supabase images \(bounded back-off; ghcr, then ECR or Docker Hub, by digest\)\n/;
@@ -850,7 +773,6 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
     cli: string; images: Record<string, string>; no_fallback: string[]; verified_equal_on: Record<string, string[]>;
   };
   const FIXTURE = readFileSync("tests/ci/fixtures/supabase-cli-2.102.0-embedded-images.txt", "utf8").trim().split("\n");
-
   function violations(step: string): string[] {
     const v: string[] = [];
     const c = code(step);
@@ -874,9 +796,7 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
     if (/scripts\/|\bbash scripts|\bnpm |\bnpx |\bnode |\.sh\b|docker login|secrets\.|GITHUB_TOKEN/.test(c)) v.push("repo code or a credential reference in a credential-holding step");
     return v;
   }
-
   const real = [...prepulls(CI), ...prepulls(NIGHTLY)];
-
   it.each([["ci.yml", () => CI, 7], ["nightly.yml", () => NIGHTLY, 1]])("%s: one pre-pull per setup-cli, directly after the login, with the same exclusions as the start that follows it", (_n, body, count) => {
     const all = stepsOf(body());
     const pre = prepulls(body());
@@ -888,17 +808,14 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
       expect(excludeOf(p), "EXCLUDE equals the following start's -x list").toBe(startExclude(all[at + 1]));
     }
   });
-
   it("the pre-pull bodies are identical across jobs except the exclusion list (and nightly's condition)", () => {
     const norm = (s: string) => s.replace(/EXCLUDE='[^']*'/, "EXCLUDE='…'").replace(/\n        if: matrix\.needs_supabase/, "");
     expect(new Set(real.map(norm)).size).toBe(1);
   });
-
   it("every real pre-pull satisfies the supply-chain contract", () => {
     expect(real.length).toBe(8);
     for (const s of real) expect(violations(s)).toEqual([]);
   });
-
   describe("negative controls: each weakening of the contract is caught", () => {
     const base = real[0];
     const mutate = (from: string, to: string) => {
@@ -920,7 +837,6 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
       expect(violations(make()).length).toBeGreaterThan(0);
     });
   });
-
   describe("the digest table", () => {
     it("is valid, for the pinned CLI, lists exactly the images the CLI's embedded list names, and every digest is a sha256", () => {
       const keys = FIXTURE.map((l) => {
@@ -937,7 +853,6 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
         for (const ver of versions) expect(ver, "setup-cli version equals the table's CLI").toBe(TABLE.cli);
       }
     });
-
     it("the workflow's alias list equals the aliases of the CLI's embedded list (drift check)", () => {
       const fixtureAliases = FIXTURE.map((l) => l.match(/ AS (\w+)$/)![1]).sort();
       for (const s of real) {
@@ -945,12 +860,10 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
         expect(alt).toEqual(fixtureAliases);
       }
     });
-
     it("vector and logflare are listed as never-fallback, matching the step", () => {
       expect([...TABLE.no_fallback].sort()).toEqual(["logflare", "vector"]);
       for (const s of real) expect(code(s)).toContain('vector|logflare) echo "no fallback for $NAME');
     });
-
     it("every image that may use a fallback has at least one independent source recorded as byte-identical", () => {
       for (const [k, srcs] of Object.entries(TABLE.verified_equal_on)) {
         if (TABLE.no_fallback.includes(k.split(":")[0])) continue;
@@ -958,7 +871,6 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
       }
     });
   });
-
   it("the bind-retry step, the logout and the direct start are unchanged", () => {
     for (const body of [CI, NIGHTLY]) {
       const n = (body.match(/uses: supabase\/setup-cli@/g) ?? []).length;
@@ -967,14 +879,12 @@ describe("CI-REGISTRY: every Supabase-starting job pre-pulls its images BY DIGES
     }
   });
 });
-
 describe("HON-62: the WebKit time-input job is separate, scoped and never required", () => {
   type Step = { name?: string; id?: string; if?: string; uses?: string; run?: string; with?: Record<string, string>; env?: Record<string, string>; "timeout-minutes"?: number };
   type Job = { name?: string; needs?: string | string[]; if?: string; "timeout-minutes"?: number; steps: Step[] };
   const jobs = (yaml.load(CI) as { jobs: Record<string, Job> }).jobs;
   const job = jobs["webkit-hon-62"];
   const CONFIG = readFileSync("playwright.config.ts", "utf8");
-
   it("exists, and neither the aggregator nor any other job depends on it", () => {
     expect(job, "webkit-hon-62 job").toBeDefined();
     expect(job.name).toMatch(/not required/);
@@ -983,14 +893,12 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
       expect(needs, `${name} must not need webkit-hon-62`).not.toContain("webkit-hon-62");
     }
   });
-
   it("runs when the HON-62 spec is selected, and on extended / full-matrix runs", () => {
     expect(job.needs).toEqual(["changes", "records-preflight", "validate"]);
     expect(job.if).toContain("contains(needs.changes.outputs.browser_specs, 'e2e/availability-hours-editor.spec.ts')");
     expect(job.if).toContain("needs.changes.outputs.browser_extended == 'true'");
     expect(job.if).toContain("needs.changes.outputs.full_matrix_required == 'true'");
   });
-
   it("runs for a payment-spec-only change (Codex P2: browser groups map only e2e/ specs), and not for an unrelated path", async () => {
     // @ts-expect-error - .mjs utility ships without type declarations
     const { classify } = await import("../../scripts/classify-changes.mjs");
@@ -1007,7 +915,6 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(CI).toMatch(/payment: \$\{\{ steps\.classify\.outputs\.payment \}\}/);
     expect(CI).toMatch(/webkit_surface: \$\{\{ steps\.classify\.outputs\.webkit_surface \}\}/);
   });
-
   it("runs only the scoped WebKit projects, which exist only under HONE_E2E_WEBKIT=1", () => {
     const e2e = job.steps.filter((st) => /npx playwright test\b/.test(st.run ?? ""));
     expect(e2e).toHaveLength(2);
@@ -1031,7 +938,6 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(PAY).toContain('name: "webkit-cln-006-payment",');
     expect(PAY).toContain("grep: /keyboard reaches native details and wraps/,");
   });
-
   it("the shared WebKit helper is used only on the WebKit path, and its handler is the availability spec's, byte for byte", () => {
     const HELPER = readFileSync("e2e/helpers/webkit-localhost.ts", "utf8");
     const SPEC = readFileSync("e2e/availability-hours-editor.spec.ts", "utf8");
@@ -1045,7 +951,6 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(HELPER).toContain("await page.context().request.get(link);");
     expect(HELPER).not.toMatch(/page\.goto\(link\)/);
   });
-
   it("the CLN-006 cases the WebKit projects select exist on production and still carry the keyboard assertions", () => {
     const finish = readFileSync("e2e/finish-appointment-mobile.spec.ts", "utf8");
     const touch = readFileSync("e2e/fett-photos-touch-floor.spec.ts", "utf8");
@@ -1055,7 +960,6 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(pay).toContain("keyboard reaches native details and wraps");
     for (const src of [finish, touch, pay]) expect(src).toContain("focusOutsideDialog(");
   });
-
   it("installs WebKit's system packages through the bounded script, under its own .deb key", () => {
     const deps = job.steps.filter((st) => (st.run ?? "").includes("scripts/ci/playwright-system-deps.sh"));
     expect(deps).toHaveLength(1);
@@ -1069,7 +973,6 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     ]);
     expect(job.steps.some((st) => st.with?.path === "~/.cache/ms-playwright")).toBe(false);
   });
-
   it("the spec strips the https-upgrade headers in WebKit only, never fetches auth hops, and continues redirects", () => {
     const SPEC = readFileSync("e2e/availability-hours-editor.spec.ts", "utf8");
     expect(SPEC).toMatch(/test\.beforeEach\(async \(\{ context, browserName \}\) => \{\s*if \(browserName !== "webkit"\) return;\s*await context\.route\("\*\*\/\*", withoutHttpsUpgrade\);/);
@@ -1104,7 +1007,6 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(SPEC).not.toMatch(/test\.(fixme|skip)\(/);
     expect(SPEC.slice(SPEC.indexOf("enterMondayWebKit(opens, closes) : typeMondayChromium"))).toContain('getByRole("button", { name: /^Save$/ })');
   });
-
   it("the key-delivery probe keeps running in the WebKit project, is WebKit-only and asserts delivery, never engine behaviour", () => {
     const probe = readFileSync("e2e/webkit-time-input-key-probe.spec.ts", "utf8");
     expect(probe).toMatch(/test\.skip\(\(\{ browserName \}\) => browserName !== "webkit"/);
@@ -1112,7 +1014,6 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(probe).toContain('console.log("HON62-PROBE "');
     expect(CONFIG).toMatch(/testMatch: \/\(availability-hours-editor\|webkit-time-input-key-probe\)\\\.spec\\\.ts\$\//);
   });
-
   it("no required check is weakened or renamed: the aggregator's name and needs are exactly production's, and only webkit-hon-62 is a new job", () => {
     const agg = jobs["browser-e2e"] as Job;
     expect(agg.name).toBe("browser e2e (local stack)");
@@ -1125,12 +1026,10 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
       expect(needs, `${name} must not need webkit-hon-62`).not.toContain("webkit-hon-62");
     }
   });
-
   it("its hard timeout exceeds the ~10 min target plus the bounded 6 min install", () => {
     expect(job["timeout-minutes"]).toBeGreaterThan(10 + 6);
   });
 });
-
 describe("E-GAPS: the storage photo job is separate, storage-backed and never required", () => {
   const STORAGE_SPECS = [
     "e2e/fett-photos-thumbnail-recovery.spec.ts",
@@ -1146,7 +1045,6 @@ describe("E-GAPS: the storage photo job is separate, storage-backed and never re
   const next = rest.slice(1).search(/^ {2}[a-z0-9_-]+:$/m);
   const JOB = next === -1 ? rest : rest.slice(0, next + 1);
   const code = (text: string) => text.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
-
   it("exists, is named not required, and no job (the aggregator included) needs it", () => {
     expect(start, "storage-photos job").toBeGreaterThan(-1);
     expect(JOB).toContain("    name: storage photos (not required)\n");
@@ -1154,7 +1052,6 @@ describe("E-GAPS: the storage photo job is separate, storage-backed and never re
     expect(CI).not.toMatch(/^ {6}- storage-photos$/m);
     expect(code(CI.replace(JOB, ""))).not.toMatch(/storage-photos/);
   });
-
   it("starts Supabase WITH storage-api, and every other start still excludes it", () => {
     const starts = code(CI).match(/supabase start -x [a-z,-]+/g) ?? [];
     const own = code(JOB).match(/supabase start -x [a-z,-]+/g) ?? [];
@@ -1164,14 +1061,12 @@ describe("E-GAPS: the storage photo job is separate, storage-backed and never re
     ]);
     expect(starts.filter((x) => !x.endsWith(",storage-api"))).toHaveLength(own.length);
   });
-
   it("fails on a missing storage-api before the DB file or the specs could self-skip", () => {
     const pre = JOB.indexOf("curl -fsS http://127.0.0.1:54321/storage/v1/version");
     expect(pre).toBeGreaterThan(-1);
     expect(pre).toBeLessThan(JOB.indexOf("npx vitest run"));
     expect(pre).toBeLessThan(JOB.indexOf("npx playwright test"));
   });
-
   it("runs exactly the storage-dependent DB file and the storage specs, each spec bypassing CSP in the test browser only", () => {
     expect(code(JOB).match(/npx vitest run[^\n]*/g) ?? []).toEqual([
       `npx vitest run --config vitest.db.config.ts ${DB_FILE}`,
@@ -1183,7 +1078,6 @@ describe("E-GAPS: the storage photo job is separate, storage-backed and never re
       expect(readFileSync(spec, "utf8"), spec).toMatch(/test\.use\(\{ bypassCSP: true\b/);
     }
   });
-
   it("Playwright is fully prepared before the fallible DB step, and neither test step hides the other (Codex P2 4368722781)", () => {
     const steps = JOB.split(/\n(?=      - )/);
     const at = (needle: string) => steps.findIndex((s) => s.includes(needle));
@@ -1205,20 +1099,17 @@ describe("E-GAPS: the storage photo job is separate, storage-backed and never re
       /^ {8}if: \$\{\{ !cancelled\(\) && steps\.storage_up\.outcome == 'success' && steps\.pw_sys\.outcome == 'success' \}\}$/m,
     );
   });
-
   it("its hard timeout exceeds the ~10 min target", () => {
     const t = Number(/^ {4}timeout-minutes: (\d+)$/m.exec(JOB)?.[1]);
     expect(t).toBeGreaterThan(10);
   });
 });
-
 describe("nightly / manual full matrix", () => {
   it("runs on a schedule and on demand", () => {
     expect(NIGHTLY).toMatch(/schedule:/);
     expect(NIGHTLY).toMatch(/cron: "0 7 \* \* \*"/);
     expect(NIGHTLY).toMatch(/workflow_dispatch:/);
   });
-
   it("covers every lane PR CI may skip", () => {
     for (const lane of [
       "typecheck / lint / build / unit / safety gates",
@@ -1231,54 +1122,44 @@ describe("nightly / manual full matrix", () => {
       expect(NIGHTLY, `nightly must cover: ${lane}`).toContain(lane);
     }
   });
-
   it("does not fail fast — one broken lane must not hide the others", () => {
     expect(NIGHTLY).toMatch(/fail-fast: false/);
   });
-
   it("cancels superseded nightly runs", () => {
     expect(NIGHTLY).toMatch(/cancel-in-progress: true/);
   });
-
   it("only starts Supabase and browsers for lanes that need them", () => {
     expect(NIGHTLY).toMatch(/if: matrix\.needs_supabase/);
     expect(NIGHTLY).toMatch(/if: matrix\.needs_browsers/);
     expect(NIGHTLY).toMatch(/needs_supabase: false/);
   });
-
   it("caches Playwright browsers and uploads traces only on failure", () => {
     expect(NIGHTLY).toMatch(/Cache Playwright browsers/);
     expect(NIGHTLY).toMatch(/if: failure\(\) && matrix\.needs_browsers/);
   });
-
   it("pins the Supabase CLI to the grants-parity version", () => {
     expect(NIGHTLY).toMatch(/version: 2\.102\.0/);
   });
 });
-
 describe("canonical migration state", () => {
   const state = JSON.parse(
     execFileSync("node", ["scripts/migration-state.mjs", "--json"], { encoding: "utf8" }),
   );
-
   it("derives the repository max from filenames", () => {
     expect(state.repo_migration_max).toMatch(/^\d{4}$/);
     expect(state.repo_migration_max_number).toBe(Number(state.repo_migration_max));
   });
-
   it("derives the next free number, skipping permanently-skipped slots", () => {
     expect(state.next_free_migration_number).toBe(state.repo_migration_max_number + 1);
     expect(state.permanently_skipped).toContain("0158");
     expect(state.versions).not.toContain("0158");
   });
-
   it("declares hosted state in exactly one canonical record", () => {
     expect(existsSync("docs/production/migration-state.json")).toBe(true);
     const rec = JSON.parse(readFileSync("docs/production/migration-state.json", "utf8"));
     expect(rec.hosted_migration_max).toMatch(/^\d{4}$/);
     expect(state.hosted_migration_max).toBe(rec.hosted_migration_max);
   });
-
   it("no test hard-codes a repository migration max any more", () => {
     const offenders = execFileSync(
       "bash",
@@ -1295,7 +1176,6 @@ describe("canonical migration state", () => {
       "import isRepoMax/versionsAbove from tests/migrations/helpers/migration-state instead",
     ).toEqual([]);
   });
-
   it("no test carries a hand-maintained 'trip on the next migration' regex", () => {
     const offenders = execFileSync(
       "bash",
@@ -1310,15 +1190,12 @@ describe("canonical migration state", () => {
     expect(offenders).toEqual([]);
   });
 });
-
 describe("pre-push verification", () => {
   const SCRIPT = readFileSync("scripts/verify-prepush.mjs", "utf8");
-
   it("is wired as an npm script", () => {
     const pkg = JSON.parse(readFileSync("package.json", "utf8"));
     expect(pkg.scripts["verify:prepush"]).toBe("node scripts/verify-prepush.mjs");
   });
-
   it("checks every required condition", () => {
     expect(SCRIPT).toMatch(/status", "--porcelain/);
     expect(SCRIPT).toMatch(/diff", "HEAD"/);
@@ -1326,11 +1203,9 @@ describe("pre-push verification", () => {
     expect(SCRIPT).toMatch(/conflict markers/i);
     expect(SCRIPT).toMatch(/NOT in the commit/);
   });
-
   it("installs no global Git hook", () => {
     expect(SCRIPT).not.toMatch(/core\.hooksPath|\.git\/hooks|husky/);
   });
-
   it("is documented in the contributor instructions", () => {
     const claude = readFileSync("CLAUDE.md", "utf8");
     expect(claude).toMatch(/verify:prepush/);
@@ -1338,35 +1213,27 @@ describe("pre-push verification", () => {
     expect(claude).toMatch(/git add -A/);
   });
 });
-
 describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   const WORKFLOWS: readonly Workflow[] = readWorkflowDir();
-
   const CHECKOUT_ACTION = "actions/checkout";
-
   const checkoutCount = (sources: readonly Workflow[]) =>
     allUses(sources).filter((u) => canonicalActionIdentity(u.value) === CHECKOUT_ACTION).length;
-
   it("the YAML parser is present and functioning", () => {
     const doc = yaml.load('jobs:\n  j:\n    steps:\n      - "uses" : a/b@c\n');
     expect(executableUses("probe", doc).map((u) => u.value)).toEqual(["a/b@c"]);
   });
-
   it("every workflow parses as YAML", () => {
     expect(parseAll(WORKFLOWS).filter((w) => w.error).map((w) => `${w.file}: ${w.error}`)).toEqual([]);
   });
-
   function unpinnedRefViolations(sources: readonly Workflow[]): string[] {
     return allUses(sources)
       .filter((u) => !isImmutableRef(u.value))
       .map((u) => `${u.file} ${u.where}: ${u.value} is not pinned to a 40-character SHA`);
   }
-
   it("every action reference is pinned to a commit SHA", () => {
     expect(allUses(WORKFLOWS).length, "no workflow declares an action at all").toBeGreaterThan(0);
     expect(unpinnedRefViolations(WORKFLOWS)).toEqual([]);
   });
-
   function annotationViolations(sources: readonly Workflow[]): string[] {
     const bad: string[] = [];
     for (const { file, body, doc } of parseAll(sources)) {
@@ -1389,12 +1256,10 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     }
     return bad;
   }
-
   it("every pinned ref carries a trailing version comment", () => {
     expect(allUses(WORKFLOWS).length, "no workflow declares an action at all").toBeGreaterThan(0);
     expect(annotationViolations(WORKFLOWS)).toEqual([]);
   });
-
   function persistCredentialViolations(sources: readonly Workflow[]): string[] {
     const bad: string[] = [];
     for (const u of allUses(sources)) {
@@ -1414,12 +1279,10 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     }
     return bad;
   }
-
   it("every checkout refuses to persist the token", () => {
     expect(checkoutCount(WORKFLOWS), "no checkout was found to judge").toBeGreaterThan(0);
     expect(persistCredentialViolations(WORKFLOWS)).toEqual([]);
   });
-
   function permissionViolations(sources: readonly Workflow[]): string[] {
     const bad: string[] = [];
     for (const { file, doc } of parseAll(sources)) {
@@ -1453,11 +1316,9 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     }
     return bad;
   }
-
   it("every workflow declares contents: read and grants nothing wider", () => {
     expect(permissionViolations(WORKFLOWS)).toEqual([]);
   });
-
   const SANCTIONED_LOGIN = "docker/login-action@dbcb813823bdd20940b903addbd779551569679f";
   function isSanctionedGhcrLogin(job: unknown, step: unknown): boolean {
     if (!isRecord(job) || !isRecord(step) || !isRecord(step.with)) return false;
@@ -1482,7 +1343,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     }
     return { ...doc, jobs };
   }
-
   function writeCredentialViolations(sources: readonly Workflow[]): string[] {
     const bad: string[] = [];
     for (const { file, doc: parsed } of parseAll(sources)) {
@@ -1492,7 +1352,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       if (/GITHUB_TOKEN/.test(text)) bad.push(`${file}: uses GITHUB_TOKEN`);
       if (/\bgit (push|tag)\b/.test(text)) bad.push(`${file}: pushes`);
       if (/\bgh (pr|release|issue|api)\b/.test(text)) bad.push(`${file}: calls a gh write`);
-
       const found = new Set<string>();
       for (const { key, value } of strings) {
         const scan = extractGithubExpressions(value);
@@ -1508,7 +1367,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       for (const expr of [...found].sort()) {
         bad.push(`${file}: references the secrets context — ${expr}`);
       }
-
       if (isRecord(doc) && isRecord(doc.jobs)) {
         for (const [job, node] of Object.entries(doc.jobs)) {
           if (isRecord(node) && node.secrets !== undefined) {
@@ -1519,11 +1377,9 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     }
     return bad;
   }
-
   it("no workflow writes to GitHub, which is what makes the opt-out safe", () => {
     expect(writeCredentialViolations(WORKFLOWS)).toEqual([]);
   });
-
   it("D7b: the sanctioned ghcr.io login is exempt only in its exact shape", () => {
     const LOGIN = [
       "      - name: login",
@@ -1552,18 +1408,14 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     const withName = [LOGIN[0].replace("login", "login ${{ secrets.DEPLOY_PAT }}"), ...LOGIN.slice(1)];
     expect(writeCredentialViolations([wf(READ_PKGS, withName)]).join("\n")).toMatch(/DEPLOY_PAT/);
   });
-
   const SETUP_CLI_SHA = "ab058987d8d6c725971f6cf9d0b5c98467e30bd1";
   const SETUP_CLI_TAG = "v1.7.1";
   const SETUP_CLI_VERSION = "2.102.0";
   const SETUP_CLI_USES = 9;
-
   const SETUP_CLI_ACTION = "supabase/setup-cli";
-
   function setupCliViolations(sources: readonly Workflow[]): string[] {
     const bad: string[] = [];
     const uses = allUses(sources).filter((u) => canonicalActionIdentity(u.value) === SETUP_CLI_ACTION);
-
     if (uses.length !== SETUP_CLI_USES) {
       bad.push(`${uses.length} setup-cli uses, expected ${SETUP_CLI_USES}`);
     }
@@ -1581,7 +1433,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
         );
       }
     }
-
     for (const { file, body, doc } of parseAll(sources)) {
       const executed = executableUses(file, doc).filter(
         (u) => canonicalActionIdentity(u.value) === SETUP_CLI_ACTION,
@@ -1604,11 +1455,9 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     }
     return bad;
   }
-
   it("every supabase/setup-cli use is the vetted v1.7.1 commit on the grants-parity CLI", () => {
     expect(setupCliViolations(WORKFLOWS)).toEqual([]);
   });
-
   const withMutatedCi = (from: string, to: string): Workflow[] => {
     const out = WORKFLOWS.map(([name, body]): Workflow =>
       name === "ci.yml" ? [name, body.replace(from, to)] : [name, body],
@@ -1619,9 +1468,7 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     ).not.toEqual(WORKFLOWS.map(([, body]) => body).join("\n"));
     return out;
   };
-
   const UNAPPROVED_SHA = "0123456789abcdef0123456789abcdef01234567";
-
   it("RED: a setup-cli ref moved off the vetted commit is refused", () => {
     const violations = setupCliViolations(
       withMutatedCi(`setup-cli@${SETUP_CLI_SHA}`, `setup-cli@${UNAPPROVED_SHA}`),
@@ -1629,7 +1476,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(violations).toHaveLength(1);
     expect(violations[0]).toMatch(/is not the vetted v1\.7\.1 commit/);
   });
-
   it("RED: a setup-cli annotation claiming another major is refused", () => {
     const violations = setupCliViolations(
       withMutatedCi(`${SETUP_CLI_SHA} # ${SETUP_CLI_TAG}`, `${SETUP_CLI_SHA} # v3.0.0`),
@@ -1637,7 +1483,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(violations).toHaveLength(1);
     expect(violations[0]).toMatch(/annotation "v3\.0\.0" does not report v1\.7\.1/);
   });
-
   it("RED: a setup-cli step on another CLI version is refused", () => {
     const violations = setupCliViolations(
       withMutatedCi(`version: ${SETUP_CLI_VERSION}`, "version: 2.103.0"),
@@ -1645,14 +1490,12 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(violations).toHaveLength(1);
     expect(violations[0]).toMatch(/CLI version 2\.103\.0 is not the grants-parity pin/);
   });
-
   it("the checkout count across the workflow directory is the reviewed one", () => {
     expect(
       checkoutCount(WORKFLOWS),
       "9 in ci.yml (the aggregator has none; canonical-record added by #825 6215529089; storage-photos by E-GAPS; webkit-hon-62 by HON-62; records-preflight by CI-COST-02) + 1 in nightly.yml + 1 in restore-drill.yml (DR-01A)",
     ).toBe(13);
   });
-
   function supplyChainViolations(sources: readonly Workflow[]): string[] {
     return [
       ...unpinnedRefViolations(sources),
@@ -1663,7 +1506,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       ...setupCliViolations(sources),
     ];
   }
-
   const COMPLIANT = [
     "name: Future",
     "on: push",
@@ -1677,23 +1519,18 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     "        with:",
     "          persist-credentials: false",
   ];
-
   const synthetic = (name: string, lines: string[]): Workflow => [name, lines.join("\n") + "\n"];
-
   const variant = (name: string, from: string, to: string): Workflow => {
     const lines = COMPLIANT.map((l) => l.replace(from, to));
     expect(lines, `control needs "${from}" in the compliant baseline`).not.toEqual(COMPLIANT);
     return synthetic(name, lines);
   };
-
   it("control 4: the real workflow directory alone is GREEN", () => {
     expect(supplyChainViolations(WORKFLOWS)).toEqual([]);
   });
-
   it("the compliant baseline is GREEN, so each RED below is attributable", () => {
     expect(supplyChainViolations([...WORKFLOWS, synthetic("future.yaml", COMPLIANT)])).toEqual([]);
   });
-
   it("control 1 RED: a future security.yaml with a floating actions/checkout@v4", () => {
     const hostile = variant(
       "security.yaml",
@@ -1704,21 +1541,18 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       "security.yaml jobs.scan.steps[0].uses: actions/checkout@v4 is not pinned to a 40-character SHA",
     );
   });
-
   it("control 2 RED: a future .yaml file with persist-credentials: true", () => {
     const hostile = variant("future.yaml", "persist-credentials: false", "persist-credentials: true");
     expect(supplyChainViolations([...WORKFLOWS, hostile])).toContain(
       "future.yaml jobs.scan.steps[0].uses: persist-credentials is true, not the boolean false",
     );
   });
-
   it("control 3 RED: a future workflow granting contents: write", () => {
     const hostile = variant("wide.yml", "  contents: read", "  contents: write");
     const violations = supplyChainViolations([...WORKFLOWS, hostile]);
     expect(violations).toContain("wide.yml permissions: grants a write scope — contents: write");
     expect(violations.join("\n")).toMatch(/wide\.yml: top-level permissions is .* not exactly \{ contents: read \}/);
   });
-
   it("controls 5 and 6: the enumeration takes every .yml and .yaml, and nothing else", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-workflow-universe-"));
     try {
@@ -1737,13 +1571,11 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-
   it("a workflow is enrolled in every guard merely by existing in the directory", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-workflow-enrol-"));
     try {
       for (const [name, body] of WORKFLOWS) writeFileSync(path.join(dir, name), body, "utf8");
       expect(supplyChainViolations(readWorkflowDir(dir)), "the copy must start GREEN").toEqual([]);
-
       writeFileSync(
         path.join(dir, "security.yaml"),
         [
@@ -1762,10 +1594,8 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
         ].join("\n") + "\n",
         "utf8",
       );
-
       const enrolled = readWorkflowDir(dir);
       expect(enrolled.map(([name]) => name)).toContain("security.yaml");
-
       const violations = supplyChainViolations(enrolled);
       const reported = violations.filter((v) => v.startsWith("security.yaml"));
       expect(reported.join("\n")).toMatch(/is not pinned to a 40-character SHA/);
@@ -1777,22 +1607,18 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-
   const PINNED_CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
   const USES_LINE = `      - uses: ${PINNED_CHECKOUT}`;
-
   const withUsesLine = (name: string, replacement: string): Workflow => {
     expect(COMPLIANT.filter((l) => l === USES_LINE), "baseline holds exactly one uses line").toHaveLength(1);
     return synthetic(name, COMPLIANT.map((l) => (l === USES_LINE ? replacement : l)));
   };
-
   const KEY_SHAPES: [string, string][] = [
     ["uses:", "uses:"],
     ["uses : (space before the colon)", "uses :"],
     ['"uses": (double-quoted key)', '"uses":'],
     ["'uses': (single-quoted key)", "'uses':"],
   ];
-
   it("the text regex this replaced was blind to three of the four key shapes", () => {
     const LEGACY = /uses: \S+/;
     const blind = KEY_SHAPES.filter(([, key]) => !LEGACY.test(`      - ${key} actions/checkout@v4`));
@@ -1806,13 +1632,11 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       expect(executableUses("probe", doc).map((u) => u.value)).toEqual(["actions/checkout@v4"]);
     }
   });
-
   for (const [label, key] of KEY_SHAPES) {
     it(`control A4 GREEN: a correctly pinned ref written as ${label}`, () => {
       const ok = withUsesLine("future.yaml", `      - ${key} ${PINNED_CHECKOUT}`);
       expect(supplyChainViolations([...WORKFLOWS, ok])).toEqual([]);
     });
-
     it(`control A1-A3 RED: a mutable actions/checkout@v4 written as ${label}`, () => {
       const hostile = withUsesLine("security.yaml", `      - ${key} actions/checkout@v4`);
       expect(supplyChainViolations([...WORKFLOWS, hostile])).toContain(
@@ -1820,7 +1644,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       );
     });
   }
-
   it("a `uses` that is only input DATA is not treated as an executable action", () => {
     const doc = yaml.load(
       ["jobs:", "  j:", "    steps:", `      - uses: ${PINNED_CHECKOUT.split(" ")[0]}`,
@@ -1828,7 +1651,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     );
     expect(executableUses("probe", doc).map((u) => u.value)).toEqual([PINNED_CHECKOUT.split(" ")[0]]);
   });
-
   const checkoutWorkflow = (...steps: string[][]): string[] => [
     "name: Future",
     "on: push",
@@ -1843,7 +1665,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   const OPTED_OUT = [`      - uses: ${PINNED_CHECKOUT}`, "        with:", "          persist-credentials: false"];
   const MASKED = [`      - uses: ${PINNED_CHECKOUT}`, "        # persist-credentials: false"];
   const NO_OPT_OUT = "masked.yaml jobs.scan.steps[0].uses: checkout sets no persist-credentials input, so the token is persisted by default";
-
   it("the count comparison this replaced was satisfied by the COMMENT alone", () => {
     const [, body] = synthetic("masked.yaml", checkoutWorkflow(MASKED));
     const checkouts = (body.match(/uses: actions\/checkout@/g) ?? []).length;
@@ -1855,17 +1676,14 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       NO_OPT_OUT,
     ]);
   });
-
   it("control B1 GREEN: a checkout with persist-credentials: false", () => {
     expect(supplyChainViolations([...WORKFLOWS, synthetic("future.yaml", checkoutWorkflow(OPTED_OUT))])).toEqual([]);
   });
-
   it("control B2 RED: a checkout missing the input, with a comment naming it", () => {
     expect(supplyChainViolations([...WORKFLOWS, synthetic("masked.yaml", checkoutWorkflow(MASKED))])).toContain(
       NO_OPT_OUT,
     );
   });
-
   it("control B3 RED: two checkouts, one opted out and one not", () => {
     const mixed = synthetic("mixed.yaml", checkoutWorkflow(OPTED_OUT, [`      - uses: ${PINNED_CHECKOUT}`]));
     const violations = persistCredentialViolations([mixed]);
@@ -1873,7 +1691,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       "mixed.yaml jobs.scan.steps[1].uses: checkout sets no persist-credentials input, so the token is persisted by default",
     ]);
   });
-
   it("control B4 RED: every value that is not the boolean false", () => {
     const cases: [string, string][] = [
       ["true", "true"],
@@ -1898,14 +1715,12 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       expect(persistCredentialViolations([wf]), `persist-credentials: ${value} is the opt-out`).toEqual([]);
     }
   });
-
   it("the property-access regex this replaced saw only one of the three spellings", () => {
     const LEGACY = /secrets\.[A-Z_]/;
     const spellings = ["secrets.DEPLOY_PAT", "secrets['DEPLOY_PAT']", 'secrets["DEPLOY_PAT"]'];
     expect(spellings.filter((e) => LEGACY.test(e))).toEqual(["secrets.DEPLOY_PAT"]);
     expect(spellings.filter(expressionReferencesSecrets)).toEqual(spellings);
   });
-
   it("spacing and casing do not change which context is referenced", () => {
     for (const expr of [
       "secrets.DEPLOY_PAT",
@@ -1918,7 +1733,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       expect(expressionReferencesSecrets(expr), expr).toBe(true);
     }
   });
-
   it("something that merely shares the name is NOT the context", () => {
     for (const expr of [
       " needs.build.outputs.secrets ", // a property, reached through a dot
@@ -1929,7 +1743,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       expect(expressionReferencesSecrets(expr), expr).toBe(false);
     }
   });
-
   const SECRET_SITES: [string, string[]][] = [
     ["control 1 — env, dot access", ["        env:", "          TOKEN: ${{ secrets.DEPLOY_PAT }}"]],
     ["control 2 — env, single-quoted bracket", ["        env:", "          TOKEN: ${{ secrets['DEPLOY_PAT'] }}"]],
@@ -1944,7 +1757,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       ],
     ],
   ];
-
   for (const [label, extra] of SECRET_SITES) {
     it(`RED: a secrets reference in ${label}`, () => {
       const hostile = synthetic("leaky.yaml", [...COMPLIANT, ...extra]);
@@ -1955,7 +1767,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       expect(permissionViolations([hostile]), "the token is read-only").toEqual([]);
     });
   }
-
   it("control 5 GREEN: a COMMENT naming the secrets context is not a reference", () => {
     const commented = synthetic("commented.yaml", [
       ...COMPLIANT,
@@ -1964,7 +1775,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(supplyChainViolations([...WORKFLOWS, commented])).toEqual([]);
     expect(CI + NIGHTLY, "the real workflows mention secrets in prose").toMatch(/No secrets/);
   });
-
   it("control 6 GREEN: an ordinary expression is untouched", () => {
     const ordinary = synthetic("ordinary.yaml", [
       ...COMPLIANT,
@@ -1974,7 +1784,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     ]);
     expect(supplyChainViolations([...WORKFLOWS, ordinary])).toEqual([]);
   });
-
   it("RED: `secrets: inherit` hands every secret on without an expression", () => {
     const inheriting = synthetic("inherit.yaml", [
       "name: Caller",
@@ -1990,7 +1799,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       "inherit.yaml jobs.call.secrets: passes secrets to a called workflow",
     );
   });
-
   it("control 7: a future .yaml with a secrets reference is refused by existing", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-workflow-secret-"));
     try {
@@ -2008,9 +1816,7 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-
   const APPROVED_CHECKOUT_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1";
-
   const oneStep = (ref: string, rest: string[] = []): string[] => [
     "name: Future",
     "on: push",
@@ -2024,7 +1830,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     ...rest,
   ];
   const OPT_OUT = ["        with:", "          persist-credentials: false"];
-
   it("identity control 4: canonicalActionIdentity folds the identifier, and only the identifier", () => {
     for (const written of [
       `Actions/checkout@${APPROVED_CHECKOUT_SHA}`,
@@ -2034,35 +1839,29 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       expect(canonicalActionIdentity(written), written).toBe(CHECKOUT_ACTION);
     }
     expect(canonicalActionIdentity(`Supabase/Setup-Cli@${SETUP_CLI_SHA}`)).toBe(SETUP_CLI_ACTION);
-
     expect(canonicalActionIdentity("./.github/actions/Foo")).toBeNull();
     expect(canonicalActionIdentity("../Shared/Action")).toBeNull();
     expect(canonicalActionIdentity("docker://Alpine:3")).toBeNull();
-
     expect(isImmutableRef(`actions/checkout@${APPROVED_CHECKOUT_SHA.toUpperCase()}`)).toBe(false);
   });
-
   it("the case-preserving comparison this replaced did not see a mixed-case checkout", () => {
     const legacyActionOf = (v: string) => v.slice(0, v.lastIndexOf("@") + 1 || undefined).replace(/@$/, "");
     const ref = `Actions/checkout@${APPROVED_CHECKOUT_SHA}`;
     expect(legacyActionOf(ref) === CHECKOUT_ACTION, "the old comparison saw no checkout").toBe(false);
     expect(canonicalActionIdentity(ref)).toBe(CHECKOUT_ACTION);
   });
-
   it("identity control 1 RED: Actions/checkout with no persist-credentials", () => {
     const hostile = synthetic("cased.yaml", oneStep(`Actions/checkout@${APPROVED_CHECKOUT_SHA}`));
     expect(persistCredentialViolations([hostile])).toEqual([
       "cased.yaml jobs.scan.steps[0].uses: checkout sets no persist-credentials input, so the token is persisted by default",
     ]);
   });
-
   it("identity control 2: ACTIONS/CHECKOUT is recognised as a checkout and counted", () => {
     const shouty = synthetic("shouty.yaml", oneStep(`ACTIONS/CHECKOUT@${APPROVED_CHECKOUT_SHA}`, OPT_OUT));
     expect(checkoutCount([shouty]), "it reaches the reviewed checkout total").toBe(1);
     expect(persistCredentialViolations([shouty]), "and its opt-out is honoured").toEqual([]);
     expect(supplyChainViolations([...WORKFLOWS, shouty])).toEqual([]);
   });
-
   it("identity control 3: Supabase/Setup-Cli is held to the vetted v1.7.1 / 2.102.0 contract", () => {
     const cased = synthetic(
       "cli.yaml",
@@ -2072,7 +1871,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(violations).toMatch(/10 setup-cli uses, expected 9/);
     expect(violations).toMatch(/cli\.yaml jobs\.scan\.steps\[0\]\.uses: CLI version 2\.103\.0 is not the grants-parity pin 2\.102\.0/);
   });
-
   it("extractGithubExpressions does not end an expression at a }} inside a literal", () => {
     expect(extractGithubExpressions("${{ format('}}', secrets.DEPLOY_PAT) }}").expressions).toEqual([
       " format('}}', secrets.DEPLOY_PAT) ",
@@ -2088,7 +1886,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       " github.ref ",
     ]);
   });
-
   it("the non-greedy match this replaced truncated before the credential", () => {
     const LEGACY = /\$\{\{([\s\S]*?)\}\}/;
     const adversarial = "${{ format('}}', secrets.DEPLOY_PAT) }}";
@@ -2096,7 +1893,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(expressionReferencesSecrets(" format('")).toBe(false);
     expect(extractGithubExpressions(adversarial).expressions.some(expressionReferencesSecrets)).toBe(true);
   });
-
   it("expression control 7: an unterminated expression is reported, never partly inspected", () => {
     const scan = extractGithubExpressions("${{ secrets.DEPLOY_PAT");
     expect(scan.expressions).toEqual([]);
@@ -2106,7 +1902,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       "broken.yaml: unterminated GitHub expression — ${{ secrets.DEPLOY_PAT",
     );
   });
-
   it("expression control 5 GREEN: a string literal naming the context is not a reference", () => {
     expect(expressionReferencesSecrets(" format('secrets.DEPLOY_PAT') ")).toBe(false);
     expect(expressionReferencesSecrets(" format('}}', secrets.DEPLOY_PAT) ")).toBe(true);
@@ -2117,12 +1912,10 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     ]);
     expect(supplyChainViolations([...WORKFLOWS, quoted])).toEqual([]);
   });
-
   const ADVERSARIAL: [string, string][] = [
     ["expression control 3 — a single-quoted literal holding the delimiter", "${{ format('}}', secrets.DEPLOY_PAT) }}"],
     ["expression control 4 — a double-quoted literal holding the delimiter", '${{ format("}}", secrets.DEPLOY_PAT) }}'],
   ];
-
   for (const [label, expr] of ADVERSARIAL) {
     it(`RED: ${label}`, () => {
       const hostile = synthetic("leaky.yaml", [...COMPLIANT, "        env:", `          TOKEN: ${JSON.stringify(expr)}`]);
@@ -2131,7 +1924,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       );
     });
   }
-
   it("expression control 8: the adversarial form is refused in a future .yaml by existing", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-workflow-adversarial-"));
     try {
@@ -2149,7 +1941,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-
   it("the guarded universe IS the workflow directory, not a list in this file", () => {
     const onDisk = readdirSync(WORKFLOW_DIR)
       .filter((name) => /\.ya?ml$/.test(name))
@@ -2159,7 +1950,6 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(onDisk).toEqual(expect.arrayContaining(["ci.yml", "nightly.yml"]));
   });
 });
-
 describe("browser timing diagnostic truthfulness", () => {
   function diagnostic() {
     const doc = yaml.load(CI) as { jobs: Record<string, { steps: Array<{ name?: string; if?: string; run?: string; env?: Record<string, string> }> }> };
@@ -2203,12 +1993,10 @@ describe("browser timing diagnostic truthfulness", () => {
     expect(runTiming(timestamp, "failure", "failure")).toContain("test duration (s)  : unavailable");
   });
 });
-
 describe("HON-18 existing browser job executes guarded native proof", () => {
   const doc = yaml.load(CI) as { env?: Record<string, string>; jobs: Record<string, { env?: Record<string, string>; steps: Array<Record<string, unknown>>; "timeout-minutes": string }> };
   const job = doc.jobs["browser-e2e-shard"];
   const native = job.steps.find((step) => step.id === "native3g") ?? {};
-
   it("keeps the synthetic gate step-local and only supplements the ordinary pass", () => {
     expect(doc.env?.HONE_SYNTHETIC_MACHINE_PROFILE).toBeUndefined();
     expect(job.env?.HONE_SYNTHETIC_MACHINE_PROFILE).toBeUndefined();
@@ -2223,7 +2011,6 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
     expect(native.run).toContain("--shard=${{ matrix.shard }}/${SHARD_TOTAL}");
     expect(native.run).toContain('SHARD_TOTAL="${{ needs.changes.outputs.browser_shard_total }}"');
   });
-
   it("reuses the ordinary pass's build only in the native step, and nowhere else", () => {
     const setters = Object.entries(doc.jobs).flatMap(([name, j]) =>
       (j.steps ?? []).filter((step) => (step.env as Record<string, string> | undefined)?.HONE_E2E_REUSE_BUILD !== undefined).map((step) => `${name}/${String(step.id)}`),
@@ -2237,7 +2024,6 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
     expect(config).toContain('command: process.env.HONE_E2E_REUSE_BUILD === "1" ? "npm run start" : "npm run e2e:server",');
     expect(readFileSync(path.join(process.cwd(), "e2e/helpers/local-env.ts"), "utf8")).not.toContain("HONE_E2E_REUSE_BUILD");
   });
-
   const verification = String(native.run).match(/node --input-type=module <<'NODE'\n([\s\S]*?)\nNODE/)!;
   function check(report: unknown): string {
     if (!verification) throw new Error("native verification program missing");
@@ -2281,13 +2067,10 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
     expect(() => check(report([{ status: "passed" }], [{ message: "synthetic runner error" }]))).toThrow();
   });
 });
-
 type Step = { name?: string; if?: string; run?: string; env?: Record<string, string> };
 type Job = { name?: string; if?: string; outputs?: Record<string, string>; steps?: Step[] };
-
 const VALIDATE_FRESHNESS =
   "${{ (github.event_name != 'pull_request' || needs.changes.outputs.production_record == 'true') && 'enforce' || 'measure' }}";
-
 function docsConsistencyWiringFaults(doc: unknown): string[] {
   const faults: string[] = [];
   const jobs = (isRecord(doc) && isRecord(doc.jobs) ? doc.jobs : {}) as Record<string, Job>;
@@ -2295,10 +2078,8 @@ function docsConsistencyWiringFaults(doc: unknown): string[] {
   for (const k of ["docs_consistency", "docs_reader_tests"]) {
     if (changes?.outputs?.[k] !== `\${{ steps.classify.outputs.${k} }}`) faults.push(`changes job does not export ${k}`);
   }
-
   const unit = (jobs.validate?.steps ?? []).find((s) => s.run?.trim() === "npm test");
   if (unit?.env?.CANONICAL_FRESHNESS !== VALIDATE_FRESHNESS) faults.push("validate's freshness mode is not the one the reader step mirrors");
-
   const record = jobs["canonical-record"];
   if (!record) return [...faults, "canonical-record job is missing"];
   if (record.name !== "canonical production record (docs-only)") faults.push("canonical-record display name changed");
@@ -2306,7 +2087,6 @@ function docsConsistencyWiringFaults(doc: unknown): string[] {
   for (const k of ["docs_only", "production_record", "docs_consistency"]) {
     if (!cond.includes(`needs.changes.outputs.${k}`)) faults.push(`canonical-record if: does not read ${k}`);
   }
-
   const steps = record.steps ?? [];
   const docs = steps.find((s) => s.run?.trim() === "npx vitest run tests/docs");
   if (!docs) faults.push("the enforced tests/docs step is missing");
@@ -2314,7 +2094,6 @@ function docsConsistencyWiringFaults(doc: unknown): string[] {
     if (docs.env?.CANONICAL_FRESHNESS !== "enforce") faults.push("tests/docs step is no longer enforced");
     if (!(docs.if ?? "").includes("needs.changes.outputs.production_record")) faults.push("tests/docs step is not gated on production_record");
   }
-
   const readers = steps.find((s) => s.env && "DOCS_READER_TESTS" in s.env);
   if (!readers) faults.push("no step receives DOCS_READER_TESTS");
   else {
@@ -2325,20 +2104,16 @@ function docsConsistencyWiringFaults(doc: unknown): string[] {
     if (!/npx vitest run "\$\{files\[@\]\}"/.test(run)) faults.push("reader step does not run the named tests");
     if (readers.env!.CANONICAL_FRESHNESS !== VALIDATE_FRESHNESS) faults.push("reader step does not use validate's freshness mode");
   }
-
   const aggregator = Object.values(jobs).find((j) => j.name === "browser e2e (local stack)");
   const aggEnv = (aggregator?.steps ?? []).find((s) => s.env && "RECORD_RESULT" in s.env)?.env ?? {};
   if (aggEnv.DOCS_CONSISTENCY !== "${{ needs.changes.outputs.docs_consistency }}") faults.push("the aggregator cannot require the reader run");
   return faults;
 }
-
 describe("G4 — docs-only changes run the unit tests that read them", () => {
   const doc = yaml.load(CI);
-
   it("ci.yml consumes docs_consistency end to end", () => {
     expect(docsConsistencyWiringFaults(doc)).toEqual([]);
   });
-
   it("the classifier really emits what ci.yml consumes", async () => {
     // @ts-expect-error - .mjs utility ships without type declarations
     const { classify, dependenciesFor } = await import("../../scripts/classify-changes.mjs");
@@ -2349,13 +2124,11 @@ describe("G4 — docs-only changes run the unit tests that read them", () => {
     expect(r.docs_consistency).toBe(true);
     expect(Array.isArray(r.docs_reader_tests) && (r.docs_reader_tests as string[]).length > 0).toBe(true);
   });
-
   const cut = (mutate: (jobs: Record<string, Job>) => void) => {
     const copy = structuredClone(doc) as { jobs: Record<string, Job> };
     mutate(copy.jobs);
     return docsConsistencyWiringFaults(copy);
   };
-
   it.each([
     ["the output dropped from the changes job", (j: Record<string, Job>) => delete j.changes.outputs!.docs_consistency, "changes job does not export docs_consistency"],
     ["the reader list dropped from the changes job", (j: Record<string, Job>) => delete j.changes.outputs!.docs_reader_tests, "changes job does not export docs_reader_tests"],
@@ -2385,7 +2158,6 @@ describe("G4 — docs-only changes run the unit tests that read them", () => {
   ] as const)("reds when %s", (_label, mutate, fault) => {
     expect(cut(mutate)).toContain(fault);
   });
-
   it("the reader step runs exactly the named tests and fails on an empty list", () => {
     const jobs = (doc as { jobs: Record<string, Job> }).jobs;
     const run = jobs["canonical-record"].steps!.find((x) => x.env && "DOCS_READER_TESTS" in x.env)!.run!;
@@ -2402,7 +2174,6 @@ describe("G4 — docs-only changes run the unit tests that read them", () => {
     expect(exec(" ; ").code).not.toBe(0);
   });
 });
-
 describe("NODE-HEAP-01: typecheck and the webServer build keep a 4 GB Node heap", () => {
   const heap = (text: string) => Number(/--max-old-space-size=(\d+)/.exec(text)?.[1] ?? 0);
   it("the workflow-level env sets the heap, so every job inherits it", () => {
@@ -2415,10 +2186,8 @@ describe("NODE-HEAP-01: typecheck and the webServer build keep a 4 GB Node heap"
     expect(heap(build)).toBeGreaterThanOrEqual(4096);
   });
 });
-
 describe("runner image is explicit", () => {
   const RUNNER = "ubuntu-24.04";
-
   it("every job in every workflow runs on the pinned image, never a -latest label", () => {
     const bad: string[] = [];
     const workflows = readWorkflowDir();

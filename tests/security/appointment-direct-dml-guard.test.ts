@@ -9,14 +9,11 @@ import {
   supabaseWriteSites,
   type WriteSite,
 } from "./helpers/supabase-write-census";
-
 const APPOINTMENTS = "appointments";
 const APPOINTMENT_AUDIT = "appointment_audit";
 const TABLES = [APPOINTMENTS, APPOINTMENT_AUDIT] as const;
 type ApptTable = (typeof TABLES)[number];
-
 const REPO_ROOT = join(__dirname, "..", "..");
-
 type Descriptor = {
   file: string;
   fn: string;
@@ -24,7 +21,6 @@ type Descriptor = {
   table: ApptTable;
   columns: string[];
 };
-
 const CLAIM_COLUMNS = [
   "postcare_email_claimed_at",
   "postcare_email_last_attempt_at",
@@ -41,12 +37,9 @@ const SUCCESS_COLUMNS = [
   "postcare_email_last_error",
   "postcare_email_claimed_at",
 ];
-
 const MANUAL = "app/(app)/calendar/actions.ts";
 const AUTO = "app/(app)/calendar/postcare-auto-send.ts";
-
 const ALLOWED: ReadonlyArray<Descriptor & { why: string }> = [];
-
 const POSTCARE_BOOKKEEPING_COLUMNS = new Set([
   "postcare_email_claimed_at",
   "postcare_email_failed_at",
@@ -55,7 +48,6 @@ const POSTCARE_BOOKKEEPING_COLUMNS = new Set([
   "postcare_email_send_attempts",
   "postcare_email_sent_at",
 ]);
-
 const FORBIDDEN_COLUMNS = [
   "status",
   "starts_at",
@@ -78,13 +70,11 @@ const FORBIDDEN_COLUMNS = [
   "blocked_ends_at",
   "buffer_minutes_snapshot",
 ] as const;
-
 type Binding =
   | { kind: "admin-factory"; callee: string }
   | { kind: "authenticated-factory"; callee: string }
   | { kind: "injected-dependency"; text: string }
   | { kind: "unknown"; text: string };
-
 type SiteReceiver = {
   file: string;
   fn: string;
@@ -93,7 +83,6 @@ type SiteReceiver = {
   receiver: string | null;
   bindings: Binding[];
 };
-
 function parse(relFile: string): ts.SourceFile {
   const full = join(REPO_ROOT, relFile);
   return ts.createSourceFile(
@@ -104,7 +93,6 @@ function parse(relFile: string): ts.SourceFile {
     relFile.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
 }
-
 function unwrap(e: ts.Expression): ts.Expression {
   let cur = e;
   for (;;) {
@@ -115,11 +103,8 @@ function unwrap(e: ts.Expression): ts.Expression {
     else return cur;
   }
 }
-
 type Origin = { exported: string; from: string };
-
 const ADMIN_MODULE = /admin|service[-_]?role/i;
-
 function factoryOrigins(sf: ts.SourceFile): Map<string, Origin> {
   const map = new Map<string, Origin>();
   const visit = (n: ts.Node) => {
@@ -162,7 +147,6 @@ function factoryOrigins(sf: ts.SourceFile): Map<string, Origin> {
   visit(sf);
   return map;
 }
-
 function classify(expr: ts.Expression, sf: ts.SourceFile): Binding {
   const e = unwrap(expr);
   if (ts.isCallExpression(e)) {
@@ -187,7 +171,6 @@ function classify(expr: ts.Expression, sf: ts.SourceFile): Binding {
   }
   return { kind: "unknown", text: e.getText(sf).slice(0, 80) };
 }
-
 function enclosingFunction(node: ts.Node): ts.Node | undefined {
   let cur: ts.Node | undefined = node.parent;
   while (cur) {
@@ -203,7 +186,6 @@ function enclosingFunction(node: ts.Node): ts.Node | undefined {
   }
   return undefined;
 }
-
 function enclosingName(node: ts.Node): string {
   let cur: ts.Node | undefined = node;
   while (cur) {
@@ -221,12 +203,10 @@ function enclosingName(node: ts.Node): string {
   }
   return "(top-level)";
 }
-
 function receiverProofs(relFile: string, tables: readonly string[]): SiteReceiver[] {
   const sf = parse(relFile);
   const DML = new Set(["insert", "update", "upsert", "delete"]);
   const out: SiteReceiver[] = [];
-
   const visit = (node: ts.Node) => {
     if (
       ts.isCallExpression(node) &&
@@ -260,7 +240,6 @@ function receiverProofs(relFile: string, tables: readonly string[]): SiteReceive
         }
         break;
       }
-
       if (matched) {
         const receiver =
           receiverExpr && ts.isIdentifier(receiverExpr) ? receiverExpr.text : null;
@@ -303,7 +282,6 @@ function receiverProofs(relFile: string, tables: readonly string[]): SiteReceive
   visit(sf);
   return out;
 }
-
 function parseAbs(absFile: string): ts.SourceFile {
   return ts.createSourceFile(
     absFile,
@@ -313,9 +291,7 @@ function parseAbs(absFile: string): ts.SourceFile {
     absFile.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
 }
-
 type FromCall = { file: string; line: number; fn: string; table: string; detached: boolean };
-
 function appointmentFromCalls(): FromCall[] {
   const out: FromCall[] = [];
   for (const abs of runtimeSourceFiles()) {
@@ -351,7 +327,6 @@ function appointmentFromCalls(): FromCall[] {
   }
   return out;
 }
-
 const ALL_SITES = supabaseWriteSites();
 const APPT_SITES = ALL_SITES.filter((s) => s.tableResolved && s.table === APPOINTMENTS);
 const AUDIT_SITES = ALL_SITES.filter(
@@ -359,7 +334,6 @@ const AUDIT_SITES = ALL_SITES.filter(
 );
 const UNRESOLVED_TABLE_SITES = ALL_SITES.filter((s) => !s.tableResolved);
 const FROM_CALLS = appointmentFromCalls();
-
 const descriptorOf = (s: WriteSite): Descriptor => ({
   file: s.file,
   fn: s.fn,
@@ -372,9 +346,7 @@ const sortKey = (d: Descriptor) =>
   `${d.file}|${d.fn}|${d.op}|${d.table}|${[...d.columns].sort().join(",")}`;
 const asMultiset = (ds: Descriptor[]) =>
   ds.map(normalize).sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-
 describe("appointment direct-DML census — T2.5 the analyzer is not vacuous", () => {
-
   it("the census walks a real tree and finds a substantial number of write sites", () => {
     expect(
       ALL_SITES.length,
@@ -383,7 +355,6 @@ describe("appointment direct-DML census — T2.5 the analyzer is not vacuous", (
         "extension filter), NOT that the repository stopped writing to Supabase.",
     ).toBeGreaterThan(100);
   });
-
   it("it finds ZERO direct appointment writers — and that zero is REAL", () => {
     expect(
       APPT_SITES,
@@ -393,7 +364,6 @@ describe("appointment direct-DML census — T2.5 the analyzer is not vacuous", (
         "command. If this is a deliberate re-opening of the boundary, add a reviewed " +
         "ALLOWED entry with a justification.",
     ).toHaveLength(0);
-
     const resolvedElsewhere = ALL_SITES.filter((s) => s.tableResolved && s.table !== APPOINTMENTS);
     expect(
       resolvedElsewhere.length,
@@ -401,7 +371,6 @@ describe("appointment direct-DML census — T2.5 the analyzer is not vacuous", (
         "`appointments` proves nothing.",
     ).toBeGreaterThan(20);
   });
-
   it("T30/T31/T32 — both former writer files now contain ZERO direct writers", () => {
     expect(
       APPT_SITES.filter((s) => s.file === MANUAL),
@@ -416,18 +385,15 @@ describe("appointment direct-DML census — T2.5 the analyzer is not vacuous", (
     );
     expect(runtimeFiles.has(MANUAL), `${MANUAL} must still be enumerated`).toBe(true);
     expect(runtimeFiles.has(AUTO), `${AUTO} must still be enumerated`).toBe(true);
-
     for (const f of [MANUAL, AUTO]) {
       expect(
         FROM_CALLS.filter((c) => c.file === f && c.table === APPOINTMENTS).length,
         `the parser must still see appointment .from() calls in ${f}`,
       ).toBeGreaterThan(0);
     }
-
     // Layer 3 is the assertion above: zero MUTATIONS. Together these three mean
     // the tree is clean, not that the analyzer went blind.
   });
-
   it("it resolves every appointment writer's table AND payload (nothing silently skipped)", () => {
     const opaque = APPT_SITES.filter((s) => s.unresolved !== null);
     expect(
@@ -438,7 +404,6 @@ describe("appointment direct-DML census — T2.5 the analyzer is not vacuous", (
     ).toEqual([]);
   });
 });
-
 describe("T2.1 — the appointment writer census is frozen", () => {
   it("no direct `appointments` writer exists outside the reviewed set (now empty)", () => {
     const allowedKeys = new Set(ALLOWED.map((d) => sortKey(d)));
@@ -454,7 +419,6 @@ describe("T2.1 — the appointment writer census is frozen", () => {
         describeSites(undeclared),
     ).toEqual([]);
   });
-
   it("the census matches the reviewed set exactly, as a multiset", () => {
     expect(asMultiset(APPT_SITES.map(descriptorOf))).toEqual(
       asMultiset(ALLOWED.map((a) => ({
@@ -466,21 +430,17 @@ describe("T2.1 — the appointment writer census is frozen", () => {
       }))),
     );
   });
-
   it("every reviewed writer carries a written justification", () => {
     for (const a of ALLOWED) {
       expect(a.why.trim().length, `${a.file} ${a.fn} needs a real justification`)
         .toBeGreaterThan(40);
     }
   });
-
   it("every appointment writer is an UPDATE — the app creates and deletes nothing directly", () => {
     expect(APPT_SITES.map((s) => s.op).sort()).toEqual([]);
   });
 });
-
 describe("T2.2 — direct writers may touch postcare bookkeeping columns and nothing else", () => {
-
   it("every written column is a postcare_email_* bookkeeping field", () => {
     const offenders = APPT_SITES.flatMap((s) =>
       s.columns
@@ -494,7 +454,6 @@ describe("T2.2 — direct writers may touch postcare bookkeeping columns and not
         "owned by the reviewed commands and must never be written directly.",
     ).toEqual([]);
   });
-
   it("no direct writer touches any scheduling, lifecycle, tenancy or lineage column", () => {
     const forbidden = new Set<string>(FORBIDDEN_COLUMNS);
     const offenders = APPT_SITES.flatMap((s) =>
@@ -502,7 +461,6 @@ describe("T2.2 — direct writers may touch postcare bookkeeping columns and not
     );
     expect(offenders).toEqual([]);
   });
-
   it("the reviewed column set is exactly the six that exist in the schema", () => {
     expect([...POSTCARE_BOOKKEEPING_COLUMNS].sort()).toEqual([
       "postcare_email_claimed_at",
@@ -516,9 +474,7 @@ describe("T2.2 — direct writers may touch postcare bookkeeping columns and not
     expect([...used].sort(), "no direct writer may touch postcare columns").toEqual([]);
   });
 });
-
 describe("T2.3 — `appointment_audit` has no direct runtime writer", () => {
-
   it("no runtime module inserts, updates, upserts or deletes appointment_audit", () => {
     expect(
       AUDIT_SITES,
@@ -529,9 +485,7 @@ describe("T2.3 — `appointment_audit` has no direct runtime writer", () => {
     ).toEqual([]);
   });
 });
-
 describe("T2.4 — unresolved table targets fail closed", () => {
-
   it("exactly one variable-table writer exists, and it is the reviewed one", () => {
     expect(
       UNRESOLVED_TABLE_SITES.map((s) => `${s.file} ${s.fn}()`),
@@ -540,7 +494,6 @@ describe("T2.4 — unresolved table targets fail closed", () => {
         "reviewed here before it ships.",
     ).toEqual(["app/(app)/clients/[id]/sessions/[sessionId]/actions.ts softDeleteEntry()"]);
   });
-
   it("its table parameter is a closed literal union that excludes both appointment tables", () => {
     const rel = "app/(app)/clients/[id]/sessions/[sessionId]/actions.ts";
     const sf = parse(rel);
@@ -568,7 +521,6 @@ describe("T2.4 — unresolved table targets fail closed", () => {
       expect(members as unknown as string[]).not.toContain(t);
     }
   });
-
   it("no unresolved-table site has an unreadable payload that could hide an appointment write", () => {
     const doublyOpaque = UNRESOLVED_TABLE_SITES.filter(
       (s) => s.unresolved !== null && /payload/.test(s.unresolved),
@@ -579,7 +531,6 @@ describe("T2.4 — unresolved table targets fail closed", () => {
         "can prove it is not an appointment write:\n" + describeSites(doublyOpaque),
     ).toEqual([]);
   });
-
   it("no `.from(appointments | appointment_audit)` call is detached from its chain", () => {
     const detached = FROM_CALLS.filter((f) => f.detached);
     expect(
@@ -590,7 +541,6 @@ describe("T2.4 — unresolved table targets fail closed", () => {
         "in one expression.",
     ).toEqual([]);
   });
-
   it("the detached-chain detector is itself non-vacuous", () => {
     expect(
       FROM_CALLS.length,
@@ -598,7 +548,6 @@ describe("T2.4 — unresolved table targets fail closed", () => {
     ).toBeGreaterThanOrEqual(7);
     expect(FROM_CALLS.every((f) => (TABLES as readonly string[]).includes(f.table))).toBe(true);
   });
-
   it("no unresolved-table site names a column of either appointment table", () => {
     const apptColumns = new Set<string>([
       ...POSTCARE_BOOKKEEPING_COLUMNS,
@@ -615,11 +564,8 @@ describe("T2.4 — unresolved table targets fail closed", () => {
     expect(offenders).toEqual([]);
   });
 });
-
 describe("T2.6 — every direct appointment writer runs as service_role", () => {
-
   const files = [MANUAL, AUTO];
-
   it("both writer files import a service-role client module", () => {
     for (const f of files) {
       const imports = adminModuleImports(f);
@@ -629,11 +575,9 @@ describe("T2.6 — every direct appointment writer runs as service_role", () => 
       ).toBeGreaterThan(0);
     }
   });
-
   it("there is no appointment write chain left whose receiver could be resolved", () => {
     const proofs = files.flatMap((f) => receiverProofs(f, TABLES));
     expect(proofs, "no direct appointment write chain may remain").toHaveLength(0);
-
     for (const p of proofs) {
       expect(p.receiver, `${p.file}:${p.line} — receiver is not a plain identifier`).not
         .toBeNull();
@@ -655,7 +599,6 @@ describe("T2.6 — every direct appointment writer runs as service_role", () => 
       ).toEqual([]);
     }
   });
-
   it("the one injected-dependency seam is the test hook, alongside a real admin factory", () => {
     const auto = receiverProofs(AUTO, TABLES);
     for (const p of auto) {
@@ -669,13 +612,10 @@ describe("T2.6 — every direct appointment writer runs as service_role", () => 
     }
   });
 });
-
 describe("T2.7 — no authenticated-client writer for either appointment table", () => {
-
   it("no runtime module writes either appointment table through the cookie client", () => {
     const filesWithApptWrites = [...new Set([...APPT_SITES, ...AUDIT_SITES].map((s) => s.file))];
     expect(filesWithApptWrites, "T33: no runtime file writes appointments directly").toEqual([]);
-
     const offenders = filesWithApptWrites.flatMap((f) =>
       receiverProofs(f, TABLES)
         .filter((p) => {
@@ -703,7 +643,6 @@ describe("T2.7 — no authenticated-client writer for either appointment table",
         "which is treated the same way. Fix the writer, not this test.",
     ).toEqual([]);
   });
-
   it("`app/(app)/calendar/actions.ts` uses BOTH factories — and only the admin one writes", () => {
     const src = readFileSync(join(REPO_ROOT, MANUAL), "utf8");
     expect(src).toContain("createClient");
@@ -712,14 +651,12 @@ describe("T2.7 — no authenticated-client writer for either appointment table",
       expect(p.bindings.map((b) => b.kind)).toEqual(["admin-factory"]);
     }
   });
-
   it("the two writer files still exist where the guard expects them", () => {
     for (const f of [MANUAL, AUTO]) {
       expect(() => statSync(join(REPO_ROOT, f)), `${f} moved or was deleted`).not.toThrow();
     }
   });
 });
-
 describe("appointment direct-DML census — the report", () => {
   it("prints the frozen census for the reviewer", () => {
     // eslint-disable-next-line no-console

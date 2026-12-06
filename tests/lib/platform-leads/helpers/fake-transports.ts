@@ -1,7 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-
 export type Stall = "before" | "after";
-
 type Alert = {
   id: string;
   key: string;
@@ -15,7 +13,6 @@ type Alert = {
   messageId: string | null;
   lastErrorCode: string | null;
 };
-
 function held(signal: AbortSignal | null | undefined): Promise<never> {
   return new Promise((_resolve, reject) => {
     if (!signal) return;
@@ -24,11 +21,9 @@ function held(signal: AbortSignal | null | undefined): Promise<never> {
     else signal.addEventListener("abort", abort, { once: true });
   });
 }
-
 function json(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 }
-
 export function fakeLeadAlertDb() {
   const alerts: Alert[] = [];
   const stalls: Partial<Record<string, Stall>> = {};
@@ -36,7 +31,6 @@ export function fakeLeadAlertDb() {
   const settles: Array<Record<string, unknown>> = [];
   let inflight = 0;
   let tokens = 0;
-
   function apply(fn: string, args: Record<string, unknown>): unknown {
     const now = Date.now();
     if (fn === "expire_platform_lead_alerts") return 0;
@@ -83,7 +77,6 @@ export function fakeLeadAlertDb() {
     }
     throw new Error(`unexpected rpc ${fn}`);
   }
-
   const fetch = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
     const fn = new URL(String(input)).pathname.split("/rpc/")[1];
     const args = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
@@ -99,13 +92,11 @@ export function fakeLeadAlertDb() {
       inflight -= 1;
     }
   };
-
   const client: SupabaseClient = createClient("http://db.test", "service-role-test", {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch },
     realtime: { transport: class {} as never },
   });
-
   return {
     client,
     calls,
@@ -126,20 +117,17 @@ export function fakeLeadAlertDb() {
     },
   };
 }
-
 export type ProviderMode =
   | "ok"
   /** Never answers; nothing is accepted. */
   | "hang"
   /** Accepts (the email WILL go out), then the answer never arrives. */
   | "accept-then-hang";
-
 export function fakeResendFetch() {
   const byKey = new Map<string, string>();
   const requests: Array<{ key: string | null; signal: AbortSignal | null }> = [];
   let mode: ProviderMode = "ok";
   let inflight = 0;
-
   const fetch = async (_input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
     const key = new Headers(init.headers).get("Idempotency-Key");
     requests.push({ key, signal: init.signal ?? null });
@@ -157,7 +145,6 @@ export function fakeResendFetch() {
       inflight -= 1;
     }
   };
-
   return {
     fetch,
     requests,

@@ -3,7 +3,6 @@ import { APILUS_3G_PROFILES } from "../../../lib/machines/apilus-3g";
 import { APILUS_3G_NATIVE_FIXTURES } from "../../../lib/machines/apilus-3g-fixtures";
 import { catalogueForRuntime } from "../../../lib/machines/synthetic-profile";
 import { planContractPublication } from "../../../lib/machines/contract-publication";
-
 const local: NodeJS.ProcessEnv = { NODE_ENV: "test", HONE_SYNTHETIC_MACHINE_PROFILE: "1", NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:64821" };
 describe("native synthetic fixtures behind the existing gate", () => {
   it("keeps both model contracts separate and exposes only six reviewed modes", () => {

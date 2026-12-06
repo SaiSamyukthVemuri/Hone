@@ -1,11 +1,9 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const UP = readFileSync("supabase/migrations/0380_receptionist_name_rule.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0380_receptionist_name_rule.down.sql", "utf8");
 const S0374 = readFileSync("supabase/migrations/0374_receptionist_name_rule.sql", "utf8");
-
 const OLD_MD5: Record<string, string> = {
   receptionist_client_directory: "602bca224cc6ce50cab70c5692ea0902",
   receptionist_calendar_v2: "911df019f695523168b39fd6e43afbc7",
@@ -17,7 +15,6 @@ const SIG: Record<string, string> = {
   receptionist_client_contacts_v2: "uuid, text, integer",
 };
 const NAMES = Object.keys(OLD_MD5);
-
 function fnText(src: string, name: string): string {
   const a = src.indexOf(`create or replace function public.${name}(`);
   expect(a, `${name} defined`).toBeGreaterThan(-1);
@@ -30,7 +27,6 @@ const stripSqlComments = (s: string) => s.replace(/--[^\n]*/g, "");
 const NEW: Record<string, string> = Object.fromEntries(NAMES.map((n) => [n, fnText(UP, n)]));
 const OLD: Record<string, string> = Object.fromEntries(NAMES.map((n) => [n, fnText(S0374, n)]));
 const SHOWN = "coalesce(nullif(pg_catalog.btrim(c.preferred_name), ''), nullif(pg_catalog.btrim(c.name), ''))";
-
 describe("0380 is shaped like a sealed migration", () => {
   it("opens its own transaction and arms lock_timeout inside it", () => {
     expect(UP).toMatch(/^begin;$/m);
@@ -49,7 +45,6 @@ describe("0380 is shaped like a sealed migration", () => {
     expect(pre).toMatch(/refuses to run/);
   });
 });
-
 describe("the displayed name rule, in each of the three bodies", () => {
   it("displays preferred, else regular, else the words; name_on_file is true only when both are blank", () => {
     for (const n of NAMES) {
@@ -76,7 +71,6 @@ describe("the displayed name rule, in each of the three bodies", () => {
     }
   });
 });
-
 describe("the intake and consent facts of the directory are 0374's, byte for byte", () => {
   it("the facts CTE (appointments, newest intake status, current treatment consent) and the shaped CTE up to the filtered CTE are unchanged", () => {
     const cut = (s: string) => s.slice(s.indexOf("    facts as ("), s.indexOf("    filtered as ("));
@@ -90,7 +84,6 @@ describe("the intake and consent facts of the directory are 0374's, byte for byt
     expect(createHash("sha256").update(body(OLD.receptionist_client_directory)).digest("hex")).toBe("21d94010d93741ad0c0722c892177de66b08907348621e5ccc27ce9d11aef848");
   });
 });
-
 describe("the legal identity is never referenced", () => {
   it("no body names the legal identity table, a legal column or the legal-name switch (comments excluded)", () => {
     for (const n of NAMES) {
@@ -112,7 +105,6 @@ describe("the legal identity is never referenced", () => {
     expect(chk).toMatch(/legal_name/);
   });
 });
-
 describe("grants and the after-check", () => {
   it("re-states the grants by name for every function: authenticated only, PUBLIC, anon and service_role revoked by name", () => {
     for (const n of NAMES) {
@@ -133,7 +125,6 @@ describe("grants and the after-check", () => {
     }
   });
 });
-
 describe("the down file", () => {
   it("is labelled an emergency measure, restores the exact 0374 bodies and asserts their md5s", () => {
     expect(DOWN).toMatch(/EMERGENCY ONLY/);
@@ -143,7 +134,6 @@ describe("the down file", () => {
     }
   });
 });
-
 describe("the down file refuses to run over 0382", () => {
   const guardEnd = DOWN.indexOf("$guard$;");
   const firstChange = DOWN.indexOf("create or replace function");

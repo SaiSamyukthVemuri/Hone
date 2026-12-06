@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const SOURCE = readFileSync("lib/email/send-appointment.ts", "utf8");
 const BODY = SOURCE.slice(SOURCE.indexOf("// Typed delivery result"));
-
 function withoutGateCalls(source: string): string {
   let out = "";
   for (let i = 0; i < source.length; ) {
@@ -17,12 +15,10 @@ function withoutGateCalls(source: string): string {
   }
   return out;
 }
-
 function assignments(source: string, prop: string): string[] {
   const re = new RegExp(`\\b${prop}:\\s*([^\\n]*)`, "g");
   return [...source.matchAll(re)].map((m) => m[1]);
 }
-
 export function ctaGateViolations(source: string): string[] {
   const out: string[] = [];
   const outside = withoutGateCalls(source);
@@ -40,14 +36,12 @@ export function ctaGateViolations(source: string): string[] {
   if (/\/(cancel|reschedule)\/\$\{|\/(cancel|reschedule)\/`/.test(outside)) out.push("raw cancel/reschedule path outside a gate call");
   return out;
 }
-
 describe("client email CTA routing", () => {
   it("the real source has no ungated CTA", () => {
     expect(ctaGateViolations(BODY)).toEqual([]);
     expect(assignments(BODY, "portalLoginUrl").length).toBeGreaterThanOrEqual(4);
     expect((BODY.match(/\.\.\.selfServiceLinksFor\(/g) ?? []).length).toBeGreaterThanOrEqual(3);
   });
-
   const mutate = (from: string, to: string) => { expect(BODY).toContain(from); return BODY.replace(from, to); };
   it("catches raw Cancel/Reschedule URLs placed after the spread (override)", () => {
     const spread = "...selfServiceLinksFor(p.studio, p),";

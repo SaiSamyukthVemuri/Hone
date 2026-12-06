@@ -1,11 +1,8 @@
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
-
 import { describe, expect, it } from "vitest";
-
 const read = (rel: string) =>
   readFileSync(nodePath.resolve(__dirname, "../../..", rel), "utf8");
-
 const QUERIES = read("lib/machines/machine-queries.ts");
 const BLOCK_ACTIONS = read(
   "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
@@ -13,7 +10,6 @@ const BLOCK_ACTIONS = read(
 const MIGRATION = read(
   "supabase/migrations/0223_machine_inventory_and_setup_readings.sql",
 );
-
 function slice(src: string, from: string, to: string): string {
   const at = src.indexOf(from);
   expect(at, `anchor not found: ${from}`).toBeGreaterThan(-1);
@@ -21,7 +17,6 @@ function slice(src: string, from: string, to: string): string {
   expect(end, `terminator not found after ${from}`).toBeGreaterThan(at);
   return src.slice(at, end);
 }
-
 describe("the JSONB door is never sent a null identity", () => {
   const SITES: Array<[string, string]> = [
     [
@@ -37,14 +32,12 @@ describe("the JSONB door is never sent a null identity", () => {
       ),
     ],
   ];
-
   for (const [name, body] of SITES) {
     it(`${name} emits ONE of the two keys, by spreading`, () => {
       expect(body).toMatch(
         /\.\.\.\(g\.groupKey === null\s*\?\s*\{ new_group_ref: g\.newGroupRef \}\s*:\s*\{ group_key: g\.groupKey \}\),/,
       );
     });
-
     it(`${name} does NOT emit a bare group_key`, () => {
       expect(
         body,
@@ -53,14 +46,12 @@ describe("the JSONB door is never sent a null identity", () => {
       expect(body).not.toMatch(/^\s*new_group_ref: g\.newGroupRef,$/m);
     });
   }
-
   it("and the command it feeds really does test PRESENCE, not emptiness", () => {
     expect(MIGRATION).toContain(
       "where (g.value ? 'group_key') = (g.value ? 'new_group_ref')",
     );
   });
 });
-
 describe("the TEXT door is sent both parameters, one of them null", () => {
   it("recordSetupGroup passes the pair straight through", () => {
     const body = slice(
@@ -71,14 +62,12 @@ describe("the TEXT door is sent both parameters, one of them null", () => {
     expect(body).toMatch(/p_group_key: input\.groupKey,/);
     expect(body).toMatch(/p_new_group_ref: input\.newGroupRef,/);
   });
-
   it("and the command it feeds really does test EMPTINESS, not presence", () => {
     expect(MIGRATION).toMatch(
       /\(btrim\(coalesce\(p_group_key, ''\)\) <> ''\)\s*\n?\s*=\s*\(btrim\(coalesce\(p_new_group_ref, ''\)\) <> ''\)/,
     );
   });
 });
-
 describe("there is no FOURTH site", () => {
   it("nothing else in the application names either key", () => {
     const FILES = [

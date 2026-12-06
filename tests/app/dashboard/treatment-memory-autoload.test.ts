@@ -3,9 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DashboardTreatmentMemory } from "@/app/(app)/dashboard/dashboard-treatment-memory";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const fetchMock = vi.fn();
 let host: HTMLDivElement;
 let root: Root;
@@ -20,12 +18,10 @@ afterEach(() => {
   host.remove();
   vi.unstubAllGlobals();
 });
-
 const render = (summary: { unavailable: boolean; hasTreatment: boolean; compactSummary: string | null }) =>
   act(() => root.render(createElement(DashboardTreatmentMemory, {
     appointmentId: "appt-1", clientId: "client-1", clientName: "Morgan", timeZone: "UTC", summary,
   })));
-
 describe("the open details load when the row first becomes showable", () => {
   it("reads once when a first unavailable summary is followed by a showable one, and not again on re-render", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: "none" }), { status: 200 }));
@@ -40,7 +36,6 @@ describe("the open details load when the row first becomes showable", () => {
     await act(async () => render({ unavailable: false, hasTreatment: true, compactSummary: "electrolysis, 20 min" }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
-
   it("still reads once on mount when the row is showable from the start", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: "none" }), { status: 200 }));
     await act(async () => render({ unavailable: false, hasTreatment: true, compactSummary: "electrolysis" }));

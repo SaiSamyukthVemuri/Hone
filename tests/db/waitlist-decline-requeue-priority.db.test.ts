@@ -1,13 +1,10 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool, seedStudio } from "./helpers/harness";
-
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
-
 afterAll(async () => {
   await closePool();
 });
-
 async function seed(label: string) {
   const s = await seedStudio(`dqp-${label}`);
   const svc = await q<{ id: string }>(
@@ -18,7 +15,6 @@ async function seed(label: string) {
   await q(`select * from public.open_new_client_waitlist_admission_round($1,$2,20)`, [s.studioId, s.userId]);
   return { studioId: s.studioId, userId: s.userId, serviceId: svc[0].id };
 }
-
 async function create(f: { studioId: string; userId: string }, label: string) {
   const e = await q<any>(
     `select * from public.create_practitioner_waitlist_entry($1,$2,'Prospect ${label}',$3,null,null)`,
@@ -27,20 +23,17 @@ async function create(f: { studioId: string; userId: string }, label: string) {
   expect(e[0].result).toBe("created");
   return e[0].entry_id as string;
 }
-
 const row = (id: string) =>
   q<{ id: string; status: string; joined_at: string; released_at: string | null }>(
     `select id, status, joined_at, released_at from public.new_client_waitlist_entries where id=$1`,
     [id],
   ).then((r) => r[0]);
-
 describe("decline (flag off) then requeue keeps the original place", () => {
   it("same id, same joined_at, back to waiting, and ahead of a later joiner", async () => {
     const f = await seed("a");
     const early = await create(f, "early");
     const later = await create(f, "later");
     const before = await row(early);
-
     const from = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
     const to = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
     const a = await q<any>(
@@ -58,7 +51,6 @@ describe("decline (flag off) then requeue keeps the original place", () => {
       [a[0].raw_token, c[0].raw_capability],
     );
     expect(d[0].result).toBe("declined");
-
     const released = await row(early);
     expect(released.status).toBe("released");
     const inv = await q<{ same: boolean }>(
@@ -69,26 +61,22 @@ describe("decline (flag off) then requeue keeps the original place", () => {
       [early],
     );
     expect(inv).toEqual([{ same: true }]);
-
     const r = await q<{ r: string }>(`select public.requeue_new_client_waitlist_entry($1,$2,$3) as r`, [
       f.studioId,
       early,
       f.userId,
     ]);
     expect(r[0].r).toBe("requeued");
-
     const after = await row(early);
     expect(after.id).toBe(before.id);
     expect(after.status).toBe("waiting");
     expect(new Date(after.joined_at).getTime()).toBe(new Date(before.joined_at).getTime());
-
     const order = await q<{ id: string }>(
       `select id from public.new_client_waitlist_entries
         where studio_id=$1 and id = any($2::uuid[]) order by joined_at, id`,
       [f.studioId, [later, early]],
     );
     expect(order.map((o) => o.id)).toEqual([early, later]);
-
     const n = await q<{ n: number }>(
       `select count(*)::int as n from public.new_client_waitlist_entries where studio_id=$1 and name='Prospect early'`,
       [f.studioId],

@@ -5,19 +5,15 @@ import {
 } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { clientNameOf, TZ } from "./hon48-support/five-user-team";
-
 test.describe.configure({ mode: "serial" });
-
 const { defaultBrowserType: _a, ...IPAD } = devices["iPad Pro 11"];
 const { defaultBrowserType: _b, ...IPAD_LAND } = devices["iPad Pro 11 landscape"];
 const { defaultBrowserType: _c, ...IPHONE } = devices["iPhone 13"];
 void _a; void _b; void _c;
-
 let seed: Awaited<ReturnType<typeof seedE2eStudio>>;
 let day: string;
 const cluster: Array<{ id: string; name: string }> = [];
 let practitionerId = "";
-
 test.beforeAll(async () => {
   seed = await seedE2eStudio();
   await setStudioTimezone(seed.studioId, TZ);
@@ -42,13 +38,11 @@ test.beforeAll(async () => {
     cluster.push({ id: row.id, name: await clientNameOf(seed, clientId) });
   }
 });
-
 async function size(page: Page, loc: ReturnType<Page["locator"]>) {
   const box = await loc.boundingBox();
   expect(box, "the target is on screen").not.toBeNull();
   return box!;
 }
-
 async function openByName(page: Page, name: string, tapped: string[]) {
   const card = page.getByRole("button").filter({ hasText: name }).first();
   const isChooserButton = ((await card.getAttribute("aria-label").catch(() => null)) ?? "").startsWith("Choose from");
@@ -76,7 +70,6 @@ async function openByName(page: Page, name: string, tapped: string[]) {
   tapped.push("chooser");
   await row.click();
 }
-
 async function expectOpened(page: Page, c: { id: string; name: string }) {
   await expect
     .poll(async () => {
@@ -87,7 +80,6 @@ async function expectOpened(page: Page, c: { id: string; name: string }) {
     }, { message: `choosing ${c.name} opens that appointment`, timeout: 15_000 })
     .not.toBe("none");
 }
-
 for (const [label, device] of [["iPad portrait", IPAD], ["iPad landscape", IPAD_LAND], ["iPhone", IPHONE]] as const) {
   test(`${label}: every appointment in a crowded column is individually selectable`, async ({ browser }) => {
     const ctx = await browser.newContext({ ...device });
@@ -105,12 +97,10 @@ for (const [label, device] of [["iPad portrait", IPAD], ["iPad landscape", IPAD_
     await ctx.close();
   });
 }
-
 const IPAD_820 = { ...IPAD, viewport: { width: 820, height: 1180 } };
 const IPAD_1180 = { ...IPAD_LAND, viewport: { width: 1180, height: 820 } };
 const lone: Array<{ id: string; name: string; practitionerId: string }> = [];
 let allFive: string[] = [];
-
 test.describe("iPad: crowded items are named on the calendar", () => {
   test.beforeAll(async () => {
     const serviceId = await getE2eServiceId(seed.studioId);
@@ -135,7 +125,6 @@ test.describe("iPad: crowded items are named on the calendar", () => {
       lone.push({ id: row.id, name: await clientNameOf(seed, clientId), practitionerId: pid });
     }
   });
-
   for (const [label, device] of [["820 x 1180", IPAD_820], ["1180 x 820", IPAD_1180]] as const) {
     for (const view of ["day", "week"] as const) {
       test(`${label} ${view}: all three back-to-back clients are named on the calendar and each opens its own appointment`, async ({ browser }) => {
@@ -146,7 +135,6 @@ test.describe("iPad: crowded items are named on the calendar", () => {
         const url = `/calendar?view=${view}&day=${day}&people=${people}`;
         await page.goto(url);
         await expect(page.getByRole("main")).toBeVisible();
-
         for (const c of cluster) {
           const row = page.locator("[data-chooser-row]:visible").filter({ hasText: c.name }).first();
           await expect(row, `${c.name} is named on the calendar (${label} ${view})`).toBeVisible();

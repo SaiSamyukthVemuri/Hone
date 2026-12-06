@@ -2,16 +2,13 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const CHAIN = readdirSync(join(process.cwd(), "supabase/migrations"))
   .filter((f) => f.endsWith(".sql"))
   .sort()
   .map((f) => ({ f, src: read(`supabase/migrations/${f}`) }));
-
 const NO_DELETE_TABLES = [
   "clients",
   "sessions",
@@ -29,7 +26,6 @@ const DELETE_KEPT_TABLES = [
   "treatment_plan_stages",
   "client_pricing",
 ];
-
 describe("chain invariants after 0087", () => {
   it("no migration AFTER 0087 re-creates a FOR ALL policy on the hardened tables", () => {
     const after = CHAIN.filter(({ f }) => f > "0087");
@@ -42,7 +38,6 @@ describe("chain invariants after 0087", () => {
     }
   });
 });
-
 describe("app compatibility", () => {
   it("no app code hard-deletes the no-delete tables", () => {
     for (const t of NO_DELETE_TABLES) {
@@ -58,7 +53,6 @@ describe("app compatibility", () => {
       }
     }
   });
-
   it("the block-creation cleanup is gone: the write is atomic, and nothing hard-deletes a block", () => {
     const src = read(
       "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
@@ -67,7 +61,6 @@ describe("app compatibility", () => {
     expect(src).not.toMatch(/Cleanup: retire the just-created block/);
     expect(src).toMatch(/create_block_with_entry/);
   });
-
   it("the plan-creation rollback closes the plan (the old delete was a silent no-op)", () => {
     const src = read("app/(app)/clients/[id]/treatment-plans-actions.ts");
     expect(src).toMatch(
@@ -75,7 +68,6 @@ describe("app compatibility", () => {
     );
     expect(src).not.toMatch(/from\("treatment_plans"\)\.delete\(\)/);
   });
-
   it("the preserved delete affordances still exist (entries, stages, pricing)", () => {
     const sessionActions = read(
       "app/(app)/clients/[id]/sessions/[sessionId]/actions.ts",

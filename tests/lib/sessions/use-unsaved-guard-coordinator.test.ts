@@ -1,21 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 import { leaveDialogCopy } from "@/lib/sessions/leave-dialog-copy";
 import { registeredGuardCount, useUnsavedGuard } from "@/lib/sessions/use-unsaved-guard";
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 type Fake = EventTarget & { currentEntry: { index: number }; traverseTo: ReturnType<typeof vi.fn> };
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
-
 afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
@@ -23,7 +18,6 @@ afterEach(() => {
   delete (window as unknown as { navigation?: unknown }).navigation;
   vi.restoreAllMocks();
 });
-
 function installNav(): Fake {
   const nav = Object.assign(new EventTarget(), { currentEntry: { index: 5 }, traverseTo: vi.fn() }) as Fake;
   (window as unknown as { navigation: unknown }).navigation = nav;
@@ -48,7 +42,6 @@ const back = (nav: Fake) => {
   });
   return ev;
 };
-
 describe("one coordinator for every dirty form", () => {
   it("two dirty forms, Back: ONE dialog; Leave replays the traversal exactly once and nothing re-cancels it", async () => {
     const nav = installNav();
@@ -68,7 +61,6 @@ describe("one coordinator for every dirty form", () => {
     expect(back(nav).defaultPrevented, "the replayed traversal is let through, not re-cancelled").toBe(false);
     expect(a.mock.calls.length + b.mock.calls.length, "and no second dialog opened").toBe(1);
   });
-
   it("two dirty forms, Back, Stay: one dialog, nothing replayed, and the next Back asks again", async () => {
     const nav = installNav();
     const a = vi.fn();
@@ -81,7 +73,6 @@ describe("one coordinator for every dirty form", () => {
     expect(a).toHaveBeenCalledTimes(2);
     expect(b).not.toHaveBeenCalled();
   });
-
   it("one dirty form and one clean form: only the dirty one is registered and asks", async () => {
     const nav = installNav();
     const clean = vi.fn();
@@ -92,7 +83,6 @@ describe("one coordinator for every dirty form", () => {
     expect(dirty).toHaveBeenCalledTimes(1);
     expect(clean).not.toHaveBeenCalled();
   });
-
   it("a link click with two dirty forms also opens ONE dialog", async () => {
     installNav();
     const a = vi.fn();
@@ -107,7 +97,6 @@ describe("one coordinator for every dirty form", () => {
     link.remove();
     expect(a.mock.calls.length + b.mock.calls.length).toBe(1);
   });
-
   it("when the last dirty form goes clean, the listeners are removed", async () => {
     const nav = installNav();
     const a = vi.fn();
@@ -120,7 +109,6 @@ describe("one coordinator for every dirty form", () => {
     expect(a).not.toHaveBeenCalled();
   });
 });
-
 describe("the dialog speaks for every dirty form", () => {
   it("the asking form is told how many forms are dirty: 2 with two, 1 with one", async () => {
     const nav = installNav();
@@ -136,7 +124,6 @@ describe("the dialog speaks for every dirty form", () => {
     back(nav);
     expect(one.mock.calls[0][1]).toBe(1);
   });
-
   it("the copy: the original wording for one form, a counted page-level wording for several", () => {
     expect(leaveDialogCopy(1).description).toBe("You have unsaved changes. If you leave, they will be lost.");
     const many = leaveDialogCopy(2);
@@ -145,7 +132,6 @@ describe("the dialog speaks for every dirty form", () => {
     expect(leaveDialogCopy(3).description).toContain("3 blocks");
     expect(leaveDialogCopy(2).description).not.toBe(leaveDialogCopy(1).description);
   });
-
   it("the block form's dialog takes its copy from the guard's count, not from literal text", () => {
     const src = readFileSync(path.resolve(__dirname, "../../../app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx"), "utf8");
     expect(src).toContain("(proceed, dirtyCount) => setLeaveAttempt({ proceed, dirtyCount })");
@@ -153,7 +139,6 @@ describe("the dialog speaks for every dirty form", () => {
     expect(src).not.toContain('description="You have unsaved changes. If you leave, they will be lost."');
   });
 });
-
 describe("the fallbacks with two dirty forms", () => {
   it("no Navigation API: a popstate gives ONE dialog and Leave replays ONE history move", async () => {
     let entry = 5;
@@ -178,7 +163,6 @@ describe("the fallbacks with two dirty forms", () => {
     expect(go, "Leave replays exactly one move").toHaveBeenCalledTimes(2);
     expect(go).toHaveBeenLastCalledWith(-1);
   });
-
   it("one beforeunload handler serves every dirty form", async () => {
     installNav();
     const add = vi.spyOn(window, "addEventListener");

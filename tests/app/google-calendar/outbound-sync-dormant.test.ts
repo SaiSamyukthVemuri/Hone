@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-
 const ROOT = process.cwd();
 const NEW_SYMBOLS = [
   "calendar_event_links",
@@ -9,12 +8,10 @@ const NEW_SYMBOLS = [
   "claim_calendar_sync_op",
   "record_calendar_sync_result",
 ];
-
 const SCAN_DIRS = ["app", "lib", "components"];
 const ALLOWED_TYPE_FILE = join("lib", "types", "database.ts");
 const WORKER_CORE_DIR = join("lib", "google-calendar", "sync");
 const EXPORT_REGISTRY_FILE = join("lib", "export", "resource-registry.ts");
-
 function walk(dir: string): string[] {
   const abs = join(ROOT, dir);
   let entries: string[];
@@ -36,7 +33,6 @@ function walk(dir: string): string[] {
   }
   return out;
 }
-
 describe("PR B1 — outbound sync is dormant (no runtime behavior)", () => {
   it("no runtime module OUTSIDE the dormant worker core references the tables or RPCs", () => {
     const offenders: string[] = [];
@@ -56,7 +52,6 @@ describe("PR B1 — outbound sync is dormant (no runtime behavior)", () => {
     }
     expect(offenders).toEqual([]);
   });
-
   it("no application (app/) route references the raw outbound-sync surface (reconcile + worker routes import the seam only)", () => {
     const SEAM_ROUTES = [
       join("app", "api", "cron", "calendar-reconcile", "route.ts"),
@@ -74,7 +69,6 @@ describe("PR B1 — outbound sync is dormant (no runtime behavior)", () => {
     }
     expect(offenders).toEqual([]);
   });
-
   it("the inert row types exist in lib/types/database.ts (schema-only, no runtime use)", () => {
     const types = readFileSync(join(ROOT, ALLOWED_TYPE_FILE), "utf8");
     expect(types).toMatch(/export (type|interface) CalendarEventLink\b/);
@@ -82,7 +76,6 @@ describe("PR B1 — outbound sync is dormant (no runtime behavior)", () => {
     expect(types).not.toMatch(/\.from\(\s*["'`]calendar_(event_links|sync_outbox)/);
     expect(types).not.toMatch(/\.rpc\(\s*["'`](claim_calendar_sync_op|record_calendar_sync_result)/);
   });
-
   it("the Phase-A Google client (outside the worker core) has no event surface", () => {
     const dir = join("lib", "google-calendar");
     for (const rel of walk(dir)) {
@@ -95,7 +88,6 @@ describe("PR B1 — outbound sync is dormant (no runtime behavior)", () => {
       expect(src).not.toMatch(/\/calendars\/[^/]*\/events/);
     }
   });
-
   it("does not enqueue on appointment/booking mutations (no enqueue call sites)", () => {
     const enqueueNames = ["enqueueCalendarSync", "enqueueOutbox", "enqueue_calendar_sync"];
     const offenders: string[] = [];

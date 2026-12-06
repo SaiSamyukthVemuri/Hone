@@ -5,9 +5,7 @@ import {
   type AttentionSessionInput,
 } from "@/lib/dashboard/clients-needing-attention";
 import { TODO_DISCLOSURE_LIMIT } from "@/lib/dashboard/todo-model";
-
 const PLAN = "A plan for the next visit.";
-
 function session(
   id: string,
   clientId: string,
@@ -22,7 +20,6 @@ function session(
     next_session_note: note,
   };
 }
-
 function block(
   sessionId: string,
   over: Partial<AttentionBlockInput> = {},
@@ -36,10 +33,8 @@ function block(
     ...over,
   };
 }
-
 const d = (day: number) =>
   `2026-01-${String(day).padStart(2, "0")}T10:00:00.000Z`;
-
 describe("attention rank comes from the signal, never from a plan", () => {
   it("R1 older caution + newer plan-only session: included, ranked by the CAUTION date", () => {
     const out = buildClientsNeedingAttention(
@@ -53,7 +48,6 @@ describe("attention rank comes from the signal, never from a plan", () => {
     expect(out.clients[0].attentionDate).toBe(d(1));
     expect(out.clients[0].attentionDate).not.toBe(d(10));
   });
-
   it("R2 a newer genuine caution outranks a stale one wearing a fresh plan date", () => {
     const out = buildClientsNeedingAttention(
       [
@@ -68,7 +62,6 @@ describe("attention rank comes from the signal, never from a plan", () => {
     );
     expect(out.clients.map((c) => c.clientId)).toEqual(["B", "A"]);
   });
-
   it("R3 a newer caution supersedes an older one and supplies the rank date", () => {
     const out = buildClientsNeedingAttention(
       [session("a2", "A", d(8)), session("a1", "A", d(1))],
@@ -80,7 +73,6 @@ describe("attention rank comes from the signal, never from a plan", () => {
     expect(out.clients[0].attentionDate).toBe(d(8));
     expect(out.clients[0].previewLine).toBe("Newer caution.");
   });
-
   it("R4 a plan-only client is not included at all", () => {
     const out = buildClientsNeedingAttention(
       [session("a1", "A", d(10), PLAN)],
@@ -88,7 +80,6 @@ describe("attention rank comes from the signal, never from a plan", () => {
     );
     expect(out.totalClients).toBe(0);
   });
-
   it("R5 reaction + newer plan: rank comes from the REACTION date", () => {
     const out = buildClientsNeedingAttention(
       [
@@ -100,7 +91,6 @@ describe("attention rank comes from the signal, never from a plan", () => {
     expect(out.totalClients).toBe(1);
     expect(out.clients[0].attentionDate).toBe(d(6));
   });
-
   it("R6 watch + reaction: the rank date is one of the real signals, never the plan", () => {
     const out = buildClientsNeedingAttention(
       [
@@ -118,12 +108,10 @@ describe("attention rank comes from the signal, never from a plan", () => {
     expect([d(9), d(2)]).toContain(c.attentionDate);
     expect(c.attentionDate).not.toBe(d(20));
   });
-
   it("THE P1: at the real disclosure limit, a plan date cannot displace a newer caution", () => {
     const limit = TODO_DISCLOSURE_LIMIT;
     const sessions: AttentionSessionInput[] = [];
     const blocks: AttentionBlockInput[] = [];
-
     for (let i = 0; i < limit - 1; i++) {
       const id = `F${i}`;
       sessions.push(session(`f${i}`, id, d(2)));
@@ -134,12 +122,9 @@ describe("attention rank comes from the signal, never from a plan", () => {
     blocks.push(block("a1", { caution_note: "A stale caution." }));
     sessions.push(session("b1", "B", d(3)));
     blocks.push(block("b1", { caution_note: "B newer caution." }));
-
     sessions.sort((x, y) => (x.started_at < y.started_at ? 1 : -1));
-
     const out = buildClientsNeedingAttention(sessions, blocks, { limit });
     const ids = out.clients.map((c) => c.clientId);
-
     expect(out.totalClients).toBe(limit + 1);
     expect(out.clients).toHaveLength(limit);
     expect(ids).toContain("B");
@@ -150,7 +135,6 @@ describe("attention rank comes from the signal, never from a plan", () => {
     });
     expect(all.clients.find((c) => c.clientId === "A")!.attentionDate).toBe(d(1));
   });
-
   it("ordering is a TOTAL ORDER: identical for every input permutation", () => {
     const mk = (id: string, day: number, planDay: number | null) => {
       const ses: AttentionSessionInput[] = [session(`${id}c`, id, d(day))];
@@ -167,23 +151,19 @@ describe("attention rank comes from the signal, never from a plan", () => {
       block("Bc", { caution_note: "B" }),
       block("Cc", { caution_note: "C" }),
     ];
-
     const orderFor = (perm: AttentionSessionInput[]) =>
       buildClientsNeedingAttention(perm, blocks, { limit: 10 }).clients.map(
         (c) => c.clientId,
       );
-
     const newestFirst = [...sessions].sort((x, y) =>
       x.started_at < y.started_at ? 1 : -1,
     );
     const oldestFirst = [...newestFirst].reverse();
     const rotated = [...newestFirst.slice(2), ...newestFirst.slice(0, 2)];
-
     const base = orderFor(newestFirst);
     expect(orderFor(oldestFirst)).toEqual(base);
     expect(orderFor(rotated)).toEqual(base);
     expect(base).toEqual(["A", "B", "C"]);
-
     const cut = (perm: AttentionSessionInput[]) =>
       buildClientsNeedingAttention(perm, blocks, { limit: 2 }).clients.map(
         (c) => c.clientId,
@@ -191,7 +171,6 @@ describe("attention rank comes from the signal, never from a plan", () => {
     expect(cut(oldestFirst)).toEqual(cut(newestFirst));
     expect(cut(rotated)).toEqual(cut(newestFirst));
   });
-
   it("no field on the row carries the client's newest unrelated session date", () => {
     const out = buildClientsNeedingAttention(
       [session("a2", "A", d(10), PLAN), session("a1", "A", d(1))],

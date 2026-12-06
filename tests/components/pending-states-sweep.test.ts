@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
-
 function formBody(src: string, action: string): string[] {
   const out: string[] = [];
   const re = new RegExp(`<form[^>]*\\baction=\\{${action}\\}`, "g");
@@ -17,7 +15,6 @@ function formBody(src: string, action: string): string[] {
   }
   return out;
 }
-
 const CASES: Array<[file: string, actions: string[]]> = [
   ["app/(app)/clients/[id]/page.tsx", ["deleteClientPricingAction"]],
   ["app/(app)/settings/availability/AvailabilityClient.tsx", ["deleteOverrideAction", "deleteBlockoutAction"]],
@@ -25,7 +22,6 @@ const CASES: Array<[file: string, actions: string[]]> = [
   ["app/(app)/settings/waitlist/replies/page.tsx", ["acknowledgeReplyAction"]],
   ["components/waitlist/decline-follow-up-section.tsx", ["eraseAnswersAction", "markHandledAction", "keepWithdrawalAction", "linkAppointmentAction"]],
 ];
-
 describe("mutation forms submit through PendingButton", () => {
   for (const [file, actions] of CASES) {
     for (const action of actions) {

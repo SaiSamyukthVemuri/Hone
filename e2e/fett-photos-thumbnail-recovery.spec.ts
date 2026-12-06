@@ -5,12 +5,9 @@ import { loginAsOwner } from "./helpers/flows";
 import { followDeskMagicLink, prepareDeskPage } from "./helpers/desk";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN, E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "./helpers/local-env";
-
 test.use({ bypassCSP: true });
-
 const T = 30_000;
 const CELL = 'main button[aria-label="View larger treatment photo"] img';
-
 test.beforeAll(async () => {
   const up = await fetch(`${E2E_SUPABASE_URL}/storage/v1/version`).then(
     (r) => r.ok,
@@ -18,7 +15,6 @@ test.beforeAll(async () => {
   );
   test.skip(!up, "storage-api is not running on this stack (CI browser lanes exclude it)");
 });
-
 async function syntheticPng(): Promise<Buffer> {
   const w = 1600;
   const h = 1200;
@@ -32,7 +28,6 @@ async function syntheticPng(): Promise<Buffer> {
     }
   return sharp(raw, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
 }
-
 async function uploadPhotos(page: Page, clientId: string, n: number) {
   await page.goto(`/clients/${clientId}/images`);
   const png = await syntheticPng();
@@ -42,7 +37,6 @@ async function uploadPhotos(page: Page, clientId: string, n: number) {
   await page.getByRole("button", { name: /^Attach/ }).click();
   await expect(page.locator(CELL)).toHaveCount(n, { timeout: 120_000 });
 }
-
 async function cells(page: Page) {
   return page.evaluate((sel) => {
     return [...document.querySelectorAll<HTMLImageElement>(sel)].map((img) => ({
@@ -51,7 +45,6 @@ async function cells(page: Page) {
     }));
   }, CELL);
 }
-
 async function removeObject(path: string) {
   const r = await fetch(`${E2E_SUPABASE_URL}/storage/v1/object/treatment-images`, {
     method: "DELETE",
@@ -64,7 +57,6 @@ async function removeObject(path: string) {
   });
   expect(r.ok, `delete ${path}`).toBe(true);
 }
-
 test("the thumbnail renders after upload and after a HARD reload", async ({ page }) => {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);
@@ -74,22 +66,18 @@ test("the thumbnail renders after upload and after a HARD reload", async ({ page
   await page.reload();
   await expect.poll(async () => cells(page), { timeout: T }).toEqual([{ stage: "thumb", rendered: true }]);
 });
-
 test.describe("phone width, many photos", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
   test("cells scrolled into view AFTER the 60 s signed URLs expired still render thumbnails", async ({ page }) => {
     test.setTimeout(300_000);
     const seed = await seedE2eStudio();
     const { clientId } = await seedE2eClient(seed);
     await loginAsOwner(page, seed);
     await uploadPhotos(page, clientId, 8);
-
     await page.reload();
     await page.waitForLoadState("load");
     const before = await cells(page);
     expect(before.some((c) => !c.rendered), JSON.stringify(before)).toBe(true);
-
     await page.waitForTimeout(65_000);
     for (let i = 0; i < 10; i++) {
       await page.evaluate(() => window.scrollBy(0, 900));
@@ -102,7 +90,6 @@ test.describe("phone width, many photos", () => {
     await expect(page.getByText("Image not available")).toHaveCount(0);
   });
 });
-
 test("no derivative: the ORIGINAL renders; no original either: 'Image not available', never a broken image", async ({
   page,
 }) => {
@@ -114,19 +101,15 @@ test("no derivative: the ORIGINAL renders; no original either: 'Image not availa
     `select storage_path from public.treatment_images where client_id = $1`,
     [clientId],
   );
-
   await removeObject(original.replace(/\.[^.]+$/, ".thumb.webp"));
   await page.reload();
   await expect.poll(async () => cells(page), { timeout: T }).toEqual([{ stage: "original", rendered: true }]);
-
   await removeObject(original);
   await page.reload();
   await expect(page.getByText("Image not available")).toHaveCount(1, { timeout: T });
   await expect(page.locator(CELL)).toHaveCount(0);
 });
-
 const REMINT = /\/api\/clients\/[^/]+\/images\/[^/]+\/signed-url\?variant=/;
-
 async function expireFirstToken(page: Page) {
   let expired: string | null = null;
   await page.route(/\/storage\/v1\/object\/sign\/treatment-images\//, async (route) => {
@@ -136,7 +119,6 @@ async function expireFirstToken(page: Page) {
     return route.continue();
   });
 }
-
 async function holdRemints(page: Page, n: number) {
   const held: Array<() => void> = [];
   let seen = 0;
@@ -153,7 +135,6 @@ async function holdRemints(page: Page, n: number) {
     release: () => held.forEach((r) => r()),
   };
 }
-
 async function imageIdFor(clientId: string): Promise<string> {
   const rows = await sql<{ id: string }>(
     `select id from public.treatment_images where client_id = $1 and deleted_at is null order by created_at limit 1`,
@@ -162,14 +143,12 @@ async function imageIdFor(clientId: string): Promise<string> {
   expect(rows).toHaveLength(1);
   return rows[0].id;
 }
-
 test("a re-mint that NEVER settles is ABORTED and retried as a SECOND request, and the cell recovers", async ({ page }) => {
   test.setTimeout(120_000);
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);
   await loginAsOwner(page, seed);
   await uploadPhotos(page, clientId, 1);
-
   await expireFirstToken(page);
   const remints = await holdRemints(page, 1);
   await page.reload();
@@ -180,14 +159,12 @@ test("a re-mint that NEVER settles is ABORTED and retried as a SECOND request, a
     remints.release();
   }
 });
-
 test("re-mints that NEVER settle twice give up on the derivative: TWO requests, then the ORIGINAL renders", async ({ page }) => {
   test.setTimeout(120_000);
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);
   await loginAsOwner(page, seed);
   await uploadPhotos(page, clientId, 1);
-
   await expireFirstToken(page);
   const remints = await holdRemints(page, 2);
   await page.reload();
@@ -199,7 +176,6 @@ test("re-mints that NEVER settle twice give up on the derivative: TWO requests, 
     remints.release();
   }
 });
-
 test("PAGE-WIDE: while a re-mint hangs, a note save on the same page still completes", async ({ page }) => {
   test.setTimeout(120_000);
   const seed = await seedE2eStudio();
@@ -207,7 +183,6 @@ test("PAGE-WIDE: while a re-mint hangs, a note save on the same page still compl
   await loginAsOwner(page, seed);
   await uploadPhotos(page, clientId, 1);
   const imageId = await imageIdFor(clientId);
-
   await expireFirstToken(page);
   const remints = await holdRemints(page, Number.POSITIVE_INFINITY);
   await page.reload();
@@ -229,7 +204,6 @@ test("PAGE-WIDE: while a re-mint hangs, a note save on the same page still compl
     remints.release();
   }
 });
-
 async function loginWithoutPractitioner(page: Page, email: string) {
   await prepareDeskPage(page);
   await page.goto("/login");
@@ -241,13 +215,11 @@ async function loginWithoutPractitioner(page: Page, email: string) {
   await followDeskMagicLink(page, link);
   await page.waitForURL(/\/no-access/, { timeout: 30_000 });
 }
-
 function expectNoSignedUrl(body: string, location: string | undefined) {
   for (const s of [body, location ?? ""]) {
     expect(s).not.toMatch(/\/storage\/v1\/object\/sign\/|token=/);
   }
 }
-
 test("re-mint route via the middleware: owner 200 (control); logged-out 307 /login; no-practitioner 307 /no-access", async ({
   page,
   browser,
@@ -259,13 +231,11 @@ test("re-mint route via the middleware: owner 200 (control); logged-out 307 /log
   await uploadPhotos(page, clientId, 1);
   const imageId = await imageIdFor(clientId);
   const path = `/api/clients/${clientId}/images/${imageId}/signed-url?variant=thumb`;
-
   const ok = await page.request.get(path, { maxRedirects: 0 });
   expect(ok.status()).toBe(200);
   expect(ok.headers()["cache-control"]).toBe("no-store, private");
   expect(Object.keys(ok.headers()).filter((k) => k.startsWith("access-control-"))).toEqual([]);
   expect((await ok.json()).url).toMatch(/\/storage\/v1\/object\/sign\/treatment-images\//);
-
   const anon = await browser.newContext();
   try {
     const r = await anon.request.get(path, { maxRedirects: 0 });
@@ -275,7 +245,6 @@ test("re-mint route via the middleware: owner 200 (control); logged-out 307 /log
   } finally {
     await anon.close();
   }
-
   const { email } = await seedNoStudioAuthUser();
   const other = await browser.newContext();
   try {
@@ -289,7 +258,6 @@ test("re-mint route via the middleware: owner 200 (control); logged-out 307 /log
     await other.close();
   }
 });
-
 test("delayed preview replies never cross image identity; close and signing failure stay safe", async ({ page }) => {
   test.setTimeout(180_000);
   const seed = await seedE2eStudio();
@@ -321,7 +289,6 @@ test("delayed preview replies never cross image identity; close and signing fail
   await page.reload();
   await expect(page.getByText("Synthetic preview A", { exact: true })).toBeVisible();
   await expect(page.getByText("Synthetic preview B", { exact: true })).toBeVisible();
-
   let releaseA!: () => void;
   let releaseB!: () => void;
   const gateA = new Promise<void>((resolve) => { releaseA = resolve; });
@@ -364,7 +331,6 @@ test("delayed preview replies never cross image identity; close and signing fail
     await expect(dialog.getByText("Synthetic preview A", { exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-
     await tileB.click();
     await expect(dialog.getByText("Synthetic preview B", { exact: true })).toBeVisible();
     releaseA();
@@ -385,7 +351,6 @@ test("delayed preview replies never cross image identity; close and signing fail
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(tileB).toBeFocused();
-
     hold = false;
     refuseA = true;
     await tileA.click();
@@ -402,7 +367,6 @@ test("delayed preview replies never cross image identity; close and signing fail
     await page.unroute(pattern, handler);
   }
 });
-
 test("grid preview opener keeps focus when note refresh commits after close", async ({ page }) => {
   test.setTimeout(180_000);
   const seed = await seedE2eStudio();
@@ -422,7 +386,6 @@ test("grid preview opener keeps focus when note refresh commits after close", as
   await expect(dialog.getByRole("img", { name: "Treatment photo", exact: true })).toBeVisible();
   const signingSecond = Math.floor(Date.now() / 1000);
   await expect.poll(() => Math.floor(Date.now() / 1000)).toBeGreaterThan(signingSecond);
-
   const note = "Synthetic note saved before preview close";
   let releaseNote!: () => void;
   let releaseRefresh!: () => void;

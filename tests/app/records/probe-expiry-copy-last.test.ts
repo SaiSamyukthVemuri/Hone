@@ -3,10 +3,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { exportSpec } from "@/lib/export/resource-registry";
-
 const root = path.resolve(__dirname, "../../../");
 const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
-
 const FORMS = read("app/(app)/records/record-forms.tsx");
 const PAGE = read("app/(app)/records/page.tsx");
 const QUERIES = read("lib/record-keeping/queries.ts");
@@ -15,7 +13,6 @@ const MODEL = read("lib/dashboard/todo-model.ts");
 const LIST = read("app/(app)/dashboard/todo-list.tsx");
 const PRINT = read("app/(app)/records/print/page.tsx");
 const EXPORT = read("app/(app)/settings/data/actions.ts");
-
 describe("manufacturer dropdown", () => {
   it("offers Protec, Ballet, Sterex, Velona and Other", () => {
     expect(FORMS).toMatch(/MANUFACTURER_OPTIONS\s*=\s*\[\s*"Protec",\s*"Ballet",\s*"Sterex",\s*"Velona"\s*\]/);
@@ -35,7 +32,6 @@ describe("manufacturer dropdown", () => {
     expect(FORMS).toMatch(/<ManufacturerPicker defaultValue=\{record\.manufacturer_name\}/);
   });
 });
-
 describe("copy-last never copies the lot number", () => {
   it("SterileCopyLast type has no lot_number field", () => {
     const s = FORMS.indexOf("export type SterileCopyLast");
@@ -54,7 +50,6 @@ describe("copy-last never copies the lot number", () => {
     expect(body).not.toMatch(/lot_number:/);
   });
 });
-
 describe("Records page expiry states + banner", () => {
   it("computes state per row and styles expired red / expiring amber with a helper-driven badge", () => {
     expect(PAGE).toMatch(/supplyExpiryState\(r\.expiry_date, today\)/);
@@ -73,7 +68,6 @@ describe("Records page expiry states + banner", () => {
     expect(PAGE).toMatch(/const today = todayInTz\(timezone\)/);
   });
 });
-
 describe("dashboard 'Supplies expiring' card is studio-scoped", () => {
   it("the query filters by studio_id and returns no lot_number", () => {
     const s = QUERIES.indexOf("export async function getExpiringSterileItems");
@@ -84,7 +78,6 @@ describe("dashboard 'Supplies expiring' card is studio-scoped", () => {
     expect(body).not.toMatch(/lot_number/);
     expect(body).toMatch(/\.is\("date_discarded", null\)/);
   });
-
   it("(0182) the discard gate is on the CURRENT query ONLY, never the historical reads", () => {
     for (const fn of [
       "getSterileItemRecords",
@@ -117,7 +110,6 @@ describe("dashboard 'Supplies expiring' card is studio-scoped", () => {
     expect(LIST).not.toMatch(/lot_number/);
   });
 });
-
 describe("PR #317: print expiry marker + export note", () => {
   it("SterilePrint appends a studio-local, print-safe expiry marker to the date", () => {
     expect(PRINT).toMatch(/supplyExpiryPrintMarker\(r\.expiry_date, today\)/);
@@ -137,7 +129,6 @@ describe("PR #317: print expiry marker + export note", () => {
     expect(spec.csvHeaders).toContain("expiry_date");
   });
 });
-
 describe("no migration / schema / RLS change", () => {
   it("the new getExpiringSterileItems query adds no DDL/RPC (plain scoped select)", () => {
     const s = QUERIES.indexOf("export async function getExpiringSterileItems");

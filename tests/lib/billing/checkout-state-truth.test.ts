@@ -1,14 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const h = vi.hoisted(() => ({
   rows: {} as Record<string, Array<Record<string, unknown>>>,
   errors: {} as Record<string, unknown>,
 }));
-
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => true }));
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ((globalThis as { __mkSb?: () => unknown }).__mkSb = () => ({
     from: (table: string) => {
@@ -46,15 +43,12 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => (globalThis as { __mkSb?: () => unknown }).__mkSb!(),
 }));
-
 const { getAppointmentPaymentStates, isBilledVisit } = await import("@/lib/billing/appointment-payment-state");
-
 const STUDIO = "studio-1";
 const APPT = "appt-1";
 const SESSION = "sess-1";
 const TZ = "America/Toronto";
 const CHARGED = 12000;
-
 function scenario(opts: {
   refundCents: number | null;
   settlement?: string | null;
@@ -97,68 +91,55 @@ function scenario(opts: {
     client_pricing: [],
   };
 }
-
 const state = async () => (await getAppointmentPaymentStates(STUDIO, [APPT], TZ, true)).get(APPT);
-
 describe("HON-11 #2: after a FULL refund, a recorded outcome is the row's current state", () => {
   it("full refund + paid_cash → settled_cash (was: refunded_full forever)", async () => {
     scenario({ refundCents: CHARGED, settlement: "paid_cash" });
     expect(await state()).toBe("settled_cash");
   });
-
   it("full refund + waived → settled_waived", async () => {
     scenario({ refundCents: CHARGED, settlement: "waived" });
     expect(await state()).toBe("settled_waived");
   });
-
   it("full refund + still_owes → refunded_full, NOT settled_owing: its Checkout would promise a card charge the succeeded attempt still blocks (Codex P1 4301816524)", async () => {
     scenario({ refundCents: CHARGED, settlement: "still_owes" });
     expect(await state()).toBe("refunded_full");
   });
-
   it("full refund + paid_e_transfer → settled_e_transfer", async () => {
     scenario({ refundCents: CHARGED, settlement: "paid_e_transfer" });
     expect(await state()).toBe("settled_e_transfer");
   });
-
   it("full refund, nothing recorded yet → refunded_full (the route back, unchanged)", async () => {
     scenario({ refundCents: CHARGED });
     expect(await state()).toBe("refunded_full");
   });
-
   it("full refund, settlement read FAILED → refunded_full (the refund is known; never guessed settled)", async () => {
     scenario({ refundCents: CHARGED, settlement: "paid_cash", settlementReadFails: true });
     expect(await state()).toBe("refunded_full");
   });
-
   it("control: a PARTIAL refund is still money held, so a settlement does not replace it", async () => {
     scenario({ refundCents: 2000, settlement: "paid_cash" });
     expect(await state()).toBe("refunded");
   });
-
   it("control: a paid charge still outranks any attestation", async () => {
     scenario({ refundCents: null, settlement: "still_owes" });
     expect(await state()).toBe("paid");
   });
 });
-
 describe("HON-11 #6: the session page prefills the outcome amount like quick checkout", () => {
   const page = readFileSync(
     join(__dirname, "../../../app/(app)/clients/[id]/sessions/[sessionId]/page.tsx"),
     "utf8",
   );
-
   it("derives the quote from the price the page already loaded (resolved → cents, free → 0, else null), with no new read", () => {
     expect(page).toMatch(
       /const settlementQuotedAmountCents =\s*sessionPaymentAmount\?\.kind === "resolved"\s*\?\s*sessionPaymentAmount\.amountCents\s*:\s*sessionPaymentAmount\?\.kind === "free"\s*\?\s*0\s*:\s*null;/,
     );
     expect(page).not.toMatch(/resolveAppointmentQuotedAmountCents/);
   });
-
   it("passes it to the card", () => {
     expect(page).toMatch(/settlementQuotedAmountCents=\{settlementQuotedAmountCents\}/);
   });
-
   it("the card still prefers the prepare form's amount, falling back to the quote", () => {
     const card = readFileSync(join(__dirname, "../../../components/session-payment-prepare-card.tsx"), "utf8");
     expect(card).toMatch(
@@ -166,7 +147,6 @@ describe("HON-11 #6: the session page prefills the outcome amount like quick che
     );
   });
 });
-
 describe("a billed visit is marked so the row can offer Manage payments (Codex P1 on #1827)", () => {
   it("a paid billed visit is paid AND billed; an unbilled one is not billed", async () => {
     scenario({ refundCents: null });
@@ -191,7 +171,6 @@ describe("a billed visit is marked so the row can offer Manage payments (Codex P
     expect((await getAppointmentPaymentStates(STUDIO, [APPT], TZ, true)).get(APPT)).toBe("paid");
   });
 });
-
 describe("a billed visit whose chart was soft-deleted still reads paid (and a missing card still reads owed)", () => {
   const billed = (cards: boolean) => {
     scenario({ refundCents: null });

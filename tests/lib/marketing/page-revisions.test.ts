@@ -3,11 +3,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PAGE_REVISIONS } from "@/lib/marketing/page-revisions";
 import { CONTACT_EMAIL } from "@/lib/marketing/content";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
 const code = (s: string) => s.replace(/^\s*\/\/.*$/gm, "");
-
 describe("item 15: the shown revision date is a real, pinned constant", () => {
   it("every date is a valid ISO calendar date and none is in the future", () => {
     for (const [p, d] of Object.entries(PAGE_REVISIONS)) {
@@ -37,7 +35,6 @@ describe("item 15: the shown revision date is a real, pinned constant", () => {
     expect(read("app/terms/page.tsx")).toMatch(/lastUpdated="/);
   });
 });
-
 describe("item 12: FAQ answers are plain text on the page", () => {
   it("the two new booking answers are in the pricing FAQ array (rendered as text, and in the page's FAQ structured data)", () => {
     const src = read("app/pricing/page.tsx");
@@ -47,7 +44,6 @@ describe("item 12: FAQ answers are plain text on the page", () => {
     expect(src).toMatch(/faqPageLd\(FAQ\)/);
   });
 });
-
 describe("item 3: the studio and Hone support are separate contacts on booking surfaces", () => {
   it("the shared booking/portal footer names both, apart, and Hone support is the existing contact address", () => {
     const f = read("app/_components/MarketingFooter.tsx");

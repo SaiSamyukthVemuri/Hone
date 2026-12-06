@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
-
 describe("0199: the send path still re-reads consent", () => {
   it("the client gates are a SNAPSHOT, not authority — the gate still re-reads", () => {
     const send = readFileSync(
@@ -15,7 +13,6 @@ describe("0199: the send path still re-reads consent", () => {
     expect(send).toMatch(/sms_consent_at/);
   });
 });
-
 describe("0199: the complement contract is parked until its consumer lands", () => {
   it("its CONSUMER has not landed yet — the route contract arrives with #716", () => {
     const route = readFileSync(

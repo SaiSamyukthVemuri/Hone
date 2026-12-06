@@ -2,9 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const state = { path: "/dashboard" };
 vi.mock("next/navigation", () => ({ usePathname: () => state.path }));
 vi.mock("@/components/pending-link", () => ({
@@ -15,13 +13,10 @@ vi.mock("@/components/pending-link", () => ({
       children as never,
     ),
 }));
-
 import { BusinessMenu } from "@/app/(app)/BusinessMenu";
-
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 let outside: HTMLButtonElement | null = null;
-
 function mount() {
   host = document.createElement("div");
   outside = document.createElement("button");
@@ -38,7 +33,6 @@ const link = (label: string) => links().find((a) => a.textContent === label)!;
 const click = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
 const key = (target: Element | Window, k: string) =>
   act(() => void target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
-
 beforeEach(() => {
   state.path = "/dashboard";
 });
@@ -50,7 +44,6 @@ afterEach(() => {
   host = null;
   outside = null;
 });
-
 describe("the Business menu, mounted", () => {
   it("is closed to begin with, and the button opens it to exactly the three links", () => {
     mount();
@@ -64,7 +57,6 @@ describe("the Business menu, mounted", () => {
       ["Analytics", "/financials/analytics"],
     ]);
   });
-
   it("Escape closes it and returns focus to the button", () => {
     mount();
     click(trigger());
@@ -73,7 +65,6 @@ describe("the Business menu, mounted", () => {
     expect(panel()).toBeNull();
     expect(document.activeElement).toBe(trigger());
   });
-
   it("Tab out closes it: focus moving to something outside the menu", () => {
     mount();
     click(trigger());
@@ -82,7 +73,6 @@ describe("the Business menu, mounted", () => {
     act(() => void last.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: outside })));
     expect(panel()).toBeNull();
   });
-
   it("Analytics reads as the current page on its Overview, Clients and Print screens, and on nothing outside its subtree", () => {
     for (const path of ["/financials/analytics", "/financials/analytics/clients", "/financials/analytics/print"]) {
       state.path = path;
@@ -99,14 +89,12 @@ describe("the Business menu, mounted", () => {
     mount();
     expect(trigger().getAttribute("aria-current")).toBeNull();
   });
-
   it("focus moving between the menu's own controls does NOT close it", () => {
     mount();
     click(trigger());
     act(() => void trigger().dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: link("Capacity") })));
     expect(panel()).not.toBeNull();
   });
-
   it("a press outside closes it, and a press inside does not", () => {
     mount();
     click(trigger());
@@ -115,7 +103,6 @@ describe("the Business menu, mounted", () => {
     act(() => void outside!.dispatchEvent(new Event("pointerdown", { bubbles: true })));
     expect(panel()).toBeNull();
   });
-
   it("choosing another page keeps the link mounted (so its Opening mark stays visible) until the navigation commits, then closes", () => {
     mount();
     click(trigger());
@@ -127,7 +114,6 @@ describe("the Business menu, mounted", () => {
     expect(panel()).toBeNull();
     expect(trigger().getAttribute("aria-current")).toBe("page");
   });
-
   it("choosing the page you are already on closes it at once, since the path will never change", () => {
     state.path = "/dashboard/capacity";
     mount();
@@ -136,7 +122,6 @@ describe("the Business menu, mounted", () => {
     click(link("Capacity"));
     expect(panel()).toBeNull();
   });
-
   it("does not pop open by itself when you come back to the page it was opened on (Back)", () => {
     mount();
     click(trigger());

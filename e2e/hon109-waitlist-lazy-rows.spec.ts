@@ -1,14 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 const T = 30_000;
-
 async function ownerUserId(seed: E2eSeed) {
   const r = await sql<{ user_id: string }>(`select user_id from public.practitioners where studio_id = $1 and role = 'owner' and user_id is not null limit 1`, [seed.studioId]);
   return r[0]!.user_id;
 }
-
 async function seedWaiting(seed: E2eSeed, count: number) {
   const owner = await ownerUserId(seed);
   await sql(`select * from public.open_new_client_waitlist_admission_round($1,$2,50)`, [seed.studioId, owner]);
@@ -21,24 +18,20 @@ async function seedWaiting(seed: E2eSeed, count: number) {
   }
   return ids;
 }
-
 async function stored(entryId: string): Promise<number> {
   const r = await sql<{ n: number }>(`select count(*)::int n from public.new_client_waitlist_entry_preferences where entry_id = $1`, [entryId]);
   return r[0]!.n;
 }
-
 function countPosts(page: Page) {
   const posts: string[] = [];
   page.on("request", (r) => { if (r.method() === "POST" && new URL(r.url()).pathname.startsWith("/waitlist")) posts.push(r.url()); });
   return posts;
 }
-
 const hydrated = (page: Page, entryId: string) =>
   page.evaluate((id) => {
     const e = document.querySelector(`li[data-entry-id="${id}"] select[name="preference"]`);
     return !!e && Object.keys(e).some((k) => k.startsWith("__reactProps"));
   }, entryId);
-
 async function pageHydrated(page: Page) {
   await expect
     .poll(() => page.evaluate(() => { const f = document.querySelector('form:has(input[name="q"])'); return !!f && Object.keys(f).some((k) => k.startsWith("__reactProps")); }), {
@@ -47,11 +40,9 @@ async function pageHydrated(page: Page) {
     })
     .toBe(true);
 }
-
 async function activeIs(page: Page, selector: string) {
   return page.evaluate((s) => !!document.activeElement && document.activeElement.matches(s), selector);
 }
-
 test.describe("HON-109 Waitlist rows that hydrate when reached", () => {
   test("keyboard: Tab to a row, Enter opens it, Tab into the form, Enter records exactly once", async ({ page }) => {
     test.setTimeout(120_000);
@@ -66,12 +57,10 @@ test.describe("HON-109 Waitlist rows that hydrate when reached", () => {
     await pageHydrated(page);
     expect(await hydrated(page, target.id), "the page has hydrated but the row body has not, before anyone reaches it").toBe(false);
     expect(await stored(target.id)).toBe(0);
-
     await page.locator(`li[data-entry-id="${entries[1]!.id}"] summary`).first().focus();
     let tabs = 0;
     while (!(await activeIs(page, `${row} summary`)) && tabs < 8) { await page.keyboard.press("Tab"); tabs++; }
     expect(await activeIs(page, `${row} summary`), `Tab reached the row summary (${tabs} presses)`).toBe(true);
-
     await page.keyboard.press("Enter");
     await expect(page.locator(`${row} details`).first()).toHaveAttribute("open", "", { timeout: T });
     tabs = 0;
@@ -83,13 +72,11 @@ test.describe("HON-109 Waitlist rows that hydrate when reached", () => {
     await page.keyboard.press("Tab");
     expect(await activeIs(page, `${row} button[type="submit"]`), "Tab reached the Record button").toBe(true);
     await page.keyboard.press("Enter");
-
     await expect.poll(() => stored(target.id), { timeout: T }).toBe(1);
     await page.waitForTimeout(2000);
     expect(await stored(target.id), "exactly one stored preference").toBe(1);
     expect(posts.length, "exactly one POST to /waitlist").toBe(1);
   });
-
   test("pointer: hovering a row hydrates it, then a press and Record store exactly once", async ({ page }) => {
     test.setTimeout(120_000);
     const seed = await seedE2eStudio();
@@ -102,7 +89,6 @@ test.describe("HON-109 Waitlist rows that hydrate when reached", () => {
     await expect(page.locator(row)).toBeVisible({ timeout: T });
     await pageHydrated(page);
     expect(await stored(target.id)).toBe(0);
-
     const summary = page.locator(`${row} summary`).first();
     await summary.scrollIntoViewIfNeeded();
     const box = (await summary.boundingBox())!;
@@ -114,7 +100,6 @@ test.describe("HON-109 Waitlist rows that hydrate when reached", () => {
     await expect(select).toBeVisible({ timeout: T });
     await select.selectOption({ index: 1 });
     await page.locator(`${row} button[type="submit"]`).first().click();
-
     await expect.poll(() => stored(target.id), { timeout: T }).toBe(1);
     await page.waitForTimeout(2000);
     expect(await stored(target.id), "exactly one stored preference").toBe(1);

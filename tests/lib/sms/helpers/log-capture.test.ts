@@ -1,13 +1,9 @@
 import { describe, expect, it } from "vitest";
-
 import { expectMinimumNecessary } from "./log-capture";
-
 const PHONE = "604-555-0199";
-
 function line(fields: Record<string, unknown>): string {
   return JSON.stringify({ event: "sms_sent", smsType: "reminder_24h", ...fields });
 }
-
 describe("expectMinimumNecessary: timestamps are not phone digits", () => {
   it.each([
     "2026-10-24T03:17:41.199Z",
@@ -16,17 +12,14 @@ describe("expectMinimumNecessary: timestamps are not phone digits", () => {
   ])("accepts a line stamped %s", (timestamp) => {
     expect(() => expectMinimumNecessary(line({ timestamp }), { phones: [PHONE] })).not.toThrow();
   });
-
   it("still catches the suffix outside the timestamp", () => {
     const text = line({ d: "199", timestamp: "2026-10-24T03:17:41.199Z" });
     expect(() => expectMinimumNecessary(text, { phones: [PHONE] })).toThrow(/phone digits/);
   });
-
   it("still catches a phone-like key beside a timestamp", () => {
     const text = line({ last2: "99", timestamp: "2026-10-24T03:17:41.099Z" });
     expect(() => expectMinimumNecessary(text, { phones: [PHONE] })).toThrow(/phone-like key/);
   });
-
   it("still catches the full number beside a timestamp", () => {
     const text = line({ n: "6045550199", timestamp: "2026-10-24T03:17:41.000Z" });
     expect(() => expectMinimumNecessary(text, { phones: [PHONE] })).toThrow(/phone digits/);

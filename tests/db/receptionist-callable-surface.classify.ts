@@ -37,7 +37,6 @@ export function shapeOf(rows: { j?: unknown }[], isVoid: boolean): string {
 }
 export const REFUSAL_KINDS = new Set(["empty", "null", "false", "emptyish", "void", "json-ok-false", "record-all-empty", ...[...STATUS_REFUSALS].map((x) => `status:${x}`)]);
 export const refused = (o: { kind: string }) => o.kind.startsWith("error:") || REFUSAL_KINDS.has(o.kind);
-
 export function vacuityPlan(empty: string[], pinned: string[], fresh: boolean): { unpinnedEmpty: string[]; staticTargets: string[]; populatedButPinned: string[]; exactMismatch: boolean } {
   const pin = new Set(pinned);
   const emptySet = new Set(empty);

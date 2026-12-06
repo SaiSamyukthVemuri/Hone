@@ -14,7 +14,6 @@ import {
   FAKE_MESSAGE_ID,
   type FakeResendMode,
 } from "@/lib/email/e2e-fake-resend";
-
 const KNOWN_FAKE_MODES: FakeResendMode[] = [
   "success",
   "reject",
@@ -23,13 +22,10 @@ const KNOWN_FAKE_MODES: FakeResendMode[] = [
   "hold",
 ];
 import { claimEmailSend, claimEmailSendOutcome, recordEmailAttempt, recordEmailResult, logEmailFailure, sendCancellationEmail, sendEmailSafely } from "@/lib/email/send-appointment";
-
 const BASE = { subject: "s", html: "<p>h</p>", text: "t" };
-
 afterEach(() => {
   vi.unstubAllEnvs();
 });
-
 describe("the fake transport decides the outcome, per recipient", () => {
   it("accepts an ordinary recipient and reports the provider message id", async () => {
     vi.stubEnv("HONE_E2E_FAKE_RESEND", "1");
@@ -37,7 +33,6 @@ describe("the fake transport decides the outcome, per recipient", () => {
     expect(result.ok).toBe(true);
     expect(result.ok && result.messageId).toBe(FAKE_MESSAGE_ID);
   });
-
   it("a `reject+` recipient is REFUSED, terminally, as a closed category", async () => {
     vi.stubEnv("HONE_E2E_FAKE_RESEND", "1");
     const result = await sendEmailSafely({
@@ -48,7 +43,6 @@ describe("the fake transport decides the outcome, per recipient", () => {
     expect(result.ok === false && result.error).toBe("provider_rejected");
     expect(result.ok === false && result.retryable).toBe(false);
   });
-
   it("a `throw+` recipient surfaces a provider EXCEPTION, not a silent success", async () => {
     vi.stubEnv("HONE_E2E_FAKE_RESEND", "1");
     const result = await sendEmailSafely({
@@ -59,14 +53,12 @@ describe("the fake transport decides the outcome, per recipient", () => {
     expect(result.ok === false && result.error).toBe("unknown");
     expect(result.ok === false && result.retryable).toBe(true);
   });
-
   it("the refusal is NOT an artifact of the recipient being invalid", async () => {
     vi.stubEnv("HONE_E2E_FAKE_RESEND", "1");
     const ok = await sendEmailSafely({ ...BASE, to: "plain+abc@harness.local" });
     expect(ok.ok).toBe(true);
   });
 });
-
 describe("production behaviour is unchanged", () => {
   const freshSend = async (env: Record<string, string>, to: string) => {
     vi.resetModules();
@@ -74,7 +66,6 @@ describe("production behaviour is unchanged", () => {
     const mod = await import("@/lib/email/send-appointment");
     return mod.sendEmailSafely({ ...BASE, to });
   };
-
   it("with the fake marker ABSENT and no API key, the send is refused as unconfigured", async () => {
     const result = await freshSend(
       { HONE_E2E_FAKE_RESEND: "", RESEND_API_KEY: "" },
@@ -83,7 +74,6 @@ describe("production behaviour is unchanged", () => {
     expect(result.ok).toBe(false);
     expect(result.ok === false && result.error).toBe("not_configured");
   });
-
   it("a deployed runtime signal makes the fake marker REFUSE AT IMPORT", async () => {
     vi.resetModules();
     vi.stubEnv("HONE_E2E_FAKE_RESEND", "1");
@@ -93,13 +83,11 @@ describe("production behaviour is unchanged", () => {
     );
   });
 });
-
 describe("the bypass cannot return", () => {
   const source = readFileSync(
     path.resolve(__dirname, "../../../lib/email/send-appointment.ts"),
     "utf8",
   );
-
   it("resolves the transport and never imports the raw `resend` client", () => {
     expect(source).toMatch(/getResendTransport/);
     const importLine = /import\s*\{([^}]*)\}\s*from\s*"@\/lib\/email\/client"/.exec(
@@ -108,13 +96,11 @@ describe("the bypass cannot return", () => {
     expect(importLine, "the client import could not be located").toBeTruthy();
     expect(importLine![1]).not.toMatch(/(^|[\s,])resend([\s,]|$)/);
   });
-
   it("sends through the resolved transport, not a module-level client", () => {
     expect(source).toMatch(/transport\.emails\.send\(/);
     expect(source).not.toMatch(/\bresend\.emails\.send\(/);
   });
 });
-
 describe("the lane default and the acceptance seam are ONE contract", () => {
   const laneEnv = readFileSync(
     path.resolve(__dirname, "../../../e2e/helpers/local-env.ts"),
@@ -124,24 +110,20 @@ describe("the lane default and the acceptance seam are ONE contract", () => {
     path.resolve(__dirname, "../../../e2e/helpers/seed.ts"),
     "utf8",
   );
-
   it("the lane refuses by default, so a degraded-path spec gets a real refusal", () => {
     expect(laneEnv).toMatch(
       /HONE_E2E_FAKE_RESEND_DEFAULT_MODE:\s*"reject"/,
     );
   });
-
   it("and the welcome-email seam opts IN to acceptance, so success coverage survives", () => {
     expect(seedSource).toMatch(/ownerEmail \?\? `success\+owner-\$\{runId\}@harness\.local`/);
   });
-
   it("the mode vocabulary the lane and seeds use is the one the fake implements", () => {
     for (const mode of ["success", "reject"]) {
       expect(KNOWN_FAKE_MODES).toContain(mode);
     }
   });
 });
-
 describe("MSG-004 cancellation transport result is observable", () => {
   const cancellation = (to: string) => sendCancellationEmail({
     appointmentId: "appt-synthetic",
@@ -155,7 +137,6 @@ describe("MSG-004 cancellation transport result is observable", () => {
     expect(await cancellation(to)).toMatchObject({ ok });
   });
 });
-
 describe("reminder claim outcome preserves legacy boolean callers", () => {
   it.each([
     [true, null, "claimed", true], [false, null, "not_claimed", false],
@@ -180,7 +161,6 @@ describe("reminder claim outcome preserves legacy boolean callers", () => {
     } finally { sink.mockRestore(); }
   });
 });
-
 describe("MSG-007 email failure logs have a closed payload", () => {
   const APPOINTMENT_ID = "11111111-1111-4111-8111-111111111111";
   const PRIVATE = "PRIVATE patient@example.invalid +16045550199 https://example.invalid/intake/SECRET_TOKEN private clinical note";
@@ -238,7 +218,6 @@ describe("MSG-007 email failure logs have a closed payload", () => {
     } finally { log.mockRestore(); }
   });
 });
-
 describe("MSG-007 best-effort diagnostic sink and no-error controls", () => {
   const id = "11111111-1111-4111-8111-111111111111";
   it.each(["attempt", "result"] as const)("successful %s RPC remains unchanged and log-free", async (kind) => {
@@ -269,7 +248,6 @@ describe("MSG-007 best-effort diagnostic sink and no-error controls", () => {
     } finally { log.mockRestore(); }
   });
 });
-
 describe("0247 original projection capability", () => {
   const projection = () => ({ kind: "reminder_24h", clientEmail: "client@harness.local", studioName: "Studio", timezone: "America/Toronto", startsAt: "2026-10-23T12:00:00.000Z", intake: { id: "intake-original", status: "in_progress" }, replyTo: null, attachments: null });
   const context = { operationId: "original-operation", studioId: "studio", appointmentId: "appointment", purpose: "reminder_24h" as const, authority: { appointment: "1", client: "2", studio: "3", intake: "4", service: "unassigned", practitioner: "unassigned" }, providerAccount: "fake-account", providerKey: "original-key" };
@@ -337,7 +315,6 @@ describe("0247 original projection capability", () => {
       expect(s.send).toHaveBeenCalledTimes(1);
     } finally { vi.useRealTimers(); }
   });
-
   describe("observation persistence is bounded separately", () => {
     const stall = (s: Awaited<ReturnType<typeof setup>>) => {
       let release!: () => void; let settledLate = false;
@@ -437,7 +414,6 @@ describe("0247 original projection capability", () => {
     });
   });
 });
-
 describe("0247 matching RPC caller and actual renderer (offline)", () => {
   const authority = { appointment: "1", client: "2", studio: "3", intake: "4", service: "unassigned", practitioner: "5" };
   const intake = (purpose = "reminder_24h") => ({ kind: purpose, clientEmail: "client@harness.local", studioName: "Original studio", timezone: "America/Toronto", startsAt: "2026-10-23T12:00:00.000Z", intake: { id: "original-intake", status: "in_progress" }, replyTo: null, attachments: null });
@@ -563,9 +539,7 @@ describe("0247 matching RPC caller and actual renderer (offline)", () => {
     s.rpc.mockImplementation(async (name, args) => { const result = await impl(name, args); if (name === "prepare_appointment_email_operation") vi.stubEnv("INTAKE_SIGNING_SECRET", "changed-synthetic-secret-32-bytes"); return result; });
     expect(await s.run()).toEqual({ kind: "held" }); expect(s.rpc.mock.calls).toHaveLength(2); expect(s.sdk).not.toHaveBeenCalled(); expect(s.fetchGuard).not.toHaveBeenCalled();
   });
-
 });
-
 describe("0247 actual transport account capture", () => {
   async function importOrder(changeKey: boolean) {
     vi.resetModules();

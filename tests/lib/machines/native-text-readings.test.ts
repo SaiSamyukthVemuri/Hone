@@ -16,7 +16,6 @@ import { initialSaveState, keyForSave, afterOutcome, afterDraftChanged, afterRec
 import { SettingDraftFields } from "../../../components/machines/setting-draft-fields";
 import { MachinePriorSetup } from "../../../components/machines/machine-prior-setup";
 import { MachineRecordedSetups } from "../../../components/machines/machine-recorded-setups";
-
 const row = (p: typeof APILUS_3G_TEXT_FIXTURES[number], value: string): RecordedReading => ({
   blockId: "block", captureId: "capture", deviceId: "device", profileId: p.profileId,
   profileVersion: 3, modeKey: "blend", groupKey: "g1", channels: [], stageKey: null,
@@ -118,7 +117,6 @@ for (const [index, profile] of APILUS_3G_TEXT_FIXTURES.entries()) describe(`${pr
     expect(changesWithin(chronology([stored, { ...stored, revision: 2, captureId: "capture2" }]))).toHaveLength(0);
   });
 });
-
 for (const [index, profile] of APILUS_3G_TEXT_FIXTURES.entries()) {
   const confirmed = index === 0 ? ["blend", "omniblend", "multiblend"] : ["blend"];
   for (const modeKey of confirmed) it(`${profile.model}/${modeKey}: both choices survive draft assembly and native validation`, () => {
@@ -224,7 +222,6 @@ for (const [index, profile] of APILUS_3G_TEXT_FIXTURES.entries()) {
     }
   });
 }
-
 it("all six synthetic identities are absent when gate-closed or deployed, with real profiles unchanged", () => {
   const baseline = structuredClone(MACHINE_CATALOGUE);
   for (const env of [ { NODE_ENV: "test" }, { NODE_ENV: "test", HONE_SYNTHETIC_MACHINE_PROFILE: "1", NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:64821", VERCEL: "1" } ] as NodeJS.ProcessEnv[]) {
@@ -235,7 +232,6 @@ it("all six synthetic identities are absent when gate-closed or deployed, with r
     "dectro-apilus:junior-3g@3", "dectro-apilus:senior-3g@3", "dectro-apilus:xcell-pur@1",
   ]);
 });
-
 it("existing deployment adapter carries text/choice metadata without changing numeric payloads", async () => {
   const { publishMachineContract } = await import("../../../lib/machines/machine-queries");
   const rpc = vi.fn(async () => ({ data: 2, error: null }));
@@ -249,7 +245,6 @@ it("existing deployment adapter carries text/choice metadata without changing nu
     { stage_key: "", field_key: "numeric", native_unit: "s", decimals: 2, quantity: "duration", optional: false },
   ] }));
 });
-
 it.each(["missing choices", "duplicate choices", "blank choice", "numeric unit", "numeric precision"])("refuses malformed native metadata: %s", (mutation) => {
   const p = structuredClone(APILUS_3G_TEXT_FIXTURES[0]);
   const f = p.modes.find((m) => m.key === "blend")!.fields.find((field) => field.valueKind === "choice")!;
@@ -261,7 +256,6 @@ it.each(["missing choices", "duplicate choices", "blank choice", "numeric unit",
   expect(catalogueIntegrity([p]).some((v) => v.problem.includes("malformed text/choice metadata"))).toBe(true);
   expect(planContractPublication([p]).publish).toEqual([]);
 });
-
 for (const profile of APILUS_3G_TEXT_FIXTURES) {
   for (const mode of profile.modes.filter(m => m.fields.some(f => f.valueKind === "choice"))) {
     it(`${profile.model}/${mode.key}: history and prior preserve retained contract order`, () => {

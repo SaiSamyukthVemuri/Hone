@@ -3,13 +3,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CalendarMiniMonth } from "@/app/(app)/calendar/CalendarMiniMonth";
-
 const SIDEBAR = readFileSync("app/(app)/calendar/CalendarSidebar.tsx", "utf8");
 const PAGE = readFileSync("app/(app)/calendar/page.tsx", "utf8");
 const MONTH = readFileSync("app/(app)/calendar/MonthView.tsx", "utf8");
 const LAYOUT = readFileSync("app/(app)/layout.tsx", "utf8");
 const APPMAIN = readFileSync("app/(app)/AppMain.tsx", "utf8");
-
 describe("DOM hooks", () => {
   it("sidebar, toggle, a checkbox per practitioner, the list, and the empty-selection message", () => {
     for (const id of [
@@ -27,12 +25,10 @@ describe("DOM hooks", () => {
     expect(PAGE).toContain('data-testid="calendar-empty-selection"');
     expect(PAGE).toContain("EMPTY_SELECTION_MESSAGE");
   });
-
   it("the empty message is shown by all three views when nothing is selected", () => {
     expect([...PAGE.matchAll(/<EmptySelection \/>/g)].length).toBe(3);
     expect([...PAGE.matchAll(/sidebar\.selection\.mode === "none"/g)].length).toBe(3);
   });
-
   it("every view is wrapped in the sidebar with its own view name and anchor date", () => {
     expect([...PAGE.matchAll(/<CalendarSidebar\b/g)].length).toBe(3);
     for (const v of ['view="week"', 'view="month"', 'view="day"']) expect(PAGE).toContain(v);
@@ -40,7 +36,6 @@ describe("DOM hooks", () => {
     expect(PAGE).toContain("anchorDate={monthAnchor}");
     expect(PAGE).toContain("anchorDate={date}");
   });
-
   it("the toggle collapses on desktop (remembered) and opens a modal drawer on mobile", () => {
     expect(SIDEBAR).toContain("SIDEBAR_STORAGE_KEY");
     expect(SIDEBAR).toContain('role={drawerOpen && !isDesktop ? "dialog" : undefined}');
@@ -48,7 +43,6 @@ describe("DOM hooks", () => {
     expect(SIDEBAR).toContain('e.key === "Escape"');
   });
 });
-
 describe("persistence and the URL", () => {
   it("a checkbox writes the URL param and the local preference, with no server call", () => {
     expect(SIDEBAR).toContain("writeStoredSelection(");
@@ -87,7 +81,6 @@ describe("persistence and the URL", () => {
     expect(PAGE).toContain("selectionParam={sidebar.param}");
   });
 });
-
 describe("what is shown for each selection", () => {
   it("Week, Month and Day draw only the filtered appointments", () => {
     expect(PAGE).toContain("for (const a of visibleAppointments)");
@@ -104,7 +97,6 @@ describe("what is shown for each selection", () => {
     expect(MONTH).toContain('data-testid="month-chip-swatch"');
   });
 });
-
 describe("full width", () => {
   it("the app shell main uses AppMain, which is full width for the calendar grid only", () => {
     expect(LAYOUT).toContain("<AppMain>{children}</AppMain>");
@@ -115,7 +107,6 @@ describe("full width", () => {
     expect(APPMAIN).toContain("APP_MAIN_NORMAL");
   });
 });
-
 describe("the mini calendar", () => {
   const html = (view: "day" | "week" | "month", selectionParam?: string) =>
     renderToStaticMarkup(createElement(CalendarMiniMonth, { anchorDate: "2026-11-08", selectedDate: "2026-11-08", today: "2026-10-31", view, selectionParam }));
@@ -134,7 +125,6 @@ describe("the mini calendar", () => {
     expect(html("month", "none")).toContain('href="/calendar?view=month&amp;month=2026-11-01&amp;day=2026-11-18&amp;people=none"');
   });
 });
-
 describe("mini calendar: today vs selected, Today action", () => {
   const mini = (over: { anchorDate?: string; selectedDate?: string | null; today?: string; view?: "day" | "week" | "month"; selectionParam?: string }) =>
     renderToStaticMarkup(createElement(CalendarMiniMonth, { anchorDate: "2026-11-08", selectedDate: "2026-11-08", today: "2026-10-31", view: "day", selectionParam: undefined, ...over }));
@@ -167,7 +157,6 @@ describe("mini calendar: today vs selected, Today action", () => {
     expect(src).not.toMatch(/new Date\(|Date\.now|toLocale|getTimezoneOffset|Intl\./);
   });
 });
-
 describe("time insights in the sidebar", () => {
   it("the collapsible section, label and total carry hooks and the exact numbers", () => {
     for (const id of ["calendar-time-insights", "time-insights-label", "time-insights-total"]) expect(SIDEBAR, id).toContain(`data-testid="${id}"`);
@@ -188,7 +177,6 @@ describe("time insights in the sidebar", () => {
     expect(src).not.toMatch(/\.from\(|createClient|service_role/);
   });
 });
-
 describe("selection and date stay in step on mobile and across navigation (Codex P2 follow-ups)", () => {
   const MOBILE_VIEW = readFileSync("app/(app)/calendar/CalendarMobileDayView.tsx", "utf8");
   const MINI = readFileSync("app/(app)/calendar/CalendarMiniMonth.tsx", "utf8");
@@ -211,7 +199,6 @@ describe("selection and date stay in step on mobile and across navigation (Codex
     expect(MINI).toMatch(/onClick=\{\(\) => setShown\(firstOfPreviousMonthString\(shown\)\)\}/);
   });
 });
-
 describe("Insurance Y2 and Y7 follow-ups", () => {
   const MOBILE = readFileSync("app/(app)/calendar/CalendarMobileDayView.tsx", "utf8");
   const MINI_SRC = readFileSync("app/(app)/calendar/CalendarMiniMonth.tsx", "utf8");

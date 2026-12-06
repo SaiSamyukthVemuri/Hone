@@ -1,13 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
 const RAW = readFileSync(path.resolve(__dirname, "../../../../app/(app)/clients/[id]/sessions/[sessionId]/page.tsx"), "utf8");
 const SRC = RAW.replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-
 const count = (needle: string | RegExp) =>
   typeof needle === "string" ? SRC.split(needle).length - 1 : (SRC.match(needle) ?? []).length;
-
 function wave() {
   const end = SRC.indexOf("] = await Promise.all([");
   const start = SRC.lastIndexOf("const [", end);
@@ -29,7 +26,6 @@ function wave() {
   if (cur.trim()) parts.push(cur);
   return { names, elements: parts.map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean) };
 }
-
 const PAIRING: Array<[string, RegExp]> = [
   ["sessionPhotos", /signedSessionPhotos/],
   ["lastEntry", /getRecentEntryForClient/],
@@ -47,7 +43,6 @@ const PAIRING: Array<[string, RegExp]> = [
   ["lastTreatment", /loadLastChartedTreatment/],
   ["copyDescriptorResult", /"session-chart\.copy-descriptor", readCopyDescriptor/],
 ];
-
 describe("Records wave: each consumer gets its own result", () => {
   it("destructured names and wave elements are the same length and pair up one to one, in order", () => {
     const { names, elements } = wave();
@@ -55,7 +50,6 @@ describe("Records wave: each consumer gets its own result", () => {
     expect(elements.length).toBe(PAIRING.length);
     PAIRING.forEach(([name, re], i) => expect(elements[i], `${name} must come from its own read`).toMatch(re));
   });
-
   it("each result is consumed where it belongs", () => {
     expect(SRC).toMatch(/const \{ data: apptRow, error: apptErr \} = apptResult as NonNullable<typeof apptResult>;/);
     expect(SRC).toMatch(/const fromLastVisit = previousVisit\.note;/);
@@ -70,7 +64,6 @@ describe("Records wave: each consumer gets its own result", () => {
     expect(SRC).toMatch(/const multiplexOffer = electrolysisContext\?\.multiplexOffer \?\? null;/);
   });
 });
-
 describe("Records wave: no read dropped, none duplicated (the 24 reads the page made before)", () => {
   const CALLS = [
     "getClientById(", "getSessionForClient(", "signedSessionPhotos(", "getRecentEntryForClient(", "getLaserTreatmentCountsForClient(", "getSessionAudit(",

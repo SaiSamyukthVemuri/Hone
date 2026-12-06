@@ -1,15 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const root = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
-
 const DRAWER = read("app/(app)/calendar/QuickBookDrawer.tsx");
 const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
 const MOBILE = read("app/(app)/calendar/CalendarMobileDayView.tsx");
 const PAGE = read("app/(app)/calendar/page.tsx");
-
 describe("QuickBookDrawer — owner selector, target-aware slots, member/Legacy", () => {
   it("shows the selector ONLY for an owner (either capacity mode) and loads eligible practitioners", () => {
     expect(DRAWER).toMatch(/const showSelector = isOwner;/);
@@ -47,7 +44,6 @@ describe("QuickBookDrawer — owner selector, target-aware slots, member/Legacy"
     expect(DRAWER).toMatch(/function resolveDefaultTarget/);
   });
 });
-
 describe("desktop + mobile thread identical targeting context", () => {
   for (const [name, src] of [
     ["DayColumn", DAYCOL],

@@ -3,13 +3,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { compile } from "tailwindcss";
 import { appointmentLanes, appointmentCollisionGroups, appointmentNeedsChooser, calendarCollisionGroups, calendarGroupNeedsChooser, chooserSummaryRows } from "@/lib/calendar/appointment-lanes";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 const PAGE = read("app/(app)/calendar/page.tsx");
 const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
-
 describe("A. desktop — calendar body scrolls internally (not the whole page)", () => {
   it("the grid scroll container is height-bounded + ONE clean vertical scroll (no horizontal)", () => {
     expect(PAGE).toMatch(/max-h-\[calc\(100dvh-13rem\)\][^"]*overflow-y-auto/);
@@ -23,7 +21,6 @@ describe("A. desktop — calendar body scrolls internally (not the whole page)",
     expect(PAGE).not.toMatch(/min-w-\[760px\]/);
   });
 });
-
 describe("B. mobile — time rail stays visible while scrolling across days", () => {
   it("the time rail is sticky-left with an opaque background + z above cards", () => {
     expect(PAGE).toMatch(/className="sticky left-0 z-30 border-r border-neutral-200 bg-white/);
@@ -36,7 +33,6 @@ describe("B. mobile — time rail stays visible while scrolling across days", ()
     expect(PAGE).toMatch(/style=\{\{ height: GRID_HEIGHT \}\}/);
   });
 });
-
 describe("drag / positioning math is preserved (DayColumn untouched)", () => {
   it("pointer math still reads viewport-relative getBoundingClientRect", () => {
     expect(DAYCOL).toMatch(/getBoundingClientRect\(\)/);
@@ -49,13 +45,11 @@ describe("drag / positioning math is preserved (DayColumn untouched)", () => {
     expect(DAYCOL).toMatch(/style=\{\{ top: overlay\.top, height: overlay\.height \}\}/);
   });
 });
-
 describe("layout-only: no booking/server logic in the calendar page change", () => {
   it("the page change does not add booking/action/slot logic", () => {
     expect(PAGE).not.toMatch(/bookAppointmentForClientAction|getAvailableSlots|allow_outside_availability|fetchSlotsForClientBookingAction/);
   });
 });
-
 describe("fine-pointer appointment collision layout", () => {
   it("gives five same-instant cards distinct nonoverlapping horizontal lanes", () => {
     const cards = Array.from({ length: 5 }, (_, index) => ({ id: String(index), top: 840, height: 28 }));
@@ -114,7 +108,6 @@ describe("fine-pointer appointment collision layout", () => {
     expect(css).toMatch(/@media \(pointer: fine\) \{\s+right: var\(--appointment-lane-right\);\s+\}/);
   });
 });
-
 describe("coarse-pointer rendered collision ranges", () => {
   it("groups five equal appointments into one full-height target with every original id", () => {
     expect(appointmentCollisionGroups(Array.from({ length: 5 }, (_, i) => ({ id: String(i), top: 840, height: 28 })))).toEqual([
@@ -161,7 +154,6 @@ describe("coarse-pointer rendered collision ranges", () => {
     expect(css).toMatch(/@media \(pointer: fine\) \{\s+display: block;/);
   });
 });
-
 describe("hybrid input and dense-lane chooser safety", () => {
   const fine = { finePointer: true, anyCoarsePointer: false, columnWidth: 500, columns: 5 };
   it("keeps the chooser available on a hybrid fine-primary touchscreen even when lanes are wide", () => {
@@ -187,7 +179,6 @@ describe("hybrid input and dense-lane chooser safety", () => {
     expect(appointmentNeedsChooser({ ...fine, columnWidth })).toBe(true);
   });
 });
-
 describe("appointment and timed-block rendered hit collisions", () => {
   const appointments = [{ id: "same-id", top: 120, height: 28 }];
   const blocks = [{ id: "same-id", top: 150, height: 28 }];
@@ -224,7 +215,6 @@ describe("appointment and timed-block rendered hit collisions", () => {
     expect(DAYCOL).toContain("onClick={() => setPreview(a)}");
   });
 });
-
 describe("chooser button names the clients it stands for (iPad visibility)", () => {
   it("lists every client when the occupied span has room: three back-to-back 15-minute items", () => {
     const [group] = appointmentCollisionGroups([

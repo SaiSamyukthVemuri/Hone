@@ -2,12 +2,10 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { formatClockLabel } from "@/lib/booking/tz";
-
 const DAYCOL = readFileSync(
   path.resolve(__dirname, "../../../app/(app)/calendar/DayColumn.tsx"),
   "utf8",
 );
-
 describe("the reported case renders 12h (not military)", () => {
   it("'11:45 to 14:00' becomes '11:45 AM to 2:00 PM' in 12h mode", () => {
     expect(
@@ -20,7 +18,6 @@ describe("the reported case renders 12h (not military)", () => {
     ).toBe("11:45 to 14:00");
   });
 });
-
 describe("every VISIBLE calendar card label uses the studio preference", () => {
   it("drag-selection preview overlay formats via formatClockLabel + timeFormat", () => {
     expect(DAYCOL).toMatch(/formatClockLabel\(overlay\.startLabel, timeFormat\)/);
@@ -39,7 +36,6 @@ describe("every VISIBLE calendar card label uses the studio preference", () => {
     expect(DAYCOL).not.toMatch(/\{[a-zA-Z.]*Label\} to \{[a-zA-Z.]*Label\}/);
   });
 });
-
 describe("machine / positioning values are unchanged (display-only fix)", () => {
   it("drag draft + chooser submit the raw 24h minutesToHHMM machine values", () => {
     expect(DAYCOL).toMatch(/localTime: minutesToHHMM\(snapped\)/);

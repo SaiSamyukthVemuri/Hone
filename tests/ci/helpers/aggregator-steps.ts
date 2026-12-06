@@ -1,7 +1,5 @@
 import { execFileSync } from "node:child_process";
-
 export type AggStep = { name: string; ifExpr: string | null; env: string; script: string };
-
 export function aggregatorSteps(ci: string): AggStep[] {
   const lines = ci.split("\n");
   const jobIdx = lines.findIndex((l) => l === "  browser-e2e:");
@@ -33,13 +31,11 @@ export function aggregatorSteps(ci: string): AggStep[] {
     return { name, ifExpr: ifLine ? ifLine.replace(/^ {8}if: /, "") : null, env: envText, script: body.join("\n") };
   });
 }
-
 function stepRuns(step: AggStep, env: Record<string, string>): boolean {
   if (step.ifExpr === null) return true;
   if (step.ifExpr === "${{ github.event.pull_request.draft == true }}") return env.IS_DRAFT === "true";
   throw new Error(`unrecognised step condition: ${step.ifExpr}`);
 }
-
 export function runAggregatorSteps(steps: AggStep[], env: Record<string, string>): { code: number; out: string; ran: string[] } {
   let out = "";
   const ran: string[] = [];

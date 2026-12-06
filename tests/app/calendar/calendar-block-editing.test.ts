@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -9,7 +8,6 @@ const DRAWER = read("app/(app)/calendar/TimedBlockEditDrawer.tsx");
 const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
 const PAGE = read("app/(app)/calendar/page.tsx");
 const AVAIL_ACTIONS = read("app/(app)/settings/availability/actions.ts");
-
 describe("reuses the existing OWNER-GATED actions (no new action, no RLS change)", () => {
   it("the drawer imports updateTimedBlockAction + deleteTimedBlockAction from Settings", () => {
     expect(DRAWER).toMatch(/import \{[\s\S]*updateTimedBlockAction,[\s\S]*deleteTimedBlockAction,[\s\S]*\} from "@\/app\/\(app\)\/settings\/availability\/actions"/);
@@ -26,7 +24,6 @@ describe("reuses the existing OWNER-GATED actions (no new action, no RLS change)
     }
   });
 });
-
 describe("owner: edit + delete controls", () => {
   const ownerBranch = DRAWER.slice(DRAWER.indexOf("{!isOwner ? ("));
   it("owner sees the editable form (date + start/end time inputs + category + note)", () => {
@@ -47,7 +44,6 @@ describe("owner: edit + delete controls", () => {
     expect(DRAWER).toMatch(/formatClockLabel\(timeForInput\(/);
   });
 });
-
 describe("non-owner: read-only, no edit/delete controls exposed", () => {
   it("non-owner branch shows the read-only copy and NO form/save/delete", () => {
     const readonlyPanel = DRAWER.slice(DRAWER.indexOf("{!isOwner ? ("), DRAWER.indexOf(") : ("));
@@ -55,7 +51,6 @@ describe("non-owner: read-only, no edit/delete controls exposed", () => {
     expect(readonlyPanel).not.toMatch(/updateTimedBlockAction|deleteTimedBlockAction|type="time"|<select/);
   });
 });
-
 describe("calendar wiring: timed blocks clickable, recurring breaks not; drag safe", () => {
   it("the timed-block card is clickable → opens the edit drawer", () => {
     expect(DAYCOL).toMatch(/onClick=\{\(\) => setEditingBlock\(tb\)\}/);

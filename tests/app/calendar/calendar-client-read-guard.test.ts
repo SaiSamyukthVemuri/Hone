@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
-
 const ROOT = process.cwd();
 const CAL_DIR = join(ROOT, "app/(app)/calendar");
-
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
     const p = join(dir, n);
@@ -41,7 +39,6 @@ function substituteConstants(text: string, module: string): string {
     return m ? `.select("${m[2]}")` : whole;
   });
 }
-
 type Finding = string;
 export function checkClientReads(text: string, label: string): Finding[] {
   const out: Finding[] = [];
@@ -75,7 +72,6 @@ export function checkClientReads(text: string, label: string): Finding[] {
   }
   return out;
 }
-
 function scannedTexts(): Array<{ label: string; text: string }> {
   const files = walk(CAL_DIR);
   const texts: Array<{ label: string; text: string }> = [];
@@ -101,10 +97,8 @@ function scannedTexts(): Array<{ label: string; text: string }> {
   }
   return texts;
 }
-
 describe("the calendar's reads of the clients table bind", () => {
   const texts = scannedTexts();
-
   it("scans the calendar files AND the helpers they import by name, not an empty set", () => {
     const labels = texts.map((t) => t.label);
     expect(labels.some((l) => l.startsWith("app/(app)/calendar/actions.ts"))).toBe(true);
@@ -112,19 +106,16 @@ describe("the calendar's reads of the clients table bind", () => {
     expect(labels.some((l) => l === "lib/booking/queries.ts#getAppointmentsForRange"), "the loader the grid uses").toBe(true);
     expect(labels.some((l) => l === "lib/supabase/queries.ts#getClientsForStudio"), "the quick-book picker's loader").toBe(true);
   });
-
   it("no scanned read of clients selects *, splices an unreadable value, or reaches legal identity", () => {
     const findings = texts.flatMap((t) => checkClientReads(t.text, t.label));
     expect(findings).toEqual([]);
   });
-
   it("actually finds the reads it is meant to police (the guard is not vacuous)", () => {
     const joined = texts.map((t) => t.text).join("\n");
     expect((joined.match(/\.from\(\s*"clients"\s*\)/g) ?? []).length).toBeGreaterThanOrEqual(3);
     expect((joined.match(/\bclients\(/g) ?? []).length).toBeGreaterThanOrEqual(3);
   });
 });
-
 describe("the guard's own negative controls: each of these spellings must be caught", () => {
   const bad: Array<[string, string]> = [
     ["star select", `supabase.from("clients").select("*").eq("id", 1)`],

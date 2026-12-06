@@ -9,11 +9,8 @@ import {
 } from "./helpers/seed";
 import { bookAppointment, loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
-
 test.describe.configure({ mode: "serial" });
-
 const instant = (v: string | Date): number => new Date(v).getTime();
-
 const futureYmd = (offsetDays: number) =>
   new Intl.DateTimeFormat("en-CA", {
     timeZone: "UTC",
@@ -21,11 +18,9 @@ const futureYmd = (offsetDays: number) =>
     month: "2-digit",
     day: "2-digit",
   }).format(new Date(Date.now() + offsetDays * 86_400_000));
-
 let seedA: E2eSeed;
 let clientA: string;
 let apptA: string;
-
 test("SAFE-WILLOW: appointment move + token resolution + cross-tenant isolation", async ({
   page,
   browser,
@@ -41,21 +36,17 @@ test("SAFE-WILLOW: appointment move + token resolution + cross-tenant isolation"
     expect(appts[0].status).toBe("confirmed");
     apptA = appts[0].id;
   });
-
   await test.step("owner logs in via REAL magic link", async () => {
     await loginAsOwner(page, seedA);
   });
-
   await test.step("owner moves the appointment (custom time) — same record, no duplicate, scheduling only", async () => {
     const before = await getAppointmentsForClient(seedA.studioId, clientA);
     const prev = before.find((a) => a.id === apptA)!;
-
     await page.goto(`/calendar/${apptA}`);
     const dialog = page.getByRole("dialog", { name: "Move appointment" });
     await page.getByRole("button", { name: "Move appointment" }).click();
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Custom time" }).click();
-
     await dialog.locator('input[type="date"]').fill(futureYmd(400));
     await dialog.locator('input[type="time"]').fill("05:00");
     const ack = dialog.getByRole("checkbox");
@@ -65,7 +56,6 @@ test("SAFE-WILLOW: appointment move + token resolution + cross-tenant isolation"
     await expect(confirm).toBeEnabled();
     await confirm.click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
-
     const after = await getAppointmentsForClient(seedA.studioId, clientA);
     expect(after, "no duplicate appointment (row count unchanged)").toHaveLength(before.length);
     const moved = after.find((a) => a.id === apptA)!;
@@ -74,7 +64,6 @@ test("SAFE-WILLOW: appointment move + token resolution + cross-tenant isolation"
     expect(instant(moved.starts_at), "scheduling actually moved").not.toBe(instant(prev.starts_at));
     expect(moved.id).toBe(apptA);
   });
-
   await test.step("non-owner practitioner cannot see the owner-only custom-time option", async () => {
     const member = await seedE2eMember(seedA);
     const ctx = await browser.newContext();
@@ -87,26 +76,21 @@ test("SAFE-WILLOW: appointment move + token resolution + cross-tenant isolation"
     await expect(dialog.getByRole("button", { name: "Custom time" })).toHaveCount(0);
     await ctx.close();
   });
-
   await test.step("public token RESOLVES the appointment on reschedule/manage/cancel", async () => {
     const token = await getCancellationToken(seedA.studioId, apptA);
     expect(token).toBeTruthy();
     const anon = await browser.newContext();
     const apage = await anon.newPage();
-
     await apage.goto(`/reschedule/${token}`);
     await expect(apage.getByRole("heading", { name: "Reschedule appointment" })).toBeVisible();
     await expect(apage.getByText(/can't be used right now/i)).toHaveCount(0);
-
     await apage.goto(`/manage/${token}`);
     await expect(apage.getByRole("heading", { name: /manage appointment/i })).toBeVisible();
-
     await apage.goto(`/cancel/${token}`);
     await expect(apage.getByRole("heading", { name: /cancel appointment/i })).toBeVisible();
     await expect(apage.getByText(/no longer valid/i)).toHaveCount(0);
     await anon.close();
   });
-
   await test.step("cross-tenant isolation: studio B's appointment has a distinct, appointment-scoped token", async () => {
     const seedB = await seedE2eStudio();
     const pageB = await browser.newPage();
@@ -114,7 +98,6 @@ test("SAFE-WILLOW: appointment move + token resolution + cross-tenant isolation"
     await pageB.close();
     const clientB = (await getClientIdByEmail(seedB.studioId, seedB.clientEmail))!;
     const apptB = (await getAppointmentsForClient(seedB.studioId, clientB))[0].id;
-
     const tokenA = await getCancellationToken(seedA.studioId, apptA);
     const tokenB = await getCancellationToken(seedB.studioId, apptB);
     expect(tokenA).toBeTruthy();

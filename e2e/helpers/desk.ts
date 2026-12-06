@@ -4,11 +4,9 @@ import { E2E_APP_ORIGIN, E2E_DB_URL } from "./local-env";
 import { listMessageIds, waitForMagicLink } from "./mail";
 import { createLocalAuthUser, getE2eServiceId, getOwnerPractitionerId, seedE2eClient, seedE2eMember, seedE2eStudio, sql } from "./seed";
 import { installWebkitLocalhostFix, isWebKit } from "./webkit-localhost";
-
 export async function prepareDeskPage(page: Page): Promise<void> {
   if (isWebKit(page)) await installWebkitLocalhostFix(page.context());
 }
-
 export async function followDeskMagicLink(page: Page, link: string): Promise<void> {
   if (!isWebKit(page)) {
     await page.goto(link);
@@ -18,7 +16,6 @@ export async function followDeskMagicLink(page: Page, link: string): Promise<voi
   const url = new URL(landed.url());
   await page.goto(url.pathname + url.search);
 }
-
 export async function signInWithMagicLink(page: Page, email: string): Promise<void> {
   await prepareDeskPage(page);
   await page.goto("/login");
@@ -28,7 +25,6 @@ export async function signInWithMagicLink(page: Page, email: string): Promise<vo
   await page.getByRole("button", { name: /send magic link/i }).click();
   await followDeskMagicLink(page, await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen }));
 }
-
 export async function signInAsDesk(page: Page, studio: Awaited<ReturnType<typeof seedE2eStudio>>): Promise<string> {
   const deskEmail = `desk-${studio.runId}@harness.local`;
   const userId = await createLocalAuthUser(deskEmail);
@@ -37,7 +33,6 @@ export async function signInAsDesk(page: Page, studio: Awaited<ReturnType<typeof
   await page.waitForURL(/\/desk(?:\?|$)/);
   return userId;
 }
-
 export async function expectPathRefused(page: Page, pathname: string): Promise<void> {
   if (!isWebKit(page)) {
     await page.goto(pathname);
@@ -49,7 +44,6 @@ export async function expectPathRefused(page: Page, pathname: string): Promise<v
   expect(res.status()).toBeLessThan(400);
   expect(res.headers()["location"] ?? "").toMatch(/\/no-access/);
 }
-
 export type DeskFixture = {
   studio: Awaited<ReturnType<typeof seedE2eStudio>>;
   member: Awaited<ReturnType<typeof seedE2eMember>>;
@@ -64,7 +58,6 @@ export type DeskFixture = {
   otherServiceId: string;
   otherAppointmentId: string;
 };
-
 export async function seedDeskFixture(): Promise<DeskFixture> {
   const studio = await seedE2eStudio();
   const member = await seedE2eMember(studio);
@@ -95,7 +88,6 @@ export async function seedDeskFixture(): Promise<DeskFixture> {
   );
   return { studio, member, serviceId, date, returningClientId, returningEmail, returningPhone, other, otherClientId: otherClient.clientId, otherOwnerId, otherServiceId, otherAppointmentId };
 }
-
 export async function asReceptionist<T>(
   userId: string,
   fn: (client: Client) => Promise<T>,

@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({ dispatch: vi.fn(), retention: vi.fn() }));
 vi.mock("@/lib/waitlist/decline-owner-email", () => ({ dispatchDeclineOwnerEmail: h.dispatch }));
@@ -11,9 +10,7 @@ vi.mock("@/lib/waitlist/retention-run", () => ({ runRetentionForCron: h.retentio
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
 import { GET } from "@/app/api/cron/waitlist-decline-owner-email/route";
 import { DeclineEmailFailedNotice } from "@/components/waitlist/decline-email-failed-notice";
-
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
-
 beforeEach(() => {
   vi.clearAllMocks();
   process.env.CRON_SECRET = "synthetic-secret";
@@ -23,7 +20,6 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env.CRON_SECRET;
 });
-
 describe("the backstop route", () => {
   it("refuses a request without the cron secret and does nothing", async () => {
     expect((await GET(new Request("https://x.test/api/cron/waitlist-decline-owner-email"))).status).toBe(401);
@@ -74,7 +70,6 @@ describe("the backstop route", () => {
     }
   });
 });
-
 describe("what the owner sees when a send failed", () => {
   const html = (n: number) => renderToStaticMarkup(createElement(DeclineEmailFailedNotice, { failed: n }));
   it("renders nothing for zero or a bad count", () => {

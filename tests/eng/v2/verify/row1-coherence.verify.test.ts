@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- scripted readers deliberately return out-of-contract, untyped values */
 import { describe, expect, it } from "vitest";
-
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { parsePrKey } from "../../../../scripts/eng/v2/contract/pr-key.mjs";
@@ -15,20 +14,16 @@ import { canon, noThrow } from "./support/deep";
 import { NINE } from "./support/key-oracle";
 import { coherenceViolations, confirmViolations, keyPool } from "./support/row1-properties";
 import { budgetGuard } from "./support/budgets";
-
 const pool = keyPool(parsePrKey);
 const BASE = pool[0];
 const FIELD_GROUPS = pool.slice(1);
-
 describe("row 1 verify: collectCoherent against the pass-boundary model", () => {
   it("matches the model on 1500 random scripts with moves at random points, read failures and exceptions", () => {
     expect(coherenceViolations(collectCoherent, parsePrKey, { n: 1500, seed: 0x0c01 })).toEqual([]);
   });
-
   it("matches the model on an independent seed", () => {
     expect(coherenceViolations(collectCoherent, parsePrKey, { n: 1500, seed: 0x7357 })).toEqual([]);
   });
-
   it("a move of ANY key field mid-pass discards that pass whole: the retry's key and body are used, its body bound to its own K0", () => {
     for (const group of FIELD_GROUPS) {
       const moved = group[0];
@@ -51,7 +46,6 @@ describe("row 1 verify: collectCoherent against the pass-boundary model", () => 
       expect(s.log.overRead, label).toBe(false);
     }
   });
-
   it("two incoherent passes are pr_key_moved for every pairing of moved fields, and never read a third time", () => {
     for (const g1 of FIELD_GROUPS)
       for (const g2 of FIELD_GROUPS) {
@@ -68,14 +62,12 @@ describe("row 1 verify: collectCoherent against the pass-boundary model", () => 
         expect(s.log.overRead).toBe(false);
       }
   });
-
   it("is deterministic over the random corpus", () => {
     const a = coherenceViolations(collectCoherent, parsePrKey, { n: 300, seed: 0xd0d0 });
     const b = coherenceViolations(collectCoherent, parsePrKey, { n: 300, seed: 0xd0d0 });
     expect(a).toEqual(b);
   });
 });
-
 describe("row 1 verify: every reader result is re-checked (§1 as amended; §0 nothing throws)", () => {
   const inherited = Object.assign(Object.create({ value: 1 }), { ok: true });
   const CASES: Array<[string, unknown, string, string]> = [
@@ -92,7 +84,6 @@ describe("row 1 verify: every reader result is re-checked (§1 as amended; §0 n
     ["a Promise", Promise.resolve({ ok: true, key: null }), "read_failed", "read_failed"],
     ["a number", 42, "read_failed", "read_failed"],
   ];
-
   it("readKey: each out-of-contract answer gives exactly the §1 reason, and nothing throws", () => {
     for (const [label, bad, asKey] of CASES) {
       const out = noThrow(() => collectCoherent({ readKey: () => bad, readBody: () => ({ ok: true, value: 1 }) }));
@@ -102,7 +93,6 @@ describe("row 1 verify: every reader result is re-checked (§1 as amended; §0 n
       expect(r?.reason, label).toBe(asKey);
     }
   });
-
   it("readBody: each out-of-contract answer gives exactly the §1 reason, and nothing throws", () => {
     for (const [label, bad, , asBody] of CASES) {
       let k = 0;
@@ -113,7 +103,6 @@ describe("row 1 verify: every reader result is re-checked (§1 as amended; §0 n
       expect(r?.reason, label).toBe(asBody);
     }
   });
-
   it("a closed failure reason from a reader passes through unchanged", () => {
     for (const reason of ["malformed", "review_evidence_too_large", "external_contexts_too_large", "read_failed"]) {
       let k = 0;
@@ -121,7 +110,6 @@ describe("row 1 verify: every reader result is re-checked (§1 as amended; §0 n
       expect(r).toMatchObject({ ok: false, reason });
     }
   });
-
   it("a NON-key returned twice is malformed, never a coherent pass", () => {
     for (const [label, junk] of [
       ["{ prNumber: 800 }", { prNumber: 800 }],
@@ -137,14 +125,12 @@ describe("row 1 verify: every reader result is re-checked (§1 as amended; §0 n
       expect((out as any).value, `${label}: ${canon((out as any).value)}`).toMatchObject({ ok: false, reason: "malformed" });
     }
   });
-
   it("a valid K0 followed by a non-key K1 is malformed, not pr_key_moved", () => {
     const keys = [{ ok: true, key: BASE[0] }, { ok: true, key: { prNumber: 800 } }];
     let i = 0;
     const r = collectCoherent({ readKey: () => keys[Math.min(i++, 1)], readBody: () => ({ ok: true, value: 1 }) });
     expect(r).toMatchObject({ ok: false, reason: "malformed" });
   });
-
   it("the confirming pass re-checks its readers too", () => {
     const first = { key: BASE[0], body: { reviews: 1 } };
     const same = (a: unknown, b: unknown) => canon(a) === canon(b);
@@ -154,14 +140,11 @@ describe("row 1 verify: every reader result is re-checked (§1 as amended; §0 n
     expect(confirmPass({ first, readKey: () => ({ ok: false, reason: "banana" }), readBody: () => ({ ok: true, value: 1 }), sameEvidence: same })).toMatchObject({ ok: false, reason: "read_failed" });
   });
 });
-
 describe("row 1 verify: confirmPass, the bounded confirming re-read", () => {
   const same = (a: unknown, b: unknown) => canon(a) === canon(b);
-
   it("matches the model on 1500 random confirming passes", () => {
     expect(confirmViolations(confirmPass, parsePrKey, { n: 1500, seed: 0x0c0f })).toEqual([]);
   });
-
   it("a key change is pr_key_moved for every field, whatever the evidence and whatever the consumer's rule says", () => {
     const first = { key: BASE[0], body: { reviews: 1 } };
     for (const group of FIELD_GROUPS) {
@@ -184,7 +167,6 @@ describe("row 1 verify: confirmPass, the bounded confirming re-read", () => {
       }
     }
   });
-
   it("an incoherent confirming pass is pr_key_moved even when its evidence also differs and the rule rejects it", () => {
     for (const group of FIELD_GROUPS) {
       const s = scripted([{ k0: { kind: "key", key: BASE[1] }, body: { kind: "body", value: { reviews: 7 } }, k1: { kind: "key", key: group[0] } }]);
@@ -193,7 +175,6 @@ describe("row 1 verify: confirmPass, the bounded confirming re-read", () => {
       expect(s.log.keyCalls).toBe(2);
     }
   });
-
   it("evidence equality is the consumer's rule alone: equal bodies + a rejecting rule is unstable_snapshot; different bodies + an accepting rule confirms", () => {
     const first = { key: BASE[0], body: { reviews: 1 } };
     const run = (body: unknown, rule: (a: unknown, b: unknown) => boolean) => {
@@ -203,7 +184,6 @@ describe("row 1 verify: confirmPass, the bounded confirming re-read", () => {
     expect(run({ reviews: 1 }, () => false)).toEqual({ ok: false, reason: "unstable_snapshot" });
     expect(run({ reviews: 2 }, () => true)).toEqual({ ok: true });
   });
-
   it("a failed key read at either end of the confirming pass is that failure, never pr_key_moved", () => {
     const first = { key: BASE[0], body: { reviews: 1 } };
     for (const reason of ["read_failed", "malformed"] as const) {
@@ -214,7 +194,6 @@ describe("row 1 verify: confirmPass, the bounded confirming re-read", () => {
       expect(confirmPass({ first, readKey: atK1.readKey, readBody: atK1.readBody, sameEvidence: same })).toEqual({ ok: false, reason });
     }
   });
-
   it("a throwing sameEvidence fails closed with a closed reason and does not throw", () => {
     const s = scripted([{ k0: { kind: "key", key: BASE[1] }, body: { kind: "body", value: { reviews: 1 } }, k1: { kind: "key", key: BASE[2] } }]);
     const out = noThrow(() =>
@@ -232,5 +211,4 @@ describe("row 1 verify: confirmPass, the bounded confirming re-read", () => {
     expect(isUnknownReason((out as any).value?.reason)).toBe(true);
   });
 });
-
 budgetGuard("row1-coherence.verify.test.ts");

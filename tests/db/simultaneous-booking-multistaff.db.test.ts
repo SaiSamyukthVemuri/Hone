@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
-
 let B: SynthStudio;
 let serviceId: string;
 let deskUserId: string;
@@ -12,12 +11,9 @@ const DATE = "2031-09-16";
 const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay();
 const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 type Outcome = { kind: "created" | "refused" | "error"; detail: string };
 type Racer = { name: string; run: (start: string) => Promise<Outcome> };
-
 const HONEST_REFUSALS = new Set(["buffer_conflict", "23P01"]);
-
 async function setup(capacity: boolean) {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -51,12 +47,10 @@ async function setup(capacity: boolean) {
     [B.studioId, deskUserId],
   );
 }
-
 const classify = (e: unknown): Outcome => {
   const code = (e as { code?: string }).code ?? "unknown";
   return { kind: HONEST_REFUSALS.has(code) ? "refused" : "error", detail: code };
 };
-
 const practitionerBooks =
   (name: string, actor: () => string, target: () => string, outside = false): Racer => ({
     name,
@@ -74,7 +68,6 @@ const practitionerBooks =
       }
     },
   });
-
 const receptionistBooks = (name: string, target: () => string): Racer => ({
   name,
   run: async (start) => {
@@ -96,12 +89,10 @@ const receptionistBooks = (name: string, target: () => string): Racer => ({
     }
   },
 });
-
 async function race(racers: Racer[], start: string) {
   const settled = await Promise.all(racers.map(async (r) => ({ name: r.name, outcome: await r.run(start) })));
   return settled;
 }
-
 const confirmedAt = async (start: string, practitionerId?: string) =>
   (
     await adminQuery(
@@ -111,7 +102,6 @@ const confirmedAt = async (start: string, practitionerId?: string) =>
       [B.studioId, start, practitionerId ?? null],
     )
   ).rows[0].n as number;
-
 const createdAuditAt = async (start: string) =>
   (
     await adminQuery(
@@ -121,25 +111,20 @@ const createdAuditAt = async (start: string) =>
       [B.studioId, start],
     )
   ).rows[0].n as number;
-
 afterEach(async () => {
   if (B) await dropSynthStudio(B);
 });
 afterAll(async () => {
   await closePool();
 });
-
 const ROUNDS = 6;
 const HOURS = ["00", "03", "06", "09", "12", "15"];
-
 for (const capacity of [false, true]) {
   const mode = capacity ? "capacity ON (one resource per practitioner)" : "capacity OFF (the studio is one resource)";
-
   describe(`HON-48 simultaneous booking: ${mode}`, () => {
     beforeEach(async () => {
       await setup(capacity);
     });
-
     it("two practitioners and the front desk booking the SAME time at once: exactly one booking per resource, honest refusals for the rest", async () => {
       for (let i = 0; i < ROUNDS; i += 1) {
         const start = T(`${HOURS[i]}:00`);
@@ -163,7 +148,6 @@ for (const capacity of [false, true]) {
         }
       }
     });
-
     it("three actors fighting for ONE practitioner's time: exactly one wins (owner override included)", async () => {
       for (let i = 0; i < ROUNDS; i += 1) {
         const start = T(`${HOURS[i]}:00`);
@@ -180,7 +164,6 @@ for (const capacity of [false, true]) {
         expect(await confirmedAt(start)).toBe(1);
       }
     });
-
     it("PARTLY overlapping starts (12:30 vs 13:00 for one hour) race: exactly one survives", async () => {
       for (let i = 0; i < ROUNDS; i += 1) {
         const hh = HOURS[i];
@@ -200,7 +183,6 @@ for (const capacity of [false, true]) {
         expect(n).toBeLessThanOrEqual(1);
       }
     });
-
     it("back-to-back times inside the soft buffer race: exactly one is created, the other refused honestly", async () => {
       for (let i = 0; i < ROUNDS; i += 1) {
         const hh = Number(HOURS[i]);
@@ -216,7 +198,6 @@ for (const capacity of [false, true]) {
         expect(outcomes.find((o) => o.kind === "refused")?.detail).toBe("buffer_conflict");
       }
     });
-
     it("a refused racer leaves no row, no audit and no side effect behind", async () => {
       const start = T("09:00");
       const results = await race(

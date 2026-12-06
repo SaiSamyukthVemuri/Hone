@@ -2,13 +2,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { StudioDevice } from "@/lib/machines/selection";
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { MachineFirstSetupPanel } = await import("@/components/machines/machine-first-setup-panel");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const UNIT: StudioDevice = {
   deviceId: "unit-1", studioId: "studio-synthetic", profileId: "dectro-apilus:xcell-pur", profileVersion: 1,
   displayName: "Dectro xCell", installedOptions: [], retiredAt: null,
@@ -16,11 +14,9 @@ const UNIT: StudioDevice = {
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
 const LEGACY = { profileId: "dectro-apilus:xcell", label: "Dectro xCell" };
 const ROUTE = { deviceId: "unit-1", modeKey: "multiplex" };
-
 let host: HTMLElement | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); host = root = null; });
-
 function mount(extra: Record<string, unknown> = {}) {
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -40,7 +36,6 @@ const visibleOutsideProvenance = () => {
 };
 const machineSelect = () => host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
 const modeSelect = () => host!.querySelector<HTMLSelectElement>('[data-testid="xcell-mode-select"]');
-
 describe("the charting selector offers ONE xCell", () => {
   it("lists the existing xCell once and never the Pur unit as a second choice", () => {
     mount();
@@ -71,7 +66,6 @@ describe("the charting selector offers ONE xCell", () => {
     expect([...machineSelect().options].map((o) => o.value)).toContain("unit-3g");
   });
 });
-
 describe("the panel acts on the host form's MultiPlex request (there is no second selector here)", () => {
   const rerender = (extra: Record<string, unknown>) =>
     act(() => root!.render(createElement(MachineFirstSetupPanel, { devices: [UNIT], scope: SCOPE, catalogue: MACHINE_CATALOGUE, legacyMachine: LEGACY, multiplexRoute: ROUTE, ...extra } as never)));
@@ -169,7 +163,6 @@ describe("the panel acts on the host form's MultiPlex request (there is no secon
     expect(outcomes).toEqual([[1, "not_applied"]]);
   });
 });
-
 describe("Settings > Machines shows no second xCell", () => {
   async function registerModels(publishedFor: (p: { profileId: string; modes: { key: string; availability: string }[] }) => string[], live: { profileId: string }[], allowed = true) {
     const { activeProfiles } = await import("@/lib/machines/profile-contract");

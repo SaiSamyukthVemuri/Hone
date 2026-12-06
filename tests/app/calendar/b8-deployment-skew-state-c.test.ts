@@ -3,10 +3,8 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const BASE = "f2d4a5aa6053b34b0198d2806786868499580b18";
 const REPO_ROOT = join(__dirname, "..", "..", "..");
-
 const FIXTURES: Record<string, { file: string; sha256: string }> = {
   "app/(app)/calendar/actions.ts": {
     file: "tests/fixtures/b8-base-f2d4a5aa/calendar-actions.ts.txt",
@@ -17,7 +15,6 @@ const FIXTURES: Record<string, { file: string; sha256: string }> = {
     sha256: "359e903e7d50f3a6f2dfe88e474f4eb0af9700cc1e2597e5543c55f581af46c0",
   },
 };
-
 function showAtBase(path: string): string {
   const fx = FIXTURES[path];
   const text = readFileSync(join(REPO_ROOT, fx.file), "utf8");
@@ -26,7 +23,6 @@ function showAtBase(path: string): string {
   );
   return text;
 }
-
 function baseAvailable(): boolean {
   try {
     execFileSync("git", ["cat-file", "-e", `${BASE}^{commit}`], { cwd: REPO_ROOT });
@@ -35,13 +31,11 @@ function baseAvailable(): boolean {
     return false;
   }
 }
-
 const codeOnly = (src: string) =>
   src
     .split("\n")
     .filter((l) => !/^\s*\/\//.test(l) && !/^\s*\*/.test(l))
     .join("\n");
-
 describe("STATE C2 — the OLD application claimed before it sent", () => {
   it("the frozen fixtures are byte-identical to the real base (full clone only)", () => {
     if (!baseAvailable()) {
@@ -62,13 +56,11 @@ describe("STATE C2 — the OLD application claimed before it sent", () => {
       expect(createHash("sha256").update(real, "utf8").digest("hex"), path).toBe(fx.sha256);
     }
   });
-
   it("OLD MANUAL: the direct claim UPDATE precedes sendPostcareToClient", () => {
     const src = codeOnly(showAtBase("app/(app)/calendar/actions.ts"));
     const start = src.indexOf("export async function sendPostcareEmailAction");
     expect(start, "the old action must exist at the base").toBeGreaterThan(-1);
     const body = src.slice(start);
-
     const claim = body.indexOf("postcare_email_claimed_at:");
     const provider = body.indexOf("sendPostcareToClient(");
     expect(claim, "old manual claim UPDATE not found").toBeGreaterThan(-1);
@@ -78,10 +70,8 @@ describe("STATE C2 — the OLD application claimed before it sent", () => {
       "the old claim write must precede the provider call, or 42501 would " +
         "arrive too late to prevent an email",
     ).toBeLessThan(provider);
-
     expect(body.slice(0, provider)).toMatch(/\.from\("appointments"\)[\s\S]{0,120}\.update\(/);
   });
-
   it("OLD AUTO: the direct claim UPDATE precedes sendPostcareToClient", () => {
     const src = codeOnly(showAtBase("app/(app)/calendar/postcare-auto-send.ts"));
     const claim = src.indexOf("postcare_email_claimed_at:");
@@ -91,7 +81,6 @@ describe("STATE C2 — the OLD application claimed before it sent", () => {
     expect(claim).toBeLessThan(provider);
     expect(src.slice(0, provider)).toMatch(/\.from\("appointments"\)[\s\S]{0,120}\.update\(/);
   });
-
   it("the CURRENT tree no longer contains those old direct writers", () => {
     const now = codeOnly(
       readFileSync(join(REPO_ROOT, "app/(app)/calendar/postcare-auto-send.ts"), "utf8"),

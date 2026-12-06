@@ -6,49 +6,41 @@ import {
   isChargeReasonAllowedInLive,
   liveChargeReasonBlockMessage,
 } from "@/lib/billing/live-charge-reason-allowlist";
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
-
 describe("allowlist logic", () => {
   it("session_payment is allowed in LIVE (and test)", () => {
     expect(isChargeReasonAllowedInLive("session_payment")).toBe(true);
     expect(liveChargeReasonBlockMessage("session_payment", true)).toBeNull();
     expect(liveChargeReasonBlockMessage("session_payment", false)).toBeNull();
   });
-
   it("no_show_fee is BLOCKED in LIVE with the exact hold message", () => {
     expect(isChargeReasonAllowedInLive("no_show_fee")).toBe(false);
     expect(liveChargeReasonBlockMessage("no_show_fee", true)).toBe(
       LIVE_MANUAL_FEE_HOLD_MESSAGE,
     );
   });
-
   it("late_cancellation_fee is available across studios, subject to the tier setup guards", () => {
     expect(isChargeReasonAllowedInLive("late_cancellation_fee")).toBe(true);
     expect(liveChargeReasonBlockMessage("late_cancellation_fee", true)).toBeNull();
   });
-
   it("TEST mode blocks nothing (existing manual-fee test behavior preserved)", () => {
     expect(liveChargeReasonBlockMessage("no_show_fee", false)).toBeNull();
     expect(liveChargeReasonBlockMessage("late_cancellation_fee", false)).toBeNull();
     expect(liveChargeReasonBlockMessage("session_payment", false)).toBeNull();
   });
-
   it("defaults to blocked in LIVE for any non-allowlisted reason", () => {
     expect(liveChargeReasonBlockMessage("some_future_reason", true)).toBe(
       LIVE_MANUAL_FEE_HOLD_MESSAGE,
     );
   });
-
   it("exposes the exact required user-facing message", () => {
     expect(LIVE_MANUAL_FEE_HOLD_MESSAGE).toBe(
       "Live charging for this fee type has not been released for this studio.",
     );
   });
 });
-
 describe("prepare gate — manual-fee eligibility", () => {
   const src = read("lib/billing/manual-fee-eligibility.ts");
   it("pushes the live hold into the eligibility blocking reasons", () => {
@@ -57,7 +49,6 @@ describe("prepare gate — manual-fee eligibility", () => {
     expect(src).toMatch(/if \(liveHold\) \{\s*\n?\s*reasons\.push\(liveHold\)/);
   });
 });
-
 describe("execute gate — manual-fee charge action (defense-in-depth)", () => {
   const src = read("app/(app)/calendar/[id]/manual-fee-actions.ts");
   it("re-checks the hold before calling the charge executor and blocks", () => {
@@ -68,7 +59,6 @@ describe("execute gate — manual-fee charge action (defense-in-depth)", () => {
     expect(src).toMatch(/\.select\("charge_reason, currency[^"]*"\)/);
     expect(src).toMatch(/return \{ ok: false, outcome: "blocked", error: hold \}/);
   });
-
   it("the shared executor uses the allowlist ONLY as the gate (Insurance G1), and session_payment stays open", () => {
     const charge = read("lib/billing/session-payment-charge.ts");
     const imports = charge.match(/import[^;]*live-charge-reason-allowlist[^;]*;/g) ?? [];
@@ -77,7 +67,6 @@ describe("execute gate — manual-fee charge action (defense-in-depth)", () => {
     expect(isChargeReasonAllowedInLive("session_payment")).toBe(true);
   });
 });
-
 describe("session payments remain allowed (not gated by the hold)", () => {
   it("session-payment eligibility + prepare action do NOT import the fee hold", () => {
     expect(read("lib/billing/session-payment-eligibility.ts")).not.toMatch(
@@ -88,7 +77,6 @@ describe("session payments remain allowed (not gated by the hold)", () => {
     ).not.toMatch(/live-charge-reason-allowlist/);
   });
 });
-
 describe("UI — fee settings say what is saved, never charge, and stay configurable", () => {
   const src = read("app/(app)/settings/payments/FeeAmountsCard.tsx");
   it("says both fees are off until turned on, nothing is charged automatically, saving charges no one, session payments unaffected", () => {

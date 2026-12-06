@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
 const RUNBOOK = readFileSync(path.join(ROOT, "docs/runbooks/sms-p0-activation.md"), "utf8");
-
 function section(heading: RegExp): string {
   const start = RUNBOOK.search(heading);
   expect(start, `missing section ${heading}`).toBeGreaterThan(-1);
@@ -12,11 +10,9 @@ function section(heading: RegExp): string {
   const next = rest.search(/\n## /);
   return next === -1 ? RUNBOOK.slice(start) : RUNBOOK.slice(start, start + 1 + next);
 }
-
 const ORDER = () => section(/^## 0\. Order/m);
 const SMS01_ROW = () => ORDER().split("\n").find((line) => line.includes("SMS-01")) ?? "";
 const APPLY = () => section(/^## 1b\. Apply and verify `0208`/m);
-
 describe("§0 names every SMS migration with its gate", () => {
   it("every SMS migration in the repository appears in the order table", () => {
     const smsMigrations = readdirSync(path.join(ROOT, "supabase/migrations"))
@@ -28,7 +24,6 @@ describe("§0 names every SMS migration with its gate", () => {
       expect(ORDER(), `§0 does not name ${version}`).toContain(`\`${version}\``);
     }
   });
-
   it("SMS-01's row is migration-first on 0208, never 'No migration'", () => {
     const row = SMS01_ROW();
     expect(row).toContain("`0208`");
@@ -36,18 +31,15 @@ describe("§0 names every SMS migration with its gate", () => {
     expect(row).toMatch(/then merge and deploy/);
     expect(row).not.toMatch(/No migration/i);
   });
-
   it("migration pending-ness defers to the derived state, not to a sentence", () => {
     expect(ORDER()).toMatch(/DERIVED, never restated/);
     expect(ORDER()).toContain("npm run migration:state");
   });
 });
-
 describe("§1b applies and verifies 0208 before the merge", () => {
   it("is ordered before the SMS-01 merge and deploy", () => {
     expect(APPLY()).toMatch(/BEFORE the SMS-01 merge and deploy/);
   });
-
   it("lists and dry-runs first, applies once, and verifies both commands read-only", () => {
     expect(APPLY()).toContain("supabase migration list --linked");
     expect(APPLY()).toContain("supabase db push --linked --dry-run");
@@ -57,7 +49,6 @@ describe("§1b applies and verifies 0208 before the merge", () => {
     expect(APPLY()).toContain("alhhybgqdmcdyzpybykj");
   });
 });
-
 describe("the header states what is done", () => {
   it("no longer claims nothing has been done", () => {
     expect(RUNBOOK).not.toMatch(/NOTHING BELOW HAS BEEN DONE/);

@@ -4,7 +4,6 @@ import {
   reviewSignedRecord,
   type SignedConsentRecordLike,
 } from "@/lib/consent/signed-record";
-
 const base: SignedConsentRecordLike = {
   template_title_snapshot: "Photo consent",
   template_body_snapshot: "I understand my photos may be used as described.",
@@ -15,7 +14,6 @@ const base: SignedConsentRecordLike = {
   response: "accepted",
   response_label_snapshot: "I consent to photo use as described above.",
 };
-
 describe("photoConsentSummary — the four required outcomes", () => {
   it("granted → Photo use consented (ok)", () => {
     expect(photoConsentSummary("granted")).toEqual({ label: "Photo use consented", tone: "ok" });
@@ -33,7 +31,6 @@ describe("photoConsentSummary — the four required outcomes", () => {
     expect(photoConsentSummary("signed").label).toBe("Consent response unavailable: needs review");
   });
 });
-
 describe("reviewSignedRecord — valid vs needs-review", () => {
   it("accepts a complete photo-consent record", () => {
     expect(reviewSignedRecord(base, "photo_consent")).toEqual({ ok: true });

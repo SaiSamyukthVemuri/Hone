@@ -5,9 +5,7 @@ import {
   userQuery,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let noStudioUserId: string;
-
 beforeAll(async () => {
   noStudioUserId = randomUUID();
   await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [
@@ -15,11 +13,9 @@ beforeAll(async () => {
     `newstudio-nostudio-${noStudioUserId.slice(0, 8)}@harness.local`,
   ]);
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("a normal authenticated user cannot do what the wizard does", () => {
   it("cannot INSERT a studio (no INSERT policy on studios)", async () => {
     await expect(
@@ -31,7 +27,6 @@ describe("a normal authenticated user cannot do what the wizard does", () => {
       ),
     ).rejects.toThrow(/row-level security/i);
   });
-
   it("cannot INSERT an owner pending_invitation for an arbitrary studio", async () => {
     const studioId = randomUUID();
     await adminQuery(
@@ -49,13 +44,11 @@ describe("a normal authenticated user cannot do what the wizard does", () => {
     ).rejects.toThrow(/row-level security/i);
   });
 });
-
 describe("the operator service-role path creates a studio + owner invite, and the trigger links the owner", () => {
   it("inserts studio + owner invitation, applies safe defaults, then provisions the owner on first sign-in", async () => {
     const studioId = randomUUID();
     const slug = `wizard-${studioId.slice(0, 8)}`;
     const ownerEmail = `wizard-owner-${studioId.slice(0, 8)}@harness.local`;
-
     await adminQuery(
       `insert into public.studios (id, name, owner_email, slug, timezone)
        values ($1, 'Wizard Studio', $2, $3, 'America/Toronto')`,
@@ -66,7 +59,6 @@ describe("the operator service-role path creates a studio + owner invite, and th
        values ($1, $2, 'owner', 'Wizard Owner')`,
       [studioId, ownerEmail],
     );
-
     const studio = await adminQuery(
       `select default_appointment_duration_minutes, buffer_minutes,
               late_cancel_fee_cents, no_show_fee_cents, timezone
@@ -78,19 +70,16 @@ describe("the operator service-role path creates a studio + owner invite, and th
     expect(studio.rows[0].late_cancel_fee_cents).toBeNull();
     expect(studio.rows[0].no_show_fee_cents).toBeNull();
     expect(studio.rows[0].timezone).toBe("America/Toronto");
-
     const before = await adminQuery(
       `select count(*)::int as n from public.practitioners where studio_id = $1`,
       [studioId],
     );
     expect(before.rows[0].n).toBe(0);
-
     const ownerUserId = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [
       ownerUserId,
       ownerEmail,
     ]);
-
     const afterSignin = await adminQuery(
       `select count(*)::int as n from public.practitioners p
          join auth.users u on u.id = p.user_id
@@ -104,7 +93,6 @@ describe("the operator service-role path creates a studio + owner invite, and th
       [studioId, ownerEmail],
     );
     expect(stillPending.rows[0].status).toBe("pending");
-
     await adminQuery(
       `select public.admin_accept_pending_invitation($1)`,
       [ownerUserId],
@@ -124,7 +112,6 @@ describe("the operator service-role path creates a studio + owner invite, and th
     expect(provisioned.rows[0].studio_id).toBe(studioId);
     expect(provisioned.rows[0].terms_ok).toBe(true);
     expect(provisioned.rows[0].privacy_ok).toBe(true);
-
     const invite = await adminQuery(
       `select status, accepted_at from public.pending_invitations
         where studio_id = $1 and lower(email) = lower($2)`,

@@ -1,17 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const MANAGER = read(
   "app/(app)/clients/[id]/images/TreatmentImagesManager.tsx",
 );
 const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
 const PROFILE_PAGE = read("app/(app)/clients/[id]/page.tsx");
-
 describe("navigation", () => {
   it("the Photos tab surfaces a link to the images route", () => {
     expect(PROFILE_PAGE).toMatch(/activeTab === "photos"/);
@@ -19,7 +16,6 @@ describe("navigation", () => {
     expect(PROFILE_PAGE).toMatch(/\/clients\/\$\{client\.id\}\/images/);
   });
 });
-
 describe("page heading + private wording", () => {
   it("heading is 'Treatment Photos' with private-storage wording", () => {
     expect(PAGE).toMatch(/Treatment Photos/);
@@ -27,7 +23,6 @@ describe("page heading + private wording", () => {
     expect(PAGE).toMatch(/Visible to practitioners in this studio/);
   });
 });
-
 describe("styled upload UI", () => {
   it("uses a styled 'Choose image' control + 'Attach image' button", () => {
     expect(MANAGER).toMatch(/Choose image/);
@@ -50,7 +45,6 @@ describe("styled upload UI", () => {
     expect(BUTTON).toMatch(/disabled=\{disabled \|\| pending\}/);
   });
 });
-
 describe("gallery + empty state", () => {
   it("renders a gallery grid with View + Archive actions", () => {
     expect(MANAGER).toMatch(/grid/);
@@ -65,7 +59,6 @@ describe("gallery + empty state", () => {
     );
   });
 });
-
 describe("UI-only: no storage/security change, no annotation/OCR/AI, no exposure", () => {
   it("the manager only calls the existing server actions (no storage internals)", () => {
     expect(MANAGER).toMatch(/uploadTreatmentImageAction/);
@@ -79,7 +72,6 @@ describe("UI-only: no storage/security change, no annotation/OCR/AI, no exposure
     expect(MANAGER).not.toMatch(/jane\.app|\/thumbs\//i);
   });
 });
-
 describe("phone photo acquisition", () => {
   it("offers separate camera and multi-image library inputs through the same upload path", () => {
     expect(MANAGER).toContain("Take photo");

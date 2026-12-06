@@ -3,12 +3,9 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { adminQuery, adminTx, asRole, asUser, closePool, type UserQuery, seedMember, seedSession, seedStudio } from "./helpers/harness";
 import { countVersion } from "../migrations/helpers/migration-state";
-
 afterAll(() => closePool());
-
 const meta = { scope: "day", day: "2026-09-15" };
 const refused = (e: unknown) => (e as { code?: string }).code;
-
 async function hasFunction(name: string): Promise<boolean> {
   const r = await adminQuery(
     `select exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -18,7 +15,6 @@ async function hasFunction(name: string): Promise<boolean> {
   return r.rows[0].ok === true;
 }
 const HAS_RECEPTIONISTS = await hasFunction("add_studio_receptionist");
-
 async function rowsFor(clientId: string) {
   return (
     await adminQuery(`select action, actor_id, studio_id from public.audit_logs where entity_id = $1 order by created_at`, [
@@ -26,7 +22,6 @@ async function rowsFor(clientId: string) {
     ])
   ).rows;
 }
-
 describe("0233: a print's scope must EQUAL its preview's, compared NORMALIZED (Codex P1 4304947291)", () => {
   it("mismatched scopes are refused; an equivalent scope (key order, id case) is accepted", async () => {
     const s = await seedStudio("aud0233n");
@@ -38,11 +33,9 @@ describe("0233: a print's scope must EQUAL its preview's, compared NORMALIZED (C
       ).then((r) => r.rows[0].id as string);
     const print = (m: unknown) =>
       asUser(s.userId, (q) => q(`select public.record_clinical_records_audit($1, 'clinical_records_printed', $2) as id`, [s.clientId, m]));
-
     const dayPreview = await preview({ scope: "day", day: "2026-09-15" });
     const rangePreview = await preview({ scope: "range", from: "2026-09-01", to: "2026-09-30" });
     const sessionPreview = await preview({ scope: "session", session_id: SESSION });
-
     for (const [why, m] of [
       ["day print citing a range preview", { scope: "day", day: "2026-09-15", preview_audit_id: rangePreview }],
       ["range print citing a day preview", { scope: "range", from: "2026-09-15", to: "2026-09-15", preview_audit_id: dayPreview }],
@@ -52,11 +45,9 @@ describe("0233: a print's scope must EQUAL its preview's, compared NORMALIZED (C
     ] as const) {
       await expect(print(m), why).rejects.toSatisfy((e) => refused(e) === "22023");
     }
-
     await print({ preview_audit_id: dayPreview, day: "2026-09-15", scope: "day" });
     await print({ to: "2026-09-30", preview_audit_id: rangePreview.toUpperCase(), from: "2026-09-01", scope: "range" });
     await print({ scope: "session", session_id: SESSION.toUpperCase(), preview_audit_id: sessionPreview.toUpperCase() });
-
     const printed = await adminQuery(
       `select metadata from public.audit_logs where entity_id = $1 and action = 'clinical_records_printed' order by created_at`,
       [s.clientId],
@@ -68,12 +59,10 @@ describe("0233: a print's scope must EQUAL its preview's, compared NORMALIZED (C
     ]);
   });
 });
-
 describe("0233: clinical-records audit rows are actor-bound", () => {
   it("a member's FORGED direct insert is refused: a clinical_records_* action, or another actor's id", async () => {
     const s = await seedStudio("aud0233a");
     const member = await seedMember(s, "aud0233a-m");
-
     await expect(
       asUser(member.userId, (q) =>
         q(
@@ -131,7 +120,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
     ).rejects.toSatisfy((e) => refused(e) === "42501");
     expect(await rowsFor(s.clientId)).toEqual([]);
   });
-
   it("0242 closes ordinary generic inserts even with the caller's own actor", async () => {
     const s = await seedStudio("aud0242b");
     const member = await seedMember(s, "aud0242b-m");
@@ -148,7 +136,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
     }
     expect(await rowsFor(s.clientId)).toEqual([]);
   });
-
   it("0242 denies table and column INSERT privileges but preserves existing service authority", async () => {
     const r = await adminQuery(`select
       has_table_privilege('anon','public.audit_logs','INSERT') as anon_insert,
@@ -161,7 +148,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
     expect(policies.rows.map((p) => p.polname)).not.toContain("audit_logs: members insert");
     expect(policies.rows.map((p) => p.polname)).toContain("audit_logs: members read");
   });
-
   it("0242 blocks anonymous/no-identity inserts and preserves scoped reads/no update-delete", async () => {
     const s = await seedStudio("aud0242r");
     const other = await seedStudio("aud0242other");
@@ -179,14 +165,12 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
     }
     expect((await adminQuery("select id,metadata from public.audit_logs where id=$1", [id])).rows).toEqual([{ id, metadata: {} }]);
   });
-
   it("0242 inactive identity cannot create a generic event or read another studio", async () => {
     const s = await seedStudio("aud0242inactive");
     await adminQuery("update public.practitioners set active=false where id=$1", [s.practitionerId]);
     await expect(asUser(s.userId, (q) => q("insert into public.audit_logs(studio_id,actor_id,action) values($1,$2,'client_archived')", [s.studioId, s.practitionerId]))).rejects.toSatisfy((e) => refused(e) === "42501");
     expect(await rowsFor(s.clientId)).toEqual([]);
   });
-
   it("the service-role sms_opt_out writer (Twilio inbound, actor null) is unaffected", async () => {
     const s = await seedStudio("aud0233e");
     const n = await asRole("service_role", async (q) => {
@@ -200,7 +184,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
     });
     expect(n).toBe(1);
   });
-
   it("the command records auth.uid()'s own owner row, the client's studio, and the bound id", async () => {
     const s = await seedStudio("aud0233c");
     const id = randomUUID();
@@ -221,14 +204,12 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
       metadata: meta,
     });
   });
-
   it("the command refuses a non-owner, another studio's client, a bad action and unlisted metadata", async () => {
     const s = await seedStudio("aud0233d");
     const other = await seedStudio("aud0233d-o");
     const member = await seedMember(s, "aud0233d-m");
     const call = (userId: string, clientId: string, action: string, m: unknown) =>
       asUser(userId, (q) => q(`select public.record_clinical_records_audit($1, $2, $3)`, [clientId, action, m]));
-
     await expect(call(member.userId, s.clientId, "clinical_records_previewed", meta)).rejects.toSatisfy(
       (e) => refused(e) === "42501",
     );
@@ -245,7 +226,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
     expect(await rowsFor(s.clientId)).toEqual([]);
     expect(await rowsFor(other.clientId)).toEqual([]);
   });
-
   it("value SHAPES and the scope's KEY SET are enforced, each refused 22023 (HIPAA review F2)", async () => {
     const s = await seedStudio("aud0233f");
     const call = (m: unknown) =>
@@ -278,7 +258,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
     }
     expect((await rowsFor(s.clientId)).length).toBe(3);
   });
-
   it("a PRINT must cite this owner's own preview of this client (HIPAA review F3)", async () => {
     const s = await seedStudio("aud0233g");
     const other = await seedStudio("aud0233g-o");
@@ -297,11 +276,9 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
           previewId === null ? meta : { ...meta, preview_audit_id: previewId },
         ]),
       );
-
     const ownPreview = await preview(s.userId, s.clientId);
     const otherClientPreview = await preview(s.userId, secondClientId);
     const otherActorPreview = await preview(other.userId, other.clientId);
-
     for (const [why, previewId] of [
       ["no preview cited", null],
       ["another client's preview", otherClientPreview],
@@ -332,7 +309,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
       "clinical_records_printed",
     ]);
   });
-
   it("a RANGE is ordered and spans at most 366 days (Codex P2 4305625196)", async () => {
     const s = await seedStudio("aud0233r");
     const call = (from: string, to: string) =>
@@ -348,7 +324,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
     await call("2026-01-01", "2027-01-01");
     expect((await rowsFor(s.clientId)).length).toBe(2);
   });
-
   it("rejects deleted session previews and prints, including deletion after preview (4309703170)", async () => {
     const s = await seedStudio("aud0233deleted");
     const sessionId = (await seedSession(s)).sessionId;
@@ -367,7 +342,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
     await expect(call("clinical_records_printed", printScope)).rejects.toSatisfy((e) => refused(e) === "22023");
     expect(await rowsFor(s.clientId)).toEqual(before);
   });
-
   it("a SESSION scope must name this client's own session (Codex P1 4305625192)", async () => {
     const s = await seedStudio("aud0233s");
     const other = await seedStudio("aud0233s-o");
@@ -382,7 +356,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
       asUser(s.userId, (q) =>
         q(`select public.record_clinical_records_audit($1, $2, $3) as id`, [s.clientId, action, m]),
       );
-
     for (const [why, sessionId] of [
       ["another client's session, same studio", sameStudioOtherClient],
       ["another studio's session", otherStudio],
@@ -392,7 +365,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
         (e) => refused(e) === "22023",
       );
     }
-
     const forged = await adminQuery(
       `insert into public.audit_logs (studio_id, actor_id, action, entity_type, entity_id, metadata)
        values ($1, $2, 'clinical_records_previewed', 'client', $3, $4) returning id`,
@@ -403,7 +375,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
       call("clinical_records_printed", { scope: "session", session_id: sameStudioOtherClient, preview_audit_id: forgedId }),
       "a print citing a preview of another client's session",
     ).rejects.toSatisfy((e) => refused(e) === "22023");
-
     const ok = await call("clinical_records_previewed", { scope: "session", session_id: own });
     await call("clinical_records_printed", { scope: "session", session_id: own, preview_audit_id: ok.rows[0].id });
     expect((await rowsFor(s.clientId)).map((r) => r.action)).toEqual([
@@ -413,11 +384,9 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
     ]);
     expect(await rowsFor(other.clientId)).toEqual([]);
   });
-
   it("the receptionist gate is open wherever the tree carries 0216", () => {
     if (countVersion("0216") > 0) expect(HAS_RECEPTIONISTS, "0216 is in the tree but add_studio_receptionist is not in the catalog").toBe(true);
   });
-
   it.runIf(HAS_RECEPTIONISTS)("a 0216 RECEPTIONIST is refused the command and cannot write an audit row (candidate composition; skips without add_studio_receptionist from 0216)", async () => {
     const s = await seedStudio("aud0233rc");
     const userId = randomUUID();
@@ -449,7 +418,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
     }
     expect(await rowsFor(s.clientId)).toEqual([]);
   });
-
   it("EXECUTE: authenticated only; revoked from anon and service_role by name", async () => {
     for (const fn of [
       "public.record_clinical_records_audit(uuid, text, jsonb, uuid)",
@@ -468,7 +436,6 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
     ).rejects.toSatisfy((e) => refused(e) === "42501");
   });
 });
-
 describe("0242 atomic governed audit authorization", () => {
   const serviceCommand = <T>(run: (q: UserQuery) => Promise<T>) => adminTx(async q => {
     await q("set local role service_role");
@@ -568,7 +535,6 @@ describe("0242 atomic governed audit authorization", () => {
       await command?.catch(() => undefined);
     }
   });
-
   it("exposes only the two narrow non-grantable service EXECUTE capabilities", async () => {
     const { rows } = await adminQuery(`select p.proname,p.proowner::text as owner,p.prosecdef,p.proconfig,
       pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE') as anon_execute,
@@ -600,7 +566,6 @@ describe("0242 atomic governed audit authorization", () => {
       expect(row.proconfig).toEqual(['search_path=""', "lock_timeout=5s"]);
     }
   });
-
   it.each([
     ["missing command", "alter function public.record_studio_export_audit_governed(uuid,uuid,uuid,text,text[],jsonb) rename to test_0242_missing_command", "Unsafe governed audit command execution context"],
     ["invoker context", "alter function public.record_studio_export_audit_governed(uuid,uuid,uuid,text,text[],jsonb) security invoker", "Unsafe governed audit command execution context"],
@@ -623,7 +588,6 @@ describe("0242 atomic governed audit authorization", () => {
       await q(preflight);
     });
   });
-
   it("rolls back audit and locks with caller transaction", async () => {
     const s = await seedStudio("aud0242-rollback"); const args = await exportArgs(s);
     await expect(adminTx(async q => {

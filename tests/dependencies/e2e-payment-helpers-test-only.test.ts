@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
-
 describe("e2e-payment helpers are test-only (no production import)", () => {
   it("no app/lib/components/middleware file imports the payment E2E helpers", () => {
     let hits = "";
@@ -14,7 +13,6 @@ describe("e2e-payment helpers are test-only (no production import)", () => {
     }
     expect(hits).toBe("");
   });
-
   it("no production tree sets HONE_E2E_FAKE_STRIPE (fake mode is test/CI-only)", () => {
     let hits = "";
     try {

@@ -7,17 +7,13 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let s: SeededStudio;
-
 beforeAll(async () => {
   s = await seedStudio("attempt-mode");
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 let apptSlot = 0;
 async function seedAppointment(): Promise<string> {
   const id = randomUUID();
@@ -34,7 +30,6 @@ async function seedAppointment(): Promise<string> {
   );
   return id;
 }
-
 async function insertSessionAttempt(
   sessionId: string,
   livemode: boolean,
@@ -52,7 +47,6 @@ async function insertSessionAttempt(
     ],
   );
 }
-
 async function insertFeeAttempt(
   appointmentId: string,
   reason: "no_show_fee" | "late_cancellation_fee",
@@ -72,7 +66,6 @@ async function insertFeeAttempt(
     ],
   );
 }
-
 describe("session_payment: per-mode active uniqueness", () => {
   it("a TEST attempt does not block a LIVE attempt for the same session (and vice versa)", async () => {
     const { sessionId } = await seedSession(s);
@@ -85,7 +78,6 @@ describe("session_payment: per-mode active uniqueness", () => {
     );
     expect(rows.map((r: { stripe_livemode: boolean }) => r.stripe_livemode)).toEqual([false, true]);
   });
-
   it("a SAME-mode duplicate active session attempt is still blocked", async () => {
     const { sessionId } = await seedSession(s);
     await insertSessionAttempt(sessionId, false);
@@ -97,21 +89,18 @@ describe("session_payment: per-mode active uniqueness", () => {
       /payment_charge_attempts_active_session_payment_uniq/,
     );
   });
-
   it("a terminal (cancelled) attempt frees the slot within its mode only", async () => {
     const { sessionId } = await seedSession(s);
     await insertSessionAttempt(sessionId, false, "cancelled");
     await expect(insertSessionAttempt(sessionId, false)).resolves.toBeDefined();
   });
 });
-
 describe("fees: per-mode active uniqueness on (appointment, reason)", () => {
   it("a TEST no-show fee does not block a LIVE no-show fee on the same appointment", async () => {
     const appt = await seedAppointment();
     await expect(insertFeeAttempt(appt, "no_show_fee", false)).resolves.toBeDefined();
     await expect(insertFeeAttempt(appt, "no_show_fee", true)).resolves.toBeDefined();
   });
-
   it("a SAME-mode duplicate active fee is still blocked; since 0338 a different fee reason is blocked too", async () => {
     const appt = await seedAppointment();
     await insertFeeAttempt(appt, "late_cancellation_fee", true);
@@ -123,7 +112,6 @@ describe("fees: per-mode active uniqueness on (appointment, reason)", () => {
     );
   });
 });
-
 async function newFeeAttempt(
   appointmentId: string,
   reason: "no_show_fee" | "late_cancellation_fee",
@@ -143,7 +131,6 @@ async function newFeeAttempt(
 }
 const ACTIVE = ["ready", "pending_stripe", "succeeded"];
 const FREE = ["failed", "cancelled"];
-
 describe("fees: a second prepare for the same appointment and fee type", () => {
   for (const reason of ["no_show_fee", "late_cancellation_fee"] as const) {
     for (const status of ACTIVE) {
@@ -164,7 +151,6 @@ describe("fees: a second prepare for the same appointment and fee type", () => {
     }
   }
 });
-
 describe("fees: the claim is atomic and an execute retry reuses the idempotency key", () => {
   it("a fee attempt claims exactly once; the second call sees already_pending and stores the same key", async () => {
     const appt = await seedAppointment();
@@ -186,7 +172,6 @@ describe("fees: the claim is atomic and an execute retry reuses the idempotency 
     );
     expect(row.rows[0]).toMatchObject({ status: "pending_stripe", stripe_idempotency_key: key });
   });
-
   it("a double click or two tabs: two simultaneous claims give exactly ONE claimed", async () => {
     const appt = await seedAppointment();
     const attemptId = await newFeeAttempt(appt, "late_cancellation_fee", false);

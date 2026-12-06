@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { PR_KEY_QUERY, isPrKey, keysEqual, parsePrKey } from "../../../scripts/eng/v2/contract/pr-key.mjs";
@@ -14,7 +13,6 @@ import {
   singlePointCases,
   type MutationCase,
 } from "./support/key-mutations";
-
 const FIXTURES = path.join(__dirname, "fixtures", "pr-key");
 const load = (f: string) => JSON.parse(readFileSync(path.join(FIXTURES, f), "utf8"));
 const REAL: Record<string, { file: string; number: number }> = {
@@ -23,10 +21,8 @@ const REAL: Record<string, { file: string; number: number }> = {
   "#776 open, feature base": { file: "pr-776-open-feature-base.json", number: 776 },
   "#623 closed unmerged": { file: "pr-623-closed-unmerged.json", number: 623 },
 };
-
 type Result = { ok: true; key: any } | { ok: false; reason: string; detail?: string };
 type Validator = (raw: unknown, opts: { expectedNumber: number }) => Result;
-
 function specFailures(validator: Validator): string[] {
   const failures: string[] = [];
   const check = (c: MutationCase, expectedNumber: number) => {
@@ -52,7 +48,6 @@ function specFailures(validator: Validator): string[] {
   for (const c of ENVELOPE_CASES) check(c, 800);
   return failures;
 }
-
 function fuzzFailures(validator: Validator, iterations: number, seed: number): string[] {
   const rand = mulberry32(seed);
   const entries = Object.values(REAL);
@@ -78,7 +73,6 @@ function fuzzFailures(validator: Validator, iterations: number, seed: number): s
   }
   return failures;
 }
-
 describe("PrSnapshotKey: real answers", () => {
   it("parses the open draft #800, with the live base tip as baseSha", () => {
     const r = parsePrKey(load("pr-800-open-draft.json"), { expectedNumber: 800 });
@@ -98,27 +92,23 @@ describe("PrSnapshotKey: real answers", () => {
     });
     expect(Object.isFrozen(r.key)).toBe(true);
   });
-
   it("gives a merged PR a null baseSha: a terminal PR has no live merge target", () => {
     const r = parsePrKey(load("pr-809-merged.json"), { expectedNumber: 809 });
     expect(r.ok).toBe(true);
     expect(r.key.state).toBe("MERGED");
     expect(r.key.baseSha).toBeNull();
   });
-
   it("parses a closed, never-merged PR as terminal", () => {
     const r = parsePrKey(load("pr-623-closed-unmerged.json"), { expectedNumber: 623 });
     expect(r.ok).toBe(true);
     expect(r.key.state).toBe("CLOSED");
     expect(r.key.baseSha).toBeNull();
   });
-
   it("parses a PR on a non-production base: wrong_base is the consumer's rule, not a parse failure", () => {
     const r = parsePrKey(load("pr-776-open-feature-base.json"), { expectedNumber: 776 });
     expect(r.ok).toBe(true);
     expect(r.key.baseRef).toBe("feat/ux02-slice2-settings-sectionlabel");
   });
-
   it("asks GitHub for exactly the nine key fields, in one request", () => {
     for (const f of [
       "number",
@@ -135,20 +125,16 @@ describe("PrSnapshotKey: real answers", () => {
     }
   });
 });
-
 describe("PrSnapshotKey: the contract, mutation by mutation", () => {
   it("every spec-derived single-point mutation gets exactly the required outcome", () => {
     expect(specFailures(parsePrKey)).toEqual([]);
   });
-
   it("seeded fuzzing never yields an invalid key, an exception or an open-set reason", () => {
     expect(fuzzFailures(parsePrKey, 3000, 20261007)).toEqual([]);
   });
 });
-
 describe("PrSnapshotKey: the request is required, and nothing throws", () => {
   const raw = () => load("pr-800-open-draft.json");
-
   it("a key never compared with the requested number is malformed, however the number is omitted", () => {
     for (const opts of [undefined, null, {}, { expectedNumber: undefined }, { expectedNumber: null }, { expectedNumber: 0 }, { expectedNumber: "800" }]) {
       expect(parsePrKey(raw(), opts as any), JSON.stringify(opts)).toMatchObject({ ok: false, reason: "malformed" });
@@ -156,7 +142,6 @@ describe("PrSnapshotKey: the request is required, and nothing throws", () => {
     expect(parsePrKey(raw())).toMatchObject({ ok: false, reason: "malformed" });
     expect(parsePrKey(raw(), { expectedNumber: 800 }).ok).toBe(true);
   });
-
   it("an exotic input — a throwing getter, a hostile Proxy, throwing options — is malformed, never an exception", () => {
     const getter = raw();
     Object.defineProperty(getter.data.repository.pullRequest, "state", {
@@ -184,7 +169,6 @@ describe("PrSnapshotKey: the request is required, and nothing throws", () => {
       expect(parsePrKey(input, o)).toMatchObject({ ok: false, reason: "malformed" });
     }
   });
-
   it("isPrKey accepts exactly the parser's keys", () => {
     for (const [file, n] of [
       ["pr-800-open-draft.json", 800],
@@ -219,33 +203,27 @@ describe("PrSnapshotKey: the request is required, and nothing throws", () => {
     expect(isPrKey(hostile)).toBe(false);
   });
 });
-
 describe("PrSnapshotKey: equality is structural over all nine fields", () => {
   const base = () => parsePrKey(load("pr-800-open-draft.json"), { expectedNumber: 800 }).key;
-
   it("equal answers give equal keys", () => {
     expect(keysEqual(base(), base())).toBe(true);
   });
-
   it("a draft toggle alone is a key change", () => {
     const raw = load("pr-800-open-draft.json");
     raw.data.repository.pullRequest.isDraft = false;
     expect(keysEqual(base(), parsePrKey(raw, { expectedNumber: 800 }).key)).toBe(false);
   });
-
   it("a base-tip advance alone is a key change", () => {
     const raw = load("pr-800-open-draft.json");
     raw.data.repository.pullRequest.baseRef.target.oid = "0".repeat(40);
     expect(keysEqual(base(), parsePrKey(raw, { expectedNumber: 800 }).key)).toBe(false);
   });
-
   it("null equals only null", () => {
     const merged = parsePrKey(load("pr-809-merged.json"), { expectedNumber: 809 }).key;
     expect(keysEqual(merged, { ...merged })).toBe(true);
     expect(keysEqual(merged, { ...merged, baseSha: "0".repeat(40) })).toBe(false);
   });
 });
-
 describe("the harness has teeth: an unsafe validator is detected", () => {
   const coercing: Validator = (raw: any) => {
     const p = raw?.data?.repository?.pullRequest ?? {};
@@ -264,15 +242,12 @@ describe("the harness has teeth: an unsafe validator is detected", () => {
       }),
     };
   };
-
   it("the spec cases reject the coercing mutant", () => {
     expect(specFailures(coercing).length).toBeGreaterThan(50);
   });
-
   it("the fuzzer rejects the coercing mutant", () => {
     expect(fuzzFailures(coercing, 3000, 20261007).length).toBeGreaterThan(100);
   });
-
   it("a mutant that only forgets the draft flag is caught", () => {
     const forgetsDraft: Validator = (raw, opts) => {
       const r = parsePrKey(raw, opts);

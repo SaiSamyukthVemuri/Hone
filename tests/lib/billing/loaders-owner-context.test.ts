@@ -1,15 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({
   rows: {} as Record<string, Array<Record<string, unknown>>>,
   rlsHidesMoney: false,
   reads: [] as string[],
 }));
-
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => true }));
-
 const MONEY = new Set(["payment_charge_attempts", "manual_fee_charge_attempts", "appointment_settlements"]);
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ((globalThis as { __mkSb?: () => unknown }).__mkSb = () => ({
     from: (table: string) => {
@@ -45,15 +41,12 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => (globalThis as { __mkSb?: () => unknown }).__mkSb!(),
 }));
-
 const { getAppointmentPaymentStates } = await import("@/lib/billing/appointment-payment-state");
 const { getAppointmentSettlements } = await import("@/lib/billing/appointment-settlement");
-
 const STUDIO = "studio-1";
 const APPT = "appt-1";
 const SESSION = "sess-1";
 const TZ = "America/Toronto";
-
 function paidVisit() {
   h.reads = [];
   h.rows = {
@@ -91,7 +84,6 @@ function paidVisit() {
     client_pricing: [],
   };
 }
-
 describe("getAppointmentPaymentStates: explicit owner context", () => {
   it("OWNER control: the paid visit reads as paid", async () => {
     paidVisit();
@@ -99,7 +91,6 @@ describe("getAppointmentPaymentStates: explicit owner context", () => {
     const out = await getAppointmentPaymentStates(STUDIO, [APPT], TZ, true);
     expect(out.get(APPT)).toBe("paid");
   });
-
   it("a NON-OWNER call cannot render 'no payment' or 'chargeable' for a paid visit", async () => {
     paidVisit();
     h.rlsHidesMoney = true;
@@ -109,14 +100,12 @@ describe("getAppointmentPaymentStates: explicit owner context", () => {
     expect(out.get(APPT)).not.toBe("free");
     expect(out.get(APPT)).not.toBe("chargeable");
   });
-
   it("a non-owner call issues no read at all", async () => {
     paidVisit();
     h.rlsHidesMoney = true;
     await getAppointmentPaymentStates(STUDIO, [APPT, "appt-2"], TZ, false);
     expect(h.reads).toEqual([]);
   });
-
   it("names every requested id, so no id falls through to a default", async () => {
     paidVisit();
     const out = await getAppointmentPaymentStates(STUDIO, [APPT, "appt-2"], TZ, false);
@@ -125,7 +114,6 @@ describe("getAppointmentPaymentStates: explicit owner context", () => {
       ["appt-2", "unavailable"],
     ]);
   });
-
   it("PREMISE: with RLS hiding the rows and no error, the owner path cannot tell the difference", async () => {
     paidVisit();
     h.rlsHidesMoney = true;
@@ -134,7 +122,6 @@ describe("getAppointmentPaymentStates: explicit owner context", () => {
     expect(out.get(APPT)).not.toBe("unavailable");
   });
 });
-
 describe("getAppointmentSettlements: explicit owner context", () => {
   it("OWNER control: the recorded settlement is returned", async () => {
     paidVisit();
@@ -143,7 +130,6 @@ describe("getAppointmentSettlements: explicit owner context", () => {
     expect(out.ok).toBe(true);
     if (out.ok) expect(out.byAppointmentId.get(APPT)?.method).toBe("paid_cash");
   });
-
   it("a NON-OWNER gets the explicit not-visible answer, never an empty 'nothing settled' map", async () => {
     paidVisit();
     h.rlsHidesMoney = true;
@@ -151,7 +137,6 @@ describe("getAppointmentSettlements: explicit owner context", () => {
     expect(out).toEqual({ ok: false });
     expect(h.reads).toEqual([]);
   });
-
   it("PREMISE: for an owner context under hidden rows the loader would say ok with nothing settled", async () => {
     paidVisit();
     h.rlsHidesMoney = true;

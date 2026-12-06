@@ -1,5 +1,4 @@
 export type StartSessionShape = "0181" | "0241";
-
 export function normalizeSql(sql: string): string {
   return sql
     .split("\n")
@@ -9,10 +8,8 @@ export function normalizeSql(sql: string): string {
     .trim()
     .toLowerCase();
 }
-
 const LOOKUP_RE =
   /select s\.id, s\.appointment_id into v_session_id, v_existing_appt from public\.sessions s where (.*?) limit 1 for update;/g;
-
 export function classifyStartSessionSource(prosrc: string): StartSessionShape {
   const code = normalizeSql(prosrc);
   if (code.length === 0) throw new Error("start_session source is empty");
@@ -47,7 +44,6 @@ export function classifyStartSessionSource(prosrc: string): StartSessionShape {
   }
   return "0181";
 }
-
 export function resolveStartSessionShape(args: {
   prosrc: string;
   migrationsRecorded: readonly string[];

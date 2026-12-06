@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const HOSTILE = {
   address: "88 Fakeville Road, Unit 4",
   phone: "+1 555 010 0199",
@@ -10,11 +9,9 @@ const HOSTILE = {
 };
 const HOSTILE_VALUES = Object.values(HOSTILE);
 const hostileText = `Key (private_note)=(call ${HOSTILE.phone} at ${HOSTILE.address}) conflicts with ${HOSTILE.constraint} for ${HOSTILE.email}`;
-
 const state = vi.hoisted(() => ({
   insertError: null as null | Record<string, unknown>,
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
@@ -27,9 +24,7 @@ vi.mock("@/lib/supabase/server", () => ({
     from: () => ({ insert: async () => ({ error: state.insertError }) }),
   }),
 }));
-
 import { createCalendarTimedBlockAction } from "@/app/(app)/calendar/calendar-block-actions";
-
 function form(): FormData {
   const fd = new FormData();
   fd.set("date", "2031-05-12");
@@ -38,7 +33,6 @@ function form(): FormData {
   fd.set("reason", "synthetic lunch");
   return fd;
 }
-
 const OVERLAP = "That time overlaps an existing block or appointment.";
 const EXPECT: Record<string, string> = {
   "23P01": OVERLAP,
@@ -56,16 +50,13 @@ const EXPECT: Record<string, string> = {
   "40P01": "The calendar is busy right now. Try again in a moment.",
 };
 const GENERIC = "We could not add that block. Try again in a moment.";
-
 let logged: string[] = [];
 beforeEach(() => {
   logged = [];
   vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logged.push(a.map(String).join(" ")); });
 });
 afterEach(() => vi.restoreAllMocks());
-
 const leaks = (s: string) => HOSTILE_VALUES.filter((v) => s.includes(v));
-
 describe("a failed block insert never carries the database's text", () => {
   for (const [code, sentence] of Object.entries(EXPECT)) {
     it(`${code}: the fixed sentence, none of the hostile text, a code-only log`, async () => {
@@ -80,7 +71,6 @@ describe("a failed block insert never carries the database's text", () => {
       }
     });
   }
-
   for (const code of [undefined, "XX000", "P0001", "PGRST116", "not a code", `${HOSTILE.constraint}`]) {
     it(`unknown code ${JSON.stringify(code ?? null)}: the generic sentence and no leak`, async () => {
       state.insertError = { code, message: hostileText, details: hostileText, hint: hostileText };
@@ -93,7 +83,6 @@ describe("a failed block insert never carries the database's text", () => {
       expect(line.code).not.toContain(HOSTILE.constraint);
     });
   }
-
   it("the source never interpolates error.message, details or hint", () => {
     const src = readFileSync(
       path.resolve(__dirname, "../../../app/(app)/calendar/calendar-block-actions.ts"), "utf8",

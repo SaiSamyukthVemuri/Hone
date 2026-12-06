@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OVER_INVITE_LINK_HELP, OVER_INVITE_LINK_LABEL, OVER_INVITE_LINK_PATH, OverInviteLink } from "@/components/waitlist/over-invite-link";
 import { readFileSync } from "node:fs";
-
 describe("the over-invite link on the Waitlist page", () => {
   it("an owner sees one link to the page, with the plain label and sentence", () => {
     const html = renderToStaticMarkup(createElement(OverInviteLink, { isOwner: true }));

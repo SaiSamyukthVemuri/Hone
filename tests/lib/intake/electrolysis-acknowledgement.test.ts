@@ -11,10 +11,8 @@ import {
   INTAKE_STEPS,
   isClientOwnedResponseKey,
 } from "@/lib/intake/questions";
-
 const CANON = ELECTROLYSIS_ACKNOWLEDGEMENT;
 const NOW = "2026-08-06T12:00:00.000Z";
-
 function completeResponses(
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
@@ -33,7 +31,6 @@ function completeResponses(
   }
   return { ...out, ...overrides };
 }
-
 describe("1. shared ID / version / wording contract", () => {
   it("exposes a stable id, a version, and non-empty wording", () => {
     expect(CANON.id).toBe("electrolysis_acknowledgement");
@@ -41,19 +38,16 @@ describe("1. shared ID / version / wording contract", () => {
     expect(CANON.wording.length).toBeGreaterThan(80);
     expect(CANON.helpText.length).toBeGreaterThan(20);
   });
-
   it("pins the exact wording, so any edit must consciously bump the version", () => {
     expect(CANON.version).toBe("v1");
     expect(CANON.wording).toBe(
       "I understand that electrolysis is a course of treatment rather than a single appointment: hair is treated one follicle at a time, permanent results build over a series of sessions spaced across months, and the number of sessions varies from person to person. I understand that treatment involves some sensation, that temporary skin reactions such as redness or swelling can follow a session, and that my electrologist will talk through what to expect for my own skin and hair.",
     );
   });
-
   it("keeps the checkbox key DISTINCT from the provenance record key", () => {
     expect(CANON.questionKey).not.toBe(CANON.id);
     expect(CANON.questionKey).toBe("ack_electrolysis_nature");
   });
-
   it("describes the nature of electrolysis, not an agreement to treatment", () => {
     const w = CANON.wording.toLowerCase();
     expect(w).toContain("course of treatment");
@@ -61,7 +55,6 @@ describe("1. shared ID / version / wording contract", () => {
     expect(w).toContain("varies from person to person");
     expect(w).toContain("sensation");
   });
-
   it("is framed as an acknowledgement, never as a signature or a consent form", () => {
     expect(CANON.wording.toLowerCase()).not.toMatch(/\bsign/);
     expect(CANON.wording.toLowerCase()).not.toMatch(/\bconsent\b/);
@@ -74,7 +67,6 @@ describe("1. shared ID / version / wording contract", () => {
     expect(helpMinusDenials).not.toMatch(/\bsign/);
   });
 });
-
 describe("11 + 12. practitioner review projection", () => {
   it("11. shows the stored wording and version for an acknowledged intake", () => {
     const responses = {
@@ -93,7 +85,6 @@ describe("11 + 12. practitioner review projection", () => {
     expect(view.state === "acknowledged" && view.version).toBe(CANON.version);
     expect(view.state === "acknowledged" && view.acceptedAtIso).toBe(NOW);
   });
-
   it("11b. renders the SNAPSHOT the client read, not the current wording", () => {
     const historical = {
       [CANON.questionKey]: true,
@@ -112,7 +103,6 @@ describe("11 + 12. practitioner review projection", () => {
     );
     expect(view.state === "acknowledged" && view.version).toBe("v0");
   });
-
   it("12. a legacy submitted intake is described truthfully, never as declined", () => {
     for (const status of ["submitted", "reviewed"] as const) {
       const view = readElectrolysisAcknowledgement({ legal_name: "A" }, status);
@@ -122,18 +112,15 @@ describe("11 + 12. practitioner review projection", () => {
       "No versioned electrolysis acknowledgement was recorded with this intake.",
     );
   });
-
   it("12b. an in-progress intake with no record is NOT called 'predates'", () => {
     const view = readElectrolysisAcknowledgement({ legal_name: "A" }, "in_progress");
     expect(view.state).toBe("no_record");
   });
-
   it("12b-ii. the no-record copy claims nothing about how far the client got", () => {
     const copy = ACKNOWLEDGEMENT_REVIEW_COPY.noRecord;
     expect(copy).toBe("No acknowledgement recorded. This intake is still in progress.");
     expect(copy).not.toMatch(/not (yet )?reached|has not got to|did not (see|read)/i);
   });
-
   it("12c. an unticked record reads as not acknowledged, with its wording", () => {
     const view = readElectrolysisAcknowledgement(
       {
@@ -149,14 +136,12 @@ describe("11 + 12. practitioner review projection", () => {
     expect(view.state).toBe("not_acknowledged");
     expect(view.state === "not_acknowledged" && view.wording).toBe(CANON.wording);
   });
-
   it("12d. a malformed record is reported unreadable, never as an acceptance", () => {
     for (const bad of ["yes", 7, [], { accepted: true }, { id: "other", version: "v1", wording: "w", accepted: true }]) {
       const view = readElectrolysisAcknowledgement({ [CANON.id]: bad }, "submitted");
       expect(view.state, JSON.stringify(bad)).toBe("unreadable");
     }
   });
-
   it("12e. never throws on a legacy, empty, or malformed responses map", () => {
     for (const map of [null, undefined, {}, [] as unknown as Record<string, unknown>]) {
       expect(() =>
@@ -164,7 +149,6 @@ describe("11 + 12. practitioner review projection", () => {
       ).not.toThrow();
     }
   });
-
   it("12f. review copy carries no verdict language and no signature language", () => {
     const copy = Object.values(ACKNOWLEDGEMENT_REVIEW_COPY).join(" ");
     for (const forbidden of [
@@ -182,7 +166,6 @@ describe("11 + 12. practitioner review projection", () => {
     expect(ACKNOWLEDGEMENT_REVIEW_COPY.caveat).toContain("not a signature");
   });
 });
-
 describe("normalizer hardening", () => {
   it("drops unknown fields and keeps only the four claim fields", () => {
     const c = normalizeElectrolysisAcknowledgementClaim({
@@ -200,7 +183,6 @@ describe("normalizer hardening", () => {
       "wording",
     ]);
   });
-
   it("rejects non-string or oversize fields", () => {
     expect(
       normalizeElectrolysisAcknowledgementClaim({ id: 1, version: "v1", wording: "w", accepted: true }),
@@ -215,14 +197,12 @@ describe("normalizer hardening", () => {
     ).toBeNull();
   });
 });
-
 describe("retirement — nothing new is collected", () => {
   it("the acknowledgement is no longer a question on any step", () => {
     const keys = INTAKE_STEPS.flatMap((s) => s.questions.map((q) => q.key));
     expect(keys).not.toContain(CANON.questionKey);
     expect(ALL_QUESTION_KEYS).not.toContain(CANON.questionKey);
   });
-
   it("it is therefore never a missing REQUIRED answer", () => {
     const answers: Record<string, unknown> = {};
     for (const step of INTAKE_STEPS) {
@@ -240,7 +220,6 @@ describe("retirement — nothing new is collected", () => {
     expect(missing).not.toContain(CANON.questionKey);
     expect(missing).toEqual([]);
   });
-
   it("the WRITE-side helpers are gone from the module surface", async () => {
     const mod = await import("@/lib/intake/acknowledgements");
     expect(mod).not.toHaveProperty("buildElectrolysisAcknowledgementClaim");
@@ -248,13 +227,11 @@ describe("retirement — nothing new is collected", () => {
     expect(mod).not.toHaveProperty("validateElectrolysisAcknowledgement");
     expect(typeof mod.readElectrolysisAcknowledgement).toBe("function");
   });
-
   it("BOTH legacy keys stay client-owned, so a practitioner cannot alter them", () => {
     expect(isClientOwnedResponseKey(CANON.questionKey)).toBe(true);
     expect(isClientOwnedResponseKey(`${CANON.questionKey}_notes`)).toBe(true);
     expect(isClientOwnedResponseKey(CANON.id)).toBe(true);
   });
-
   it("an unticked LEGACY record is reachable on a SUBMITTED intake", () => {
     const unticked = {
       [CANON.id]: {
@@ -272,7 +249,6 @@ describe("retirement — nothing new is collected", () => {
       );
     }
   });
-
   it("no copy claims a missing acknowledgement still BLOCKS submission", () => {
     for (const [key, value] of Object.entries(ACKNOWLEDGEMENT_REVIEW_COPY)) {
       expect(value, key).not.toMatch(/cannot be submitted/i);
@@ -282,7 +258,6 @@ describe("retirement — nothing new is collected", () => {
       "Not acknowledged. The client did not tick this box.",
     );
   });
-
   it("no copy claims an intake 'predates' the acknowledgement", () => {
     for (const value of Object.values(ACKNOWLEDGEMENT_REVIEW_COPY)) {
       expect(value).not.toMatch(/predate/i);

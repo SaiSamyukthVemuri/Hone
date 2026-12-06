@@ -1,11 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const PAGE = 1000;
-
 let dataset: Array<Record<string, unknown>> = [];
 let failOnPage: number | null = null;
 let rangeCalls: Array<[number, number]> = [];
-
 const range = vi.fn(async (from: number, to: number) => {
   rangeCalls.push([from, to]);
   if (failOnPage !== null && Math.floor(from / PAGE) === failOnPage) {
@@ -19,35 +16,28 @@ const inFn = vi.fn(() => ({ order: orderCreated }));
 const eq = vi.fn(() => ({ in: inFn }));
 const select = vi.fn(() => ({ eq }));
 const from = vi.fn(() => ({ select }));
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({ from })),
 }));
-
 const { getPinnedNotesByClient } = await import("@/lib/client-pinned-notes/queries");
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-
 const note = (id: string, client: string, text: string, created: string) => ({
   id, client_id: client, studio_id: STUDIO, text, created_at: created,
 });
-
 const sorted = (rows: Array<Record<string, unknown>>) =>
   [...rows].sort((x, y) => {
     const c = String(y.created_at).localeCompare(String(x.created_at));
     return c !== 0 ? c : String(y.id).localeCompare(String(x.id));
   });
-
 beforeEach(() => {
   vi.clearAllMocks();
   dataset = [];
   failOnPage = null;
   rangeCalls = [];
 });
-
 describe("small datasets keep the behaviour they already had", () => {
   it("returns ALL THREE notes for one client, newest first", async () => {
     dataset = sorted([
@@ -55,34 +45,28 @@ describe("small datasets keep the behaviour they already had", () => {
       note("n2", A, "second pinned note", "2026-02-02T00:00:00Z"),
       note("n3", A, "third pinned note", "2026-03-03T00:00:00Z"),
     ]);
-
     const out = await getPinnedNotesByClient(STUDIO, [A]);
     const notes = out.get(A) ?? [];
-
     expect(notes.map((n) => n.id)).toEqual(["n3", "n2", "n1"]);
     expect(notes.map((n) => n.text)).toEqual([
       "third pinned note", "second pinned note", "first pinned note",
     ]);
   });
-
   it("omits clients with no notes, and short-circuits an empty roster", async () => {
     dataset = sorted([note("b1", B, "only B", "2026-01-05T00:00:00Z")]);
     const out = await getPinnedNotesByClient(STUDIO, [A, B]);
     expect(out.has(A)).toBe(false);
     expect(out.get(B)).toHaveLength(1);
-
     vi.clearAllMocks();
     const empty = await getPinnedNotesByClient(STUDIO, []);
     expect(empty.size).toBe(0);
     expect(from).not.toHaveBeenCalled();
   });
-
   it("stays scoped to the studio and the requested clients", async () => {
     await getPinnedNotesByClient(STUDIO, [A, B]);
     expect(eq).toHaveBeenCalledWith("studio_id", STUDIO);
     expect(inFn).toHaveBeenCalledWith("client_id", [A, B]);
   });
-
   it("orders by created_at THEN id — the tiebreak pagination depends on", () => {
     expect(orderCreated).toBeDefined();
     return getPinnedNotesByClient(STUDIO, [A]).then(() => {
@@ -91,7 +75,6 @@ describe("small datasets keep the behaviour they already had", () => {
     });
   });
 });
-
 describe("beyond PostgREST's 1000-row cap", () => {
   it("reads MORE than 1000 notes across several clients", async () => {
     const rows: Array<Record<string, unknown>> = [];
@@ -101,16 +84,13 @@ describe("beyond PostgREST's 1000-row cap", () => {
         `2026-01-01T00:00:${String(i % 60).padStart(2, "0")}Z`));
     }
     dataset = sorted(rows);
-
     const out = await getPinnedNotesByClient(STUDIO, [A, B, C]);
     const total = [...out.values()].reduce((n, v) => n + v.length, 0);
-
     expect(total).toBe(1500);
     expect(rangeCalls.length).toBeGreaterThan(1);
     expect(rangeCalls[0]).toEqual([0, 999]);
     expect(rangeCalls[1]).toEqual([1000, 1999]);
   });
-
   it("a client whose notes ALL fall beyond the first page is still present", async () => {
     const rows: Array<Record<string, unknown>> = [];
     for (let i = 0; i < 1000; i += 1) {
@@ -121,28 +101,22 @@ describe("beyond PostgREST's 1000-row cap", () => {
       rows.push(note(`old${i}`, C, `C note ${i}`, "2020-01-01T00:00:00Z"));
     }
     dataset = sorted(rows);
-
     const out = await getPinnedNotesByClient(STUDIO, [A, B, C]);
-
     expect(out.has(C), "client C vanished past the row cap").toBe(true);
     expect(out.get(C)).toHaveLength(5);
   });
-
   it("EQUAL created_at values cannot duplicate or skip a row across a page edge", async () => {
     const rows = Array.from({ length: 1200 }, (_, i) =>
       note(`tie${String(i).padStart(5, "0")}`, A, `tied ${i}`, "2026-05-05T05:05:05Z"),
     );
     dataset = sorted(rows);
-
     const out = await getPinnedNotesByClient(STUDIO, [A]);
     const ids = (out.get(A) ?? []).map((n) => n.id);
-
     expect(ids).toHaveLength(1200);
     expect(new Set(ids).size, "a row was returned twice").toBe(1200);
     const descending = [...ids].sort((x, y) => y.localeCompare(x));
     expect(ids).toEqual(descending);
   });
-
   it("an exactly-full final page does not silently end the read", async () => {
     dataset = sorted(Array.from({ length: PAGE }, (_, i) =>
       note(`ex${String(i).padStart(5, "0")}`, A, `n${i}`, "2026-04-04T00:00:00Z"),
@@ -152,7 +126,6 @@ describe("beyond PostgREST's 1000-row cap", () => {
     expect(rangeCalls.length).toBe(2);
   });
 });
-
 describe("failure is never partial success", () => {
   it("THROWS when a later page fails instead of returning the earlier pages", async () => {
     dataset = sorted(Array.from({ length: 2500 }, (_, i) =>
@@ -160,12 +133,10 @@ describe("failure is never partial success", () => {
         `2026-02-02T00:00:${String(i % 60).padStart(2, "0")}Z`),
     ));
     failOnPage = 1;
-
     await expect(getPinnedNotesByClient(STUDIO, [A])).rejects.toThrow(
       /Failed to load pinned notes: unknown/,
     );
   });
-
   it("surfaces a first-page failure too", async () => {
     failOnPage = 0;
     await expect(getPinnedNotesByClient(STUDIO, [A])).rejects.toThrow(
@@ -173,7 +144,6 @@ describe("failure is never partial success", () => {
     );
   });
 });
-
 describe("no N+1", () => {
   it("issues ONE query chain for the whole roster, regardless of client count", async () => {
     dataset = sorted([

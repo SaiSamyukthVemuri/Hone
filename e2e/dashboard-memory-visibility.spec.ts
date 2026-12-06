@@ -2,34 +2,26 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, seedE2eDashboardMemoryClient } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { ensureLastVisitDetailsOpen } from "./helpers/last-visit-details";
-
 const T = 20_000;
-
 const LONG_NOTE_LINE_1 =
   "Upper lip: drop to energy level 8 next visit and re-check tolerance after the first pass.";
 const LONG_NOTE_LINE_2 = "Numbing applied 30 minutes ahead; client preferred shorter passes.";
 const LONG_NOTE = `${LONG_NOTE_LINE_1}\n${LONG_NOTE_LINE_2}`;
-
 async function openDashboard(page: Page) {
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible({ timeout: T });
 }
-
 function rememberLine(page: Page) {
   return page.getByTestId("dashboard-prep-remember").first();
 }
-
 function cautionLine(page: Page) {
   return page.locator("span").filter({ hasText: /^Caution: / }).first();
 }
-
 function setupLine(page: Page) {
   return page.getByTestId("prep-setup-area").first();
 }
-
 test.describe("iPhone profile", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
   test("the Remember note and latest-settings line show in FULL at 390px", async ({ page }) => {
     const seed = await seedE2eStudio();
     await seedE2eDashboardMemoryClient(seed, {
@@ -38,7 +30,6 @@ test.describe("iPhone profile", () => {
     });
     await loginAsOwner(page, seed);
     await openDashboard(page);
-
     await test.step("the WHOLE note is rendered — no ellipsis, nothing dropped", async () => {
       const text = await rememberLine(page).innerText();
       expect(text).toContain(LONG_NOTE_LINE_1);
@@ -46,7 +37,6 @@ test.describe("iPhone profile", () => {
       expect(text).not.toContain("…");
       expect(text.length).toBeGreaterThan(70);
     });
-
     await test.step("it WRAPS instead of being clipped to one line", async () => {
       const el = rememberLine(page);
       const metrics = await el.evaluate((node) => {
@@ -68,7 +58,6 @@ test.describe("iPhone profile", () => {
       expect(metrics.height).toBeGreaterThan(metrics.lineHeight * 1.5);
       expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
     });
-
     await test.step("the latest-settings line is complete too", async () => {
       await ensureLastVisitDetailsOpen(page.getByTestId("dashboard-memory-toggle").first());
       await expect(setupLine(page)).toContainText("27.12 MHz");
@@ -82,7 +71,6 @@ test.describe("iPhone profile", () => {
       expect(metrics.textOverflow).not.toBe("ellipsis");
       expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
     });
-
     await test.step("the page does not scroll sideways", async () => {
       const w = await page.evaluate(() => ({
         s: document.documentElement.scrollWidth,
@@ -90,7 +78,6 @@ test.describe("iPhone profile", () => {
       }));
       expect(w.s, `no horizontal overflow (${w.s} vs ${w.c})`).toBeLessThanOrEqual(w.c);
     });
-
     await test.step("the long note never covers the row's action controls", async () => {
       const noteEl = rememberLine(page);
       const note = await noteEl.boundingBox();
@@ -118,7 +105,6 @@ test.describe("iPhone profile", () => {
       expect(overlaps, `controls overlapping the note: ${overlaps.join(", ")}`).toEqual([]);
     });
   });
-
   test("an unbroken token wraps rather than pushing the layout sideways", async ({ page }) => {
     const seed = await seedE2eStudio();
     await seedE2eDashboardMemoryClient(seed, {
@@ -127,7 +113,6 @@ test.describe("iPhone profile", () => {
     });
     await loginAsOwner(page, seed);
     await openDashboard(page);
-
     const w = await page.evaluate(() => ({
       s: document.documentElement.scrollWidth,
       c: document.documentElement.clientWidth,
@@ -138,7 +123,6 @@ test.describe("iPhone profile", () => {
     );
     expect(wordBreak).toBe("break-word");
   });
-
   test("the no-history and no-note states are unchanged", async ({ page }) => {
     const seed = await seedE2eStudio();
     await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
@@ -149,10 +133,8 @@ test.describe("iPhone profile", () => {
     await expect(page.getByTestId("today-row-caution")).toHaveCount(0);
   });
 });
-
 test.describe("desktop is unaffected", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
-
   test("the full note renders and keeps its hover title", async ({ page }) => {
     const seed = await seedE2eStudio();
     await seedE2eDashboardMemoryClient(seed, {
@@ -161,34 +143,28 @@ test.describe("desktop is unaffected", () => {
     });
     await loginAsOwner(page, seed);
     await openDashboard(page);
-
     const el = rememberLine(page);
     await expect(el).toContainText(LONG_NOTE_LINE_1);
     await expect(el).toContainText(LONG_NOTE_LINE_2);
     await expect(el).toHaveAttribute("title", new RegExp(LONG_NOTE_LINE_1.slice(0, 30)));
   });
 });
-
 test.describe("the caution line at iPhone width", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
   test("a caution renders in FULL, once, and never also as Remember", async ({ page }) => {
     const seed = await seedE2eStudio();
     await seedE2eDashboardMemoryClient(seed, { cautionNote: LONG_NOTE });
     await loginAsOwner(page, seed);
     await openDashboard(page);
-
     const line = cautionLine(page);
     await expect(line).toBeVisible({ timeout: T });
     const text = await line.innerText();
-
     await test.step("whole note present, no ellipsis, past the old 90-char cap", async () => {
       expect(text).toContain(LONG_NOTE_LINE_1);
       expect(text).toContain(LONG_NOTE_LINE_2);
       expect(text).not.toContain("…");
       expect(text.length).toBeGreaterThan(90);
     });
-
     await test.step("it appears exactly ONCE on the page", async () => {
       await expect(
         page.locator("span").filter({ hasText: /^Caution: / }),
@@ -201,7 +177,6 @@ test.describe("the caution line at iPhone width", () => {
         page.getByTestId("dashboard-prep-remember"),
       ).toHaveCount(0);
     });
-
     await test.step("it wraps rather than being clipped", async () => {
       const m = await line.evaluate((node) => {
         const cs = getComputedStyle(node);
@@ -221,7 +196,6 @@ test.describe("the caution line at iPhone width", () => {
       expect(m.height).toBeGreaterThan(m.lineHeight * 1.5);
       expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth + 1);
     });
-
     await test.step("the page still does not scroll sideways", async () => {
       const w = await page.evaluate(() => ({
         s: document.documentElement.scrollWidth,
@@ -230,19 +204,16 @@ test.describe("the caution line at iPhone width", () => {
       expect(w.s, `no horizontal overflow (${w.s} vs ${w.c})`).toBeLessThanOrEqual(w.c);
     });
   });
-
   test("an unbroken token in the caution wraps rather than widening the page", async ({ page }) => {
     const seed = await seedE2eStudio();
     await seedE2eDashboardMemoryClient(seed, { cautionNote: `Lot ${"A".repeat(90)}` });
     await loginAsOwner(page, seed);
     await openDashboard(page);
-
     const line = cautionLine(page);
     await expect(line).toBeVisible({ timeout: T });
     expect(
       await line.evaluate((n) => getComputedStyle(n).overflowWrap || getComputedStyle(n).wordWrap),
     ).toBe("break-word");
-
     const w = await page.evaluate(() => ({
       s: document.documentElement.scrollWidth,
       c: document.documentElement.clientWidth,

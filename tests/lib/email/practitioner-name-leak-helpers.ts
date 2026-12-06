@@ -1,9 +1,7 @@
 import { expect } from "vitest";
 import { buildClientConfirmationEmail } from "@/lib/email/templates/appointment";
-
 export const PRACTITIONER_EMAIL = "private.practitioner@example.test";
 export const CLIENT_FALLBACK = "your practitioner";
-
 export const LEAKY_PRACTITIONERS = [
   ["blank", ""],
   ["whitespace", "   "],
@@ -11,7 +9,6 @@ export const LEAKY_PRACTITIONERS = [
   ["the practitioner's own email", PRACTITIONER_EMAIL],
   ["an email in mixed case", "Private.Practitioner@Example.TEST"],
 ] as const;
-
 export function renderClientConfirmation(practitionerName: string | null) {
   return buildClientConfirmationEmail({
     clientName: "Synthetic Client",
@@ -32,7 +29,6 @@ export function renderClientConfirmation(practitionerName: string | null) {
     bookingReference: "REF1",
   });
 }
-
 export function expectNoPractitionerEmail(rendered: { subject: string; text: string; html: string }) {
   for (const part of [rendered.subject, rendered.text, rendered.html]) {
     expect(part.toLowerCase()).not.toContain(PRACTITIONER_EMAIL);

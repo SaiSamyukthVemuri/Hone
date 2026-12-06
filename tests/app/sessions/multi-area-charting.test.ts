@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts");
 const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
 const EDITOR = read("components/multi-area-editor.tsx");
-
 describe("MultiAreaEditor behaviour", () => {
   it("supports per-area laterality, remove, and apply-to-all", () => {
     expect(EDITOR).toMatch(/function setLaterality/);
@@ -21,7 +19,6 @@ describe("MultiAreaEditor behaviour", () => {
     expect(EDITOR).toMatch(/settings block only when the treatment settings change/);
   });
 });
-
 describe("block-setup-form drives the structured areas set", () => {
   it("mounts the MultiAreaEditor bound to draft.areas + submits `areas`", () => {
     expect(FORM).toMatch(/<MultiAreaEditor/);
@@ -36,7 +33,6 @@ describe("block-setup-form drives the structured areas set", () => {
     expect(FORM).toMatch(/areas: resolveBlockAreas\(initialAreas \?\? \[\]/);
   });
 });
-
 describe("write action persists canonical rows + a safe legacy projection", () => {
   it("routes EVERY area-selection save (one, many, or zero) through the atomic RPC", () => {
     expect(ACTIONS).toMatch(/const areaRows = areaSetCheck \? areaSetCheck\.value : null/);

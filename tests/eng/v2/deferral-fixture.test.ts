@@ -2,13 +2,11 @@ import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const DIR = path.resolve(__dirname, "fixtures/ci-deferral");
 const read = (f: string) => readFileSync(path.join(DIR, f));
 const JOBS = JSON.parse(read("draft-run-43459049109-jobs.json").toString("utf8"));
 const RUN = JSON.parse(read("draft-run-43459049109.json").toString("utf8"));
 const HEAD = "c1e77f71a8b0965f06ffe7b76684473c0f615619";
-
 describe("real draft-deferral fixture (#1441, run 43459049109)", () => {
   it("is byte-identical to its recorded digests", () => {
     for (const line of read("SHA256SUMS").toString("utf8").trim().split("\n")) {

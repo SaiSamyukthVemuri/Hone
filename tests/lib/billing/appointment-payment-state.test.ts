@@ -5,7 +5,6 @@ import {
   deriveAppointmentPaymentState,
   getAppointmentPaymentStates,
 } from "@/lib/billing/appointment-payment-state";
-
 describe("deriveAppointmentPaymentState — strongest terminal state wins", () => {
   it("no session → no_session", () => {
     expect(deriveAppointmentPaymentState(false, [])).toBe("no_session");
@@ -50,7 +49,6 @@ describe("deriveAppointmentPaymentState — strongest terminal state wins", () =
     ).toBe("paid");
   });
 });
-
 describe("loader is bounded + tenant-scoped (no N+1, no full history)", () => {
   const SRC = readFileSync(
     join(process.cwd(), "lib/billing/appointment-payment-state.ts"),
@@ -74,7 +72,6 @@ describe("loader is bounded + tenant-scoped (no N+1, no full history)", () => {
     const loop = SRC.slice(loopStart, loopEnd);
     expect(loop.length).toBeGreaterThan(80);
     expect(loop).not.toMatch(/await supabase|\.from\(/);
-
     const combineStart = SRC.indexOf("for (const apptId of ids) {");
     const combineEnd = SRC.indexOf("return out;", combineStart);
     expect(combineStart).toBeGreaterThan(-1);
@@ -97,7 +94,6 @@ describe("loader is bounded + tenant-scoped (no N+1, no full history)", () => {
     expect(SRC).not.toMatch(/\.insert\(|\.update\(|\.delete\(|@stripe\/|paymentIntents\./);
   });
 });
-
 describe("checkout cell + dashboard/calendar wiring (one shared flow)", () => {
   const CELL = readFileSync(
     join(process.cwd(), "components/appointment-checkout-cell.tsx"),
@@ -129,17 +125,14 @@ describe("checkout cell + dashboard/calendar wiring (one shared flow)", () => {
     expect(CAL).toMatch(/<AppointmentCheckoutCell/);
   });
 });
-
 const h = vi.hoisted(() => ({
   livemode: true,
   rows: {} as Record<string, Array<Record<string, unknown>>>,
   errors: {} as Record<string, unknown>,
 }));
-
 vi.mock("@/lib/stripe/server", () => ({
   inferStripeLivemode: () => h.livemode,
 }));
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ((globalThis as { __mkSb?: () => unknown }).__mkSb = () => ({
     from: (table: string) => {
@@ -177,18 +170,15 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => (globalThis as { __mkSb?: () => unknown }).__mkSb!(),
 }));
-
 const STUDIO = "studio-1";
 const APPT = "appt-1";
 const SESSION = "sess-1";
 const TZ = "America/Toronto";
-
 type Attempt = {
   status: string;
   refund_status?: string | null;
   livemode: boolean;
 };
-
 function scenario(attempts: ReadonlyArray<Attempt>, deploymentLivemode = true) {
   h.livemode = deploymentLivemode;
   h.errors = {};
@@ -220,12 +210,10 @@ function scenario(attempts: ReadonlyArray<Attempt>, deploymentLivemode = true) {
     client_pricing: [],
   };
 }
-
 async function state(): Promise<string | undefined> {
   const states = await getAppointmentPaymentStates(STUDIO, [APPT], TZ, true);
   return states.get(APPT);
 }
-
 const TEST_SUCCEEDED: Attempt = { status: "succeeded", livemode: false };
 const TEST_REFUNDED: Attempt = {
   status: "succeeded",
@@ -240,7 +228,6 @@ const LIVE_REFUNDED: Attempt = {
   livemode: true,
 };
 const LIVE_PENDING: Attempt = { status: "pending_stripe", livemode: true };
-
 describe("R-05: test-mode attempts must not determine LIVE presentation", () => {
   it("M1 LIVE deployment + TEST succeeded only => NOT paid", async () => {
     scenario([TEST_SUCCEEDED]);
@@ -248,49 +235,41 @@ describe("R-05: test-mode attempts must not determine LIVE presentation", () => 
     expect(s).not.toBe("paid");
     expect(s).toBe("chargeable");
   });
-
   it("M2 LIVE deployment + TEST succeeded-then-refunded only => NOT refunded", async () => {
     scenario([TEST_REFUNDED]);
     const s = await state();
     expect(s).not.toBe("refunded");
     expect(s).toBe("chargeable");
   });
-
   it("M3 LIVE deployment + TEST pending_stripe only => NOT processing", async () => {
     scenario([TEST_PENDING]);
     const s = await state();
     expect(s).not.toBe("processing");
     expect(s).toBe("chargeable");
   });
-
   it("M4 LIVE deployment + TEST succeeded + LIVE succeeded => paid, from the LIVE row", async () => {
     scenario([TEST_SUCCEEDED, LIVE_SUCCEEDED]);
     expect(await state()).toBe("paid");
   });
-
   it("M5 LIVE deployment + TEST refunded + LIVE succeeded => paid, not refunded", async () => {
     scenario([TEST_REFUNDED, LIVE_SUCCEEDED]);
     expect(await state()).toBe("paid");
   });
-
   it("M6 LIVE deployment + TEST succeeded + LIVE ready => follows LIVE, so chargeable", async () => {
     scenario([TEST_SUCCEEDED, { status: "ready", livemode: true }]);
     expect(await state()).toBe("chargeable");
   });
-
   it("M7 the inverse holds: TEST deployment + LIVE succeeded only => NOT paid", async () => {
     scenario([LIVE_SUCCEEDED], false);
     const s = await state();
     expect(s).not.toBe("paid");
     expect(s).toBe("chargeable");
   });
-
   it("M8 TEST deployment + TEST succeeded => paid (same-mode still resolves)", async () => {
     scenario([TEST_SUCCEEDED], false);
     expect(await state()).toBe("paid");
   });
 });
-
 describe("R-05: same-mode behaviour is unchanged", () => {
   it("M9 LIVE succeeded => paid", async () => {
     scenario([LIVE_SUCCEEDED]);
@@ -309,7 +288,6 @@ describe("R-05: same-mode behaviour is unchanged", () => {
     expect(await state()).toBe("chargeable");
   });
 });
-
 describe("R-05: read-failure handling is untouched", () => {
   it("M13 attempts read error => unavailable, never a mode-scoped empty set", async () => {
     scenario([LIVE_SUCCEEDED]);
@@ -322,7 +300,6 @@ describe("R-05: read-failure handling is untouched", () => {
     expect(await state()).toBe("unavailable");
   });
 });
-
 describe("HON-45: settlementDisplayState carries part payments", () => {
   const base = { quotedAmountCents: 10000 };
   it("collected below the quote is the part state of its method", async () => {
@@ -353,7 +330,6 @@ describe("HON-45: settlementDisplayState carries part payments", () => {
     expect(loader.match(/settlementDisplayState\(settlement\)/g)?.length).toBe(2);
   });
 });
-
 describe("HON-65: the attempts read has a fixed order", () => {
   it("both surfaces read payment_charge_attempts ordered by (created_at, id), because the reducer returns on the first succeeded row", async () => {
     const { readFileSync } = await import("node:fs");

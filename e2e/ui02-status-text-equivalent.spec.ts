@@ -1,10 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-
 import { seedE2eStudio, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 const T = 20_000;
-
 async function seedNotifications(page: Page) {
   const seed = await seedE2eStudio();
   await sql(
@@ -24,41 +21,33 @@ async function seedNotifications(page: Page) {
   await page.goto("/notifications");
   return seed;
 }
-
 test.describe("UI-02 status has a text equivalent", () => {
   test("an unread row carries 'Unread' in its accessible name; a read row does NOT", async ({
     page,
   }) => {
     const seed = await seedNotifications(page);
-
     const unread = page.getByText(`UNREAD ${seed.runId}`).first();
     await expect(unread).toBeVisible({ timeout: T });
-
     const linked = await page.locator("li a").count();
     expect(linked, "fixture: two seeded rows must render as links").toBe(2);
-
     const unreadByName = page.getByRole("link", { name: /Unread\./ });
     expect(await unreadByName.count()).toBe(1);
-
     const named = await page.locator("li").evaluateAll((els) =>
       els
         .map((el) => el.textContent ?? "")
         .filter((t) => t.includes("Unread.")).length,
     );
     expect(named, "only the two unread rows carry the word").toBe(2);
-
     const readHasWord = await page
       .getByText(`ALREADYREAD ${seed.runId}`)
       .first()
       .evaluate((el) => (el.closest("li")?.textContent ?? "").includes("Unread."));
     expect(readHasWord, "a READ row must never announce Unread").toBe(false);
-
     const unlinkedHasWord = await page
       .getByText(`UNLINKED ${seed.runId}`)
       .first()
       .evaluate((el) => (el.closest("li")?.textContent ?? "").includes("Unread."));
     expect(unlinkedHasWord, "an unlinked unread row still announces state").toBe(true);
-
     const srBox = await page
       .locator("li .sr-only")
       .first()
@@ -73,11 +62,9 @@ test.describe("UI-02 status has a text equivalent", () => {
     expect(srBox.pos).toBe("absolute");
     expect(srBox.overflow).toBe("hidden");
   });
-
   test("the status dot stays out of the accessibility tree", async ({ page }) => {
     const seed = await seedNotifications(page);
     await expect(page.getByText(`UNREAD ${seed.runId}`).first()).toBeVisible({ timeout: T });
-
     const dotExposed = await page.evaluate(() => {
       const dots = Array.from(
         document.querySelectorAll<HTMLElement>("span.rounded-full.bg-rose-600"),
@@ -86,14 +73,12 @@ test.describe("UI-02 status has a text equivalent", () => {
     });
     expect(dotExposed).toBe(0);
   });
-
   test("the sr-only text contributes NO layout — measured by removing it", async ({
     page,
   }) => {
     const seed = await seedNotifications(page);
     const row = page.getByText(`UNREAD ${seed.runId}`).first();
     await expect(row).toBeVisible({ timeout: T });
-
     const delta = await row.evaluate((el) => {
       const li = el.closest("li") as HTMLElement;
       const list = li.parentElement as HTMLElement;
@@ -113,7 +98,6 @@ test.describe("UI-02 status has a text equivalent", () => {
       void li.offsetHeight;
       return { found: true, before, after: read() };
     });
-
     expect(delta.found, "the sr-only span must be present to measure").toBe(true);
     expect(delta.after).toEqual(delta.before);
   });

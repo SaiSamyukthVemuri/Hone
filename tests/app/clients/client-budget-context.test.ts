@@ -2,23 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { exportSpec } from "@/lib/export/resource-registry";
-
 type Row = Record<string, unknown>;
-
 type DbState = {
   clients: Row[];
   budget: Row[];
   failUpsertWith?: { message: string } | null;
 };
-
 const STUDIO = "studio-1";
 const OTHER_STUDIO = "studio-2";
 const CLIENT = "client-1";
 const FOREIGN_CLIENT = "client-foreign";
 const PRAC = "prac-a";
-
 const state: DbState = { clients: [], budget: [], failUpsertWith: null };
-
 function makeFakeSupabase(db: DbState) {
   return {
     async rpc(name: string, args: Row) {
@@ -74,7 +69,6 @@ function makeFakeSupabase(db: DbState) {
     },
   };
 }
-
 const {
   createClientSpy,
   getCurrentPractitionerWithStudio,
@@ -84,27 +78,22 @@ const {
   getCurrentPractitionerWithStudio: vi.fn(),
   revalidatePath: vi.fn(),
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: createClientSpy }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio }));
-
 import { updateClientBudgetContextAction } from "@/app/(app)/clients/[id]/budget-context-actions";
 import {
   CLIENT_BUDGET_LEVELS,
   CLIENT_BUDGET_LEVEL_LABELS,
 } from "@/lib/budget/levels";
-
 function form(fields: Record<string, string>): FormData {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
   return fd;
 }
-
 function currentBudget(clientId = CLIENT): Row | undefined {
   return state.budget.find((r) => r.client_id === clientId);
 }
-
 beforeEach(() => {
   state.clients = [
     { id: CLIENT, studio_id: STUDIO },
@@ -119,12 +108,10 @@ beforeEach(() => {
     studio: { id: STUDIO },
   });
 });
-
 describe("client budget context: persistence", () => {
   it("A. a client with no context has no row at all (empty state, no chip)", () => {
     expect(currentBudget()).toBeUndefined();
   });
-
   it("B. each of the three levels round-trips exactly", async () => {
     for (const level of CLIENT_BUDGET_LEVELS) {
       state.budget = [];
@@ -135,7 +122,6 @@ describe("client budget context: persistence", () => {
       expect(currentBudget()?.budget_level).toBe(level);
     }
   });
-
   it("C. notes save with NO level (free text alone is valid)", async () => {
     const r = await updateClientBudgetContextAction(
       form({
@@ -150,7 +136,6 @@ describe("client budget context: persistence", () => {
       "Saving for underarms; wants to spread visits out.",
     );
   });
-
   it("D. a level and notes coexist — neither overwrites the other", async () => {
     await updateClientBudgetContextAction(
       form({
@@ -164,7 +149,6 @@ describe("client budget context: persistence", () => {
       budget_notes: "About $60 a visit.",
     });
   });
-
   it("E. switching level leaves exactly ONE current value, not two rows", async () => {
     await updateClientBudgetContextAction(
       form({
@@ -183,7 +167,6 @@ describe("client budget context: persistence", () => {
     expect(state.budget).toHaveLength(1);
     expect(currentBudget()?.budget_level).toBe("no_stated_limit");
   });
-
   it("F. clearing the level nulls it and PRESERVES the notes", async () => {
     await updateClientBudgetContextAction(
       form({
@@ -202,7 +185,6 @@ describe("client budget context: persistence", () => {
     expect(currentBudget()?.budget_level).toBeNull();
     expect(currentBudget()?.budget_notes).toBe("Tight until the new year.");
   });
-
   it("G. clearing the notes PRESERVES the level", async () => {
     await updateClientBudgetContextAction(
       form({
@@ -221,7 +203,6 @@ describe("client budget context: persistence", () => {
     expect(currentBudget()?.budget_level).toBe("somewhat_limited");
     expect(currentBudget()?.budget_notes).toBe("");
   });
-
   it("stamps the SERVER-derived practitioner, never a browser-supplied one", async () => {
     await updateClientBudgetContextAction(
       form({
@@ -235,7 +216,6 @@ describe("client budget context: persistence", () => {
     expect(currentBudget()?.updated_by_practitioner_id).toBe(PRAC);
     expect(currentBudget()?.studio_id).toBe(STUDIO);
   });
-
   it("does not trim notes (leading whitespace is deliberate structure)", async () => {
     await updateClientBudgetContextAction(
       form({
@@ -247,7 +227,6 @@ describe("client budget context: persistence", () => {
     expect(currentBudget()?.budget_notes).toBe("  indented note");
   });
 });
-
 describe("client budget context: authorization", () => {
   it("H. a forged CROSS-STUDIO client id is refused and writes NOTHING", async () => {
     const r = await updateClientBudgetContextAction(
@@ -261,7 +240,6 @@ describe("client budget context: authorization", () => {
     expect(currentBudget(FOREIGN_CLIENT)).toBeUndefined();
     expect(state.budget).toHaveLength(0);
   });
-
   it("a client id that does not exist at all is refused", async () => {
     const r = await updateClientBudgetContextAction(
       form({ client_id: "nope", budget_level: "", budget_notes: "x" }),
@@ -269,7 +247,6 @@ describe("client budget context: authorization", () => {
     expect(r.ok).toBe(false);
     expect(state.budget).toHaveLength(0);
   });
-
   it("a missing client id is refused before any DB call", async () => {
     const r = await updateClientBudgetContextAction(
       form({ budget_level: "", budget_notes: "x" }),
@@ -277,7 +254,6 @@ describe("client budget context: authorization", () => {
     expect(r).toEqual({ ok: false, error: "Missing client id." });
     expect(createClientSpy).not.toHaveBeenCalled();
   });
-
   it("the studio is read from the SESSION, never from the form", async () => {
     const src = codeOnly(
       readFileSync(
@@ -296,7 +272,6 @@ describe("client budget context: authorization", () => {
     );
   });
 });
-
 describe("client budget context: input validation", () => {
   it("a tampered level is REFUSED, not silently downgraded to null", async () => {
     const r = await updateClientBudgetContextAction(
@@ -309,7 +284,6 @@ describe("client budget context: input validation", () => {
     expect(r).toEqual({ ok: false, error: "Unrecognised budget level." });
     expect(state.budget).toHaveLength(0);
   });
-
   it("an over-length note is refused before the write", async () => {
     const r = await updateClientBudgetContextAction(
       form({
@@ -321,7 +295,6 @@ describe("client budget context: input validation", () => {
     expect(r.ok).toBe(false);
     expect(state.budget).toHaveLength(0);
   });
-
   it("a note at exactly the ceiling is accepted", async () => {
     const r = await updateClientBudgetContextAction(
       form({
@@ -332,7 +305,6 @@ describe("client budget context: input validation", () => {
     );
     expect(r).toEqual({ ok: true });
   });
-
   it("a failed write reports an error and does not claim success", async () => {
     state.failUpsertWith = { message: "boom" };
     const r = await updateClientBudgetContextAction(
@@ -342,7 +314,6 @@ describe("client budget context: input validation", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
-
 const ROOT = join(__dirname, "../../..");
 const PLAN_ACTIONS = readFileSync(
   join(ROOT, "app/(app)/clients/[id]/treatment-plans-actions.ts"),
@@ -360,7 +331,6 @@ const CLIENT_PAGE = readFileSync(
   join(ROOT, "app/(app)/clients/[id]/page.tsx"),
   "utf8",
 );
-
 function codeOnly(src: string): string {
   return src
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
@@ -371,30 +341,25 @@ function codeOnly(src: string): string {
 }
 const PLAN_ACTIONS_CODE = codeOnly(PLAN_ACTIONS);
 const PLAN_CARD_CODE = codeOnly(PLAN_CARD);
-
 describe("treatment plan: no longer a budget authority", () => {
   it("I. the plan editor sends NO budget_notes field", () => {
     expect(PLAN_CARD_CODE).not.toMatch(/fd\.set\(\s*["']budget_notes["']/);
     expect(PLAN_CARD_CODE).not.toContain("setBudget(");
   });
-
   it("I. the plan editor has no editable budget control", () => {
     expect(PLAN_CARD_CODE).not.toContain("Client budget notes");
     expect(PLAN_CARD_CODE).not.toMatch(/onChange=\{\(e\) => setBudget/);
   });
-
   it("the plan writer never writes budget_notes — the column is left ALONE", () => {
     expect(PLAN_ACTIONS_CODE).not.toMatch(/budget_notes\s*:/);
     expect(PLAN_ACTIONS_CODE).not.toMatch(
       /formData\.get\(\s*["']budget_notes["']\s*\)/,
     );
   });
-
   it("J. a legacy non-empty plan budget note still renders, clearly labelled", () => {
     expect(PLAN_CARD).toContain("Legacy plan budget note");
     expect(PLAN_CARD_CODE).toMatch(/\{plan\.budget_notes && \(/);
   });
-
   it("K. the legacy column is still typed and still exported", () => {
     const types = readFileSync(join(ROOT, "lib/types/database.ts"), "utf8");
     expect(types).toContain("budget_notes: string | null;");
@@ -409,7 +374,6 @@ describe("treatment plan: no longer a budget authority", () => {
     expect(exportSpec("treatment_plans").csvHeaders).toContain("budget_notes");
     expect(exportSpec("treatment_plans").includedColumns).toContain("budget_notes");
   });
-
   it("there is exactly ONE writer of client budget context, repo-wide", () => {
     const touchers = require("node:child_process")
       .execSync(
@@ -431,7 +395,6 @@ describe("treatment plan: no longer a budget authority", () => {
       .filter(Boolean)
       .sort();
     expect(writers).toEqual(["app/(app)/clients/[id]/budget-context-actions.ts"]);
-
     const mutators = touchers.filter((f: string) => {
       const src = readFileSync(join(ROOT, f), "utf8");
       const idx = src.search(
@@ -442,13 +405,11 @@ describe("treatment plan: no longer a budget authority", () => {
     expect(mutators).toEqual([]);
   });
 });
-
 describe("consultation surface", () => {
   it("L. consultation now lives under the Treatment tab; ?tab=consultation still resolves (redirect)", () => {
     expect(CLIENT_PAGE).toContain('activeTab === "treatment" && clinicalNoteSections');
     expect(CLIENT_PAGE).toContain("isLegacyProfileTab(sp.tab)");
   });
-
   it("the Budget card renders on that existing tab, not a new one", () => {
     const idx = CLIENT_PAGE.indexOf("<ClientBudgetCard");
     expect(idx).toBeGreaterThan(-1);
@@ -457,14 +418,12 @@ describe("consultation surface", () => {
       preceding.lastIndexOf('activeTab === "sessions"'),
     );
   });
-
   it("budget is NOT a client_clinical_notes kind", () => {
     const types = readFileSync(join(ROOT, "lib/types/database.ts"), "utf8");
     expect(types).toContain(
       'export type ClinicalNoteKind = "consultation" | "skin_hair_analysis";',
     );
   });
-
   it("the three chip labels render exactly as approved", () => {
     expect(Object.values(CLIENT_BUDGET_LEVEL_LABELS)).toEqual([
       "No stated limit",
@@ -476,7 +435,6 @@ describe("consultation surface", () => {
       expect(label).not.toMatch(/unlimited/i);
     }
   });
-
   it("M. chips meet the 44px touch-target floor", () => {
     const chipBlock = BUDGET_CARD.slice(
       BUDGET_CARD.indexOf("CLIENT_BUDGET_LEVELS.map"),
@@ -484,19 +442,16 @@ describe("consultation surface", () => {
     expect(chipBlock).toContain("min-h-11");
     expect(BUDGET_CARD).toContain("flex flex-wrap gap-2");
   });
-
   it("M. chips are real buttons with an accessible pressed state", () => {
     expect(BUDGET_CARD).toContain('type="button"');
     expect(BUDGET_CARD).toContain("aria-pressed={selected}");
   });
-
   it("selecting a chip does NOT inject boilerplate into the textarea", () => {
     expect(BUDGET_CARD).toContain("onClick={() => chooseLevel(selected ? null : value)}");
     expect(BUDGET_CARD).not.toMatch(/setNotes\(/);
     expect(BUDGET_CARD).not.toMatch(/Budget classification/i);
   });
 });
-
 describe("N. budget context never reaches a client-facing surface", () => {
   it("no public/portal/email/sms/cron/stripe surface imports it", () => {
     const out = require("node:child_process")
@@ -509,7 +464,6 @@ describe("N. budget context never reaches a client-facing surface", () => {
       .trim();
     expect(out).toBe("");
   });
-
   it("the card documents itself as practitioner-only", () => {
     expect(BUDGET_CARD).toMatch(/never shown to the client/i);
   });

@@ -15,12 +15,9 @@ import {
   review,
   thread,
 } from "./oracle";
-
 const CLEAN_AT_HEAD = () => review("CLEAN_COMMENT", CODEX, "CLEAN", true);
 const rv = (reviews: any[], threads: any[] = []) => ok({ reviews, threads });
-
 export type HandCase = { id: string; clause: string; input: () => any; decision: string; reason?: string };
-
 export const HAND_CASES: HandCase[] = [
   { id: "H01", clause: "§2 row 11", input: () => candidate(), decision: "CANDIDATE_READY_FOR_HUMAN_REVIEW" },
   { id: "H02", clause: "§2 row 1", input: () => collected(evidence(key("MERGED", false), null)), decision: "NOT_OPEN" },

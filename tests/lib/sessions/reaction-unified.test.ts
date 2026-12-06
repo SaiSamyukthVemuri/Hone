@@ -13,7 +13,6 @@ import {
   buildLastSessionSummary,
   type ClinicalSummaryBlock,
 } from "@/lib/sessions/clinical-summary";
-
 describe("unified reaction helpers", () => {
   it("classifies responses by the EXPLICIT contract — coded labels plus the safety-relevant labels", () => {
     expect(
@@ -21,7 +20,6 @@ describe("unified reaction helpers", () => {
     ).toEqual(["Redness (erythema)", "Sensitive skin"]);
     expect(reactionLabelsFromChips(["Swelling", "Coarse hair"])).toEqual(["Swelling"]);
   });
-
   it("ordinary observation chips are still NEVER a response signal", () => {
     expect(
       reactionLabelsFromChips([
@@ -39,31 +37,25 @@ describe("unified reaction helpers", () => {
       ]),
     ).toEqual([]);
   });
-
   it("never substring-matches a clinically distinct label into a response", () => {
     expect(reactionLabelsFromChips(["Follicular erythema"])).toEqual([]);
     expect(reactionLabelsFromChips(["Follicular edema"])).toEqual([]);
   });
-
   it("(1) historical reaction_type is a reaction signal", () => {
     expect(notableReactionLabel("swelling", [])).toBe("Swelling");
     expect(hasAnyReaction("mild_redness", [])).toBe(true);
   });
-
   it("(2) a reaction captured only in observation_chips is a reaction signal", () => {
     expect(notableReactionLabel(null, [["Irritation"]])).toBe("Irritation");
     expect(hasAnyReaction(null, [["Mild redness"]])).toBe(true);
   });
-
   it("(3) the same reaction in both fields is deduplicated", () => {
     expect(unifiedReactionLabels("swelling", [["Swelling", "Coarse hair"]])).toEqual(["Swelling"]);
   });
-
   it("(4) ordinary observation chips never create a reaction signal", () => {
     expect(notableReactionLabel(null, [["Coarse hair", "Ingrown hair"]])).toBeNull();
     expect(hasAnyReaction(null, [["Coarse hair"]])).toBe(false);
   });
-
   it("(5) 'No visible reaction' is never notable and never suppresses a real reaction", () => {
     expect(notableReactionLabel("none", [])).toBeNull();
     expect(notableReactionLabel(null, [["No visible reaction"]])).toBeNull();
@@ -73,25 +65,21 @@ describe("unified reaction helpers", () => {
       "Swelling",
     ]);
   });
-
   it("(6) multiple reaction chips retain ALL of them", () => {
     expect(unifiedReactionLabels(null, [["Mild redness", "Swelling", "Coarse hair"]])).toEqual([
       "Mild redness",
       "Swelling",
     ]);
   });
-
   it("(7) attention picks the HIGHEST-severity notable by the explicit enum order (not wording)", () => {
     expect(notableReactionLabel(null, [["Moderate redness", "Irritation"]])).toBe("Irritation");
     expect(notableReactionLabel("moderate_redness", [["Swelling"]])).toBe("Swelling");
     expect(notableReactionLabel("mild_redness", [])).toBeNull();
   });
-
   it("effectiveReactionLabel prefers legacy reaction_type, else the first reaction chip", () => {
     expect(effectiveReactionLabel("mild_redness", [["Swelling"]])).toBe("Mild redness");
     expect(effectiveReactionLabel(null, [["Swelling", "Irritation"]])).toBe("Swelling");
   });
-
   it("A1 each safety-relevant label is a clinical response signal", () => {
     for (const label of [
       "Redness (erythema)",
@@ -103,7 +91,6 @@ describe("unified reaction helpers", () => {
       expect(unifiedReactionLabels(null, [[label]])).toEqual([label]);
     }
   });
-
   it("A2 severity follows the EXISTING enum ordering via each label's coded peer", () => {
     expect(notableReactionLabel(null, [["Slight swelling (edema)"]])).toBe(
       "Slight swelling (edema)",
@@ -116,7 +103,6 @@ describe("unified reaction helpers", () => {
       notableReactionLabel(null, [["Sensitive skin", "Irritation"]]),
     ).toBe("Irritation");
   });
-
   it("A3 Redness (erythema) is a response but NOT notable — it maps to mild_redness", () => {
     expect(hasAnyReaction(null, [["Redness (erythema)"]])).toBe(true);
     expect(unifiedReactionLabels(null, [["Redness (erythema)"]])).toEqual([
@@ -125,7 +111,6 @@ describe("unified reaction helpers", () => {
     expect(notableReactionLabel(null, [["Redness (erythema)"]])).toBeNull();
     expect(notableReactionLabel("mild_redness", [])).toBeNull();
   });
-
   it("A4 legacy spellings resolve through the alias map and classify identically", () => {
     expect(reactionLabelsFromChips(["Erythema"])).toEqual(["Redness (erythema)"]);
     expect(reactionLabelsFromChips(["Redness"])).toEqual(["Redness (erythema)"]);
@@ -139,7 +124,6 @@ describe("unified reaction helpers", () => {
       "Slight swelling (edema)",
     );
   });
-
   it("A5 'No visible reaction' never suppresses a safety-relevant response", () => {
     expect(
       notableReactionLabel("none", [["Slight swelling (edema)"]]),
@@ -153,7 +137,6 @@ describe("unified reaction helpers", () => {
     expect(effectiveReactionLabel("none", [])).toBe("No visible reaction");
     expect(notableReactionLabel("none", [])).toBeNull();
   });
-
   it("A6 multiple responses across mixed sources are all retained and deduped", () => {
     expect(
       unifiedReactionLabels("swelling", [
@@ -162,26 +145,22 @@ describe("unified reaction helpers", () => {
       ]),
     ).toEqual(["Swelling", "Redness (erythema)", "Sensitive skin"]);
   });
-
   it("A7 unknown chip values never become a response", () => {
     expect(reactionLabelsFromChips(["Something nobody defined"])).toEqual([]);
     expect(hasAnyReaction(null, [["Something nobody defined"]])).toBe(false);
     expect(notableReactionLabel(null, [[42, null, { a: 1 }]])).toBeNull();
   });
-
   it("A8 prose is never guessed into a response; an exact legacy token is not prose", () => {
     const { chips, freeText } = hydrateLegacyChips(
       "Redness (erythema), Coarse hair, client mentioned some redness after",
     );
     expect(chips).toEqual(["Redness (erythema)", "Coarse hair"]);
     expect(freeText).toBe("client mentioned some redness after");
-
     const coded = hydrateLegacyChips("Swelling, Coarse hair");
     expect(coded.chips).toEqual(["Coarse hair"]);
     expect(coded.freeText).toBe("Swelling");
   });
 });
-
 describe("toggleFindingChip — prevents contradictory reaction combinations", () => {
   it("selecting 'No visible reaction' removes any real reaction chips", () => {
     expect(toggleFindingChip(["Swelling", "Coarse hair"], "No visible reaction")).toEqual([
@@ -211,7 +190,6 @@ describe("toggleFindingChip — prevents contradictory reaction combinations", (
     ]);
   });
 });
-
 describe("legacy comments hydration NEVER string-guesses a reaction from free text", () => {
   it("an observation token still promotes to a chip", () => {
     expect(hydrateLegacyChips("Coarse hair, tender near jaw").chips).toEqual(["Coarse hair"]);
@@ -222,7 +200,6 @@ describe("legacy comments hydration NEVER string-guesses a reaction from free te
     expect(r.freeText).toContain("Swelling");
   });
 });
-
 const SESSION = {
   id: "s1",
   client_id: "c1",
@@ -230,7 +207,6 @@ const SESSION = {
   started_at: "2026-06-01T10:00:00Z",
   next_session_note: null,
 };
-
 describe("Clients needing attention — unified", () => {
   function block(over: Partial<Parameters<typeof buildClientsNeedingAttention>[1][number]> = {}) {
     return {
@@ -251,7 +227,6 @@ describe("Clients needing attention — unified", () => {
     const r = buildClientsNeedingAttention([SESSION], [block({ observation_chips_list: [["Irritation"]] })], { limit: 5, scanCapped: false });
     expect(r.clients[0]?.notableReactionLabel).toBe("Irritation");
   });
-
   it("D1 a safety-relevant NOTABLE response flags the client", () => {
     for (const label of ["Slight swelling (edema)", "Sensitive skin"]) {
       const r = buildClientsNeedingAttention(
@@ -263,7 +238,6 @@ describe("Clients needing attention — unified", () => {
       expect(r.clients[0]?.previewLine).toBe(`Latest recorded reaction: ${label}`);
     }
   });
-
   it("D2 Redness (erythema) alone does NOT raise a dashboard alert", () => {
     const r = buildClientsNeedingAttention(
       [SESSION],
@@ -272,7 +246,6 @@ describe("Clients needing attention — unified", () => {
     );
     expect(r.totalClients).toBe(0);
   });
-
   it("D3 a legacy 'none' block never suppresses a safety-relevant response", () => {
     const r = buildClientsNeedingAttention(
       [SESSION],
@@ -290,7 +263,6 @@ describe("Clients needing attention — unified", () => {
     expect(r.clients[0]?.notableReactionLabel ?? null).toBeNull();
   });
 });
-
 describe("Treatment intelligence — unified", () => {
   function block(over = {}) {
     return {
@@ -327,7 +299,6 @@ describe("Treatment intelligence — unified", () => {
     expect(intel.latestReactionLabel).toBe("Swelling");
     expect(intel.commonReactionLabel).toBe("Swelling");
   });
-
   it("D4 safety-relevant responses reach treatment intelligence", () => {
     const intel = buildTreatmentIntelligence({
       sessionsNewestFirst: [{ id: "s1", started_at: "2026-06-01T10:00:00Z", record_status: "draft", electrolysis_entries: [], laser_entries: [] }],
@@ -342,7 +313,6 @@ describe("Treatment intelligence — unified", () => {
     expect(intel.latestReactionLabel).toBe("Redness (erythema), Sensitive skin");
   });
 });
-
 describe("Clinical summary — unified reaction line", () => {
   function block(over: Partial<ClinicalSummaryBlock> = {}): ClinicalSummaryBlock {
     return {
@@ -379,7 +349,6 @@ describe("Clinical summary — unified reaction line", () => {
     });
     expect(s.areas[0]?.reactionLine).toBe("Irritation");
   });
-
   it("D5 the prior-visit response line picks up safety-relevant responses", () => {
     const s = buildLastSessionSummary({
       blocks: [

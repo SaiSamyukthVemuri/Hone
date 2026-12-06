@@ -2,12 +2,10 @@ import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool, seedStudio } from "./helpers/harness";
 import { runRetentionCleanup, type RetentionRpcClient } from "@/lib/waitlist/retention-cleanup";
 import { evaluateRetentionHealth, parseRetentionHealth } from "@/lib/waitlist/retention-health";
-
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> => (await adminQuery(text, params)).rows as T[];
 afterAll(async () => {
   await closePool();
 });
-
 const ARG: Record<string, string[]> = { run_waitlist_retention_cleanup: ["p_batch_size"], record_waitlist_retention_failure: ["p_error_class"] };
 const rpc: RetentionRpcClient["rpc"] = async (fn, args = {}) => {
   try {
@@ -19,7 +17,6 @@ const rpc: RetentionRpcClient["rpc"] = async (fn, args = {}) => {
   }
 };
 const client: RetentionRpcClient = { rpc };
-
 async function seed(label: string) {
   const s = await seedStudio(`app-${label}`);
   const svc = await q<{ id: string }>(`insert into public.services (studio_id,name,default_duration_minutes,active,modality) values ($1,'Consultation',30,true,'consultation') returning id`, [s.studioId]);
@@ -42,7 +39,6 @@ async function declined(f: Awaited<ReturnType<typeof seed>>, label: string, subm
 const answer = async (fid: string) => (await q(`select why_not_work, erased_at from public.waitlist_decline_answers where followup_id=$1`, [fid]))[0];
 const health = async () => parseRetentionHealth((await rpc("waitlist_retention_health")).data);
 const drain = () => runRetentionCleanup(client);
-
 describe("the app's calls against the real 0326 functions", () => {
   it("the health read parses (numeric arrives as a string), and an answer 2 days overdue raises the overdue alert and nothing else", async () => {
     await drain();
@@ -56,7 +52,6 @@ describe("the app's calls against the real 0326 functions", () => {
     expect(found.map((x) => x.kind)).toEqual(["overdue"]);
     await drain();
   });
-
   it("an answer 3 hours overdue is NOT an alert (the pre-10:00 normal case)", async () => {
     await drain();
     const f = await seed("h2");
@@ -67,7 +62,6 @@ describe("the app's calls against the real 0326 functions", () => {
     expect(evaluateRetentionHealth({ ...h!, lastSuccessAt: new Date().toISOString(), lastOutcome: "success" }, Date.now(), { stuckOwnerEmails: null }).findings).toEqual([]);
     await drain();
   });
-
   it("the loop erases an overdue row through the real function, reports counts only, and leaves nothing overdue", async () => {
     await drain();
     const f = await seed("c1");
@@ -82,7 +76,6 @@ describe("the app's calls against the real 0326 functions", () => {
     expect(h).toMatchObject({ overdueUnerasedCount: 0, lastOutcome: "success", lastFailedCount: 0 });
     expect(h!.lastSuccessAt).not.toBeNull();
   });
-
   it("a read of an overdue, not-yet-erased answer shows no text; the owner export returns the same suppression", async () => {
     await drain();
     const f = await seed("r1");
@@ -97,7 +90,6 @@ describe("the app's calls against the real 0326 functions", () => {
     expect(JSON.stringify(exp)).not.toMatch(/WhyMarkApp|TimesMarkApp/);
     await drain();
   });
-
   it("a row that will not erase gives partial_failure through the loop: counted, accepted, retried next tick", async () => {
     await drain();
     const f = await seed("p1");
@@ -121,7 +113,6 @@ describe("the app's calls against the real 0326 functions", () => {
     expect(await runRetentionCleanup(client)).toMatchObject({ ok: true, partialFailure: false });
     expect((await answer(bad)).erased_at).not.toBeNull();
   });
-
   it("the failure record: each class the app sends is accepted, shows as a failed last outcome, and a bad class is refused", async () => {
     await drain();
     for (const cls of ["exception", "timeout", "route_error", "unknown"]) {
@@ -134,7 +125,6 @@ describe("the app's calls against the real 0326 functions", () => {
     await drain();
     expect(await health()).toMatchObject({ lastOutcome: "success" });
   });
-
   it("only service_role can call the three functions the app uses", async () => {
     await asRole("service_role", async (query) => {
       expect((await query(`select * from public.waitlist_retention_health()`)).rows).toHaveLength(1);

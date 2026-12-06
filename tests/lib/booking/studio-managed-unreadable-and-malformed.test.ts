@@ -4,7 +4,6 @@ import {
   studioManagesAppointments,
 } from "@/lib/booking/client-self-service-policy";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
-
 describe("a malformed stored mode is treated as managed", () => {
   it.each([true, "true", "false", "", "off", 0, 1, {}, []])("%j manages appointments", (value) => {
     expect(studioManagesAppointments({ studio_managed_appointments: value })).toBe(true);
@@ -26,11 +25,9 @@ describe("a malformed stored mode is treated as managed", () => {
     expect(studioManagesAppointments(undefined)).toBe(false);
   });
 });
-
 function reader(answer: { data: Record<string, unknown> | null; error: { code?: string | null } | null }) {
   return { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => answer }) }) }) };
 }
-
 describe("an unreadable policy is not an answer that opens anything", () => {
   beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
   afterEach(() => vi.restoreAllMocks());
@@ -55,7 +52,6 @@ describe("an unreadable policy is not an answer that opens anything", () => {
     expect(read).toEqual({ ok: true, policy: { cancellation: false, reschedule: false, portal: false }, studioName: "Synthetic Studio" });
   });
 });
-
 describe("reminders: an unreadable policy withdraws the links", () => {
   beforeEach(() => {
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://app.harness.local");
@@ -70,7 +66,6 @@ describe("reminders: an unreadable policy withdraws the links", () => {
     service: null, practitioner: null, treatmentTime: null, intake: null, attachments: null,
   });
   const links = /\/(cancel|reschedule|portal)\//;
-
   it("the hold is decided as managed for an error, a missing row and a managed studio, and open only for a readable studio that is not", async () => {
     const { resolveOperationStudioManaged } = await import("@/lib/email/send-appointment");
     expect(resolveOperationStudioManaged({ data: null, error: { code: "57014", message: "private" } })).toBe(true);
@@ -80,7 +75,6 @@ describe("reminders: an unreadable policy withdraws the links", () => {
     expect(resolveOperationStudioManaged({ data: { studio_managed_appointments: false }, error: null })).toBe(false);
     expect(resolveOperationStudioManaged({ data: {}, error: null })).toBe(false);
   });
-
   it("a reminder composed from an unreadable policy carries no cancel, reschedule or portal link, and still carries the appointment", async () => {
     const { buildAppointmentEmailOperationPayload, resolveOperationStudioManaged } = await import("@/lib/email/send-appointment");
     const hold = resolveOperationStudioManaged({ data: null, error: { code: "57014" } });

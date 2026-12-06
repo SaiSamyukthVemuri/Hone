@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-
 import { recordSetupSubmission, type MachineDb } from "@/lib/machines/machine-queries";
 import { isMissingCommand } from "@/lib/machines/save-attempt";
-
 const INPUT = {
   blockId: "block-1",
   machineId: "dev-1",
@@ -28,14 +26,11 @@ const INPUT = {
   sessionId: "session-1",
   clientId: "client-1",
 };
-
 const OK = { submission_id: "22222222-2222-4222-8222-222222222222", groups: 1, readings: 1, reused: false };
-
 function dbWith(answer: (fn: string) => { data: unknown; error: unknown }) {
   const rpc = vi.fn(async (fn: string, _args?: unknown) => answer(fn));
   return { db: { rpc } as unknown as MachineDb, rpc };
 }
-
 describe("isMissingCommand", () => {
   it("is exactly PGRST202 and 42883", () => {
     expect(isMissingCommand({ code: "PGRST202" })).toBe(true);
@@ -46,7 +41,6 @@ describe("isMissingCommand", () => {
     expect(isMissingCommand(null)).toBe(false);
   });
 });
-
 describe("recordSetupSubmission without 0301", () => {
   it("falls back to record_treatment_setup_submission with the SAME arguments", async () => {
     const { db, rpc } = dbWith((fn) =>
@@ -64,14 +58,12 @@ describe("recordSetupSubmission without 0301", () => {
     expect(rpc.mock.calls[1][1]).toEqual(withoutHeld);
     expect(rpc.mock.calls[1][1]).not.toHaveProperty("p_expected_updated_at");
   });
-
   it("NEGATIVE CONTROL: an ordinary refusal is returned, never retried on the older command", async () => {
     const { db, rpc } = dbWith(() => ({ data: null, error: { code: "23514", message: "check violation" } }));
     const out = await recordSetupSubmission(db, INPUT);
     expect(out.ok).toBe(false);
     expect(rpc.mock.calls.map((c) => c[0])).toEqual(["record_setup_submission_with_identity"]);
   });
-
   it("NEGATIVE CONTROL: a transport failure with no code stays UNRESOLVED and is not retried", async () => {
     const { db, rpc } = dbWith(() => ({ data: null, error: { message: "fetch failed" } }));
     const out = await recordSetupSubmission(db, INPUT);
@@ -79,7 +71,6 @@ describe("recordSetupSubmission without 0301", () => {
     if (!out.ok) expect(out.unresolved).toBe(true);
     expect(rpc).toHaveBeenCalledTimes(1);
   });
-
   it("with 0301 present: one call, the wrapper", async () => {
     const { db, rpc } = dbWith(() => ({ data: OK, error: null }));
     const out = await recordSetupSubmission(db, INPUT);

@@ -1,12 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 import { describe, expect, it } from "vitest";
-
 const DIR = path.join(process.cwd(), "app/(app)/financials/analytics");
 const read = (f: string) => readFileSync(path.join(DIR, f), "utf8");
 const SCREENS = ["overview-screen.tsx", "clients-screen.tsx", "waitlist-screen.tsx"];
-
 describe("HON-109 analytics controls acknowledge a press", () => {
   for (const file of SCREENS) {
     it(`${file}: no plain navigating anchor and no native GET form`, () => {
@@ -17,13 +14,11 @@ describe("HON-109 analytics controls acknowledge a press", () => {
       expect(src).not.toMatch(/<form\b/);
     });
   }
-
   it("the period form and the capacity form are PendingGetForm with a pending-aware submit", () => {
     expect(read("overview-screen.tsx")).toMatch(/<PendingGetForm[\s\S]*<PendingSubmit[\s\S]*<\/PendingGetForm>/);
     const w = read("waitlist-screen.tsx");
     expect(w).toMatch(/<PendingGetForm[\s\S]*<PendingButton[\s\S]*<\/PendingGetForm>/);
   });
-
   it("PendingGetForm keeps a real GET form and navigates inside a transition (no artificial delay)", () => {
     const src = readFileSync(path.join(process.cwd(), "components/pending-get-form.tsx"), "utf8");
     expect(src).toMatch(/method="get"/);
@@ -31,7 +26,6 @@ describe("HON-109 analytics controls acknowledge a press", () => {
     expect(src.match(/setTimeout/g)).toHaveLength(1);
     expect(src).toMatch(/window\.setTimeout\(clear, NATIVE_PENDING_MAX_MS\)/);
   });
-
   it("the Statements month picker acknowledges a press but keeps the browser's own GET submission (HON-100 Back/Forward restore)", () => {
     const chrome = readFileSync(path.join(process.cwd(), "app/(app)/financials/statements/statements-chrome.tsx"), "utf8");
     expect(chrome).toMatch(/<PendingGetForm native /);
@@ -41,11 +35,9 @@ describe("HON-109 analytics controls acknowledge a press", () => {
     expect(gf).not.toMatch(/if \(native\) \{[\s\S]*?if \(pending\) event\.preventDefault\(\);[\s\S]*?return;/);
     expect(gf).toMatch(/pageshow/);
   });
-
   it("PendingButton also reflects a GET form's pending state", () => {
     expect(readFileSync(path.join(process.cwd(), "components/pending-button.tsx"), "utf8")).toMatch(/usePendingGetForm\(\)/);
   });
-
   it("the keying lives in ONE place: PendingGetForm keys its <form> on the full applied address, and no screen carries its own key (Codex P2 x2)", () => {
     const form = readFileSync(path.join(process.cwd(), "components/pending-get-form.tsx"), "utf8");
     expect(form).toMatch(/<form key=\{appliedAddress\}/);
@@ -55,7 +47,6 @@ describe("HON-109 analytics controls acknowledge a press", () => {
     expect(code).not.toMatch(/usePathname\(|useSearchParams\(/);
     for (const f of ["overview-screen.tsx", "waitlist-screen.tsx"]) expect(read(f), f).not.toMatch(/<PendingGetForm key=/);
   });
-
   it("the feedback e2e selects a Period option that exists and does not swallow the rejection (Codex P1)", () => {
     const spec = readFileSync(path.join(process.cwd(), "e2e/hon109-analytics-feedback.spec.ts"), "utf8");
     expect(spec).not.toMatch(/getByLabel\("Period"\)/);

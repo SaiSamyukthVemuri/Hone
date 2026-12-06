@@ -1,16 +1,13 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio, type E2eSeed } from "./helpers/seed";
-
 let seed: E2eSeed;
 test.beforeAll(async () => {
   seed = await seedE2eStudio();
 });
-
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
 const underline = (l: Locator) => l.evaluate((e) => getComputedStyle(e).textDecorationLine);
-
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
   const rest = await bg(row);
@@ -25,7 +22,6 @@ async function threeStates(page: Page, row: Locator, label: string) {
   expect(pressed, `${label}: pressed differs from rest`).not.toBe(rest);
   await page.mouse.move(1, 1);
 }
-
 async function focusRing(page: Page, row: Locator, label: string) {
   await row.evaluate((e) => (e as HTMLElement).blur());
   const rest = await ring(row);
@@ -35,20 +31,16 @@ async function focusRing(page: Page, row: Locator, label: string) {
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
-
 test("desktop: the primary nav and the Business menu show hover, pressed and focus; the footer links show hover underline and focus", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await loginAsOwner(page, seed);
   await page.goto("/clients");
-
   const idle = page.getByTestId("nav-calendar");
   await threeStates(page, idle, "primary nav link");
   await focusRing(page, idle, "primary nav link");
-
   const current = page.getByTestId("nav-clients");
   await expect(current).toHaveAttribute("aria-current", "page");
   await focusRing(page, current, "the current page's nav link");
-
   const business = page.getByTestId("nav-business");
   await threeStates(page, business, "Business menu button");
   await focusRing(page, business, "Business menu button");
@@ -57,7 +49,6 @@ test("desktop: the primary nav and the Business menu show hover, pressed and foc
   await threeStates(page, row, "Business menu row");
   await focusRing(page, row, "Business menu row");
   await page.keyboard.press("Escape");
-
   const footerLink = page.getByRole("contentinfo").getByRole("link", { name: "Privacy", exact: true }).first();
   await footerLink.scrollIntoViewIfNeeded();
   await page.mouse.move(1, 1);
@@ -67,7 +58,6 @@ test("desktop: the primary nav and the Business menu show hover, pressed and foc
   await page.mouse.move(1, 1);
   await focusRing(page, footerLink, "footer link");
 });
-
 test("390 px: the phone menu's rows show hover, pressed and focus, and the current row still shows focus", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await loginAsOwner(page, seed);

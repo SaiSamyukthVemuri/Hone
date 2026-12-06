@@ -2,12 +2,9 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seedOperatorAuthUser } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
-
 const NAMES = ["Overview", "New studio", "Rollouts", "Ops alerts", "Exit to app", "Sign out"] as const;
-
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
-
 async function loginOperator(page: Page): Promise<void> {
   const { email } = await seedOperatorAuthUser();
   await page.goto("/login");
@@ -17,12 +14,10 @@ async function loginOperator(page: Page): Promise<void> {
   await page.getByRole("button", { name: /send magic link/i }).click();
   await page.goto(await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen }));
 }
-
 function control(page: Page, name: (typeof NAMES)[number]): Locator {
   const nav = page.getByTestId("admin-nav");
   return name === "Sign out" ? nav.getByRole("button", { name }) : nav.getByRole("link", { name, exact: true });
 }
-
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
   const rest = await bg(row);
@@ -37,9 +32,7 @@ async function threeStates(page: Page, row: Locator, label: string) {
   expect(pressed, `${label}: pressed differs from rest`).not.toBe(rest);
   await page.mouse.move(1, 1);
 }
-
 type Rgb = [number, number, number];
-
 async function toSrgb(page: Page, css: string): Promise<[number, number, number, number]> {
   return page.evaluate((c) => {
     const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
@@ -51,7 +44,6 @@ async function toSrgb(page: Page, css: string): Promise<[number, number, number,
     return [d[0], d[1], d[2], d[3]] as [number, number, number, number];
   }, css);
 }
-
 async function firstVisibleColour(page: Page, value: string): Promise<Rgb> {
   for (const m of value.matchAll(/(?:rgba?|oklch|oklab|lab|lch|hsla?|hwb|color)\([^)]*\)/g)) {
     const [r, g, b, a] = await toSrgb(page, m[0]);
@@ -59,7 +51,6 @@ async function firstVisibleColour(page: Page, value: string): Promise<Rgb> {
   }
   return [NaN, NaN, NaN];
 }
-
 const luminance = ([r, g, b]: Rgb) => {
   const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
@@ -76,7 +67,6 @@ const barColour = (l: Locator) =>
     }
     return "rgb(255, 255, 255)";
   });
-
 async function focusRing(page: Page, row: Locator, label: string) {
   await row.evaluate((e) => (e as HTMLElement).blur());
   const rest = await ring(row);
@@ -92,7 +82,6 @@ async function focusRing(page: Page, row: Locator, label: string) {
   expect(ringColour, `${label}: the ring colour differs from the bar`).not.toEqual(bar);
   expect(contrast(ringColour, bar), `${label}: the ring contrasts with the bar (>= 3:1)`).toBeGreaterThanOrEqual(3);
 }
-
 async function checkAll(page: Page) {
   await loginOperator(page);
   await page.goto("/admin");
@@ -106,12 +95,10 @@ async function checkAll(page: Page) {
     await focusRing(page, row, name);
   }
 }
-
 test("desktop: the six admin header controls show hover, pressed and focus and are 44px tall", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await checkAll(page);
 });
-
 test("390 px: the six admin header controls show hover, pressed and focus, and the header does not scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await checkAll(page);

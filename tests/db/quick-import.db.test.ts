@@ -8,24 +8,19 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let s: SeededStudio;
 let member: { userId: string; practitionerId: string };
-
 beforeAll(async () => {
   s = await seedStudio("quickimport");
   member = await seedMember(s, "quickimport-member");
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("owner import write path (the action's RLS-backed inserts)", () => {
   it("creates a batch + a client + multiple grouped memory rows, with no sessions/appointments", async () => {
     const batchId = randomUUID();
     const clientId = randomUUID();
-
     await userQuery(
       s.userId,
       `insert into public.import_batches (id, studio_id, source_type, source_label, row_count, created_by)
@@ -44,7 +39,6 @@ describe("owner import write path (the action's RLS-backed inserts)", () => {
        values ($1,$2,$3,'paper_card','Upper lip',1), ($1,$2,$3,'paper_card','Chin',2)`,
       [s.studioId, clientId, batchId],
     );
-
     const mems = await adminQuery(
       `select treatment_area_text from public.imported_treatment_memories
         where import_batch_id = $1 and client_id = $2 order by source_row_number`,
@@ -55,7 +49,6 @@ describe("owner import write path (the action's RLS-backed inserts)", () => {
       "Upper lip",
       "Chin",
     ]);
-
     const sessions = await adminQuery(
       `select count(*)::int as n from public.sessions where client_id = $1`,
       [clientId],
@@ -66,7 +59,6 @@ describe("owner import write path (the action's RLS-backed inserts)", () => {
     );
     expect(sessions.rows[0].n).toBe(0);
     expect(appts.rows[0].n).toBe(0);
-
     const batchAudit = await adminQuery(
       `select count(*)::int as n from public.imported_treatment_memory_audit_events
         where record_type = 'import_batch' and record_id = $1 and action = 'created'`,
@@ -84,7 +76,6 @@ describe("owner import write path (the action's RLS-backed inserts)", () => {
     expect(memAudit.rows[0].n).toBe(2);
   });
 });
-
 describe("a non-owner cannot import (RLS owner-only writes)", () => {
   it("cannot insert an import_batch", async () => {
     await expect(
@@ -96,7 +87,6 @@ describe("a non-owner cannot import (RLS owner-only writes)", () => {
       ),
     ).rejects.toThrow(/row-level security/i);
   });
-
   it("cannot insert an imported_treatment_memory", async () => {
     const batchId = randomUUID();
     const clientId = randomUUID();

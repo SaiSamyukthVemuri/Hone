@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const S = vi.hoisted(() => ({
   connect: vi.fn<() => Promise<void>>(),
   dashboard: vi.fn<() => Promise<void>>(),
@@ -11,13 +10,11 @@ vi.mock("@/app/(app)/settings/payments/actions", () => ({
   openStripeDashboardAction: () => S.dashboard(),
   refreshStripeStatusAction: async () => ({ ok: true }),
 }));
-
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { PaymentsSettings, ONBOARDING_FAILURE, DASHBOARD_FAILURE } = await import("@/app/(app)/settings/payments/PaymentsSettings");
 const { LOST_REQUEST_FAILURE } = await import("@/lib/actions/action-result");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const LEAKY = "Stripe said: acct_1XYZ secret_detail 42501";
 const mounts: HTMLElement[] = [];
 function mount() {
@@ -52,7 +49,6 @@ const press = async (b: HTMLButtonElement) => {
 };
 beforeEach(() => { S.connect.mockReset(); S.dashboard.mockReset(); });
 afterEach(() => { mounts.splice(0).forEach((m) => m.remove()); });
-
 describe("PaymentsSettings shows a fixed sentence for a thrown action error", () => {
   it("onboarding: the thrown text is never rendered", async () => {
     S.connect.mockRejectedValue(new Error(LEAKY));

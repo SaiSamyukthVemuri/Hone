@@ -3,15 +3,11 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
 const ROOT = path.resolve(__dirname, "../..");
 const SCRIPT = path.join(ROOT, "scripts/ci/supabase-start-bind-retry.sh");
-
 const BIND_ERROR =
   'failed to start docker container "supabase_inbucket_x": Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint supabase_inbucket_x (abc): failed to bind host port for 0.0.0.0:54324:172.18.0.5:8025/tcp: address already in use';
-
 type Attempt = { out: string; rc: number };
-
 function run(attempts: Attempt[], args = ["supabase", "start", "-x", "studio"]) {
   const dir = mkdtempSync(path.join(tmpdir(), "bind-retry-"));
   const calls = path.join(dir, "calls");
@@ -35,7 +31,6 @@ exit "$(cat "${dir}/rc$n" 2>/dev/null || echo 0)"
   const docker = path.join(dir, "docker");
   writeFileSync(docker, "#!/usr/bin/env bash\nexit 0\n");
   chmodSync(docker, 0o755);
-
   const res = spawnSync("bash", [SCRIPT, ...args], {
     encoding: "utf8",
     env: {
@@ -52,14 +47,12 @@ exit "$(cat "${dir}/rc$n" 2>/dev/null || echo 0)"
     stops: log.filter((l) => l.startsWith("stop")).length,
   };
 }
-
 describe("supabase start bind-collision retry", () => {
   it("a clean start runs once and never stops the stack", () => {
     const r = run([{ out: "Started supabase local development setup.", rc: 0 }]);
     expect(r).toMatchObject({ rc: 0, starts: 1, stops: 0 });
     expect(r.out).not.toMatch(/::warning/);
   });
-
   it("a bind collision is retried exactly once, loudly, and recovers", () => {
     const r = run([
       { out: BIND_ERROR, rc: 1 },
@@ -69,7 +62,6 @@ describe("supabase start bind-collision retry", () => {
     expect(r.out).toMatch(/::warning title=Supabase port-bind collision \(retrying once\)::.*54324/);
     expect(r.out).toMatch(/::warning title=Supabase port-bind collision \(recovered\)::/);
   });
-
   it("a second collision fails the step: one retry, never two", () => {
     const r = run([
       { out: BIND_ERROR, rc: 1 },
@@ -80,7 +72,6 @@ describe("supabase start bind-collision retry", () => {
     expect(r.starts).toBe(2);
     expect(r.out).not.toMatch(/\(recovered\)/);
   });
-
   it("any other failure is NOT retried and keeps its own exit code", () => {
     const r = run([
       { out: "Applying migration 0099_x.sql...\nERROR: syntax error at or near", rc: 3 },
@@ -89,7 +80,6 @@ describe("supabase start bind-collision retry", () => {
     expect(r).toMatchObject({ rc: 3, starts: 1, stops: 0 });
     expect(r.out).not.toMatch(/::warning/);
   });
-
   it("an address-in-use on a non-Supabase port is NOT retried", () => {
     const r = run([
       { out: BIND_ERROR.replace("0.0.0.0:54324", "0.0.0.0:8080"), rc: 1 },
@@ -97,13 +87,11 @@ describe("supabase start bind-collision retry", () => {
     ]);
     expect(r).toMatchObject({ rc: 1, starts: 1, stops: 0 });
   });
-
   it("refuses to wrap anything but `supabase start`", () => {
     expect(run([], ["supabase", "db", "reset", "--local"]).rc).toBe(2);
     expect(run([], ["npm", "run", "test:e2e"]).rc).toBe(2);
   });
 });
-
 describe("--after-failed-start: the retry decision from a prior start's log", () => {
   function prior(text: string) {
     const f = path.join(mkdtempSync(path.join(tmpdir(), "bind-prior-")), "start.log");
@@ -111,36 +99,30 @@ describe("--after-failed-start: the retry decision from a prior start's log", ()
     return f;
   }
   const args = (log: string) => ["--after-failed-start", log, "supabase", "start", "-x", "studio"];
-
   it("a logged bind collision: stops the partial stack and starts exactly once more", () => {
     const r = run([{ out: "Started supabase local development setup.", rc: 0 }], args(prior(BIND_ERROR)));
     expect(r).toMatchObject({ rc: 0, starts: 1, stops: 1 });
     expect(r.out).toMatch(/::warning title=Supabase port-bind collision \(retrying once\)::.*54324/);
     expect(r.out).toMatch(/\(recovered\)/);
   });
-
   it("a second collision still fails: one retry in total, never two", () => {
     const r = run([{ out: BIND_ERROR, rc: 1 }, { out: "Started", rc: 0 }], args(prior(BIND_ERROR)));
     expect(r).toMatchObject({ rc: 1, starts: 1, stops: 1 });
   });
-
   it("any other logged failure is NOT retried: it fails without starting again", () => {
     const r = run([{ out: "Started", rc: 0 }], args(prior("Error: toomanyrequests")));
     expect(r).toMatchObject({ rc: 1, starts: 0, stops: 0 });
     expect(r.out).toMatch(/::error title=Supabase start failed::/);
   });
-
   it("refuses a missing log or anything but `supabase start`", () => {
     expect(run([], ["--after-failed-start", "/nonexistent/start.log", "supabase", "start"]).rc).toBe(2);
     expect(run([], ["--after-failed-start", prior(BIND_ERROR), "supabase", "db", "reset"]).rc).toBe(2);
   });
 });
-
 describe("workflow wiring", () => {
   const workflows = [".github/workflows/ci.yml", ".github/workflows/nightly.yml"].map(
     (f) => [f, readFileSync(path.join(ROOT, f), "utf8")] as const,
   );
-
   it("every `supabase start` is a direct logged-in call paired with ONE credential-free retry", () => {
     const LOG = '"$RUNNER_TEMP/supabase-start.log"';
     let direct = 0;
@@ -162,7 +144,6 @@ describe("workflow wiring", () => {
     }
     expect(direct).toBeGreaterThanOrEqual(6);
   });
-
   it("the wrapper wraps nothing else: no reset or test step is retried", () => {
     for (const [file, text] of workflows) {
       for (const line of text.split("\n")) {

@@ -3,13 +3,11 @@ import { Client } from "pg";
 import { adminQuery, asRole, asUser, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
 let B: SynthStudio;
 const P = (i: number) => B.practitioners[i].practitionerId;
 const owner = () => B.practitioners.find((p) => p.role === "owner")!;
 const member = () => B.practitioners.find((p) => p.role === "practitioner")!;
 const HORIZON = "2032-12-31";
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(`update public.studios set practitioner_capacity_enabled = true where id = $1`, [B.studioId]);
@@ -20,7 +18,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const setCap = (v: boolean) =>
   adminQuery(`update public.studios set practitioner_capacity_enabled = $2 where id = $1`, [B.studioId, v]);
 const insBlock = (practitionerId: string | null) =>
@@ -29,7 +26,6 @@ const insBlock = (practitionerId: string | null) =>
      values ($1,$2,'2031-05-10T10:00:00Z','2031-05-10T11:00:00Z','break',$3) returning id`,
     [randomUUID(), B.studioId, practitionerId],
   ).then((r) => r.rows[0].id as string);
-
 async function expectBlockedByLock(mutation: (b: Client) => Promise<unknown>) {
   const a = new Client({ connectionString: resolveLocalDbUrl() });
   const b = new Client({ connectionString: resolveLocalDbUrl() });
@@ -48,7 +44,6 @@ async function expectBlockedByLock(mutation: (b: Client) => Promise<unknown>) {
     await b.end();
   }
 }
-
 describe("3E-0: the advisory lock covers every structural source mutation", () => {
   it("timed-block DELETE blocks on the lock", async () => {
     const id = await insBlock(P(1));
@@ -77,7 +72,6 @@ describe("3E-0: the advisory lock covers every structural source mutation", () =
     );
   });
 });
-
 describe("3E-1: Legacy recurring-rule dormancy (materialization must not 42501)", () => {
   async function createRule(practitionerId: string) {
     const r = await adminQuery(
@@ -97,7 +91,6 @@ describe("3E-1: Legacy recurring-rule dormancy (materialization must not 42501)"
         [rule],
       )).rows[0].c,
     );
-
   it("a retained scoped rule extends its horizon in Legacy: occurrences stored, ZERO reservations, no 42501", async () => {
     const rule = await createRule(P(1));
     const before = await occCount(rule);
@@ -117,7 +110,6 @@ describe("3E-1: Legacy recurring-rule dormancy (materialization must not 42501)"
     expect(await resForRule(rule)).toBeGreaterThan(0);
   });
 });
-
 describe("3E-2: materialize is a no-op for a deleted rule (lock-then-reread)", () => {
   it("materializing a nonexistent rule returns safely (no rows, no error)", async () => {
     await expect(
@@ -125,7 +117,6 @@ describe("3E-2: materialize is a no-op for a deleted rule (lock-then-reread)", (
     ).resolves.toBeTruthy();
   });
 });
-
 describe("3E-4: authenticated-owner RLS CRUD for scoped timed blocks", () => {
   const ownerIns = (
     q: (t: string, p?: unknown[]) => Promise<{ rowCount: number | null; rows: { id: string }[] }>,
@@ -138,7 +129,6 @@ describe("3E-4: authenticated-owner RLS CRUD for scoped timed blocks", () => {
        values ($1,$2,$4,$5,'break',$3) returning id`,
       [randomUUID(), B.studioId, pid, starts, ends],
     );
-
   it("owner can INSERT studio-wide + scoped, UPDATE scope, DELETE — all via authenticated RLS", async () => {
     const scopedId = await asUser(owner().userId, async (q) => {
       const wide = await ownerIns(q, null, "2031-05-10T10:00:00Z", "2031-05-10T11:00:00Z");
@@ -154,7 +144,6 @@ describe("3E-4: authenticated-owner RLS CRUD for scoped timed blocks", () => {
       expect(del.rowCount).toBe(1);
     });
   });
-
   it("a non-owner member writes only their OWN scope (0253); a colleague's and studio-wide are denied with capacity ON; anon denied", async () => {
     const attempt = (pid: string | null, starts: string, ends: string) =>
       asUser(member().userId, (q) => ownerIns(q, pid, starts, ends))
@@ -172,7 +161,6 @@ describe("3E-4: authenticated-owner RLS CRUD for scoped timed blocks", () => {
     expect(anon.rows === 0 || anon.err != null).toBe(true);
   });
 });
-
 async function seedRule(practitionerId: string | null): Promise<string> {
   const r = await adminQuery(
     `select public.create_recurring_break_rule_and_materialize($1,'lunch','{1,2,3,4,5}'::int[],'12:00','13:00',true,$2,$3::date,$4) id`,
@@ -185,7 +173,6 @@ const ruleCount = async () =>
     (await adminQuery(`select count(*)::int c from public.studio_recurring_break_rules where studio_id=$1`, [B.studioId]))
       .rows[0].c,
   );
-
 async function expectBlocksNoDeadlock(
   hold: (a: Client) => Promise<unknown>,
   attempt: (b: Client) => Promise<unknown>,
@@ -214,7 +201,6 @@ async function expectBlocksNoDeadlock(
     await b.end();
   }
 }
-
 describe("§1: every recurring-rule mutation blocks on the capacity lock", () => {
   it("CREATE blocks", async () => {
     await expectBlockedByLock((b) =>
@@ -254,7 +240,6 @@ describe("§1: every recurring-rule mutation blocks on the capacity lock", () =>
       b.query(`select public.materialize_recurring_break_rule($1,$2::date)`, [rule, HORIZON]),
     );
   });
-
   it("a blocked CREATE leaves NO partial row; after the lock releases a retry succeeds", async () => {
     const before = await ruleCount();
     await expectBlockedByLock((b) =>
@@ -268,7 +253,6 @@ describe("§1: every recurring-rule mutation blocks on the capacity lock", () =>
     expect(await ruleCount()).toBe(before + 1);
   });
 });
-
 describe("§1: retirement × timezone acquire locks in ONE order (no deadlock)", () => {
   it("Direction A: retirement holds locks, a concurrent timezone change waits", async () => {
     await expectBlocksNoDeadlock(

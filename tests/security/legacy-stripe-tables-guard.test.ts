@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const TABLES = ["appointment_payments", "stripe_charge_attempts", "stripe_refund_attempts", "stripe_refunds", "stripe_disputes"];
 const WRITER_FUNCTIONS = [
   "_recompute_payment_status",
@@ -15,7 +14,6 @@ const WRITER_FUNCTIONS = [
   "resolve_double_charge_incident",
 ];
 const ALLOWED_NAMING = ["lib/dashboard/other-money-forms.ts", "lib/export/resource-registry.ts"];
-
 function filesNaming(names: string[]): string[] {
   const pattern = names.map((n) => `\\b${n}\\b`).join("|");
   try {
@@ -27,7 +25,6 @@ function filesNaming(names: string[]): string[] {
     return [];
   }
 }
-
 describe("the five legacy Stripe tables stay untouched by app code", () => {
   it("no app or lib file reads or writes them, other than the inventory and the export registry", () => {
     const offenders = filesNaming(TABLES).filter((f) => !ALLOWED_NAMING.includes(f));

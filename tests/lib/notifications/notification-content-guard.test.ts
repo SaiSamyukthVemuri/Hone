@@ -3,12 +3,9 @@ import { execSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { buildCardChangeNotification } from "@/lib/billing/card-change-notification";
 import { WAITLIST_OFFER_DECLINED_BODY, WAITLIST_OFFER_DECLINED_TITLE } from "@/lib/notifications/waitlist-offer-declined";
-
 export type Sources = Record<string, string>;
-
 const FN_NAMES = ["recordPractitionerNotification", "recordPractitionerNotificationAndWait", "ensurePractitionerNotification"];
 const TABLE = "practitioner_notifications";
-
 const REVIEWED_WRITERS = [
   "app/book/[slug]/actions.ts",
   "app/intake/[token]/actions.ts",
@@ -27,7 +24,6 @@ const REVIEWED_READERS = [
   "lib/notifications/owner-only-events.ts",
 ];
 const REVIEWED_INSERTING_MIGRATIONS = ["supabase/migrations/0325_waitlist_decline_followups.sql"];
-
 const FORBIDDEN = [
   /legal[_ ]?name|legalName/i,
   /legal_(given|middle|family|full)_name/i,
@@ -47,7 +43,6 @@ const FORBIDDEN = [
   /address/i,
   /payload/i,
 ];
-
 const LEGAL_IDENTITY_READS = [
   /legal_(given|middle|family|full)_name/i,
   /legal[_ ]?name|legalName/i,
@@ -55,9 +50,7 @@ const LEGAL_IDENTITY_READS = [
   /\b(readLegalIdentity|readLegalNamesForStudio|readLegalNamesForClients|LEGAL_IDENTITY_COLUMNS|LegalIdentityRow)\b/,
   /client_legal_identit/i,
 ];
-
 const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
-
 function skipLiteral(src: string, i: number): number {
   const q = src[i];
   i++;
@@ -80,7 +73,6 @@ function skipLiteral(src: string, i: number): number {
   }
   return i;
 }
-
 function balanced(src: string, open: number): string {
   const close: Record<string, string> = { "{": "}", "(": ")", "[": "]" };
   const stack: string[] = [];
@@ -100,7 +92,6 @@ function balanced(src: string, open: number): string {
   }
   return src.slice(open);
 }
-
 function statement(src: string, start: number): string {
   let i = start;
   while (i < src.length) {
@@ -112,17 +103,13 @@ function statement(src: string, start: number): string {
   }
   return src.slice(start);
 }
-
 const CALL = new RegExp(`\\b(?:${FN_NAMES.join("|")})\\s*\\(`, "g");
-
 function callObjects(code: string): string[] {
   const out: string[] = [];
   for (const m of code.matchAll(CALL)) out.push(balanced(code, (m.index ?? 0) + m[0].length - 1));
   return out;
 }
-
 const RESERVED = new Set("if else for while switch catch function return await async new typeof void try do case default with of in".split(" "));
-
 function resolvedDeclarations(code: string, calls: string[]): string[] {
   const wanted = new Set<string>(["title", "body", "base", "message", "text", "payload", "content"]);
   const grab = (t: string) => {
@@ -168,7 +155,6 @@ function resolvedDeclarations(code: string, calls: string[]): string[] {
   }
   return found;
 }
-
 function discoverWriters(files: Sources) {
   const writers: string[] = [];
   const aliases: string[] = [];
@@ -184,13 +170,11 @@ function discoverWriters(files: Sources) {
   }
   return { writers: writers.sort(), aliases, directInserts };
 }
-
 const INSERT_INTO_TABLE = /insert\s+into\s+(?:"?public"?\s*\.\s*)?"?practitioner_notifications"?/i;
 const migrationsInserting = (files: Sources) =>
   Object.keys(files)
     .filter((p) => p.startsWith("supabase/migrations/") && INSERT_INTO_TABLE.test(files[p]))
     .sort();
-
 const migrationsBuildingTheName = (files: Sources) =>
   Object.keys(files)
     .filter((p) => {
@@ -200,7 +184,6 @@ const migrationsBuildingTheName = (files: Sources) =>
       return [...sql.matchAll(/\bexecute\b[^;]*;/gi)].some((m) => /practitioner_notif|notifications/i.test(m[0]));
     })
     .sort();
-
 function contentViolations(path: string, src: string): string[] {
   const code = stripComments(src);
   const calls = callObjects(code);
@@ -208,7 +191,6 @@ function contentViolations(path: string, src: string): string[] {
   for (const text of [...calls, ...resolvedDeclarations(code, calls)]) for (const re of FORBIDDEN) if (re.test(text)) out.push(`${path}: forbidden ${re}`);
   return out;
 }
-
 function reviewViolations(files: Sources): string[] {
   const { writers, aliases, directInserts } = discoverWriters(files);
   const reviewed = new Set([...REVIEWED_WRITERS, HELPER, ...REVIEWED_READERS]);
@@ -228,7 +210,6 @@ function reviewViolations(files: Sources): string[] {
   }
   return out;
 }
-
 function realSources(): Sources {
   const out: Sources = {};
   for (const p of execSync("git ls-files", { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean)) {
@@ -241,20 +222,16 @@ function realSources(): Sources {
   }
   return out;
 }
-
 describe("notification content: no private, legal, clinical or intake text (real repository)", () => {
   const real = realSources();
-
   it("the scan covers the whole source tree", () => {
     const roots = new Set(Object.keys(real).map((p) => p.split("/")[0]));
     for (const r of ["app", "lib", "components", "scripts", "supabase"]) expect(roots.has(r), r).toBe(true);
     expect(Object.keys(real).filter((p) => p.startsWith("supabase/migrations/")).length).toBeGreaterThan(200);
   });
-
   it("every file naming the table or a writer is reviewed; no alias, no direct insert, migrations pinned, no forbidden text, no legal identity", () => {
     expect(reviewViolations(real)).toEqual([]);
   });
-
   it("not vacuous: every reviewed writer yields a call, and the cancel writer's out-of-call text is resolved", () => {
     let total = 0;
     for (const w of REVIEWED_WRITERS) {
@@ -266,7 +243,6 @@ describe("notification content: no private, legal, clinical or intake text (real
     const cancel = stripComments(real["lib/notifications/appointment-cancel-notification.ts"]);
     expect(resolvedDeclarations(cancel, callObjects(cancel)).join("\n")).toMatch(/cancelled/);
   });
-
   it("the card-change builder and the waitlist constants carry only the allowed fields", () => {
     for (const isReplacement of [false, true]) {
       const n = buildCardChangeNotification({ clientName: "Pat Example", brand: "visa", last4: "4242", isReplacement, clientId: "c1" });
@@ -277,13 +253,11 @@ describe("notification content: no private, legal, clinical or intake text (real
     expect(WAITLIST_OFFER_DECLINED_BODY).toBe("");
     expect(WAITLIST_OFFER_DECLINED_TITLE).toBe("A waitlist response needs your attention");
   });
-
   it("the SQL writers (0325) carry a fixed title and an empty body", () => {
     const inserts = [...real[REVIEWED_INSERTING_MIGRATIONS[0]].matchAll(/insert into public\.practitioner_notifications[^;]*?values\s*\(([^;]*?)\)\s*on conflict/gis)];
     expect(inserts.length).toBe(2);
     for (const m of inserts) expect(m[1]).toContain("'A waitlist response needs your attention', ''");
   });
-
   it("the cancel writer's reason is a closed label from a fixed list, never the free-text note", () => {
     const caller = readFileSync("app/cancel/[token]/actions.ts", "utf8");
     expect(caller).toContain("isCancellationReasonValue(rawReason)");
@@ -291,15 +265,12 @@ describe("notification content: no private, legal, clinical or intake text (real
     expect(readFileSync("lib/booking/cancellation-reasons.ts", "utf8")).toContain("CANCELLATION_REASONS");
   });
 });
-
 describe("negative controls: forged writers are caught", () => {
   const clean: Sources = Object.fromEntries([...REVIEWED_WRITERS, HELPER, ...REVIEWED_READERS].map((p) => [p, ""]));
   const migOk = { "supabase/migrations/0325_waitlist_decline_followups.sql": "insert into public.practitioner_notifications (a) values (1)" };
-
   it("baseline: clean files plus the pinned migration have no violations", () => {
     expect(reviewViolations({ ...clean, ...migOk })).toEqual([]);
   });
-
   it("1. title/body built OUTSIDE the call (const body / const base / spread) are resolved and scanned", () => {
     const src = [
       "const body = `${block.private_note} for ${client.name}`;",
@@ -309,7 +280,6 @@ describe("negative controls: forged writers are caught", () => {
     const v = reviewViolations({ ...clean, ...migOk, "lib/notifications/appointment-cancel-notification.ts": src });
     expect(v.some((x) => /appointment-cancel-notification/.test(x) && /private/.test(x))).toBe(true);
   });
-
   it("1b. text reached only through an interpolated variable (const reason -> body -> base -> spread) is followed", () => {
     const src = [
       "const reason = ` ${row.private_note}`;",
@@ -319,33 +289,27 @@ describe("negative controls: forged writers are caught", () => {
     ].join("\n");
     expect(reviewViolations({ ...clean, ...migOk, "lib/notifications/appointment-cancel-notification.ts": src }).some((x) => /private/.test(x))).toBe(true);
   });
-
   it("2. a body placed AFTER href and dedupeKey is still scanned", () => {
     const src = "recordPractitionerNotification({ studioId, href: `/x`, dedupeKey: 'k', appointmentId: null, body: `${c.legal_name} booked` });";
     expect(reviewViolations({ ...clean, ...migOk, "app/book/[slug]/actions.ts": src }).some((x) => /legal/.test(x))).toBe(true);
   });
-
   it("3. an aliased import is flagged", () => {
     const src = "import { recordPractitionerNotification as notifyX } from '@/lib/x';\nnotifyX({ body: 'hi' });";
     expect(reviewViolations({ ...clean, ...migOk, "app/intake/[token]/actions.ts": src }).some((x) => /aliased writer import/.test(x))).toBe(true);
   });
-
   it("4. a new file doing a direct insert into the table is flagged", () => {
     const v = reviewViolations({ ...clean, ...migOk, "lib/new-thing.ts": "await admin.from('practitioner_notifications').insert({ title: 'x' });" });
     expect(v.some((x) => /direct insert outside the helper/.test(x))).toBe(true);
     expect(v.some((x) => /unreviewed file/.test(x))).toBe(true);
   });
-
   it.each(["components/x.tsx", "scripts/seed.mjs", "supabase/functions/notify/index.ts"])("5. a new writer under %s is discovered", (p) => {
     expect(reviewViolations({ ...clean, ...migOk, [p]: "recordPractitionerNotification({ body: 'x' });" }).some((x) => x.includes(p))).toBe(true);
   });
-
   it("6. a new migration inserting into the table is flagged; so is losing the pinned one", () => {
     const added = reviewViolations({ ...clean, ...migOk, "supabase/migrations/0999_new.sql": "insert into public.practitioner_notifications (title) values ('x');" });
     expect(added.some((x) => /migrations inserting/.test(x))).toBe(true);
     expect(reviewViolations({ ...clean }).some((x) => /migrations inserting/.test(x))).toBe(true);
   });
-
   it("7a. text built by a `function` declaration or a class-method builder is followed", () => {
     const fn = "function buildBody(row) { return `${row.private_note} cancelled`; }\nconst body = buildBody(r);\nrecordPractitionerNotificationAndWait({ title: 't', body });";
     expect(reviewViolations({ ...clean, ...migOk, "lib/notifications/appointment-cancel-notification.ts": fn }).some((x) => /private/.test(x))).toBe(true);
@@ -354,12 +318,10 @@ describe("negative controls: forged writers are caught", () => {
     const method = "class B {\n  build(row) {\n    return `${row.clinical_notes}`;\n  }\n}\nconst body = new B().build(r);\nrecordPractitionerNotificationAndWait({ title: 't', body });";
     expect(reviewViolations({ ...clean, ...migOk, "lib/notifications/appointment-cancel-notification.ts": method }).some((x) => /clinical|notes?/.test(x))).toBe(true);
   });
-
   it("7b. an AWAITED declaration is followed through the called identifier, not skipped", () => {
     const src = "const body = await makeText(r);\nconst makeText = (row) => `${row.intake_answers}`;\nrecordPractitionerNotification({ title: 't', body });";
     expect(reviewViolations({ ...clean, ...migOk, "app/book/[slug]/actions.ts": src }).some((x) => /intake|answers/.test(x))).toBe(true);
   });
-
   it("7b2. the ARGUMENTS of an awaited call whose result becomes the body are scanned: a private field passed into a name loader", () => {
     const W = "app/book/[slug]/actions.ts";
     const direct = "const name = await loadCommunicationName(admin, studioId, clientId, row.legal_given_name);\nrecordPractitionerNotification({ title: 't', body: `${name} booked` });";
@@ -369,17 +331,14 @@ describe("negative controls: forged writers are caught", () => {
     const member = "const name = await names.load(admin, studioId, clientId, row.clinical_notes);\nrecordPractitionerNotification({ title: 't', body: `${name} booked` });";
     expect(reviewViolations({ ...clean, ...migOk, [W]: member }).some((x) => /clinical|notes?/.test(x))).toBe(true);
   });
-
   it("7b3. ordinary arguments of an awaited call (ids, the admin client, the stored name) are not flagged", () => {
     const ok = "const name = await loadCommunicationName(admin, studio.id, clientId, clientName);\nrecordPractitionerNotification({ title: 't', body: `${name} booked` });";
     expect(reviewViolations({ ...clean, ...migOk, "app/book/[slug]/actions.ts": ok })).toEqual([]);
   });
-
   it("7c. a quoted-identifier insert into the table is discovered as an inserting migration", () => {
     const v = reviewViolations({ ...clean, ...migOk, "supabase/migrations/0998_q.sql": 'insert into "public"."practitioner_notifications" (title) values (\'x\');' });
     expect(v.some((x) => /migrations inserting/.test(x))).toBe(true);
   });
-
   it.each([
     ["concatenation", "do $$ begin execute 'insert into ' || 'practitioner_' || 'notifications' || ' (title) values (1)'; end $$;"],
     ["execute naming it", "do $$ begin execute format('insert into %I (title) values (1)', 'practitioner_notifications'); end $$;"],
@@ -387,7 +346,6 @@ describe("negative controls: forged writers are caught", () => {
     const v = reviewViolations({ ...clean, ...migOk, "supabase/migrations/0997_dyn.sql": sql });
     expect(v.some((x) => /dynamically/.test(x))).toBe(true);
   });
-
   it("a legal-identity read in a writer is flagged (condition b)", () => {
     const src = "import { readLegalIdentity } from '@/lib/clients/legal-identity';\nrecordPractitionerNotification({ body: 'x' });";
     expect(reviewViolations({ ...clean, ...migOk, "lib/billing/card-change-notification.ts": src }).some((x) => /legal identity read/.test(x))).toBe(true);

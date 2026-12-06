@@ -7,11 +7,9 @@ import {
   getAccessFallbackHTTPStatus,
   isHTTPAccessFallbackError,
 } from "next/dist/client/components/http-access-fallback/http-access-fallback";
-
 const ROOT = path.resolve(__dirname, "../..");
 const APP_GROUP = path.join(ROOT, "app", "(app)");
 const ANY_ID = "00000000-0000-4000-8000-000000000000";
-
 const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
   rows: [] as Array<Record<string, unknown>>,
@@ -19,7 +17,6 @@ const state = vi.hoisted(() => ({
   selectedStudioId: null as string | null,
   touched: [] as string[],
 }));
-
 vi.mock("next/headers", () => {
   const empty = {
     get: () => undefined,
@@ -34,12 +31,10 @@ vi.mock("next/headers", () => {
     draftMode: async () => ({ isEnabled: false }),
   };
 });
-
 vi.mock("@/lib/supabase/selected-studio", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/supabase/selected-studio")>()),
   readSelectedStudioId: async () => state.selectedStudioId,
 }));
-
 vi.mock("@/lib/supabase/server", () => {
   const builder = (table: string) => {
     const settle = () =>
@@ -76,7 +71,6 @@ vi.mock("@/lib/supabase/server", () => {
     }),
   };
 });
-
 vi.mock("@/lib/supabase/admin-server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/supabase/admin-server")>()),
   createAdminClient: () => {
@@ -84,13 +78,11 @@ vi.mock("@/lib/supabase/admin-server", async (importOriginal) => ({
     throw new Error("the sweep never reaches a service-role read");
   },
 }));
-
 type Outcome =
   | { kind: "redirect"; url: string }
   | { kind: "notFound" }
   | { kind: "error"; message: string }
   | { kind: "rendered" };
-
 async function outcomeOf(render: () => Promise<unknown>): Promise<Outcome> {
   try {
     await render();
@@ -103,9 +95,7 @@ async function outcomeOf(render: () => Promise<unknown>): Promise<Outcome> {
     return { kind: "error", message: err instanceof Error ? err.message : String(err) };
   }
 }
-
 const PARAMS = new Proxy({}, { get: (_t, key) => (typeof key === "string" ? ANY_ID : undefined) });
-
 type SegmentModule = {
   default: (props: {
     params: Promise<unknown>;
@@ -114,7 +104,6 @@ type SegmentModule = {
   }) => unknown;
 };
 const loaded = new Map<string, SegmentModule>();
-
 async function render(rel: string): Promise<Outcome> {
   const mod = loaded.get(rel);
   if (!mod) throw new Error(`module was not loaded: ${rel}`);
@@ -126,7 +115,6 @@ async function render(rel: string): Promise<Outcome> {
     }),
   );
 }
-
 function walk(dir: string, file: RegExp, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
@@ -137,17 +125,14 @@ function walk(dir: string, file: RegExp, out: string[] = []): string[] {
   }
   return out;
 }
-
 const E2E_FIXTURE = "app/(app)/e2e-fault/[case]/page.tsx";
 const PAGES = walk(APP_GROUP, /^page\.(tsx|ts|jsx|js)$/).sort();
 const LAYOUTS = walk(APP_GROUP, /^(layout|template)\.(tsx|ts|jsx|js)$/).sort();
-
 beforeAll(async () => {
   for (const rel of [...PAGES, ...LAYOUTS]) {
     loaded.set(rel, (await import(path.join(ROOT, rel))) as SegmentModule);
   }
 }, 180_000);
-
 function membership(studioId: string, role: "owner" | "practitioner" = "owner") {
   return {
     id: `prac-${studioId}`,
@@ -158,7 +143,6 @@ function membership(studioId: string, role: "owner" | "practitioner" = "owner") 
     studio: { id: studioId, name: `Studio ${studioId}`, slug: `studio-${studioId}`, timezone: "UTC" },
   };
 }
-
 beforeEach(() => {
   state.user = { id: "user-1" };
   state.rows = [];
@@ -171,16 +155,13 @@ beforeEach(() => {
     vi.stubEnv(signal, "");
   }
 });
-
 const onlyTheIdentityRead = () => expect(state.touched.filter((t) => t !== "practitioners")).toEqual([]);
-
 describe.each([...PAGES, ...LAYOUTS])("%s", (rel) => {
   it("no active membership -> /no-access, before reading anything else", async () => {
     state.rows = [];
     expect(await render(rel)).toEqual({ kind: "redirect", url: "/no-access" });
     onlyTheIdentityRead();
   });
-
   it("2+ memberships with no selection -> the chooser, never an auto-picked studio", async () => {
     state.rows = [membership("s1"), membership("s2", "practitioner")];
     expect(await render(rel)).toEqual({
@@ -189,13 +170,11 @@ describe.each([...PAGES, ...LAYOUTS])("%s", (rel) => {
     });
     onlyTheIdentityRead();
   });
-
   it("no auth user -> /login, having read nothing", async () => {
     state.user = null;
     expect(await render(rel)).toEqual({ kind: "redirect", url: "/login" });
     expect(state.touched).toEqual([]);
   });
-
   it("a FAILED membership read stays loud", async () => {
     state.membershipError = { message: "connection terminated" };
     expect(await render(rel)).toEqual({
@@ -205,7 +184,6 @@ describe.each([...PAGES, ...LAYOUTS])("%s", (rel) => {
     onlyTheIdentityRead();
   });
 });
-
 describe("the E2E fault fixture without its activation marker", () => {
   it("is a plain 404 that reads nothing, whatever the identity state", async () => {
     vi.unstubAllEnvs();
@@ -214,33 +192,28 @@ describe("the E2E fault fixture without its activation marker", () => {
     expect(state.touched).toEqual([]);
   });
 });
-
 describe("anti-vacuity: the sweep can see what it rules out", () => {
   it("covers the authenticated app's pages, including the incident page", () => {
     expect(PAGES.length).toBeGreaterThan(30);
     expect(PAGES).toContain("app/(app)/calendar/[id]/page.tsx");
     expect(PAGES).toContain(E2E_FIXTURE);
   });
-
   it("covers the authenticated app's layouts, including the shell", () => {
     expect(LAYOUTS).toContain("app/(app)/layout.tsx");
     expect(LAYOUTS).toContain("app/(app)/settings/layout.tsx");
   });
-
   it("with a usable identity the shell layout goes on to read past identity (layout reads are seen)", async () => {
     state.rows = [membership("s1")];
     const outcome = await render("app/(app)/layout.tsx");
     expect(outcome).toEqual({ kind: "rendered" });
     expect(state.touched.filter((t) => t !== "practitioners").length).toBeGreaterThan(0);
   });
-
   it("with a usable identity a page goes on to read its domain data (the recorder works)", async () => {
     state.rows = [membership("s1")];
     const outcome = await render("app/(app)/calendar/[id]/page.tsx");
     expect(outcome).toEqual({ kind: "notFound" });
     expect(state.touched).toContain("appointments");
   });
-
   it("a page that reaches the throwing backstop by ANY route fails the expectation", async () => {
     const { getCurrentPractitionerWithStudio } = await import("@/lib/supabase/queries");
     const aliased = getCurrentPractitionerWithStudio;
@@ -251,7 +224,6 @@ describe("anti-vacuity: the sweep can see what it rules out", () => {
       message: "No active practitioner found for the signed-in user.",
     });
   });
-
   it("a page that resolves no identity at all fails the expectation", async () => {
     state.rows = [];
     expect(await outcomeOf(async () => "<form />")).toEqual({ kind: "rendered" });

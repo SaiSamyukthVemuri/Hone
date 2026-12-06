@@ -2,15 +2,12 @@ import { test, expect } from "@playwright/test";
 import { seedE2eStudio, seedE2eClient, getOwnerPractitionerId, getE2eServiceId, setStudioTimezone, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { closeTeam, clientNameOf, rows, setupFiveUserTeam, TZ, type Team } from "./hon48-support/five-user-team";
-
 test.describe.configure({ mode: "serial" });
-
 let t: Team;
 let b: Awaited<ReturnType<typeof seedE2eStudio>>;
 let bClientName = "";
 let bAppointmentId = "";
 let aAppointmentId = "";
-
 test.beforeAll(async ({ browser }) => {
   t = await setupFiveUserTeam(browser, 3);
   b = await seedE2eStudio();
@@ -30,7 +27,6 @@ test.beforeAll(async ({ browser }) => {
   aAppointmentId = await ins(t.seed.studioId, t.users[0].practitionerId, t.users[0].clientId, t.serviceId);
 });
 test.afterAll(async () => { await closeTeam(t); });
-
 test("X: each of the five users is refused studio B's appointment and sees none of its data", async () => {
   for (const [i, u] of t.users.entries()) {
     const { page } = t.contexts[i];
@@ -43,7 +39,6 @@ test("X: each of the five users is refused studio B's appointment and sees none 
   }
   expect((await rows(b, (await getOwnerPractitionerId(b.studioId)))).length).toBe(1);
 });
-
 test("X: studio B's owner is refused studio A's appointment", async ({ browser }) => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
@@ -54,7 +49,6 @@ test("X: studio B's owner is refused studio A's appointment", async ({ browser }
   await expect(page.getByRole("main")).not.toContainText(t.users[0].clientName);
   await ctx.close();
 });
-
 test("O: the owner-only payments page refuses each member and admits the owner", async () => {
   for (const [i, u] of t.users.entries()) {
     const { page } = t.contexts[i];

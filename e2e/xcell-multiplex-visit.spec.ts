@@ -1,16 +1,12 @@
 import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-
 import { seedE2eStudio, seedE2eMember, setPlatformRolloutMode, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
-
 const T = 20_000;
-
 test.use({ video: process.env.HONE_E2E_RECORD === "1" ? "on" : "off" });
 test.beforeAll(async () => { await setPlatformRolloutMode("all"); });
 test.afterAll(async () => { await setPlatformRolloutMode("off"); });
-
 async function seedStudio() {
   const seed = await seedE2eStudio();
   const member = await seedE2eMember(seed);
@@ -26,14 +22,12 @@ async function seedStudio() {
   await sql(`insert into public.session_blocks (id, studio_id, session_id, sort_order, mode, energy_level, primary_area) values ($1,$2,$3,1,'thermo',7,'Upper lip')`, [randomUUID(), seed.studioId, oldSession]);
   return { seed, member, clientId, unitId };
 }
-
 async function startSession(page: Page, clientId: string): Promise<string> {
   await page.goto(`/clients/${clientId}/sessions/new`);
   await page.locator('[data-modality="electrolysis"]').click({ timeout: T });
   await page.waitForURL(/\/clients\/[^/]+\/sessions\/[0-9a-f-]{36}/, { timeout: T });
   return page.url().match(/sessions\/([0-9a-f-]{36})/)![1]!;
 }
-
 const blocksOf = (sessionId: string) =>
   sql<{ id: string; mode: string | null; machine_profile_id: string | null; studio_machine_id: string | null; machine_mode_key: string | null; energy_level: string | null; minutes_performed: number | null }>(
     `select id, mode, machine_profile_id, studio_machine_id, machine_mode_key, energy_level::text as energy_level, minutes_performed
@@ -53,22 +47,18 @@ const entryOf = async (blockId: string) =>
        from public.electrolysis_entries where block_id=$1 and deleted_at is null order by created_at asc limit 1`,
     [blockId],
   ))[0] ?? null;
-
 async function noOverflow(page: Page) {
   const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   expect(sw, `no horizontal overflow (scrollWidth ${sw} vs clientWidth ${cw})`).toBeLessThanOrEqual(cw);
 }
 const pill = (page: Page, label: string) => page.locator("button", { hasText: new RegExp(`^${label}$`) }).and(page.locator(":not([data-testid^='machine-mode-'])")).first();
 const draft = (page: Page) => page.getByTestId("machine-setting-draft").locator("input");
-
 const modality = (page: Page) => page.getByTestId("modality-select");
 async function chooseMultiplex(page: Page) {
   if ((await page.locator('[data-testid="modality-select"] option[value="Multiplex"]').count()) === 0) await pill(page, "Thermolysis").click();
   await modality(page).selectOption("Multiplex");
 }
-
 const V = { el: "12", slowDur: "1.85", slowInt: "30", flashDur: "0.033", flashInt: "60", pulses: "3" };
-
 test.describe("press Save while the MultiPlex pick is still settling", () => {
   test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== "chromium", "chromium project only"); });
   test("a held pick, then Blend, then Save: the saved area has no legacy mode and no legacy readings", async ({ page }) => {
@@ -80,7 +70,6 @@ test.describe("press Save while the MultiPlex pick is still settling", () => {
     await page.getByTestId("machine-select").selectOption("legacy:xcell");
     await pill(page, "Thermolysis").click();
     await page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first().fill("42");
-
     let release: () => void = () => undefined;
     const gate = new Promise<void>((r) => { release = r; });
     let armed = false;
@@ -96,7 +85,6 @@ test.describe("press Save while the MultiPlex pick is still settling", () => {
     armed = true;
     await chooseMultiplex(page);
     await expect.poll(() => held, { timeout: T }).toBe(1);
-
     await pill(page, "Blend").click();
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await page.getByTestId("laterality-Chin-left").click();
@@ -104,7 +92,6 @@ test.describe("press Save while the MultiPlex pick is still settling", () => {
     await page.waitForTimeout(1500);
     expect((await blocksOf(sessionId)).length, "Save does not run ahead of the pending pick").toBe(0);
     release();
-
     let blocks: Awaited<ReturnType<typeof blocksOf>> = [];
     await expect.poll(async () => (blocks = await blocksOf(sessionId)).length, { timeout: T * 2 }).toBe(1);
     const saved = blocks[0]!;
@@ -117,18 +104,15 @@ test.describe("press Save while the MultiPlex pick is still settling", () => {
     expect(Object.keys(await readingsOf(saved.id)), "no native readings were entered, so none are recorded").toHaveLength(0);
   });
 });
-
 const DEVICES = [
   { name: "desktop 1280", viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, only: "chromium" },
   { name: "iPhone-size 390 (Chromium emulation)", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, only: "chromium" },
   { name: "iPhone 13 (WebKit emulation)", viewport: null, isMobile: false, hasTouch: false, only: "webkit-iphone-visit" },
 ] as const;
-
 for (const device of DEVICES) {
   test.describe(`one MultiPlex visit, ${device.name}`, () => {
     if (device.viewport) test.use({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
     test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== device.only, `runs in the ${device.only} project`); });
-
     test("type, switch away and back, save, reopen, history, next visit", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
@@ -136,7 +120,6 @@ for (const device of DEVICES) {
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await page.getByTestId("machine-first-open").click({ timeout: T });
       await page.getByTestId("machine-select").selectOption("legacy:xcell");
-
       await pill(page, "Thermolysis").click();
       const legacyIntensity = page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first();
       await legacyIntensity.fill("42");
@@ -145,7 +128,6 @@ for (const device of DEVICES) {
       await pill(page, "Thermolysis").click();
       await expect(legacyIntensity).toHaveValue("42");
       await chooseMultiplex(page);
-
       await expect(page.getByRole("region", { name: "Treatment readings" }).getByTestId("machine-setting-draft")).toBeVisible({ timeout: T });
       const inputs = draft(page);
       await expect(inputs).toHaveCount(7);
@@ -172,12 +154,10 @@ for (const device of DEVICES) {
       await expect(inputs.nth(3)).toHaveValue(V.flashDur);
       await expect(inputs.nth(5)).toHaveValue(V.pulses);
       await expect(inputs.nth(6)).toHaveValue("");
-
       await page.getByRole("button", { name: "Chin", exact: true }).click();
       await page.getByTestId("laterality-Chin-left").click();
       await noOverflow(page);
       await page.getByTestId("save-treatment-area").click({ timeout: T });
-
       let blocks: Awaited<ReturnType<typeof blocksOf>> = [];
       await expect.poll(async () => (blocks = await blocksOf(sessionId)).length, { timeout: T }).toBe(1);
       const blockId = blocks[0]!.id;
@@ -196,7 +176,6 @@ for (const device of DEVICES) {
       const { pulse_count: legacyPulseDefault, ...legacyReadings } = entry ?? {};
       for (const [k, v] of Object.entries(legacyReadings)) expect(v, `legacy column ${k} carries nothing typed under Thermolysis (the 42)`).toBeNull();
       expect(legacyPulseDefault, "the legacy pulse_count is the database default, not the MultiPlex count").toBe(1);
-
       const legacyBlockId = randomUUID();
       await sql(
         `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, mode, machine_profile_id)
@@ -208,7 +187,6 @@ for (const device of DEVICES) {
          values ($1, $2, 'Cheek', array['Cheek'], 'thermo', 40, 2, 4)`,
         [sessionId, legacyBlockId],
       );
-
       await page.reload();
       const card = page.getByTestId(`area-section-${blockId}`);
       await expect(card.getByTestId("machine-recorded-setups")).toBeVisible({ timeout: T });
@@ -246,7 +224,6 @@ for (const device of DEVICES) {
       await expect(page.getByRole("heading").first()).toBeVisible({ timeout: T });
       await expect(page.locator("body")).not.toContainText(/\bpulses?\b/i);
       await page.goto(`/clients/${s.clientId}/sessions/${sessionId}`);
-
       await sql("update public.sessions set started_at = now() - interval '2 hours' where id = $1", [sessionId]);
       const next = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });

@@ -1,24 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 type Row = Record<string, unknown>;
-
 type DbState = {
   clients: Row[];
   intakes: Row[];
   updates: Array<{ patch: Row; matched: number }>;
 };
-
 function matches(r: Row, predicates: Array<(r: Row) => boolean>): boolean {
   return predicates.every((p) => p(r));
 }
-
 function makeFakeSupabase(state: DbState) {
   function rowsFor(table: string): Row[] {
     if (table === "clients") return state.clients;
     if (table === "client_intake_forms") return state.intakes;
     throw new Error(`fake supabase: unexpected table ${table}`);
   }
-
   function selectChain(table: string, cols: string) {
     const predicates: Array<(r: Row) => boolean> = [];
     const chain = {
@@ -44,7 +39,6 @@ function makeFakeSupabase(state: DbState) {
     };
     return chain;
   }
-
   function updateChain(table: string, patch: Row) {
     const predicates: Array<(r: Row) => boolean> = [];
     const chain = {
@@ -76,7 +70,6 @@ function makeFakeSupabase(state: DbState) {
     };
     return chain;
   }
-
   return {
     async rpc(fn: string, args: Record<string, unknown>) {
       if (fn !== "write_intake_revision") throw new Error("unexpected writer");
@@ -99,16 +92,13 @@ function makeFakeSupabase(state: DbState) {
     },
   };
 }
-
 const STUDIO = "studio-1";
 const CLIENT = "client-1";
 const INTAKE = "intake-1";
 const PRAC_A = "prac-a";
 const T0 = "2026-08-08T10:00:00.000Z";
 const MEDICAL_STEP = 3;
-
 const state: DbState = { clients: [], intakes: [], updates: [] };
-
 const {
   createClientSpy,
   createAdminClientSpy,
@@ -124,7 +114,6 @@ const {
   generateIntakeLinkUrl: vi.fn(),
   stampIntakeLinkIssued: vi.fn(),
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: createClientSpy }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -148,16 +137,13 @@ vi.mock("@/lib/rate-limit/public", () => ({
 vi.mock("@/lib/email/send-appointment", () => ({
   sendIntakeUpdateRequestToClient: vi.fn(),
 }));
-
 import { saveAssistedIntakeStepAction } from "@/app/(app)/clients/[id]/intake/actions";
 import { PRACTITIONER_ASSISTED_ENTRY } from "@/lib/intake/entry-provenance";
 import {
   CLIENT_OWNED_RESPONSE_KEYS,
   getQuestionByKey,
 } from "@/lib/intake/questions";
-
 const PROV = PRACTITIONER_ASSISTED_ENTRY.id;
-
 function intakeRow(over: Partial<Row> = {}): Row {
   return {
     id: INTAKE,
@@ -176,15 +162,12 @@ function intakeRow(over: Partial<Row> = {}): Row {
     ...over,
   };
 }
-
 function currentIntake(): Row {
   return state.intakes.find((r) => r.id === INTAKE)!;
 }
-
 function storedResponses(): Record<string, unknown> {
   return currentIntake().responses as Record<string, unknown>;
 }
-
 async function save(responses: Record<string, unknown>) {
   return saveAssistedIntakeStepAction({
     intakeId: INTAKE,
@@ -194,7 +177,6 @@ async function save(responses: Record<string, unknown>) {
     expectedRevision: String(currentIntake().revision),
   });
 }
-
 beforeEach(() => {
   state.clients = [{ id: CLIENT, studio_id: STUDIO, name: "Dana", email: null }];
   state.intakes = [intakeRow()];
@@ -214,38 +196,31 @@ beforeEach(() => {
     studio: { id: STUDIO },
   });
 });
-
 describe("1. a practitioner can record the subtype", () => {
   it("persists the diabetes type alongside the parent condition", async () => {
     const res = await save({
       medical_conditions: ["diabetes"],
       diabetes_type: "type_1",
     });
-
     expect(res.ok).toBe(true);
     expect(storedResponses().medical_conditions).toEqual(["diabetes"]);
     expect(storedResponses().diabetes_type).toBe("type_1");
   });
-
   it("persists the thyroid type", async () => {
     const res = await save({
       medical_conditions: ["thyroid"],
       thyroid_type: "hyperthyroidism",
     });
-
     expect(res.ok).toBe(true);
     expect(storedResponses().thyroid_type).toBe("hyperthyroidism");
   });
-
   it("survives a later save that does not resend it", async () => {
     await save({ medical_conditions: ["diabetes"], diabetes_type: "type_2" });
     const second = await save({ legal_name: "Dana Reyes" });
-
     expect(second.ok).toBe(true);
     expect(storedResponses().diabetes_type).toBe("type_2");
     expect(storedResponses().legal_name).toBe("Dana Reyes");
   });
-
   it("persists EVERY canonical value, catch-alls included", async () => {
     for (const [key, condition] of [
       ["diabetes_type", "diabetes"],
@@ -259,103 +234,85 @@ describe("1. a practitioner can record the subtype", () => {
           medical_conditions: [condition],
           [key]: opt.value,
         });
-
         expect(res.ok, `${key}=${opt.value}`).toBe(true);
         expect(storedResponses()[key], `${key}=${opt.value}`).toBe(opt.value);
       }
     }
   });
-
   it("records gestational and 'not sure' without complaint", async () => {
     const res = await save({
       medical_conditions: ["diabetes", "thyroid"],
       diabetes_type: "gestational",
       thyroid_type: "other_or_unsure",
     });
-
     expect(res.ok).toBe(true);
     expect(storedResponses().diabetes_type).toBe("gestational");
     expect(storedResponses().thyroid_type).toBe("other_or_unsure");
   });
-
   it("lets the practitioner correct a type they mis-recorded", async () => {
     await save({ medical_conditions: ["diabetes"], diabetes_type: "type_1" });
     const fix = await save({
       medical_conditions: ["diabetes"],
       diabetes_type: "type_2",
     });
-
     expect(fix.ok).toBe(true);
     expect(storedResponses().diabetes_type).toBe("type_2");
   });
 });
-
 describe("2. the assisted path is not the soft way in", () => {
   it("refuses a value that is not one of the offered options", async () => {
     const res = await save({
       medical_conditions: ["diabetes"],
       diabetes_type: "gestational_diabetes",
     });
-
     expect(res.ok).toBe(false);
     expect(storedResponses().diabetes_type).toBeUndefined();
     expect(storedResponses().medical_conditions).toBeUndefined();
     expect(currentIntake().updated_at).toBe(T0);
   });
-
   it("refuses a bad value even when the rest of the payload is fine", async () => {
     const res = await save({
       legal_name: "Dana Reyes",
       medical_conditions: ["thyroid"],
       thyroid_type: "not-an-option",
     });
-
     expect(res.ok).toBe(false);
     expect(storedResponses().legal_name).toBeUndefined();
   });
-
   it("still allows an incomplete save — a work in progress is normal", async () => {
     const res = await save({ medical_conditions: ["diabetes"] });
-
     expect(res.ok).toBe(true);
     expect(storedResponses().medical_conditions).toEqual(["diabetes"]);
     expect(storedResponses().diabetes_type).toBeUndefined();
   });
 });
-
 describe("3. the client-owned boundary is exactly where it was", () => {
   it("records server-derived provenance for the subtype answer", async () => {
     const res = await save({
       medical_conditions: ["diabetes"],
       diabetes_type: "type_1",
     });
-
     expect(res.ok).toBe(true);
     const prov = storedResponses()[PROV] as Record<string, unknown>;
     expect(prov).toBeDefined();
     expect(JSON.stringify(prov)).toContain(PRAC_A);
   });
-
   it("does not let the practitioner tick a client confirmation", async () => {
     const res = await save({
       medical_conditions: ["diabetes"],
       diabetes_type: "type_1",
       ack_accurate: true,
     });
-
     expect(res.ok).toBe(false);
     expect(storedResponses().ack_accurate).toBeUndefined();
   });
-
   it("keeps the subtype out of the client-owned set", async () => {
     expect(CLIENT_OWNED_RESPONSE_KEYS.has("diabetes_type")).toBe(false);
     expect(CLIENT_OWNED_RESPONSE_KEYS.has("thyroid_type")).toBe(false);
     expect(CLIENT_OWNED_RESPONSE_KEYS.has("ack_accurate")).toBe(true);
   });
-
   it("never marks the intake submitted", async () => {
     await save({ medical_conditions: ["diabetes"], diabetes_type: "type_1" });
-
     expect(currentIntake().status).toBe("in_progress");
     expect(currentIntake().submitted_at).toBeNull();
   });

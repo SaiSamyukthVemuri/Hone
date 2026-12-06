@@ -9,12 +9,9 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 const T = 20_000;
-
 const PREVIOUS_AT = "2026-01-01T10:00:00Z";
 const NEWER_EMPTY_AT = "2026-05-01T10:00:00Z";
-
 const SESSION_NOTES =
   "Client arrived early and was very comfortable throughout.\n\nWe discussed spacing the next two visits further apart.\nShe wants to keep the same probe.";
 const NEXT_VISIT_NOTE = "Start lower on the sideburn and check sensitivity";
@@ -24,14 +21,12 @@ const PASS_ONE_NOTE = "First pass was slow going near the jawline.";
 const PASS_TWO_NOTE = "Second pass:\nmuch faster once the area had warmed up.";
 const CHIN_NOTE = "Chin needed a lower energy level than last time.";
 const FOREIGN_MARKER = "FOREIGN-STUDIO-TREATMENT-NOTE";
-
 type Fixture = {
   clientId: string;
   appointmentId: string;
   previousSessionId: string;
   newerEmptySessionId: string;
 };
-
 async function seedClient(seed: E2eSeed, label: string): Promise<string> {
   const clientId = randomUUID();
   const uniq = randomUUID().slice(0, 8);
@@ -46,13 +41,11 @@ async function seedClient(seed: E2eSeed, label: string): Promise<string> {
   );
   return clientId;
 }
-
 async function appointmentFor(seed: E2eSeed, clientId: string): Promise<string> {
   const tz = await getStudioTimezone(seed.studioId);
   const ownerId = await getOwnerPractitionerId(seed.studioId);
   return seedFutureAppointmentAt(seed.studioId, ownerId, clientId, tz, "14:00");
 }
-
 async function seedReturningClient(seed: E2eSeed): Promise<Fixture> {
   const prac = await getOwnerPractitionerId(seed.studioId);
   const clientId = await seedClient(seed, "returning");
@@ -60,7 +53,6 @@ async function seedReturningClient(seed: E2eSeed): Promise<Fixture> {
   const newerEmptySessionId = randomUUID();
   const blockId = randomUUID();
   const chinBlockId = randomUUID();
-
   await sql(
     `insert into public.sessions
        (id, studio_id, client_id, practitioner_id, modality, started_at,
@@ -76,7 +68,6 @@ async function seedReturningClient(seed: E2eSeed): Promise<Fixture> {
       NEXT_VISIT_NOTE,
     ],
   );
-
   await sql(
     `insert into public.session_blocks
        (id, studio_id, session_id, sort_order, block_name, primary_area, side,
@@ -108,7 +99,6 @@ async function seedReturningClient(seed: E2eSeed): Promise<Fixture> {
             ($1,$2,'Cheek','blend',25,0.9,45,1.2,8,30,1,$4,'2026-01-01T10:20:00Z')`,
     [previousSessionId, blockId, PASS_ONE_NOTE, PASS_TWO_NOTE],
   );
-
   await sql(
     `insert into public.session_blocks
        (id, studio_id, session_id, sort_order, primary_area, side, mode,
@@ -121,22 +111,18 @@ async function seedReturningClient(seed: E2eSeed): Promise<Fixture> {
      values ($1,'Chin','midline',0)`,
     [chinBlockId],
   );
-
   await sql(
     `insert into public.sessions
        (id, studio_id, client_id, practitioner_id, modality, started_at)
      values ($1,$2,$3,$4,'electrolysis',$5)`,
     [newerEmptySessionId, seed.studioId, clientId, prac, NEWER_EMPTY_AT],
   );
-
   const appointmentId = await appointmentFor(seed, clientId);
   return { clientId, appointmentId, previousSessionId, newerEmptySessionId };
 }
-
 function prepCard(page: Page) {
   return page.getByTestId("appointment-prep-memory");
 }
-
 async function assertNoHorizontalOverflow(page: Page, label: string) {
   const w = await page.evaluate(() => ({
     s: document.documentElement.scrollWidth,
@@ -147,15 +133,12 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
     `${label}: no horizontal overflow (${w.s} vs ${w.c})`,
   ).toBeLessThanOrEqual(w.c + 1);
 }
-
 async function cardText(page: Page): Promise<string> {
   return (await prepCard(page).innerText()).replace(/\r\n/g, "\n");
 }
-
 function occurrences(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
-
 test.describe("appointment prep memory — returning electrolysis client", () => {
   test("the appointment page shows the real prior treatment, complete, with full notes", async ({
     page,
@@ -163,11 +146,9 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     const seed = await seedE2eStudio();
     const fx = await seedReturningClient(seed);
     await loginAsOwner(page, seed);
-
     await page.goto(`/calendar/${fx.appointmentId}`);
     const card = prepCard(page);
     await expect(card).toBeVisible({ timeout: T });
-
     await test.step("the REAL treatment is selected, not the newer empty row", async () => {
       await expect(card.getByTestId("prep-full-chart-link")).toHaveAttribute(
         "href",
@@ -177,7 +158,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       expect(html).not.toContain(fx.newerEmptySessionId);
       await expect(card.getByTestId("prep-superseded")).toBeVisible();
     });
-
     await test.step("EVERY treated area is visible, with laterality", async () => {
       await expect(card.getByTestId("prep-areas")).toHaveText(
         "Left Cheek · Right Sideburn · Midline Chin",
@@ -188,7 +168,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       await expect(card.getByTestId("prep-outcome-area")).toHaveCount(2);
       await expect(card.getByTestId("prep-setup-area")).toHaveCount(2);
     });
-
     await test.step("the complete setup is readable WITHOUT entering Edit", async () => {
       const setup = card.getByTestId("prep-setup-area");
       const cheek = setup.first();
@@ -208,7 +187,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       await expect(chin).not.toContainText("mA");
       await expect(chin).not.toContainText("UL");
     });
-
     await test.step("outcomes are a SEPARATE section from setup", async () => {
       const outcome = card.getByTestId("prep-outcome-area").first();
       await expect(outcome).toContainText("30 min");
@@ -222,7 +200,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       await expect(card.getByText("What happened")).toBeVisible();
       await expect(card.getByText("Setup used")).toBeVisible();
     });
-
     await test.step("the FULL narrative is readable on this page", async () => {
       const notes = card.getByTestId("prep-notes");
       await expect(notes).toBeVisible();
@@ -239,7 +216,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       expect(text).toContain("Fully resolved by the evening.");
       expect(text).not.toContain("…");
     });
-
     await test.step("line breaks survive — the notes are not flattened", async () => {
       const text = await cardText(page);
       expect(text).toContain(
@@ -252,7 +228,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
         .evaluate((el) => getComputedStyle(el).whiteSpace);
       expect(["pre-wrap", "break-spaces"]).toContain(ws);
     });
-
     await test.step("no note is shown twice", async () => {
       const text = await cardText(page);
       for (const note of [
@@ -266,18 +241,15 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
         expect(occurrences(text, note), `"${note}" must appear exactly once`).toBe(1);
       }
     });
-
     await test.step("nothing requires opening the prior chart or Edit", async () => {
       await expect(card.getByTestId("prep-full-chart-link")).toBeVisible();
       await expect(card.getByRole("button", { name: /edit/i })).toHaveCount(0);
       await expect(card.locator("form")).toHaveCount(0);
     });
-
     await test.step("no horizontal overflow at desktop width", async () => {
       await assertNoHorizontalOverflow(page, "appointment prep @desktop");
     });
   });
-
   test("a linked current session never becomes its own previous treatment", async ({
     page,
   }) => {
@@ -285,7 +257,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     const fx = await seedReturningClient(seed);
     const prac = await getOwnerPractitionerId(seed.studioId);
     await loginAsOwner(page, seed);
-
     const linkedId = randomUUID();
     const startsAt = (
       await sql<{ starts_at: string }>(
@@ -308,11 +279,9 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
        values ($1,$2,$3,1,'Neck',15,'CURRENT-VISIT-MARKER')`,
       [randomUUID(), seed.studioId, linkedId],
     );
-
     await page.goto(`/calendar/${fx.appointmentId}`);
     const card = prepCard(page);
     await expect(card).toBeVisible({ timeout: T });
-
     await test.step("Last treatment still points at the EARLIER charted session", async () => {
       await expect(card.getByTestId("prep-full-chart-link")).toHaveAttribute(
         "href",
@@ -322,7 +291,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       expect(text).not.toContain("CURRENT-VISIT-MARKER");
       expect(text).not.toContain("Neck");
     });
-
     await test.step("the View-session affordance still points at the LINKED session", async () => {
       const section = page
         .locator("section")
@@ -333,7 +301,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       ).toBeVisible();
     });
   });
-
   test("a laser-only prior treatment is described truthfully, with its notes", async ({
     page,
   }) => {
@@ -341,7 +308,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     const prac = await getOwnerPractitionerId(seed.studioId);
     const clientId = await seedClient(seed, "laser");
     const laserId = randomUUID();
-
     await sql(
       `insert into public.sessions
          (id, studio_id, client_id, practitioner_id, modality, started_at,
@@ -361,12 +327,10 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       [randomUUID(), seed.studioId, clientId, prac, NEWER_EMPTY_AT],
     );
     const appointmentId = await appointmentFor(seed, clientId);
-
     await loginAsOwner(page, seed);
     await page.goto(`/calendar/${appointmentId}`);
     const card = prepCard(page);
     await expect(card).toBeVisible({ timeout: T });
-
     await expect(card.getByTestId("prep-no-blocks")).toContainText(
       "charted as laser passes",
     );
@@ -384,7 +348,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     expect(text).toContain("Zone cleared well.");
     expect(text).toContain("Slight warmth only.");
   });
-
   test("a legacy entry-only prior treatment is described truthfully, with its notes", async ({
     page,
   }) => {
@@ -392,7 +355,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     const prac = await getOwnerPractitionerId(seed.studioId);
     const clientId = await seedClient(seed, "legacy");
     const legacyId = randomUUID();
-
     await sql(
       `insert into public.sessions
          (id, studio_id, client_id, practitioner_id, modality, started_at, session_notes)
@@ -412,12 +374,10 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       [randomUUID(), seed.studioId, clientId, prac, NEWER_EMPTY_AT],
     );
     const appointmentId = await appointmentFor(seed, clientId);
-
     await loginAsOwner(page, seed);
     await page.goto(`/calendar/${appointmentId}`);
     const card = prepCard(page);
     await expect(card).toBeVisible({ timeout: T });
-
     await expect(card.getByTestId("prep-no-blocks")).toContainText(
       "legacy treatment entries",
     );
@@ -426,17 +386,14 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     expect(text).not.toContain("Setup not recorded");
     expect(text).toContain("Charted before settings blocks existed.");
   });
-
   test("a first-visit client sees no misleading previous-treatment card", async ({
     page,
   }) => {
     const seed = await seedE2eStudio();
     const clientId = await seedClient(seed, "first");
     const appointmentId = await appointmentFor(seed, clientId);
-
     await loginAsOwner(page, seed);
     await page.goto(`/calendar/${appointmentId}`);
-
     await expect(page.getByTestId("appointment-prep-empty")).toBeVisible({
       timeout: T,
     });
@@ -447,13 +404,11 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     await expect(page.getByText("Session for this appointment")).toBeVisible();
     await assertNoHorizontalOverflow(page, "first visit @desktop");
   });
-
   test("the notes section is never silently absent", async ({ page }) => {
     const seed = await seedE2eStudio();
     const prac = await getOwnerPractitionerId(seed.studioId);
     const clientId = await seedClient(seed, "nonotes");
     const sessionId = randomUUID();
-
     await sql(
       `insert into public.sessions
          (id, studio_id, client_id, practitioner_id, modality, started_at)
@@ -467,23 +422,19 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       [randomUUID(), seed.studioId, sessionId],
     );
     const appointmentId = await appointmentFor(seed, clientId);
-
     await loginAsOwner(page, seed);
     await page.goto(`/calendar/${appointmentId}`);
     const card = prepCard(page);
     await expect(card).toBeVisible({ timeout: T });
-
     await expect(card.getByTestId("prep-notes")).toBeVisible();
     await expect(card.getByTestId("prep-notes-empty")).toHaveText(
       "No notes recorded at the last session.",
     );
   });
-
   test("no foreign-studio treatment text appears in the rendered markup", async ({ page }) => {
     const seedA = await seedE2eStudio();
     const seedB = await seedE2eStudio();
     const fx = await seedReturningClient(seedA);
-
     const pracB = await getOwnerPractitionerId(seedB.studioId);
     const clientB = await seedClient(seedB, "foreign");
     const sessionB = randomUUID();
@@ -506,11 +457,9 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
        values ($1,$2,$3,1,'Cheek',44,$4)`,
       [randomUUID(), seedB.studioId, sessionB, FOREIGN_MARKER],
     );
-
     await loginAsOwner(page, seedA);
     await page.goto(`/calendar/${fx.appointmentId}`);
     await expect(prepCard(page)).toBeVisible({ timeout: T });
-
     const markup = await page.locator("body").innerHTML();
     expect(markup).not.toContain(FOREIGN_MARKER);
     expect(markup).not.toContain(sessionB);
@@ -518,10 +467,8 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     expect(markup).toContain(fx.previousSessionId);
   });
 });
-
 test.describe("appointment prep memory — 390px phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
   test("everything is readable at phone width with no sideways scroll", async ({
     page,
   }) => {
@@ -529,11 +476,9 @@ test.describe("appointment prep memory — 390px phone", () => {
     const fx = await seedReturningClient(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/calendar/${fx.appointmentId}`);
-
     const card = prepCard(page);
     await expect(card).toBeVisible({ timeout: T });
     await assertNoHorizontalOverflow(page, "appointment prep @390");
-
     await expect(card.getByTestId("prep-areas")).toHaveText(
       "Left Cheek · Right Sideburn · Midline Chin",
     );
@@ -544,7 +489,6 @@ test.describe("appointment prep memory — 390px phone", () => {
     await expect(card.getByTestId("prep-setup-area").first()).toContainText(
       "Lot #LOT-A12",
     );
-
     await test.step("the setup disclosure still collapses, and re-expands", async () => {
       const summary = card.getByText("Setup used");
       await summary.click();
@@ -553,17 +497,14 @@ test.describe("appointment prep memory — 390px phone", () => {
       await expect(card.getByTestId("prep-setup-area").first()).toBeVisible();
       await assertNoHorizontalOverflow(page, "appointment prep @390 after toggle");
     });
-
     await test.step("a very long note wraps instead of scrolling the page", async () => {
       expect(text).toContain("Fully resolved by the evening.");
       await assertNoHorizontalOverflow(page, "long note @390");
     });
   });
 });
-
 test.describe("appointment prep memory — iPad 820px, Chloe's device", () => {
   test.use({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
-
   test("the complete memory reads without navigation on the iPad", async ({
     page,
   }) => {
@@ -571,14 +512,11 @@ test.describe("appointment prep memory — iPad 820px, Chloe's device", () => {
     const fx = await seedReturningClient(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/calendar/${fx.appointmentId}`);
-
     const card = prepCard(page);
     await expect(card).toBeVisible({ timeout: T });
     await assertNoHorizontalOverflow(page, "appointment prep @820");
-
     await expect(card.getByTestId("prep-outcome-area")).toHaveCount(2);
     await expect(card.getByTestId("prep-setup-area")).toHaveCount(2);
-
     const text = await cardText(page);
     expect(text).toContain("Ballet F3 · Lot #LOT-A12 (confirmed)");
     expect(text).toContain("65 hairs");
@@ -586,7 +524,6 @@ test.describe("appointment prep memory — iPad 820px, Chloe's device", () => {
     expect(text).toContain("Fully resolved by the evening.");
     expect(text).toContain(PASS_TWO_NOTE.split("\n")[1]);
     expect(text).not.toContain("…");
-
     const box = await card.boundingBox();
     expect(box!.x + box!.width).toBeLessThanOrEqual(821);
   });

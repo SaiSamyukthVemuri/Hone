@@ -1,8 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- raw GraphQL answers and records are untyped JSON on purpose */
-
 import { clone, noThrow } from "./deep";
 import { REAL } from "./world";
-
 export const CODEX_ID = 199175422;
 export const OPERATOR_ID = 26781116;
 export const CLEAN_PREFIX = "Codex Review: Didn't find any major issues.";
@@ -16,22 +14,18 @@ export const CLEAN_COMMENT_809 = 6044799538;
 export const OLD_CLEAN_COMMENT_809 = 6044636744;
 export const CODEX_REVIEW_809 = 5446917669;
 export const HUMAN_REVIEW_809 = 5446958797;
-
 export const reviewAnswer = (n: 800 | 809 | 776) => REAL.builder(`review-${n}.json`);
 export const rollupAnswer = (n: 800 | 810 | 776) => REAL.builder(`rollup-${n}.json`);
-
 const who = (a: any) => (a === null ? "null" : `${a?.type}:${a?.id}`);
 export const artifactSummary = (v: any): string[] =>
   (v?.reviews ?? []).map((a: any) => `${a.id}|${a.channel}|${a.verdict}|${who(a.actor)}|${a.qualifiesAtHead}`).sort();
 export const threadSummary = (v: any): string[] =>
   (v?.threads ?? []).map((t: any) => `${who(t.opener)}|${t.resolved}|${who(t.resolver)}|${t.outdated}`).sort();
 export const externalSummary = (v: any): string[] => (v?.external ?? []).map((e: any) => `${e.source}=${e.state}`).sort();
-
 const A = (id: number, actor: string, qualifies: boolean, verdict = "COMMENTED") => `${id}|PR_REVIEW|${verdict}|${actor}|${qualifies}`;
 const B = (id: number, actor: string, qualifies: boolean) => `${id}|CLEAN_COMMENT|CLEAN|${actor}|${qualifies}`;
 const BOT = `Bot:${CODEX_ID}`;
 const OP = `User:${OPERATOR_ID}`;
-
 export const EXPECTED_809_AT_HEAD = (): Record<number, string> => ({
   [CODEX_REVIEW_809]: A(CODEX_REVIEW_809, BOT, false), // commit b54e4382, marker b54e438284
   [HUMAN_REVIEW_809]: A(HUMAN_REVIEW_809, OP, false), // commit at head, empty body: no marker
@@ -39,7 +33,6 @@ export const EXPECTED_809_AT_HEAD = (): Record<number, string> => ({
   [CLEAN_COMMENT_809]: B(CLEAN_COMMENT_809, BOT, true), // marker 9dbbdb8087
 });
 export const EXPECTED_809_THREADS = [`${BOT}|true|${OP}|true`];
-
 const R800: Array<[number, "B" | "U"]> = [
   [5422452425, "B"], [5422548049, "U"], [5422548330, "U"], [5422573583, "B"], [5422754914, "B"],
   [5422891727, "B"], [5442855778, "U"], [5442856316, "U"], [5442856852, "U"], [5442857296, "U"],
@@ -57,11 +50,9 @@ export const EXPECTED_800_THREADS = [
   `${BOT}|true|${OP}|true`,
   `${BOT}|false|null|false`,
 ].sort();
-
 export type ReviewExpect =
   | { reason: string; stage?: "parse" | "bind" | "either" }
   | { artifacts: string[]; threads?: string[] };
-
 export interface ReviewRow {
   id: string;
   title: string;
@@ -73,7 +64,6 @@ export interface ReviewRow {
   params?: () => any;
   expect: ReviewExpect;
 }
-
 const pr = (raw: any) => raw.data.repository.pullRequest;
 const commentOf = (raw: any, id: number) => pr(raw).comments.nodes.find((c: any) => c.databaseId === id);
 const reviewOf = (raw: any, id: number) => pr(raw).reviews.nodes.find((r: any) => r.databaseId === id);
@@ -91,7 +81,6 @@ const base809 = (patch: Record<number, string | null>) => {
     .sort();
 };
 const MARK = "**Reviewed commit:**";
-
 export const REVIEW_ROWS: ReviewRow[] = [
   {
     id: "RV-real-809-at-head",
@@ -175,7 +164,6 @@ export const REVIEW_ROWS: ReviewRow[] = [
     raw: () => reviewAnswer(776),
     expect: { artifacts: [], threads: [] },
   },
-
   ...(
     [
       ["RV-B-two-markers", "the same marker twice", (c: any) => (c.body += `\n\n${MARK} \`9dbbdb8087\``)],
@@ -198,7 +186,6 @@ export const REVIEW_ROWS: ReviewRow[] = [
     raw: withClean(f),
     expect: { artifacts: base809({ [CLEAN_COMMENT_809]: B(CLEAN_COMMENT_809, BOT, false) }) },
   })),
-
   ...(
     [
       ["RV-B-leading-space", "a leading space", (c: any) => (c.body = ` ${c.body}`)],
@@ -217,7 +204,6 @@ export const REVIEW_ROWS: ReviewRow[] = [
     raw: withClean(f),
     expect: { artifacts: base809({ [CLEAN_COMMENT_809]: null }) },
   })),
-
   {
     id: "RV-B-human-author",
     title: "a human's comment beginning with the clean prefix is a channel-B artifact carrying the human's identity",
@@ -248,7 +234,6 @@ export const REVIEW_ROWS: ReviewRow[] = [
     raw: withClean((c) => (c.author = { __typename: "Mannequin", login: "ghost-import" })),
     expect: { artifacts: base809({ [CLEAN_COMMENT_809]: `${CLEAN_COMMENT_809}|CLEAN_COMMENT|CLEAN|Mannequin:null|true` }) },
   },
-
   {
     id: "RV-A-commit-other",
     title: "a review whose marker names the head but whose commit is another does not qualify",
@@ -346,7 +331,6 @@ export const REVIEW_ROWS: ReviewRow[] = [
     }),
     expect: { artifacts: base809({ [CODEX_REVIEW_809]: A(CODEX_REVIEW_809, BOT, true) }) },
   },
-
   {
     id: "RV-thread-no-comments",
     title: "a thread with no comments has a null opener",
@@ -380,7 +364,6 @@ export const REVIEW_ROWS: ReviewRow[] = [
     raw: edit809((raw) => (pr(raw).reviewThreads.nodes[0].resolvedBy = null)),
     expect: { artifacts: base809({}), threads: [`${BOT}|true|null|true`] },
   },
-
   {
     id: "RV-number-echo-mismatch",
     title: "an answer for another PR number (the echo) is malformed",
@@ -495,7 +478,6 @@ export const REVIEW_ROWS: ReviewRow[] = [
     expect: { reason: "read_failed", stage: "parse" },
   })),
 ];
-
 export type RollupExpect = { reason: string; stage?: "parse" | "bind" | "either" } | { external: string[] };
 export interface RollupRow {
   id: string;
@@ -507,7 +489,6 @@ export interface RollupRow {
   params?: () => any;
   expect: RollupExpect;
 }
-
 const VERCEL_TWO = ["Vercel Preview Comments=success", "Vercel=success"].sort();
 const nodes = (raw: any) => raw.data.repository.object.statusCheckRollup.contexts.nodes;
 const contexts = (raw: any) => raw.data.repository.object.statusCheckRollup.contexts;
@@ -523,7 +504,6 @@ const addNode = (raw: any, node: any) => {
   nodes(raw).push(node);
   contexts(raw).totalCount += 1;
 };
-
 export const ROLLUP_ROWS: RollupRow[] = [
   {
     id: "EX-real-810",
@@ -840,7 +820,6 @@ export const ROLLUP_ROWS: RollupRow[] = [
     expect: { reason: "malformed", stage: "parse" },
   })),
 ];
-
 export interface Impl456 {
   parsePrKey: (raw: unknown, p: any) => any;
   parseReviewEvidence: (raw: unknown, p: any) => any;
@@ -849,9 +828,7 @@ export interface Impl456 {
   bindExternal: (r: any) => any;
   policy: any;
 }
-
 export type Outcome456 = { ok: true; artifacts?: string[]; threads?: string[]; external?: string[]; value: any } | { ok: false; reason: string; stage: string };
-
 export function keyAt(impl: Impl456, number: number, headSha: string): any {
   const raw = {
     data: {
@@ -874,7 +851,6 @@ export function keyAt(impl: Impl456, number: number, headSha: string): any {
   if (!r?.ok) throw new Error(`test setup: key for #${number} did not parse`);
   return r.key;
 }
-
 export function evaluateReview(row: ReviewRow, impl: Impl456): Outcome456 {
   const out = noThrow(() => {
     const params = row.params ? row.params() : { expectedNumber: row.number };
@@ -886,7 +862,6 @@ export function evaluateReview(row: ReviewRow, impl: Impl456): Outcome456 {
   });
   return out.threw ? { ok: false, reason: `THREW: ${String(out.error)}`, stage: "exception" } : out.value;
 }
-
 export function evaluateRollup(row: RollupRow, impl: Impl456): Outcome456 {
   const out = noThrow(() => {
     const params = row.params ? row.params() : { headSha: row.headSha };
@@ -898,7 +873,6 @@ export function evaluateRollup(row: RollupRow, impl: Impl456): Outcome456 {
   });
   return out.threw ? { ok: false, reason: `THREW: ${String(out.error)}`, stage: "exception" } : out.value;
 }
-
 export function checkReview(row: ReviewRow, got: Outcome456): string {
   const e = row.expect;
   if ("reason" in e) {
@@ -914,7 +888,6 @@ export function checkReview(row: ReviewRow, got: Outcome456): string {
     return `threads differ:\n  required ${JSON.stringify(e.threads)}\n  got      ${JSON.stringify(got.threads)}`;
   return "";
 }
-
 export function checkRollup(row: RollupRow, got: Outcome456): string {
   const e = row.expect;
   if ("reason" in e) {

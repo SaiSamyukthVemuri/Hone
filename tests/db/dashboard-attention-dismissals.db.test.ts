@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
-
 let a: SeededStudio;
 let b: SeededStudio;
 let member: { userId: string };
 let secondOwnerUser: string;
-
 const dismiss = (user: string, studio: string, key: string, token: string) =>
   asUser(user, async (q) => (await q(`select public.dismiss_attention_item($1,$2,$3) as r`, [studio, key, token])).rows[0].r);
 const restore = (user: string, studio: string, key: string) =>
@@ -17,7 +15,6 @@ const seqOf = (r: { rows: { item_key: string; event_seq: number }[] }, key: stri
 const list = (user: string, studio: string) =>
   asUser(user, async (q) => (await q(`select public.list_dismissed_attention($1) as r`, [studio])).rows[0].r);
 const keys = (r: { rows: { item_key: string }[] }) => r.rows.map((x) => x.item_key).sort();
-
 beforeAll(async () => {
   a = await seedStudio("dismiss-a");
   b = await seedStudio("dismiss-b");
@@ -32,7 +29,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 describe("dismiss and restore", () => {
   it("dismisses, lists, is idempotent for the same instance, and a NEW instance of the same key is its own dismissal", async () => {
     expect(await dismiss(a.userId, a.studioId, "session:c1:s1:aftercare", "1")).toEqual({ ok: true, changed: true });
@@ -110,7 +106,6 @@ describe("dismiss and restore", () => {
     expect(events.rows.map((r: { action: string }) => r.action)).toEqual(["dismiss", "restore", "dismiss"]);
   });
 });
-
 describe("owner-only, enforced by the database", () => {
   it("refuses a non-owner member on all three commands, and writes nothing", async () => {
     const before = await adminQuery(`select count(*)::int as n from public.dashboard_attention_events where studio_id = $1`, [a.studioId]);
@@ -140,7 +135,6 @@ describe("owner-only, enforced by the database", () => {
     }
   });
 });
-
 describe("bounded input", () => {
   it("rejects malformed keys and tokens without writing", async () => {
     for (const [k, t] of [["", "1"], ["x:1", ""], ["has space", "1"], ["x:1", "a b"], ["x".repeat(201), "1"], ["x:1", "t".repeat(201)], ["x;drop", "1"]]) {
@@ -149,7 +143,6 @@ describe("bounded input", () => {
     expect(await restore(a.userId, a.studioId, "bad key")).toEqual({ ok: false, code: "invalid_item" });
   });
 });
-
 describe("append-only", () => {
   it("even the table owner cannot update or delete an event", async () => {
     await dismiss(a.userId, a.studioId, "append:only", "1");
@@ -164,7 +157,6 @@ describe("append-only", () => {
     expect(left.rows[0].n).toBe(0);
   });
 });
-
 describe("dismissal never touches money, setup or access", () => {
   const hashes = async (s: SeededStudio) => {
     const out: Record<string, string> = {};

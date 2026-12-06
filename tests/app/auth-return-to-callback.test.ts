@@ -1,12 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const h = vi.hoisted(() => ({ exchange: vi.fn(), reconcile: vi.fn(), identify: vi.fn(), capture: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { exchangeCodeForSession: h.exchange }, rpc: h.reconcile }) }));
 vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: h.identify, captureServerEvent: h.capture }));
 import { GET } from "@/app/(auth)/auth/callback/route";
-
 const ORIGIN = "https://hone.example.test";
 function request(opts: { next?: string; cookie?: string } = {}) {
   const url = new URL("/auth/callback", ORIGIN);
@@ -15,13 +13,11 @@ function request(opts: { next?: string; cookie?: string } = {}) {
   return new Request(url, opts.cookie === undefined ? undefined : { headers: { cookie: opts.cookie } });
 }
 const loc = async (r: Request) => (await GET(r)).headers.get("location");
-
 beforeEach(() => {
   vi.clearAllMocks();
   h.exchange.mockResolvedValue({ data: { user: { id: "11111111-2222-4333-8444-555555555555" } }, error: null });
   h.reconcile.mockResolvedValue({ data: null, error: null });
 });
-
 describe("return to the follow-up after sign-in", () => {
   it("the follow-up key lands on the page WITH the fragment (the round trip)", async () => {
     expect(await loc(request({ cookie: "hone_return_to=waitlist_followup" }))).toBe(`${ORIGIN}/waitlist#follow-up`);
@@ -48,7 +44,6 @@ describe("return to the follow-up after sign-in", () => {
     expect(await loc(request({ cookie: `hone_return_to=${value}` }))).toBe(`${ORIGIN}/dashboard`);
   });
 });
-
 describe("existing sign-in flows are unchanged", () => {
   it("an explicit next still wins over the cookie and keeps its old behaviour", async () => {
     expect(await loc(request({ next: "/settings/team", cookie: "hone_return_to=waitlist_followup" }))).toBe(`${ORIGIN}/settings/team`);
@@ -87,7 +82,6 @@ describe("existing sign-in flows are unchanged", () => {
     expect((await GET(request())).headers.get("set-cookie")).toBeNull();
   });
 });
-
 describe("authority is not carried by the return", () => {
   it("the destination page refuses a non-owner BEFORE it reads anything", () => {
     const src = readFileSync(join(process.cwd(), "app/(app)/settings/waitlist/page.tsx"), "utf8");

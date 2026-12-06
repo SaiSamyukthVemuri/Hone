@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { clientDisplayName } from "@/lib/clients/identity";
-
 const read = (p: string) => readFileSync(p, "utf8");
 const code = (s: string) => s.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
-
 const READ_PAGES = [
   "app/(app)/clients/[id]/images/page.tsx",
   "app/(app)/clients/[id]/intake/page.tsx",
   "app/(app)/clients/[id]/intake/assist/page.tsx",
 ];
-
 describe("pages that read the client themselves", () => {
   for (const f of READ_PAGES) {
     it(`${f}: reads preferred_name through the fallback and renders the display name, never the stored name`, () => {
@@ -22,7 +19,6 @@ describe("pages that read the client themselves", () => {
     });
   }
 });
-
 describe("pages that get the client from getClientById (select *, so preferred_name is in the row)", () => {
   it("session start: both headings use the display name", () => {
     const src = code(read("app/(app)/clients/[id]/sessions/new/page.tsx"));
@@ -38,7 +34,6 @@ describe("pages that get the client from getClientById (select *, so preferred_n
     expect(src).toMatch(/clientName=\{clientData\.client\.name\}/);
   });
 });
-
 describe("the helper these pages rely on, with synthetic names", () => {
   it("prefers the preferred name, falls back to the stored one, and never shows the legal name", () => {
     expect(clientDisplayName({ name: "Stored Sentinel", preferred_name: "Fern" })).toBe("Fern");

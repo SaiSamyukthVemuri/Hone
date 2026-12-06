@@ -8,19 +8,15 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 let a: SeededStudio;
-
 beforeAll(async () => {
   a = await seedStudio("wsc-conc");
 });
 afterAll(async () => {
   await closePool();
 });
-
 const CALL =
   "select public.copy_session_setup($1,$2,$3,$4::jsonb,$5,$6,$7) as result";
-
 function spec() {
   return [
     {
@@ -41,7 +37,6 @@ function spec() {
     },
   ];
 }
-
 async function seedScenario() {
   const clientId = randomUUID();
   await adminQuery("insert into public.clients (id, studio_id, name) values ($1,$2,'Conc')", [clientId, a.studioId]);
@@ -71,7 +66,6 @@ async function seedScenario() {
   const fp = (await adminQuery("select public._whole_session_copy_fingerprint($1) as fp", [source])).rows[0].fp as string;
   return { source, target, fp, blockId };
 }
-
 async function withTwoClients<T>(fn: (ca: Client, cb: Client) => Promise<T>): Promise<T> {
   const ca = new Client({ connectionString: resolveLocalDbUrl() });
   const cb = new Client({ connectionString: resolveLocalDbUrl() });
@@ -86,7 +80,6 @@ async function withTwoClients<T>(fn: (ca: Client, cb: Client) => Promise<T>): Pr
     await cb.end();
   }
 }
-
 async function targetBlockCount(target: string): Promise<number> {
   return (
     await adminQuery("select count(*)::int n from public.session_blocks where session_id=$1 and deleted_at is null", [target])
@@ -95,7 +88,6 @@ async function targetBlockCount(target: string): Promise<number> {
 async function ledgerCount(target: string): Promise<number> {
   return (await adminQuery("select count(*)::int n from public.session_copy_operations where target_session_id=$1", [target])).rows[0].n;
 }
-
 describe("copy_session_setup — two-connection concurrency", () => {
   it("DIFFERENT keys racing → exactly one batch; the loser rejects (HN003), no deadlock", async () => {
     const { source, target, fp } = await seedScenario();
@@ -115,7 +107,6 @@ describe("copy_session_setup — two-connection concurrency", () => {
     expect(count).toBe(1);
     expect(ledger).toBe(1);
   });
-
   it("SAME key racing → exactly one batch; the loser converges to a clean replay, no deadlock", async () => {
     const { source, target, fp } = await seedScenario();
     const key = randomUUID();
@@ -136,7 +127,6 @@ describe("copy_session_setup — two-connection concurrency", () => {
     expect(ledger).toBe(1);
   });
 });
-
 async function raceSourceEdit(
   editSql: string,
   editParams: unknown[],
@@ -167,7 +157,6 @@ async function raceSourceEdit(
     await editor.end();
   }
 }
-
 describe("copy_session_setup — source is locked against concurrent edits", () => {
   it("a source block UPDATE that starts before the copy → copy sees the change and rejects HN005 (zero rows)", async () => {
     const { copyResult, targetBlocks, ledger } = await raceSourceEdit(
@@ -182,7 +171,6 @@ describe("copy_session_setup — source is locked against concurrent edits", () 
     expect(targetBlocks).toBe(0);
     expect(ledger).toBe(0);
   });
-
   it("a concurrent source-area DELETE before the copy → HN005 (zero rows), no deadlock", async () => {
     const { copyResult, targetBlocks } = await raceSourceEdit(
       "delete from public.session_block_areas where session_block_id in (select id from public.session_blocks where session_id = $1)",
@@ -195,7 +183,6 @@ describe("copy_session_setup — source is locked against concurrent edits", () 
     }
     expect(targetBlocks).toBe(0);
   });
-
   it("a concurrent NEW source-area INSERT before the copy → HN005 (zero rows), no deadlock", async () => {
     const { source, target, fp, blockId } = await seedScenario();
     const editor = new Client({ connectionString: resolveLocalDbUrl() });
@@ -226,7 +213,6 @@ describe("copy_session_setup — source is locked against concurrent edits", () 
       await editor.end();
     }
   });
-
   it("when the copy grabs the source locks first, a concurrent source edit WAITS (blocked, not deadlocked)", async () => {
     const { source, target, fp, blockId } = await seedScenario();
     const holder = new Client({ connectionString: resolveLocalDbUrl() });

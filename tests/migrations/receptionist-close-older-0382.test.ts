@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const UP = readFileSync("supabase/migrations/0382_receptionist_close_older_contact_commands.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0382_receptionist_close_older_contact_commands.down.sql", "utf8");
 const S0380 = readFileSync("supabase/migrations/0380_receptionist_name_rule.sql", "utf8");
@@ -10,7 +9,6 @@ const FNS = [
 ];
 const MD5 = ["9356d1ca1f30005b09b5f6ba1765d59f", "2c398e896eede58c9a09a11213b122a0"];
 const code = (s: string) => s.replace(/--[^\n]*/g, "");
-
 describe("0382 is shaped like a sealed migration", () => {
   it("opens its own transaction, arms lock_timeout inside it, and changes no function body", () => {
     expect(UP).toMatch(/^begin;$/m);
@@ -31,7 +29,6 @@ describe("0382 is shaped like a sealed migration", () => {
     for (const m of MD5) expect(S0380).toContain(`'${m}'`);
   });
 });
-
 describe("the privilege change", () => {
   it("revokes EXECUTE by name from public, anon, authenticated and service_role on both, and grants nothing", () => {
     for (const f of FNS) {
@@ -48,7 +45,6 @@ describe("the privilege change", () => {
     expect(UP.match(/'0382 CLOSED\./g)?.length).toBe(2);
   });
 });
-
 describe("the after-check refuses to commit if any role can still execute either function", () => {
   it("checks PUBLIC, anon, authenticated and service_role, every grantee besides the owner, and the body md5", () => {
     const chk = UP.slice(UP.indexOf("$check$"));
@@ -56,7 +52,6 @@ describe("the after-check refuses to commit if any role can still execute either
     for (const m of MD5) expect(chk).toContain(`'${m}'`);
   });
 });
-
 describe("the down file restores exactly the 0380 ACL and comments", () => {
   it("is labelled an emergency measure, regrants authenticated only, revokes the rest by name, and restores the 0380 comments", () => {
     expect(DOWN).toMatch(/EMERGENCY ONLY/);

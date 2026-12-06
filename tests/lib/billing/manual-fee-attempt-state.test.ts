@@ -7,10 +7,8 @@ import {
   feeAttemptState,
   feeRefund,
 } from "@/lib/billing/manual-fee-attempt-state";
-
 const NOW = new Date("2026-11-13T12:00:00.000Z");
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
-
 describe("feeAttemptState", () => {
   it("ready and succeeded block a new charge; cancelled does not", () => {
     expect(feeAttemptState({ status: "ready" }, NOW)).toMatchObject({ kind: "ready", blocksNewCharge: true });
@@ -95,7 +93,6 @@ describe("feeAttemptState", () => {
     }
   });
 });
-
 describe("feeRefund (the shared R1 logic, mapped to labels)", () => {
   const base = { status: "succeeded", amount_cents: 5000 };
   it("says nothing for a charge never refunded, and for a charge that did not succeed", () => {

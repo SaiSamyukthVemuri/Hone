@@ -2,16 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
-
 vi.mock("server-only", () => ({}));
 const createClient = vi.fn(async () => {
   throw new Error("a client must NOT be constructed for a non-owner");
 });
 vi.mock("@/lib/supabase/server", () => ({ createClient: () => createClient() }));
-
 describe("a non-owner is refused before any client or query exists", () => {
   it("every non-owner role gets { access: 'refused' } and no Supabase client is built", async () => {
     const { loadStatementView } = await import("@/lib/finance/statement-read");
@@ -75,7 +72,6 @@ describe("a non-owner is refused before any client or query exists", () => {
     expect(await loadStatementView({ role: "owner" }, { id: "s1", timezone: "America/Toronto" }, "2026-11", null)).toEqual({ access: "granted", ok: false, reason: "currency_unknown" });
   });
 });
-
 describe("source guards", () => {
   const files = [
     "lib/finance/statement.ts",
@@ -133,7 +129,6 @@ describe("source guards", () => {
     expect([...new Set(shared)].sort()).toEqual(expect.arrayContaining(["appointment_settlements", "manual_fee_charge_attempts", "payment_charge_attempts", "payment_refund_reviews", "payment_refunds", "sessions", "visit_bills", "visit_external_payments"]));
   });
 });
-
 describe("month range (Insurance P1): an absurd month never reaches date arithmetic or a query", () => {
   const owner = { role: "owner" };
   const studio = { id: "s1", timezone: "America/Toronto" };

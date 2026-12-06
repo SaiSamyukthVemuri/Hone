@@ -15,41 +15,33 @@ import {
   SEARCH_TOTAL_CAP,
   type SearchResult,
 } from "@/lib/search/global-search";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const ACTION = read("app/(app)/global-search-actions.ts");
 const COMPONENT = read("app/(app)/GlobalSearch.tsx");
 const LAYOUT = read("app/(app)/layout.tsx") + "\n" + read("app/(app)/HeaderCluster.tsx");
-
 function result(type: SearchResult["type"], n: number): SearchResult {
   return { id: `${type}:${n}`, type, title: `t${n}`, href: "/x" };
 }
-
 describe("pure helpers", () => {
   it("escapeIlike makes %, _, and backslash literal", () => {
     expect(escapeIlike("50%_a\\b")).toBe("50\\%\\_a\\\\b");
   });
-
   it("containsPattern is the query literally: punctuation is never a wildcard (HON-58)", () => {
     expect(containsPattern("Smith, Jane")).toBe("%Smith, Jane%");
     expect(containsPattern('a(b)"c')).toBe('%a(b)"c%');
     expect(containsPattern("50%_a\\b")).toBe("%50\\%\\_a\\\\b%");
   });
-
   it("orIlike double-quotes every .or() value, PostgREST's escaping (HON-58)", () => {
     expect(orIlike(["name", "email"], "%Smith, Jane%")).toBe('name.ilike."%Smith, Jane%",email.ilike."%Smith, Jane%"');
     expect(orFilterValue('a"b\\c')).toBe('"a\\"b\\\\c"');
     expect(orFilterValue("(x).y:z")).toBe('"(x).y:z"');
   });
-
   it("sanitizeQuery trims and caps length", () => {
     expect(sanitizeQuery("  chin  ")).toBe("chin");
     expect(sanitizeQuery("x".repeat(200)).length).toBe(80);
   });
-
   it("groupResults preserves category order, drops empty groups, caps the total", () => {
     const flat = [
       result("page", 1),
@@ -68,7 +60,6 @@ describe("pure helpers", () => {
     expect(total).toBe(SEARCH_TOTAL_CAP);
   });
 });
-
 describe("result caps", () => {
   it("data results keep the V1 budget regardless of how many nav rows match", () => {
     const flat = [
@@ -84,7 +75,6 @@ describe("result caps", () => {
     );
     expect(capped).toHaveLength(SEARCH_RESULT_CAP);
   });
-
   it("a settings answer survives a data-rich query (the V1 starvation bug)", () => {
     const flat = [
       ...Array.from({ length: 20 }, (_, i) => result("client", i)),
@@ -93,7 +83,6 @@ describe("result caps", () => {
     const capped = capResults(flat);
     expect(capped.some((r) => r.type === "page")).toBe(true);
   });
-
   it("data results are never displaced by navigation results", () => {
     const flat = [
       ...Array.from({ length: 4 }, (_, i) => result("page", i)),
@@ -102,7 +91,6 @@ describe("result caps", () => {
     const capped = capResults(flat);
     expect(capped.filter((r) => r.type === "client")).toHaveLength(12);
   });
-
   it("is deterministic and idempotent", () => {
     const flat = [
       ...Array.from({ length: 20 }, (_, i) => result("client", i)),
@@ -116,9 +104,7 @@ describe("result caps", () => {
     );
   });
 });
-
 describe("pure helpers (continued)", () => {
-
   it("statusForQuery maps status keywords and rejects noise", () => {
     expect(statusForQuery("no sh")).toBe("no_show");
     expect(statusForQuery("comp")).toBe("completed");
@@ -127,7 +113,6 @@ describe("pure helpers (continued)", () => {
     expect(statusForQuery("zzz")).toBeNull();
   });
 });
-
 describe("server action posture (source pins)", () => {
   it("authenticated, studio-scoped, user-scoped client only", () => {
     expect(ACTION).toMatch(/"use server"/);
@@ -137,7 +122,6 @@ describe("server action posture (source pins)", () => {
     const scoped = ACTION.match(/\.eq\("studio_id", studioId\)/g) ?? [];
     expect(scoped.length).toBeGreaterThanOrEqual(8);
   });
-
   it("sensitive surfaces are excluded from V1", () => {
     for (const banned of [
       "record_keeping_exposure_incidents",
@@ -152,7 +136,6 @@ describe("server action posture (source pins)", () => {
       expect(ACTION, `action must not touch ${banned}`).not.toContain(banned);
     }
   });
-
   it("every result href is app-internal", () => {
     const hrefs = ACTION.match(/href: [^\n]+/g) ?? [];
     expect(hrefs.length).toBeGreaterThan(0);
@@ -161,7 +144,6 @@ describe("server action posture (source pins)", () => {
       expect(h).not.toMatch(/https?:/);
     }
   });
-
   it("short queries answer with navigation shortcuts, not database scans", () => {
     expect(ACTION).toMatch(
       /query\.length < SEARCH_MIN_CHARS[\s\S]{0,400}navResults\("", navContext\)/,
@@ -170,7 +152,6 @@ describe("server action posture (source pins)", () => {
       ACTION.indexOf('navResults("", navContext)'),
     );
   });
-
   it("navigation visibility is derived server-side, never accepted as input", () => {
     expect(ACTION).toMatch(
       /export async function globalSearchAction\(\s*rawQuery: string,\s*\)/,
@@ -181,21 +162,18 @@ describe("server action posture (source pins)", () => {
     );
   });
 });
-
 describe("component + header wiring (source pins)", () => {
   it("search closes on Escape, outside pointerdown, and result click", () => {
     expect(COMPONENT).toMatch(/e\.key === "Escape"/);
     expect(COMPONENT).toMatch(/!rootRef\.current\.contains\(e\.target as Node\)/);
     expect(COMPONENT).toMatch(/onClick=\{close\}/);
   });
-
   it("accessible names and debounce exist", () => {
     expect(COMPONENT).toMatch(/aria-label="Search Hone"/);
     expect(COMPONENT).toMatch(/setTimeout/);
     expect(COMPONENT).toMatch(/250/);
     expect(COMPONENT).toMatch(/No results found\./);
   });
-
   it("both header variants are rendered in the authenticated layout", () => {
     expect(LAYOUT).toMatch(/<GlobalSearch variant="desktop" \/>/);
     expect(LAYOUT).toMatch(/<GlobalSearch variant="mobile" \/>/);

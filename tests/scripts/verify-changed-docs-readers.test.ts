@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
 const SCRIPT = path.resolve(__dirname, "../../scripts/verify-changed.mjs");
 // @ts-expect-error - .mjs utility ships without type declarations
 const { classify, dependenciesFor } = await import("../../scripts/classify-changes.mjs");
@@ -12,7 +11,6 @@ const scratch: string[] = [];
 afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-
 function run(file: string, plan = false) {
   const dir = mkdtempSync(path.join(tmpdir(), "hone-verify-docs-"));
   scratch.push(dir);
@@ -35,14 +33,12 @@ function run(file: string, plan = false) {
   }
   return { ...result, calls };
 }
-
 describe("verify:changed runs the unit tests that read a changed document, as CI does", () => {
   it("a docs-only diff runs exactly CI's docs_reader_tests", () => {
     expect(DOC, "the scan names no document reader at all").toBeDefined();
     const ci = classify([DOC]) as { docs_only: boolean; docs_consistency: boolean; docs_reader_tests: string[] };
     expect(ci.docs_only && ci.docs_consistency, `${DOC} is a docs-only diff with readers`).toBe(true);
     expect(ci.docs_reader_tests.length).toBeGreaterThan(0);
-
     const result = run(DOC);
     expect(result.status, result.stdout + result.stderr).toBe(0);
     const readers = result.calls.filter((c) => c.startsWith("npx vitest run ") && c !== "npx vitest run tests/docs/");
@@ -51,7 +47,6 @@ describe("verify:changed runs the unit tests that read a changed document, as CI
     expect(result.calls).toContain("npx vitest run tests/docs/");
     expect(result.calls).toContain("node scripts/migration-state.mjs");
   });
-
   it("--plan names the reader run and executes nothing", () => {
     const result = run(DOC, true);
     expect(result.status, result.stdout + result.stderr).toBe(0);

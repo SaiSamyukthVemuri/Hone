@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
-
 import {
   isReportingPeriod,
   resolvePeriodRange,
   type ReportingPeriod,
 } from "@/lib/booking/reporting-period";
-
 describe("isReportingPeriod — the boundary between a URL and the contract", () => {
   it("accepts exactly the three members, and nothing else", () => {
     for (const ok of ["today", "week", "month"]) expect(isReportingPeriod(ok)).toBe(true);
   });
-
   it("rejects everything else, including near-misses and the undefined case", () => {
     for (const bad of [
       undefined,
@@ -29,7 +26,6 @@ describe("isReportingPeriod — the boundary between a URL and the contract", ()
       expect(isReportingPeriod(bad), JSON.stringify(bad)).toBe(false);
     }
   });
-
   it("narrows the type, so a caller cannot pass an unchecked string through", () => {
     const raw: string | undefined = "week";
     if (isReportingPeriod(raw)) {
@@ -39,7 +35,6 @@ describe("isReportingPeriod — the boundary between a URL and the contract", ()
       throw new Error("expected 'week' to narrow");
     }
   });
-
   it("every accepted member resolves to a usable half-open range", () => {
     for (const period of ["today", "week", "month"] as const) {
       const r = resolvePeriodRange("2026-06-11", period);

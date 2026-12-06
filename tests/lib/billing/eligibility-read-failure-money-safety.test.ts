@@ -1,12 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 class Tripwire extends Error {}
-
 const DB_ERROR = {
   code: "57014",
   message: "canceling statement due to statement timeout",
 };
-
 const h = vi.hoisted(() => ({
   livemode: false,
   authFailure: undefined as Error | undefined,
@@ -15,7 +12,6 @@ const h = vi.hoisted(() => ({
   rpcs: [] as string[],
   stripeCalls: [] as string[],
 }));
-
 vi.mock("@/lib/stripe/server", () => ({
   inferStripeLivemode: () => h.livemode,
   getStripe: () => {
@@ -24,7 +20,6 @@ vi.mock("@/lib/stripe/server", () => ({
   },
   getAppOrigin: () => "https://example.test",
 }));
-
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => {
     if (h.authFailure) throw h.authFailure;
@@ -34,7 +29,6 @@ vi.mock("@/lib/supabase/queries", () => ({
     };
   },
 }));
-
 vi.mock("@/lib/consent/current-card-authorization", () => ({
   getChargeReadyCardAuthorizationStatus: async () => ({
     kind: "signed_current",
@@ -51,17 +45,14 @@ vi.mock("@/lib/consent/current-card-authorization", () => ({
     signedAt: "2026-08-01T00:00:00.000Z",
   }),
 }));
-
 vi.mock("@/lib/billing/appointment-settlement", () => ({
   getAppointmentSettlements: async () => ({
     ok: true,
     byAppointmentId: new Map(),
   }),
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: async () => {} }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -104,7 +95,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 vi.mock("@/lib/billing/authoritative-session-payment", async (orig) => {
   const actual = (await orig()) as Record<string, unknown>;
   return {
@@ -115,19 +105,16 @@ vi.mock("@/lib/billing/authoritative-session-payment", async (orig) => {
     }),
   };
 });
-
 const { prepareSessionPaymentChargeAction } = await import(
   "@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions"
 );
 const { prepareManualFeeChargeAction } = await import(
   "@/app/(app)/calendar/[id]/manual-fee-actions"
 );
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const CLIENT = "22222222-2222-4222-8222-222222222222";
 const SESSION = "33333333-3333-4333-8333-333333333333";
 const APPT = "44444444-4444-4444-8444-444444444444";
-
 function rows(t: string, data: unknown) {
   h.outcomes[t] = { kind: "rows", data };
 }
@@ -137,7 +124,6 @@ function empty(t: string) {
 function err(t: string) {
   h.outcomes[t] = { kind: "error" };
 }
-
 function healthySession() {
   rows("studio_payment_jurisdictions", { payment_country: "CA", payment_currency: "cad" });
   rows("sessions", {
@@ -173,7 +159,6 @@ function healthySession() {
   });
   empty("payment_charge_attempts");
 }
-
 function healthyFee() {
   rows("appointments", {
     id: APPT,
@@ -216,7 +201,6 @@ function healthyFee() {
   empty("payment_charge_attempts");
   empty("manual_fee_charge_attempts");
 }
-
 async function run(fn: () => Promise<unknown>) {
   try {
     return await fn();
@@ -225,11 +209,9 @@ async function run(fn: () => Promise<unknown>) {
     throw e;
   }
 }
-
 function moneyTouched() {
   return h.writes.length + h.rpcs.length + h.stripeCalls.length;
 }
-
 beforeEach(() => {
   h.livemode = false;
   h.authFailure = undefined;
@@ -238,7 +220,6 @@ beforeEach(() => {
   h.rpcs = [];
   h.stripeCalls = [];
 });
-
 function sessionForm() {
   const fd = new FormData();
   fd.set("session_id", SESSION);
@@ -248,7 +229,6 @@ function sessionForm() {
   fd.set("internal_note", "note");
   return fd;
 }
-
 function feeForm() {
   const fd = new FormData();
   fd.set("appointment_id", APPT);
@@ -257,7 +237,6 @@ function feeForm() {
   fd.set("expected_currency", "cad");
   return fd;
 }
-
 describe("SESSION PAYMENT prepare: an unverifiable eligibility reaches no money", () => {
   for (const table of [
     "sessions",
@@ -278,7 +257,6 @@ describe("SESSION PAYMENT prepare: an unverifiable eligibility reaches no money"
       expect(h.stripeCalls).toEqual([]);
     });
   }
-
   it.each(["UNKNOWN jurisdiction", "persisted country conflict"])("%s -> no INSERT, RPC or Stripe", async (caseName) => {
     healthySession();
     if (caseName === "UNKNOWN jurisdiction") delete h.outcomes.studio_payment_jurisdictions;
@@ -292,14 +270,12 @@ describe("SESSION PAYMENT prepare: an unverifiable eligibility reaches no money"
     expect(h.rpcs).toEqual([]);
     expect(h.stripeCalls).toEqual([]);
   });
-
   it("POSITIVE CONTROL: healthy reads reach the attempt INSERT", async () => {
     healthySession();
     await run(() => prepareSessionPaymentChargeAction(sessionForm()));
     expect(h.writes).toContain("payment_charge_attempts.insert");
   });
 });
-
 describe("MANUAL FEE prepare: an unverifiable eligibility reaches no money", () => {
   it("auth failure omits exception free text and preserves refusal before any money operation", async () => {
     const sentinel = "synthetic-patient@example.test private-clinical-sentinel synthetic-token-secret";
@@ -319,7 +295,6 @@ describe("MANUAL FEE prepare: an unverifiable eligibility reaches no money", () 
       log.mockRestore();
     }
   });
-
   for (const table of [
     "appointments",
     "client_payment_methods",
@@ -340,7 +315,6 @@ describe("MANUAL FEE prepare: an unverifiable eligibility reaches no money", () 
       expect(moneyTouched()).toBe(0);
     });
   }
-
   it("POSITIVE CONTROL: healthy reads reach the first money operation", async () => {
     healthyFee();
     await run(() => prepareManualFeeChargeAction(feeForm()));

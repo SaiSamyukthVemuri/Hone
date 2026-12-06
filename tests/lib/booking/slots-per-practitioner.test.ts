@@ -1,19 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { getAvailableSlots } from "@/lib/booking/slots";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
-
 const TZ = "America/Toronto";
 const DATE = "2026-07-06";
 const localISO = (hhmm: string) => utcInstantFromLocal(DATE, hhmm, TZ).toISOString();
 const starts = (slots: { start: string }[]) => slots.map((s) => s.start);
-
 const P1 = "practitioner-1";
 const P2 = "practitioner-2";
 const STUDIO = "studio-1";
-
 type Win = { practitioner_id: string | null; is_open: boolean; open_time: string; close_time: string };
 type Res = { starts_at: string; ends_at: string };
-
 function mock(data: {
   blockouts?: unknown[];
   overrides?: Win[];
@@ -62,7 +58,6 @@ function mock(data: {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return { from: (t: string) => builder(t) } as any;
 }
-
 const studio = (opts?: { on?: boolean }) => ({
   id: STUDIO,
   timezone: TZ,
@@ -70,14 +65,12 @@ const studio = (opts?: { on?: boolean }) => ({
   buffer_minutes: 0,
   practitioner_capacity_enabled: opts?.on ?? false,
 });
-
 const open = (practitioner_id: string | null, o: string, c: string): Win => ({
   practitioner_id,
   is_open: true,
   open_time: `${o}:00`,
   close_time: `${c}:00`,
 });
-
 describe("SCH-002 unread availability is unknown, never a free/fallback timeline", () => {
   it.each([
     { on: false, table: "studio_blockouts" },
@@ -98,7 +91,6 @@ describe("SCH-002 unread availability is unknown, never a free/fallback timeline
     expect((result as Error).message).not.toContain("synthetic private");
   });
 });
-
 describe("OFF-safety: capacity off ignores practitionerId entirely", () => {
   it("uses the studio-wide window + studio-wide reservations even when a practitionerId is passed", async () => {
     const slots = await getAvailableSlots(
@@ -120,7 +112,6 @@ describe("OFF-safety: capacity off ignores practitionerId entirely", () => {
     expect(starts(slots)).not.toContain(localISO("19:00"));
   });
 });
-
 describe("ON: per-practitioner hours win over the studio fallback", () => {
   it("uses the practitioner's own hours when a per-practitioner row exists", async () => {
     const slots = await getAvailableSlots(
@@ -139,7 +130,6 @@ describe("ON: per-practitioner hours win over the studio fallback", () => {
     expect(starts(slots)).not.toContain(localISO("12:00"));
     expect(starts(slots)).not.toContain(localISO("16:00"));
   });
-
   it("falls back to studio-wide hours when the practitioner has no own row", async () => {
     const slots = await getAvailableSlots(
       mock({
@@ -157,7 +147,6 @@ describe("ON: per-practitioner hours win over the studio fallback", () => {
     expect(slots).toHaveLength(7);
   });
 });
-
 describe("ON: parallelism — each practitioner sees only their own reservations", () => {
   it("P1's booked hour blocks P1 but not P2", async () => {
     const common = {
@@ -185,7 +174,6 @@ describe("ON: parallelism — each practitioner sees only their own reservations
     expect(starts(p2)).toContain(localISO("10:00"));
   });
 });
-
 describe("ON: a per-practitioner day-closed override yields no slots for that practitioner", () => {
   it("respects a practitioner-specific closed override over the open studio default", async () => {
     const slots = await getAvailableSlots(

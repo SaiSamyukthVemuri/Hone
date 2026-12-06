@@ -1,13 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
-
 let studio: SeededStudio;
 let member: { userId: string; practitionerId: string };
 let other: SeededStudio;
 let apptId: string;
 const MISSING = randomUUID();
-
 async function priceFor(userId: string, appointmentId: string): Promise<number | null> {
   const appt = await asUser(userId, (q) =>
     q(`select id, client_id from public.appointments where id = $1 and studio_id = $2`, [appointmentId, studio.studioId]),
@@ -19,7 +17,6 @@ async function priceFor(userId: string, appointmentId: string): Promise<number |
   );
   return p.rows[0]?.price_cents ?? null;
 }
-
 beforeAll(async () => {
   studio = await seedStudio("pr-owner");
   member = await seedMember(studio, "pr-member");
@@ -43,11 +40,9 @@ beforeAll(async () => {
     studio.clientId,
   ]);
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("service-role pricing read after a scoped membership read", () => {
   it("the owner gets the custom price", async () => {
     expect(await priceFor(studio.userId, apptId)).toBe(7000);

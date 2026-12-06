@@ -6,18 +6,14 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
 let s: SeededStudio;
-
 const PREV_START = "2030-06-11T23:00:00Z";
 const PREV_END = "2030-06-11T23:50:00Z";
 const MIDNIGHT = "2030-06-12T00:00:00Z";
 const MIDNIGHT_END = "2030-06-12T01:00:00Z";
 const AFTER_BUFFER = "2030-06-12T00:20:00Z";
 const AFTER_BUFFER_END = "2030-06-12T01:20:00Z";
-
 const BUFFER = 30;
-
 beforeAll(async () => {
   s = await seedStudio("midnight-buffer");
   await adminQuery(
@@ -31,11 +27,9 @@ beforeAll(async () => {
     [randomUUID(), s.studioId, s.clientId, PREV_START, PREV_END],
   );
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 function book(startsAt: string, endsAt: string) {
   return adminQuery(
     `insert into public.appointments
@@ -44,7 +38,6 @@ function book(startsAt: string, endsAt: string) {
     [randomUUID(), s.studioId, s.clientId, startsAt, endsAt],
   );
 }
-
 describe("WAIT-v4 PR0 · the buffer that crosses local midnight is real", () => {
   it("the prior appointment's protected end reaches PAST midnight", async () => {
     const res = await adminQuery(
@@ -61,13 +54,11 @@ describe("WAIT-v4 PR0 · the buffer that crosses local midnight is real", () => 
       "blocked_ends_at must be ends_at + buffer, i.e. 00:20 the NEXT day",
     ).toBe(new Date(AFTER_BUFFER).toISOString());
   });
-
   it("REFUSES midnight — the start the generator used to offer", async () => {
     await expect(book(MIDNIGHT, MIDNIGHT_END)).rejects.toMatchObject({
       code: "HB001",
     });
   });
-
   it("ACCEPTS the protected end itself, so the repair withheld nothing extra", async () => {
     await expect(book(AFTER_BUFFER, AFTER_BUFFER_END)).resolves.toBeDefined();
   });

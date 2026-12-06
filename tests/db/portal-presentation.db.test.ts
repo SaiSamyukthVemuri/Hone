@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 import { defaultPortalPresentation } from "@/lib/portal/presentation";
-
 const draft = defaultPortalPresentation();
 const changed = { ...draft, welcomeHeading: "Welcome, {client}." };
 const command = "public.edit_studio_portal_presentation(uuid,integer,text,jsonb)";
@@ -10,7 +9,6 @@ let studio: SeededStudio;
 let other: SeededStudio;
 let fresh: SeededStudio;
 let member: { userId: string };
-
 function edit(user: string, revision: number, op: string, copy: unknown = null, target = studio) {
   return asUser(user, q => q("select public.edit_studio_portal_presentation($1, $2, $3, $4)", [
     target.studioId, revision, op, copy === null ? null : JSON.stringify(copy),
@@ -26,7 +24,6 @@ beforeAll(async () => {
   member = await seedMember(studio, "editor-member");
 });
 afterAll(closePool);
-
 describe("studio portal presentation authority and publication", () => {
   it("blocks anonymous commands, direct owner writes and all service reads of draft copy", async () => {
     const { rows } = await adminQuery(`select

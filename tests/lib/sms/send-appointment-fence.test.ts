@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
-
 const alerts: unknown[] = [];
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (input: unknown) => {
@@ -9,9 +8,7 @@ vi.mock("@/lib/ops/alerts", () => ({
     return Promise.resolve();
   },
 }));
-
 const SID = `SM${"0f".repeat(16)}`;
-
 function admin() {
   const rpcs: string[] = [];
   const client = {
@@ -22,7 +19,6 @@ function admin() {
   } as unknown as SupabaseClient;
   return { client, rpcs };
 }
-
 const input = (client: SupabaseClient) => ({
   admin: client,
   appointmentId: "a",
@@ -39,11 +35,9 @@ const input = (client: SupabaseClient) => ({
   intakeUrl: null,
   manageUrl: null,
 });
-
 let fetchMock: ReturnType<typeof vi.fn>;
 const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
-
 beforeEach(() => {
   for (const k of ENV_KEYS) saved[k] = process.env[k];
   alerts.length = 0;
@@ -63,7 +57,6 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
 });
-
 describe("the fence is checked before the claim", () => {
   it("a preview booking makes no claim, no request and no alert", async () => {
     process.env.VERCEL_ENV = "preview";
@@ -77,7 +70,6 @@ describe("the fence is checked before the claim", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(alerts).toEqual([]);
   });
-
   it("production claims and sends (the control)", async () => {
     process.env.VERCEL_ENV = "production";
     const { client, rpcs } = admin();

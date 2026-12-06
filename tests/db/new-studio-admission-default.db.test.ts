@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-
 import {
   adminQuery,
   adminTx,
@@ -10,7 +9,6 @@ import {
   seedStudio,
   type SeededStudio,
 } from "@/tests/db/helpers/harness";
-
 async function insertBareStudio(label: string): Promise<string> {
   const id = randomUUID();
   await adminQuery(
@@ -19,7 +17,6 @@ async function insertBareStudio(label: string): Promise<string> {
   );
   return id;
 }
-
 async function admissionRow(studioId: string) {
   const { rows } = await adminQuery(
     `select new_client_admission_mode              as mode,
@@ -37,14 +34,11 @@ async function admissionRow(studioId: string) {
     created_at: Date;
   };
 }
-
 describe("0205: a studio created now is SYSTEM-INITIALIZED, not legacy", () => {
   let studioId: string;
-
   beforeAll(async () => {
     studioId = await insertBareStudio("sysinit");
   });
-
   it("A. a bare insert yields mode=open, set_at NON-NULL, set_by NULL", async () => {
     const row = await admissionRow(studioId);
     expect(row.mode, "the product ruling is that a new studio starts OPEN").toBe("open");
@@ -54,12 +48,10 @@ describe("0205: a studio created now is SYSTEM-INITIALIZED, not legacy", () => {
       "set_by must stay NULL: the owner practitioner does not exist at insert time",
     ).toBeNull();
   });
-
   it("A2. the stamp comes from the DATABASE clock, in the insert's own transaction", async () => {
     const row = await admissionRow(studioId);
     expect(row.set_at!.getTime()).toBe(row.created_at.getTime());
   });
-
   it("the three fields together read as SYSTEM-INITIALIZED, the new middle state", async () => {
     const row = await admissionRow(studioId);
     expect({ stamped: row.set_at !== null, ownerChanged: row.set_by !== null }).toEqual({
@@ -68,7 +60,6 @@ describe("0205: a studio created now is SYSTEM-INITIALIZED, not legacy", () => {
     });
   });
 });
-
 describe("the shipped column comments are what the catalog actually holds", () => {
   const description = async (column: string): Promise<string> => {
     const { rows } = await adminQuery(
@@ -83,25 +74,21 @@ describe("the shipped column comments are what the catalog actually holds", () =
     expect(d, `${column} carries no catalog comment`).toBeTruthy();
     return d!;
   };
-
   const EXPECTED: Readonly<Record<string, string>> = {
     new_client_admission_mode_set_at: "When the persisted new-client admission authority was last initialized or changed. NON-NULL means the authority IS initialized - by the system at studio creation (0205 column default, new_client_admission_mode_set_by NULL), or by an owner choosing a mode through set_new_client_admission_mode (set_by non-null). Written by either of those product paths the value is the DATABASE clock. NULL means it was never initialized: a pre-0204 row still carrying 0204's backfill default, for which the legacy/unstamped transition rule applies - as it does to a row whose INSERT supplied NULL explicitly, which is possible for the reason given below. Read set_by to tell system initialization from an owner's change - this column alone no longer distinguishes them. NOT VALIDATED AT INSERT: public.studios has no INSERT trigger, so a direct INSERT may write any value in either column and nothing checks it. The guard polices UPDATE only, so this description covers the product paths named above - not an exhaustive account of what the column can hold.",
     new_client_admission_mode_set_by: "WHO set the mode. For a value written through set_new_client_admission_mode - which RESOLVES this value from auth.uid() rather than accepting one - this is the practitioner the DATABASE resolved from auth.uid() at that moment, never an id the browser supplied. NULL means no owner has changed the mode: either the row was system-initialized at studio creation (set_at non-null) or it predates 0204 entirely (set_at NULL), and set_at is what separates those two. NOT VALIDATED AT INSERT, AND THIS MATTERS FOR AUDIT: there is no foreign key and no INSERT trigger on public.studios, so a direct INSERT may write any uuid here - one identifying no practitioner, or a practitioner of another studio - and nothing refuses it. A non-null value is trustworthy provenance only for a row whose mode was set through that command; the scoped permit guard polices UPDATE, not creation. Deliberately NOT a foreign key: a second studios<->practitioners relationship would make the established practitioners -> studio:studios(*) PostgREST embed ambiguous. Integrity for owner changes comes from set_new_client_admission_mode plus that guard, not from a constraint, and the value outlives the practitioner row.",
   };
-
   const MONOPOLY: readonly [RegExp, string][] = [
     [/cannot be anything but null/i, "calls the NULL structurally forced"],
     [/only writer that sets it/i, "claims a single-writer monopoly"],
     [/only update the guard admits/i, "claims a monopoly on admitted UPDATEs"],
     [/\btwo writers\b/i, "makes a writer-count claim at all"],
   ];
-
   const expectNoMonopoly = (column: string, d: string): void => {
     for (const [pattern, why] of MONOPOLY) {
       expect(d, `${column} ${why}: ${pattern}`).not.toMatch(pattern);
     }
   };
-
   const COMMENT_INVENTORY: Readonly<Record<string, string>> = {
     client_cancellation_enabled:
       "c6cd2ae72320a7a98f58950cea9556614703294df8439225a448b3d755477673",
@@ -138,7 +125,6 @@ describe("the shipped column comments are what the catalog actually holds", () =
     time_format_preference:
       "bb4f8a9f352072719fa9155f9301c0b59c5171de48e8913eedad7a70d65a8f0a",
   };
-
   it("public.studios carries NO table-level comment, so one cannot be added unnoticed", async () => {
     const { rows } = await adminQuery(
       `select count(*)::int as n
@@ -152,7 +138,6 @@ describe("the shipped column comments are what the catalog actually holds", () =
       "a table-level comment appeared on public.studios; 0205 ships column comments only",
     ).toBe(0);
   });
-
   it("the commented-column inventory of public.studios is exactly the approved one", async () => {
     const { rows } = await adminQuery(
       `select a.attname as col,
@@ -178,7 +163,6 @@ describe("the shipped column comments are what the catalog actually holds", () =
       ).toBe(digest);
     }
   });
-
   it("APPLIED 0205 ships exactly two COMMENT statements, on exactly the two approved columns", async () => {
     const { rows } = await adminQuery(
       `select array_to_string(statements, E'\n') as sql
@@ -208,7 +192,6 @@ describe("the shipped column comments are what the catalog actually holds", () =
       "applied 0205 must ship no OTHER literal COMMENT statement - a table, a function, or another column - in any letter case. Scoped to literal top-level statements: dynamic SQL built by concatenation is out of scope and is documented as such above",
     ).toBe(2);
   });
-
   it("NO column comment on public.studios carries the withdrawn claim family", async () => {
     const { rows } = await adminQuery(
       `select a.attname as col, col_description(a.attrelid, a.attnum) as d
@@ -227,7 +210,6 @@ describe("the shipped column comments are what the catalog actually holds", () =
       expectNoMonopoly(`studios.${row.col as string}`, row.d as string);
     }
   });
-
   it("set_at describes INITIALIZED state, with no owner-choice and no exhaustive origin claim", async () => {
     const d = await description("new_client_admission_mode_set_at");
     expect(d, "set_at's catalog comment is not the approved value").toBe(
@@ -249,7 +231,6 @@ describe("the shipped column comments are what the catalog actually holds", () =
     );
     expectNoMonopoly("set_at", d);
   });
-
   it("set_by scopes auth.uid() provenance to the command and claims no monopoly", async () => {
     const d = await description("new_client_admission_mode_set_by");
     expect(d, "set_by's catalog comment is not the approved value").toBe(
@@ -284,7 +265,6 @@ describe("the shipped column comments are what the catalog actually holds", () =
     expectNoMonopoly("set_by", d);
   });
 });
-
 describe("the DEFAULT cannot backfill, and an explicit NULL still means legacy", () => {
   it("an insert that explicitly names set_at NULL keeps NULL", async () => {
     const id = randomUUID();
@@ -300,14 +280,11 @@ describe("the DEFAULT cannot backfill, and an explicit NULL still means legacy",
     expect(row.set_by).toBeNull();
   });
 });
-
 describe("the fresh owner may choose ANY mode immediately — no cutover ceremony", () => {
   let studio: SeededStudio;
-
   beforeAll(async () => {
     studio = await seedStudio("admission-fresh");
   });
-
   const choose = (mode: string) =>
     asUser(studio.userId, (query) =>
       query("select * from public.set_new_client_admission_mode($1, $2)", [
@@ -315,7 +292,6 @@ describe("the fresh owner may choose ANY mode immediately — no cutover ceremon
         mode,
       ]),
     );
-
   it("C1. Open is accepted directly — the regression this migration closes", async () => {
     const { rows } = await choose("open");
     expect(rows[0].outcome, "a NEW studio must never be told to choose Waitlist first").toBe(
@@ -324,18 +300,15 @@ describe("the fresh owner may choose ANY mode immediately — no cutover ceremon
     expect(rows[0].outcome).not.toBe("legacy_waitlist_cutover_required");
     expect(rows[0].mode).toBe("open");
   });
-
   it("C2. Closed is accepted directly too", async () => {
     const { rows } = await choose("closed");
     expect(rows[0].outcome).toBe("ok");
     expect(rows[0].mode).toBe("closed");
   });
-
   it("E. Waitlist works normally and records the OWNER in set_by", async () => {
     const { rows } = await choose("waitlist");
     expect(rows[0].outcome).toBe("ok");
     expect(rows[0].mode).toBe("waitlist");
-
     const row = await admissionRow(studio.studioId);
     expect(row.mode).toBe("waitlist");
     expect(row.set_at).not.toBeNull();
@@ -344,27 +317,22 @@ describe("the fresh owner may choose ANY mode immediately — no cutover ceremon
       "an OWNER change must record the practitioner the database resolved",
     ).toBe(studio.practitionerId);
   });
-
   it("F. Waitlist -> Open works, and set_by stays the owner", async () => {
     await choose("waitlist");
     const { rows } = await choose("open");
     expect(rows[0].outcome).toBe("ok");
     expect(rows[0].mode).toBe("open");
-
     const row = await admissionRow(studio.studioId);
     expect(row.mode).toBe("open");
     expect(row.set_by).toBe(studio.practitionerId);
   });
-
   it("set_by moving from NULL to the owner is what marks the hand-over", async () => {
     const row = await admissionRow(studio.studioId);
     expect(row.set_by).not.toBeNull();
   });
 });
-
 describe("D. the legacy transition guard is UNCHANGED for genuinely unstamped rows", () => {
   let studio: SeededStudio;
-
   beforeAll(async () => {
     studio = await seedStudio("admission-legacy");
     await adminQuery(
@@ -379,12 +347,10 @@ describe("D. the legacy transition guard is UNCHANGED for genuinely unstamped ro
        end $$;`,
     );
   });
-
   it("the row really is unstamped before the assertions below", async () => {
     const row = await admissionRow(studio.studioId);
     expect(row.set_at, "setup did not produce an unstamped row").toBeNull();
   });
-
   const choose = (mode: string) =>
     asUser(studio.userId, (query) =>
       query("select * from public.set_new_client_admission_mode($1, $2)", [
@@ -392,17 +358,14 @@ describe("D. the legacy transition guard is UNCHANGED for genuinely unstamped ro
         mode,
       ]),
     );
-
   it("D1. a pre-0204 row still CANNOT move directly to Open", async () => {
     const { rows } = await choose("open");
     expect(rows[0].outcome).toBe("legacy_waitlist_cutover_required");
   });
-
   it("D2. a pre-0204 row still CANNOT move directly to Closed", async () => {
     const { rows } = await choose("closed");
     expect(rows[0].outcome).toBe("legacy_waitlist_cutover_required");
   });
-
   it("D3. Waitlist is still the way out, and it stamps the row", async () => {
     const { rows } = await choose("waitlist");
     expect(rows[0].outcome).toBe("ok");
@@ -410,16 +373,13 @@ describe("D. the legacy transition guard is UNCHANGED for genuinely unstamped ro
     expect(row.set_at).not.toBeNull();
     expect(row.set_by).toBe(studio.practitionerId);
   });
-
   it("D4. and after that cutover write, Open is available — unchanged behaviour", async () => {
     const { rows } = await choose("open");
     expect(rows[0].outcome).toBe("ok");
   });
 });
-
 describe("G. an owner-stamped WAITLIST studio is untouched by any of this", () => {
   let studio: SeededStudio;
-
   beforeAll(async () => {
     studio = await seedStudio("admission-willow-analogue");
     await asUser(studio.userId, (query) =>
@@ -429,28 +389,23 @@ describe("G. an owner-stamped WAITLIST studio is untouched by any of this", () =
       ]),
     );
   });
-
   it("stays persisted WAITLIST across an unrelated studios update", async () => {
     const before = await admissionRow(studio.studioId);
     expect(before.mode).toBe("waitlist");
-
     await adminQuery(`update public.studios set name = $2 where id = $1`, [
       studio.studioId,
       "Renamed, admission untouched",
     ]);
-
     const after = await admissionRow(studio.studioId);
     expect(after.mode).toBe("waitlist");
     expect(after.set_at!.getTime()).toBe(before.set_at!.getTime());
     expect(after.set_by).toBe(before.set_by);
   });
 });
-
 const MIGRATION_SQL = readFileSync(
   path.join(process.cwd(), "supabase/migrations/0205_new_studio_admission_default.sql"),
   "utf8",
 );
-
 const REPAIR_SQL = (() => {
   const m = /-- >>> 0205 APPLY-TIME REPAIR BEGIN\n([\s\S]*?)-- <<< 0205 APPLY-TIME REPAIR END/.exec(
     MIGRATION_SQL,
@@ -458,7 +413,6 @@ const REPAIR_SQL = (() => {
   if (!m) throw new Error("0205: the apply-time repair markers are gone from the migration");
   return m[1];
 })();
-
 const CENSUS_IDS: string[] = (() => {
   const block = /k_census constant uuid\[\] := array\[([\s\S]*?)\];/.exec(MIGRATION_SQL);
   if (!block) throw new Error("0205: the census id set is gone from the migration");
@@ -466,7 +420,6 @@ const CENSUS_IDS: string[] = (() => {
   if (ids.length === 0) throw new Error("0205: the census id set is empty");
   return ids;
 })();
-
 async function installCensusLineage(): Promise<void> {
   for (const id of CENSUS_IDS) {
     await adminQuery(`delete from public.studios where id = $1`, [id]);
@@ -476,11 +429,9 @@ async function installCensusLineage(): Promise<void> {
     );
   }
 }
-
 async function dropCensusMember(id: string): Promise<void> {
   await adminQuery(`delete from public.studios where id = $1`, [id]);
 }
-
 async function setGuardMode(mode: "O" | "A" | "R" | "D"): Promise<void> {
   const verb = {
     O: "enable trigger",
@@ -490,7 +441,6 @@ async function setGuardMode(mode: "O" | "A" | "R" | "D"): Promise<void> {
   }[mode];
   await adminQuery(`alter table public.studios ${verb} studios_admission_mode_guard`);
 }
-
 async function guardDef(): Promise<string> {
   const { rows } = await adminQuery(
     `select pg_get_triggerdef(t.oid) as def
@@ -501,7 +451,6 @@ async function guardDef(): Promise<string> {
   );
   return rows[0].def as string;
 }
-
 async function installImposterGuard(
   timing: string,
   fn: "imposter" | "real",
@@ -519,7 +468,6 @@ async function installImposterGuard(
        for each row ${whenClause} execute function ${target}`,
   );
 }
-
 async function restoreGuard(def: string): Promise<void> {
   await adminQuery(
     `drop trigger if exists studios_admission_mode_guard on public.studios`,
@@ -527,7 +475,6 @@ async function restoreGuard(def: string): Promise<void> {
   await adminQuery(def);
   await adminQuery(`drop function if exists public.__hone_imposter_guard()`);
 }
-
 async function censusPresent(): Promise<number> {
   const { rows } = await adminQuery(
     `select count(*)::int as n from public.studios where id = any($1::uuid[])`,
@@ -535,9 +482,7 @@ async function censusPresent(): Promise<number> {
   );
   return rows[0].n as number;
 }
-
 beforeAll(installCensusLineage);
-
 async function makeWindowRow(studioId: string): Promise<void> {
   await adminQuery(
     `do $$
@@ -551,15 +496,12 @@ async function makeWindowRow(studioId: string): Promise<void> {
      end $$;`,
   );
 }
-
 describe("the apply-time repair closes the census-to-apply window", () => {
   let studio: SeededStudio;
-
   beforeAll(async () => {
     studio = await seedStudio("admission-window");
     await makeWindowRow(studio.studioId);
   });
-
   const choose = (mode: string) =>
     asUser(studio.userId, (query) =>
       query("select * from public.set_new_client_admission_mode($1, $2)", [
@@ -567,14 +509,12 @@ describe("the apply-time repair closes the census-to-apply window", () => {
         mode,
       ]),
     );
-
   it("the census set is read from the migration, not pinned here", () => {
     expect(CENSUS_IDS.length, "the census enumerated seven studios").toBe(7);
     for (const id of CENSUS_IDS) {
       expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     }
   });
-
   it("RED BEFORE: the window row is misclassified as legacy and refuses Open", async () => {
     const row = await admissionRow(studio.studioId);
     expect(row.set_at, "setup did not produce the window shape").toBeNull();
@@ -582,14 +522,11 @@ describe("the apply-time repair closes the census-to-apply window", () => {
       CENSUS_IDS,
       "a seeded studio must NOT be a census member — that is what makes it eligible",
     ).not.toContain(studio.studioId);
-
     const { rows } = await choose("open");
     expect(rows[0].outcome).toBe("legacy_waitlist_cutover_required");
   });
-
   it("GREEN AFTER: the migration's own repair block stamps it, and Open is accepted", async () => {
     await adminQuery(REPAIR_SQL);
-
     const row = await admissionRow(studio.studioId);
     expect(row.set_at, "the repair must stamp the window row").not.toBeNull();
     expect(
@@ -598,11 +535,9 @@ describe("the apply-time repair closes the census-to-apply window", () => {
     ).toBe(row.created_at.getTime());
     expect(row.set_by, "a system repair records no actor").toBeNull();
     expect(row.mode).toBe("open");
-
     const { rows } = await choose("open");
     expect(rows[0].outcome, "the new owner must now be able to choose Open").toBe("ok");
   });
-
   it("IDEMPOTENT: a second run changes nothing it already did", async () => {
     const before = await admissionRow(studio.studioId);
     await adminQuery(REPAIR_SQL);
@@ -612,30 +547,24 @@ describe("the apply-time repair closes the census-to-apply window", () => {
     expect(after.mode).toBe(before.mode);
   });
 });
-
 describe("FAIL CLOSED #2: an unpermitted admission write must be REFUSED", () => {
   let candidate: SeededStudio;
   let realDef: string;
-
   beforeAll(async () => {
     await installCensusLineage();
     candidate = await seedStudio("admission-guard-probe");
     realDef = await guardDef();
   });
-
   beforeEach(async () => {
     await setGuardMode("O");
     await makeWindowRow(candidate.studioId);
   });
-
   const repairAsRole = (role: "origin" | "replica" | "local") =>
     adminTx(async (q) => {
       await q(`set local session_replication_role = '${role}'`);
       return q(REPAIR_SQL);
     });
-
   const PROBE_REFUSAL = /was NOT refused|not being policed/i;
-
   const defeated: ReadonlyArray<{
     name: string;
     arrange: () => Promise<void>;
@@ -687,7 +616,6 @@ describe("FAIL CLOSED #2: an unpermitted admission write must be REFUSED", () =>
       run: () => adminQuery(REPAIR_SQL),
     },
   ];
-
   for (const shape of defeated) {
     it(`aborts and writes nothing: ${shape.name}`, async () => {
       try {
@@ -702,12 +630,10 @@ describe("FAIL CLOSED #2: an unpermitted admission write must be REFUSED", () =>
       }
     });
   }
-
   it("the shipped guard PASSES the probe, and the repair proceeds", async () => {
     await expect(adminQuery(REPAIR_SQL)).resolves.toBeDefined();
     expect((await admissionRow(candidate.studioId)).set_at).not.toBeNull();
   });
-
   it("an ALWAYS trigger passes even under a replica session", async () => {
     try {
       await setGuardMode("A");
@@ -717,7 +643,6 @@ describe("FAIL CLOSED #2: an unpermitted admission write must be REFUSED", () =>
       await setGuardMode("O");
     }
   });
-
   it("a WIDER guard that also fires on insert passes, not refused", async () => {
     try {
       await installImposterGuard("before insert or update", "real");
@@ -727,7 +652,6 @@ describe("FAIL CLOSED #2: an unpermitted admission write must be REFUSED", () =>
       await restoreGuard(realDef);
     }
   });
-
   it("ZERO candidates: no probe runs, and nothing is written", async () => {
     await adminQuery(REPAIR_SQL);
     const { rows: before } = await adminQuery(
@@ -737,7 +661,6 @@ describe("FAIL CLOSED #2: an unpermitted admission write must be REFUSED", () =>
           and new_client_admission_mode = 'open'`,
     );
     expect(before[0].n, "the suite must be drained for this case to mean anything").toBe(0);
-
     try {
       await installImposterGuard("before update", "real", "when (false)");
       await expect(
@@ -748,10 +671,8 @@ describe("FAIL CLOSED #2: an unpermitted admission write must be REFUSED", () =>
       await restoreGuard(realDef);
     }
   });
-
   it("the probe leaves NO trace: the guard is byte-identical and no row was written", async () => {
     expect(await guardDef()).toBe(realDef);
-
     await makeWindowRow(candidate.studioId);
     try {
       await installImposterGuard("before update", "real", "when (false)");
@@ -765,19 +686,16 @@ describe("FAIL CLOSED #2: an unpermitted admission write must be REFUSED", () =>
     ).toBeNull();
   });
 });
-
 describe("the lineage gate refuses a database that is not the census's", () => {
   it("2. an EXACT census lineage passes the gate", async () => {
     expect(await censusPresent()).toBe(CENSUS_IDS.length);
     await expect(adminQuery(REPAIR_SQL)).resolves.toBeDefined();
   });
-
   it("3. a NON-EMPTY database missing even ONE census id fails closed", async () => {
     const dropped = CENSUS_IDS[CENSUS_IDS.length - 1];
     try {
       await dropCensusMember(dropped);
       expect(await censusPresent()).toBe(CENSUS_IDS.length - 1);
-
       await expect(adminQuery(REPAIR_SQL)).rejects.toThrow(
         /NOT the 2026-10-01 census lineage/i,
       );
@@ -786,7 +704,6 @@ describe("the lineage gate refuses a database that is not the census's", () => {
     }
     expect(await censusPresent()).toBe(CENSUS_IDS.length);
   });
-
   it("4. a staging/backup-like legacy row CANNOT be stamped with the lineage absent", async () => {
     const legacyish = await seedStudio("admission-staging-legacy");
     await makeWindowRow(legacyish.studioId);
@@ -794,7 +711,6 @@ describe("the lineage gate refuses a database that is not the census's", () => {
     try {
       await dropCensusMember(dropped);
       await expect(adminQuery(REPAIR_SQL)).rejects.toThrow(/census lineage/i);
-
       expect(
         (await admissionRow(legacyish.studioId)).set_at,
         "a legacy-shaped row must survive an apply attempt on the wrong database",
@@ -802,7 +718,6 @@ describe("the lineage gate refuses a database that is not the census's", () => {
     } finally {
       await installCensusLineage();
     }
-
     await adminQuery(REPAIR_SQL);
     expect(
       (await admissionRow(legacyish.studioId)).set_at,
@@ -810,26 +725,20 @@ describe("the lineage gate refuses a database that is not the census's", () => {
     ).not.toBeNull();
   });
 });
-
 describe("the repair touches NOTHING outside its window", () => {
   it("a CENSUS studio keeps its NULL and its ceremony — and FORWARD-DATING cannot change that", async () => {
     const censusId = CENSUS_IDS[0];
-
     await makeWindowRow(censusId);
-
     await adminQuery(
       `update public.studios set created_at = now() + interval '365 days' where id = $1`,
       [censusId],
     );
-
     await adminQuery(REPAIR_SQL);
-
     const row = await admissionRow(censusId);
     expect(
       row.set_at,
       "a census member must stay unstamped however its created_at is moved",
     ).toBeNull();
-
     const control = await seedStudio("admission-non-census");
     await makeWindowRow(control.studioId);
     expect(CENSUS_IDS).not.toContain(control.studioId);
@@ -839,7 +748,6 @@ describe("the repair touches NOTHING outside its window", () => {
       "a NON-census unstamped system-default row MUST be repaired — otherwise the " +
         "exclusion above proves nothing",
     ).not.toBeNull();
-
     const { rows } = await adminQuery(
       `select public.effective_new_client_admission($1, true) as mode`,
       [censusId],
@@ -848,7 +756,6 @@ describe("the repair touches NOTHING outside its window", () => {
       "waitlist",
     );
   });
-
   it("an OWNER-STAMPED non-census row is left byte-for-byte alone", async () => {
     const owned = await seedStudio("admission-owner-stamped");
     await asUser(owned.userId, (query) =>
@@ -860,16 +767,13 @@ describe("the repair touches NOTHING outside its window", () => {
     const before = await admissionRow(owned.studioId);
     expect(before.mode).toBe("waitlist");
     expect(before.set_by).toBe(owned.practitionerId);
-
     await adminQuery(REPAIR_SQL);
-
     const after = await admissionRow(owned.studioId);
     expect(after.mode, "an owner's choice must survive the repair").toBe("waitlist");
     expect(after.set_at!.getTime()).toBe(before.set_at!.getTime());
     expect(after.set_by).toBe(before.set_by);
   });
 });
-
 describe("the repair FAILS CLOSED rather than writing under a wrong model", () => {
   it("refuses to run when an unstamped NON-CENSUS row is not a plain system default", async () => {
     const odd = await seedStudio("admission-anomalous");
@@ -884,12 +788,10 @@ describe("the repair FAILS CLOSED rather than writing under a wrong model", () =
           where id = '${odd.studioId}'::uuid;
        end $$;`,
     );
-
     try {
       await expect(adminQuery(REPAIR_SQL)).rejects.toThrow(
         /do not match the system-default shape|refusing to repair/i,
       );
-
       const row = await admissionRow(odd.studioId);
       expect(row.set_at).toBeNull();
     } finally {
@@ -905,7 +807,6 @@ describe("the repair FAILS CLOSED rather than writing under a wrong model", () =
       );
     }
   });
-
   it("the repair is available again once the anomaly is gone", async () => {
     await expect(adminQuery(REPAIR_SQL)).resolves.toBeDefined();
   });

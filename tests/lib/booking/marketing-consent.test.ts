@@ -7,7 +7,6 @@ import {
   buildBookingMarketingConsentRow,
   parseMarketingConsent,
 } from "@/lib/booking/marketing-consent";
-
 describe("parseMarketingConsent (opt-in; default false)", () => {
   it("true only for an explicit checked value", () => {
     expect(parseMarketingConsent("true")).toBe(true);
@@ -20,7 +19,6 @@ describe("parseMarketingConsent (opt-in; default false)", () => {
     expect(parseMarketingConsent("")).toBe(false);
   });
 });
-
 describe("buildBookingMarketingConsentRow", () => {
   it("checked → consent true; version + source fixed; no PII/clinical fields", () => {
     const row = buildBookingMarketingConsentRow({
@@ -43,7 +41,6 @@ describe("buildBookingMarketingConsentRow", () => {
       expect(keys).not.toContain(forbidden);
     }
   });
-
   it("unchecked → consent false; missing client → null client_id", () => {
     const row = buildBookingMarketingConsentRow({ studioId: "s1", appointmentId: "a1", consent: false });
     expect(row.marketing_analytics_consent).toBe(false);
@@ -51,13 +48,11 @@ describe("buildBookingMarketingConsentRow", () => {
     expect(row.consent_source).toBe("public_booking");
   });
 });
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 const FORM = read("app/book/[slug]/PublicBookForm.tsx");
 const ACTION = read("app/book/[slug]/actions.ts");
-
 describe("booking form — optional consent checkbox (source)", () => {
   it("has a marketing consent checkbox bound to marketingConsent state", () => {
     expect(FORM).toMatch(/checked=\{marketingConsent\}/);
@@ -80,7 +75,6 @@ describe("booking form — optional consent checkbox (source)", () => {
     expect(FORM).toMatch(/fd\.set\(MARKETING_CONSENT_FIELD, marketingConsent \? "true" : "false"\)/);
   });
 });
-
 describe("booking action — non-blocking consent capture (source)", () => {
   it("parses consent + inserts one booking_tracking_consents row AFTER the appointment is created", () => {
     expect(ACTION).toMatch(/const marketingConsent = parseMarketingConsent\(/);
@@ -96,7 +90,6 @@ describe("booking action — non-blocking consent capture (source)", () => {
     expect(ACTION).toMatch(/public_booking_marketing_consent_insert_failed/);
   });
 });
-
 describe("conversion dispatch is wired but gated (no browser pixel; inert by default)", () => {
   it("the booking action calls the gated dispatcher fire-and-forget (no browser pixel)", () => {
     expect(ACTION).toMatch(/void dispatchBookingConversion\(\{/);

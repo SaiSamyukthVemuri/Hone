@@ -4,20 +4,17 @@ import {
   type NavSearchContext,
 } from "@/lib/search/navigation-registry";
 import { NAV_RESULT_CAP } from "@/lib/search/global-search";
-
 const OWNER: NavSearchContext = { isOwner: true, googleCalendarEnabled: true };
 const PRACTITIONER: NavSearchContext = {
   isOwner: false,
   googleCalendarEnabled: true,
 };
-
 function top(query: string, ctx: NavSearchContext = OWNER) {
   return matchNavEntries(query, ctx)[0]?.entry;
 }
 function titles(query: string, ctx: NavSearchContext = OWNER) {
   return matchNavEntries(query, ctx).map((m) => m.entry.title);
 }
-
 describe("acceptance matrix — Booking", () => {
   const CASES: Array<[string, string, string]> = [
     ["booking horizon", "Booking horizon", "/settings/booking/window"],
@@ -49,7 +46,6 @@ describe("acceptance matrix — Booking", () => {
     ["slug", "Booking URL slug", "/settings/booking/link"],
     ["booking", "Booking", "/settings/booking/link"],
   ];
-
   for (const [query, title, href] of CASES) {
     it(`"${query}" → ${title}`, () => {
       const entry = top(query);
@@ -59,7 +55,6 @@ describe("acceptance matrix — Booking", () => {
       expect(entry?.href).toBe(href);
     });
   }
-
   it("every Booking control is reachable within the visible result cap", () => {
     for (const [query] of CASES) {
       expect(
@@ -71,7 +66,6 @@ describe("acceptance matrix — Booking", () => {
       );
     }
   });
-
   it("the generic Booking row survives alongside the precise ones", () => {
     expect(top("booking")?.title).toBe("Booking");
     expect(top("booking")?.href).toBe("/settings/booking/link");
@@ -79,7 +73,6 @@ describe("acceptance matrix — Booking", () => {
     expect(top("booking link")?.title).toBe("Booking link");
   });
 });
-
 describe("acceptance matrix — every other Settings page", () => {
   const CASES: Array<[string, string]> = [
     ["your name", "Your name"],
@@ -127,7 +120,6 @@ describe("acceptance matrix — every other Settings page", () => {
     ["delete all studio data", "Delete all studio data"],
     ["ready for booking checklist", "Launch"],
   ];
-
   for (const [query, title] of CASES) {
     it(`"${query}" → ${title}`, () => {
       const entry = top(query);
@@ -137,7 +129,6 @@ describe("acceptance matrix — every other Settings page", () => {
     });
   }
 });
-
 describe("acceptance matrix — authorization", () => {
   it("owner-only controls return nothing for a practitioner", () => {
     for (const query of [
@@ -172,7 +163,6 @@ describe("acceptance matrix — authorization", () => {
       ).toEqual([]);
     }
   });
-
   it("practitioner-visible controls still resolve for a practitioner", () => {
     for (const [query, title] of [
       ["your name", "Your name"],
@@ -182,16 +172,13 @@ describe("acceptance matrix — authorization", () => {
       expect(top(query, PRACTITIONER)?.title, query).toBe(title);
     }
   });
-
   it("HON-44: the studio-wide intake form preview is owner-managed in search", () => {
     expect(top("intake form preview", PRACTITIONER)?.title).not.toBe("Intake form preview");
     expect(top("intake form preview", OWNER)?.title).toBe("Intake form preview");
   });
-
   it("the owner-only launch checklist is not offered to a practitioner", () => {
     expect(top("ready for booking checklist", PRACTITIONER)?.title).not.toBe("Launch");
   });
-
   it("case, spacing and punctuation never change the answer", () => {
     for (const variant of [
       "Booking Horizon",

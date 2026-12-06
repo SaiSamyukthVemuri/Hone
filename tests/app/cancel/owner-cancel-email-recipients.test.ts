@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const TOKEN = "raw-url-token";
 const APPT = "11111111-1111-4111-8111-111111111111";
 const STUDIO = "22222222-2222-4222-8222-222222222222";
@@ -10,12 +9,10 @@ const OWNER_A = "bbbbbbbb-0000-4000-8000-00000000000a";
 const OWNER_B = "bbbbbbbb-0000-4000-8000-00000000000b";
 const OCCURRENCE = "1794150000123";
 const STAFF = "bbbbbbbb-0000-4000-8000-0000000000cc";
-
 type Insert = Record<string, unknown>;
 const inserts: Insert[] = [];
 const rpcCalls: string[] = [];
 const alerts: unknown[] = [];
-
 const scenario = {
   cancelResult: "cancelled" as string,
   rpcStudioId: STUDIO as string | null,
@@ -33,11 +30,9 @@ const scenario = {
   actorNoName: false,
   insertDelayMs: 0,
 };
-
 function studioRow() {
   return { id: STUDIO, name: "Test Studio", slug: "test-studio", timezone: "America/New_York", cancellation_policy_text: null, no_show_policy_text: null, send_confirmation_emails: false };
 }
-
 function makeQuery(table: string) {
   let columns = "";
   let pending: Insert | null = null;
@@ -99,7 +94,6 @@ function makeQuery(table: string) {
   };
   return chain;
 }
-
 const admin = {
   from(table: string) { return makeQuery(table); },
   async rpc(fn: string) {
@@ -107,7 +101,6 @@ const admin = {
     return { data: [{ result: scenario.cancelResult, appointment_id: APPT, studio_id: scenario.rpcStudioId }], error: null };
   },
 };
-
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/rate-limit/public", () => ({ limitTokenRoute: async () => ({ allowed: true }), RATE_LIMIT_MESSAGE: "rate limited" }));
@@ -117,20 +110,16 @@ const emails: Array<{ to: string }> = [];
 const failFor = new Set<string>();
 vi.mock("@/lib/email/send-appointment", () => ({ sendCancellationEmail: async (p: { to: string }) => { emails.push({ to: p.to }); return failFor.has(p.to) ? { ok: false, error: "x", retryable: true } : { ok: true }; } }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: unknown) => { alerts.push(a); } }));
-
 const { publicCancelAppointmentAction } = await import("@/app/cancel/[token]/actions");
 const { recordPractitionerNotification } = await import("@/lib/notifications/practitioner-notifications");
 const { recordAppointmentCancelNotifications } = await import("@/lib/notifications/appointment-cancel-notification");
-
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
 function cancelForm(): FormData {
   const fd = new FormData();
   fd.set("token", TOKEN);
   fd.set("presented_policy_hash", "b".repeat(64));
   return fd;
 }
-
 beforeEach(() => {
   inserts.length = 0;
   rpcCalls.length = 0;
@@ -139,7 +128,6 @@ beforeEach(() => {
   failFor.clear();
   Object.assign(scenario, { cancelResult: "cancelled", owners: [OWNER_A], ownerEmails: ["owner-a@example.invalid"], ownerEmailReadError: false, seenKeys: new Set<string>() });
 });
-
 describe("owner cancellation email: who receives it", () => {
   it("control: one active owner is emailed once", async () => {
     const r = await publicCancelAppointmentAction(cancelForm());
@@ -147,7 +135,6 @@ describe("owner cancellation email: who receives it", () => {
     expect(r.ok).toBe(true);
     expect(emails.map((e) => e.to)).toEqual(["owner-a@example.invalid"]);
   });
-
   it("two active owners: the email is not silently dropped (the bell reaches both)", async () => {
     scenario.owners = [OWNER_A, OWNER_B];
     scenario.ownerEmails = ["owner-a@example.invalid", "owner-b@example.invalid"];
@@ -157,7 +144,6 @@ describe("owner cancellation email: who receives it", () => {
     expect(inserts).toHaveLength(2);
     expect(emails.map((e) => e.to).sort()).toEqual(["owner-a@example.invalid", "owner-b@example.invalid"]);
   });
-
   it("an unreadable owner list is 'unconfirmed' (fail closed), sends nothing, and the cancel still succeeds", async () => {
     scenario.ownerEmailReadError = true;
     const r = await publicCancelAppointmentAction(cancelForm());
@@ -166,7 +152,6 @@ describe("owner cancellation email: who receives it", () => {
     expect(emails).toEqual([]);
     expect(JSON.stringify(alerts)).not.toMatch(/PRIVATE|@example/);
   });
-
   it("one owner's email failing marks the notification unconfirmed but still tells the other owner, once", async () => {
     scenario.ownerEmails = ["owner-a@example.invalid", "owner-b@example.invalid"];
     failFor.add("owner-a@example.invalid");
@@ -175,14 +160,12 @@ describe("owner cancellation email: who receives it", () => {
     expect(r).toEqual({ ok: true, notification: "unconfirmed" });
     expect(emails.map((e) => e.to).sort()).toEqual(["owner-a@example.invalid", "owner-b@example.invalid"]);
   });
-
   it("two owners sharing one address receive one email, not two", async () => {
     scenario.ownerEmails = ["Shared@Example.invalid", "shared@example.invalid"];
     await publicCancelAppointmentAction(cancelForm());
     await flush();
     expect(emails).toHaveLength(1);
   });
-
   it("the same address in a different case, or with stray spaces, is still one email", async () => {
     scenario.ownerEmails = ["Owner@Example.invalid ", "owner@example.invalid"];
     await publicCancelAppointmentAction(cancelForm());

@@ -8,12 +8,9 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 const F3 = "sterex-gold-two-piece-f3-short";
-
 let a: SeededStudio;
 let b: SeededStudio;
-
 async function seedItem(
   studio: SeededStudio,
   opts: {
@@ -40,16 +37,13 @@ async function seedItem(
   );
   return id;
 }
-
 beforeAll(async () => {
   a = await seedStudio("rk-discard-a");
   b = await seedStudio("rk-discard-b");
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("0182 schema — additive, nullable, no default", () => {
   it("the column exists as a nullable date with no default", async () => {
     const r = await adminQuery(
@@ -64,7 +58,6 @@ describe("0182 schema — additive, nullable, no default", () => {
     expect(r.rows[0].is_nullable).toBe("YES");
     expect(r.rows[0].column_default).toBeNull();
   });
-
   it("matches the record_keeping_disinfectants precedent exactly", async () => {
     const r = await adminQuery(
       `select table_name, data_type, is_nullable, column_default
@@ -81,7 +74,6 @@ describe("0182 schema — additive, nullable, no default", () => {
     expect(sterile.is_nullable).toBe(disinfectant.is_nullable);
     expect(sterile.column_default).toBe(disinfectant.column_default);
   });
-
   it("an item inserted WITHOUT the column reads back NULL — existing rows are untouched", async () => {
     const id = randomUUID();
     await adminQuery(
@@ -96,7 +88,6 @@ describe("0182 schema — additive, nullable, no default", () => {
     );
     expect(r.rows[0].date_discarded).toBeNull();
   });
-
   it("no CHECK constraint blocks a back-dated or future-dated correction", async () => {
     const before = await seedItem(a, { lot: "LOT-BACKDATE", discarded: "2020-01-01" });
     const after = await seedItem(a, { lot: "LOT-FUTURE", discarded: "2099-01-01" });
@@ -107,7 +98,6 @@ describe("0182 schema — additive, nullable, no default", () => {
     expect(r.rowCount).toBe(2);
   });
 });
-
 describe("historical truth survives a discard", () => {
   it("#5 a session that used the item stays valid, linked and resolvable AFTER discard", async () => {
     const item = await seedItem(a, { lot: "LOT-HIST-1" });
@@ -129,12 +119,10 @@ describe("historical truth survives a discard", () => {
       );
       return r.rows[0].id as string;
     });
-
     await adminQuery(
       "update public.record_keeping_sterile_items set date_discarded='2026-07-10' where id=$1",
       [item],
     );
-
     const block = await asUser(a.userId, (q) =>
       q(
         `select b.probe_inventory_item_id, b.probe_lot_number, i.date_discarded
@@ -150,7 +138,6 @@ describe("historical truth survives a discard", () => {
     expect(block.rows[0].probe_lot_number).toBe("LOT-HIST-1");
     expect(block.rows[0].date_discarded).not.toBeNull();
   });
-
   it("#6 lot traceability still finds a discarded item", async () => {
     const item = await seedItem(a, { lot: "LOT-TRACE-9", discarded: "2026-07-10" });
     const r = await asUser(a.userId, (q) =>
@@ -163,7 +150,6 @@ describe("historical truth survives a discard", () => {
     );
     expect(r.rows.map((x) => x.id)).toContain(item);
   });
-
   it("#7 the historical record-keeping list still includes a discarded item", async () => {
     const kept = await seedItem(a, { lot: "LOT-LIST-KEPT", discarded: "2026-07-10" });
     const live = await seedItem(a, { lot: "LOT-LIST-LIVE" });
@@ -179,7 +165,6 @@ describe("historical truth survives a discard", () => {
     expect(ids).toContain(kept);
     expect(ids).toContain(live);
   });
-
   it("#8 the export's exact column list still resolves for a discarded row", async () => {
     const item = await seedItem(a, { lot: "LOT-EXPORT", discarded: "2026-07-10" });
     const r = await asUser(a.userId, (q) =>
@@ -195,7 +180,6 @@ describe("historical truth survives a discard", () => {
     expect(r.rowCount).toBe(1);
     expect(r.rows[0].date_discarded).not.toBeNull();
   });
-
   it("discard is NOT deletion — the table still ships no DELETE policy", async () => {
     const r = await adminQuery(
       `select cmd from pg_policies
@@ -209,7 +193,6 @@ describe("historical truth survives a discard", () => {
     expect(cmds).toContain("UPDATE");
   });
 });
-
 describe("#9 tenancy — no studio may inspect or mark another studio's inventory", () => {
   it("studio B cannot READ studio A's discard state", async () => {
     const item = await seedItem(a, { lot: "LOT-TENANT-R", discarded: "2026-07-10" });
@@ -221,7 +204,6 @@ describe("#9 tenancy — no studio may inspect or mark another studio's inventor
     );
     expect(r.rowCount).toBe(0);
   });
-
   it("studio B cannot DISCARD studio A's item", async () => {
     const item = await seedItem(a, { lot: "LOT-TENANT-W" });
     const upd = await asUser(b.userId, (q) =>
@@ -237,7 +219,6 @@ describe("#9 tenancy — no studio may inspect or mark another studio's inventor
     );
     expect(check.rows[0].date_discarded).toBeNull();
   });
-
   it("studio B cannot UNDISCARD studio A's item either", async () => {
     const item = await seedItem(a, { lot: "LOT-TENANT-U", discarded: "2026-07-10" });
     const upd = await asUser(b.userId, (q) =>
@@ -253,7 +234,6 @@ describe("#9 tenancy — no studio may inspect or mark another studio's inventor
     );
     expect(check.rows[0].date_discarded).not.toBeNull();
   });
-
   it("POSITIVE CONTROL: studio A's OWN member can discard and undiscard it", async () => {
     const item = await seedItem(a, { lot: "LOT-TENANT-OK" });
     const set = await asUser(a.userId, (q) =>
@@ -277,14 +257,12 @@ describe("#9 tenancy — no studio may inspect or mark another studio's inventor
     expect(check.rows[0].date_discarded).toBeNull();
   });
 });
-
 const LIFECYCLE_SQL = `
   select id, expiry_date, date_discarded
   from public.record_keeping_sterile_items
   where studio_id = $1
     and id = any($2)
 `;
-
 describe("identity lifecycle authority — independent of the picker projection", () => {
   it("resolves an UNCLASSIFIED (probe_key NULL) discarded item — the Finding C case", async () => {
     const item = await seedItem(a, {
@@ -298,7 +276,6 @@ describe("identity lifecycle authority — independent of the picker projection"
     expect(r.rowCount).toBe(1);
     expect(r.rows[0].date_discarded).not.toBeNull();
   });
-
   it("resolves an item whose LOT NUMBER is blank — also dropped by the picker", async () => {
     const item = await seedItem(a, { lot: "", discarded: "2026-07-10" });
     const r = await asUser(a.userId, (q) =>
@@ -307,7 +284,6 @@ describe("identity lifecycle authority — independent of the picker projection"
     expect(r.rowCount).toBe(1);
     expect(r.rows[0].date_discarded).not.toBeNull();
   });
-
   it("is STUDIO-SCOPED: a cross-studio id resolves to nothing (-> unknown -> fail closed)", async () => {
     const foreign = await seedItem(b, {
       lot: "LOT-FOREIGN",
@@ -318,7 +294,6 @@ describe("identity lifecycle authority — independent of the picker projection"
     );
     expect(r.rowCount).toBe(0);
   });
-
   it("POSITIVE CONTROL: an own-studio CURRENT item resolves with a clean lifecycle", async () => {
     const item = await seedItem(a, { lot: "LOT-LIVE-AUTH", expiry: "2099-01-01" });
     const r = await asUser(a.userId, (q) =>
@@ -330,7 +305,6 @@ describe("identity lifecycle authority — independent of the picker projection"
       "2099-01-01",
     );
   });
-
   it("resolves a BOUNDED SET in one round trip, and only the ids asked for", async () => {
     const one = await seedItem(a, { lot: "SET-1", discarded: "2026-07-10" });
     const two = await seedItem(a, { lot: "SET-2", expiry: "2099-01-01" });
@@ -345,7 +319,6 @@ describe("identity lifecycle authority — independent of the picker projection"
     expect(ids).not.toContain(unasked);
   });
 });
-
 describe("#10 the lifecycle transition is auditable within the EXISTING audit model", () => {
   it("discarding writes an audit event naming date_discarded with old/new values", async () => {
     const item = await seedItem(a, { lot: "LOT-AUDIT-1" });
@@ -369,7 +342,6 @@ describe("#10 the lifecycle transition is auditable within the EXISTING audit mo
     expect(r.rows[0].changes.date_discarded.new).toBe("2026-07-10");
     expect(r.rows[0].actor_user_id).toBe(a.userId);
   });
-
   it("UNDISCARDING is audited too — the correction cannot be made silently", async () => {
     const item = await seedItem(a, { lot: "LOT-AUDIT-2", discarded: "2026-07-10" });
     await asUser(a.userId, (q) =>
@@ -391,7 +363,6 @@ describe("#10 the lifecycle transition is auditable within the EXISTING audit mo
     expect(r.rows[0].changes.date_discarded.old).toBe("2026-07-10");
     expect(r.rows[0].changes.date_discarded.new).toBeNull();
   });
-
   it("an update that does NOT touch the lifecycle writes no date_discarded diff", async () => {
     const item = await seedItem(a, { lot: "LOT-AUDIT-3" });
     await asUser(a.userId, (q) =>

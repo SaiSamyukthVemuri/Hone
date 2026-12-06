@@ -1,10 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-
 let transitionPending = false;
 let requestedTab: string | null = null;
-
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
   return {
@@ -15,13 +13,11 @@ vi.mock("react", async (importOriginal) => {
       init === null ? [requestedTab, () => undefined] : actual.useState(init),
   };
 });
-
 vi.mock("next/navigation", () => ({
   usePathname: () => "/clients/CLIENT_ID",
   useRouter: () => ({ push: () => undefined }),
   useSearchParams: () => new URLSearchParams(""),
 }));
-
 vi.mock("next/link", async () => {
   const react = await import("react");
   return {
@@ -34,12 +30,10 @@ vi.mock("next/link", async () => {
     useLinkStatus: () => ({ pending: false }),
   };
 });
-
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { ProfileTabBar } = await import("@/components/profile-tab-bar");
 const { profileTabsFor } = await import("@/lib/clients/profile-tabs");
-
 type Tab = {
   label: string;
   disabled: boolean;
@@ -47,7 +41,6 @@ type Tab = {
   ariaBusy: string | null;
   hasMark: boolean;
 };
-
 function render(state: {
   pending: boolean;
   active: string;
@@ -62,7 +55,6 @@ function render(state: {
     }),
   );
 }
-
 function tabs(html: string): Tab[] {
   const out: Tab[] = [];
   const re = /<button([^>]*)>([\s\S]*?)<\/button>/g;
@@ -80,7 +72,6 @@ function tabs(html: string): Tab[] {
   }
   return out;
 }
-
 const liveRegion = (html: string) => {
   const spoken = [...html.matchAll(/role="status"[^>]*>([^<]*)</g)]
     .map((m) => m[1])
@@ -93,7 +84,6 @@ const selectDisabled = (html: string) =>
   /\sdisabled(?:=""|\s|$)/.test(html.match(/<select([^>]*)>/)?.[1] ?? "");
 const find = (html: string, label: string) =>
   tabs(html).find((t) => t.label === label);
-
 describe("UI-01D: the current tab stays truthful", () => {
   it("marks exactly one tab current at rest, and busies none", () => {
     const html = render({ pending: false, active: "overview", requested: null });
@@ -104,7 +94,6 @@ describe("UI-01D: the current tab stays truthful", () => {
     expect(markCount(html)).toBe(0);
     expect(liveRegion(html)).toBe("");
   });
-
   it("does NOT move aria-current to the pending target", () => {
     const html = render({
       pending: true,
@@ -115,7 +104,6 @@ describe("UI-01D: the current tab stays truthful", () => {
     expect(find(html, "Sessions")?.ariaCurrent).toBeNull();
     expect(tabs(html).filter((t) => t.ariaCurrent === "page")).toHaveLength(1);
   });
-
   it("promotes the target to current once navigation commits", () => {
     const html = render({
       pending: false,
@@ -128,7 +116,6 @@ describe("UI-01D: the current tab stays truthful", () => {
     expect(markCount(html)).toBe(0);
   });
 });
-
 describe("UI-01D: the pending target is represented separately", () => {
   it("busies the tapped tab, and only that one", () => {
     const html = render({
@@ -141,7 +128,6 @@ describe("UI-01D: the pending target is represented separately", () => {
     expect(busy[0]?.label).toBe("Sessions");
     expect(liveRegion(html)).toBe("Opening Sessions…");
   });
-
   it("disables NO tab while a navigation is in flight", () => {
     const html = render({
       pending: true,
@@ -151,7 +137,6 @@ describe("UI-01D: the pending target is represented separately", () => {
     expect(tabs(html).some((t) => t.disabled)).toBe(false);
     expect(html).not.toContain("disabled:opacity-60");
   });
-
   it("says the REQUEST, never the outcome", () => {
     const html = render({
       pending: true,
@@ -161,14 +146,12 @@ describe("UI-01D: the pending target is represented separately", () => {
     expect(liveRegion(html)).toBe("Opening Notes…");
     expect(liveRegion(html)).not.toMatch(/opened|loaded|done/i);
   });
-
   it("mounts the live region at all times, empty at rest", () => {
     const idle = render({ pending: false, active: "overview", requested: null });
     expect(liveRegion(idle)).toBe("");
     expect(idle).toContain('role="status"');
   });
 });
-
 describe("UI-01D: pending state cannot go stale", () => {
   it("clears when an aborted or failed navigation settles", () => {
     const html = render({
@@ -181,7 +164,6 @@ describe("UI-01D: pending state cannot go stale", () => {
     expect(liveRegion(html)).toBe("");
     expect(find(html, "Overview")?.ariaCurrent).toBe("page");
   });
-
   it("moves the acknowledgement to the newest target, never duplicating it", () => {
     const first = render({
       pending: true,
@@ -200,7 +182,6 @@ describe("UI-01D: pending state cannot go stale", () => {
     expect(tabs(second).filter((t) => t.ariaBusy === "true")).toHaveLength(1);
   });
 });
-
 describe("UI-01D: a spinner is not the proof, and the mobile control is untouched", () => {
   it("would fail a spinner-only implementation", () => {
     const html = render({
@@ -215,7 +196,6 @@ describe("UI-01D: a spinner is not the proof, and the mobile control is untouche
     expect(target?.disabled).toBe(false);
     expect(find(html, "Overview")?.ariaCurrent).toBe("page");
   });
-
   it("keeps the mark reduced-motion safe and out of the flow", () => {
     const html = render({
       pending: true,
@@ -226,7 +206,6 @@ describe("UI-01D: a spinner is not the proof, and the mobile control is untouche
     expect(html).toContain("motion-reduce:border-t-current");
     expect(html).toMatch(/pointer-events-none absolute inset-0 m-auto/);
   });
-
   it("never disables the mobile select mid-flight, so keyboard focus survives (PB-F1)", () => {
     const pendingHtml = render({ pending: true, active: "overview", requested: "sessions" });
     expect(selectDisabled(pendingHtml)).toBe(false);
@@ -235,7 +214,6 @@ describe("UI-01D: a spinner is not the proof, and the mobile control is untouche
     expect(selectDisabled(restHtml)).toBe(false);
     expect(restHtml.match(/<select([^>]*)>/)?.[1]).not.toMatch(/aria-busy/);
   });
-
   it("sticks BELOW the sticky app header, on desktop tabs and the 390 select alike (Codex P2)", () => {
     const html = render({ pending: false, active: "overview", requested: null });
     const nav = html.match(/<nav([^>]*)>/)?.[1] ?? "";

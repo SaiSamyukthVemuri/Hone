@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
@@ -9,12 +8,10 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined
 const { ClinicalNotesSection } = await import("@/components/clinical-notes-section");
 const { ClientBudgetCard } = await import("@/components/client-budget-card");
 const { endIdentity } = await import("@/lib/note-drafts/draft-registry");
-
 const C = "33333333-3333-4333-8333-333333333333";
 const N1 = "77777777-7777-4777-8777-777777777777";
 const G1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 afterEach(() => endIdentity());
-
 const click = async (el: Element | undefined | null) => { await act(async () => { (el as HTMLElement).click(); }); };
 const button = (host: HTMLElement, text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 async function render(el: unknown) {
@@ -25,7 +22,6 @@ async function render(el: unknown) {
   return { host, root };
 }
 const save = (async () => ({ status: "ok", revision: 3, savedAt: "t", generation: G1 })) as never;
-
 describe("a successful Discard resets the replacement view of the key", () => {
   it("notes: the editor mounted after a tab switch, locked while the Discard was out, is emptied when it succeeds", async () => {
     let answer!: (r: { ok: boolean }) => void;
@@ -45,7 +41,6 @@ describe("a successful Discard resets the replacement view of the key", () => {
     expect(ta().value).toBe("");
     await act(async () => two.root.unmount());
   });
-
   it("budget: the card mounted after a tab switch is reset (notes and level) when the Discard succeeds", async () => {
     let answer!: (r: { ok: boolean }) => void;
     const discard = (() => new Promise<{ ok: boolean }>((r) => (answer = r))) as never;
@@ -62,7 +57,6 @@ describe("a successful Discard resets the replacement view of the key", () => {
     expect(two.host.querySelector('[aria-pressed="true"]')).toBeNull();
     await act(async () => two.root.unmount());
   });
-
   it("a REFUSED Discard leaves the replacement editor's text exactly as it was, and unlocked", async () => {
     let answer!: (r: { ok: boolean }) => void;
     const discard = (() => new Promise<{ ok: boolean }>((r) => (answer = r))) as never;
@@ -80,7 +74,6 @@ describe("a successful Discard resets the replacement view of the key", () => {
     expect(ta().readOnly).toBe(false);
     await act(async () => two.root.unmount());
   });
-
   it("a Discard of the OLDER note's key (panel) leaves an open Add editor, and what is typed in it, untouched", async () => {
     const N2 = "88888888-8888-4888-8888-888888888888";
     const mk = (id: string, occurred: string) => ({ id, client_id: C, studio_id: "s", practitioner_id: "p", kind: "consultation", body: `body ${id}`, areas: [], occurred_at: occurred, created_at: occurred, supersedes_note_id: null, author_name: "P", is_superseded: false });

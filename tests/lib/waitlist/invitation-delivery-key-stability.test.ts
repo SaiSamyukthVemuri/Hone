@@ -3,9 +3,7 @@ import { execSync } from "node:child_process";
 import { sendWaitlistInvitationEmail } from "@/lib/waitlist/delivery/send";
 import { invitationExpiryLabel } from "@/lib/waitlist/invitation-deadline";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
-
 vi.mock("server-only", () => ({}));
-
 const STUDIO = { id: "11111111-1111-4111-8111-111111111111", name: "Willow Electrolysis", postcare_contact_email: "hello@willow.test", owner_email: "owner@willow.test" };
 const INVITATION_ID = "22222222-2222-4222-8222-222222222222";
 const ISSUED = new Date("2026-03-05T12:00:00.000Z");
@@ -19,7 +17,6 @@ const base = (timezone: string | null) => ({
   expiresAt: EXPIRES,
   now: new Date(ISSUED.getTime() + 60_000),
 });
-
 type Call = { payload: { html?: string; text?: string; subject?: string }; key?: string };
 function transport(answers: ("accepted" | "throw")[]): { t: IdempotentEmailTransport; calls: Call[] } {
   const calls: Call[] = [];
@@ -38,9 +35,7 @@ function transport(answers: ("accepted" | "throw")[]): { t: IdempotentEmailTrans
     },
   };
 }
-
 afterEach(() => vi.useRealTimers());
-
 describe("one delivery key always carries the same bytes", () => {
   it("the bounded retry within one invocation: two attempts, the same key and byte-identical content", async () => {
     const { t, calls } = transport(["throw", "accepted"]);
@@ -50,7 +45,6 @@ describe("one delivery key always carries the same bytes", () => {
     expect(calls[1].payload).toEqual(calls[0].payload);
     expect(calls[0].payload.text).toContain("America/Toronto");
   });
-
   it("the key does not depend on the studio's timezone at all", async () => {
     const keys: (string | undefined)[] = [];
     for (const tz of ["America/Toronto", "America/Vancouver", "Pacific/Auckland", "UTC", null, "Not/AZone"]) {
@@ -60,7 +54,6 @@ describe("one delivery key always carries the same bytes", () => {
     }
     expect(new Set(keys).size).toBe(1);
   });
-
   it("DST: for one deadline and zone, the label does not change with when it is rendered, even across the clock change", () => {
     vi.useFakeTimers();
     const labels: string[] = [];
@@ -71,14 +64,12 @@ describe("one delivery key always carries the same bytes", () => {
     expect(new Set(labels).size).toBe(1);
     expect(labels[0]).toBe("Sunday, March 8, 2026 at 8:00 AM EDT (America/Toronto)");
   });
-
   it("a deadline at the DST gap renders in the zone's offset at THAT instant (not the offset at render time)", () => {
     const before = invitationExpiryLabel(new Date("2026-03-08T06:30:00Z"), "America/Toronto");
     const after = invitationExpiryLabel(new Date("2026-03-08T07:30:00Z"), "America/Toronto");
     expect(before).toContain("EST");
     expect(after).toContain("EDT");
   });
-
   it("KNOWN LIMIT: the same invitation rendered again after a timezone change has the same key and different bytes, which is why a second invocation is forbidden", async () => {
     const a = transport(["accepted"]);
     const b = transport(["accepted"]);
@@ -87,7 +78,6 @@ describe("one delivery key always carries the same bytes", () => {
     expect(b.calls[0].key).toBe(a.calls[0].key);
     expect(b.calls[0].payload.text).not.toBe(a.calls[0].payload.text);
   });
-
   it("nothing sends the same invitation twice: exactly one production call site of the invitation email, and it is the adapter's one-shot delivery", () => {
     const hits = execSync(`grep -rln "sendWaitlistInvitationEmail" app lib --include='*.ts' --include='*.tsx' || true`, { encoding: "utf8" })
       .split("\n")

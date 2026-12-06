@@ -8,27 +8,22 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { loadCalLayoutConstants } from "./helpers/cal-layout-constants";
-
 test.skip(process.env.CAL_LAYOUT_E2E !== "1", "opt-in HON-48 day-layout matrix; set CAL_LAYOUT_E2E=1");
-
 const TZ = "America/Los_Angeles";
 const GRID_START_HOUR = 6;
 const SHOTS = process.env.CAL_SHOTS_DIR ?? "test-results/cal-shots";
 const PHASE = process.env.CAL_PHASE ?? "run";
 const SLOT = /^\d{1,2}:\d{2}\s?(AM|PM)$/i;
-
 const VIEWPORTS = {
   desktop: { viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false, target: "16:00", label: "4:00 PM", hour: 16 },
   mobile: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, target: "17:00", label: "5:00 PM", hour: 17 },
 } as const;
-
 type Studio = {
   seed: E2eSeed; n: number; people: number; day: string; nextDay: string; dow: number;
   serviceId: string; ids: string[]; working: string[]; names: Record<string, string>; ownerId: string;
   nextWorking: string[]; booked12: boolean;
 };
 const studios = new Map<number, Promise<Studio>>();
-
 async function insertAppointment(s: Studio, practitionerId: string, clientId: string, date: string, local: string): Promise<void> {
   await sql(
     "insert into public.appointments (id,studio_id,client_id,practitioner_id,service_id,starts_at,ends_at,duration_minutes,buffer_minutes_snapshot,blocked_ends_at,status) " +
@@ -40,7 +35,6 @@ async function insertAppointment(s: Studio, practitionerId: string, clientId: st
 async function clientNameOf(s: Studio, clientId: string): Promise<string> {
   return (await sql<{ name: string }>("select name from public.clients where studio_id=$1 and id=$2", [s.seed.studioId, clientId]))[0].name;
 }
-
 function getStudio(n: number): Promise<Studio> {
   if (!studios.has(n)) {
     studios.set(n, (async () => {
@@ -73,29 +67,24 @@ function getStudio(n: number): Promise<Studio> {
   }
   return studios.get(n)!;
 }
-
 const view = (page: Page) => page.getByTestId("team-day-view");
 const headers = (page: Page) => page.getByTestId("team-day-column-header");
 const columns = (page: Page) => page.getByTestId("team-day-column");
 const column = (page: Page, id: string) => page.locator(`[data-testid="team-day-column"][data-practitioner-id="${id}"]`);
 const hourOffset = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); return (h - GRID_START_HOUR) * 60 + m; };
-
 async function shot(page: Page, vp: string, n: number, state: string): Promise<string> {
   mkdirSync(SHOTS, { recursive: true });
   const file = path.join(SHOTS, `${PHASE}-${vp}-${n}w-${state}.png`);
   await page.screenshot({ path: file, fullPage: false });
   return file;
 }
-
 async function openDay(page: Page, s: Studio, day = s.day): Promise<void> {
   await loginAsOwner(page, s.seed);
   await page.goto(`/calendar?view=day&day=${day}`);
 }
-
 async function visibleBox(loc: Locator): Promise<{ x: number; y: number; w: number; h: number }> {
   return loc.evaluate((el) => { const r = el.getBoundingClientRect(); const x = Math.max(0, r.left), y = Math.max(0, r.top); return { x, y, w: Math.min(innerWidth, r.right) - x, h: Math.min(innerHeight, r.bottom) - y }; });
 }
-
 async function touchDragUp(page: Page, x: number, y: number, px: number): Promise<void> {
   const cdp: CDPSession = await page.context().newCDPSession(page);
   const pt = (yy: number) => [{ x: Math.round(x), y: Math.round(yy), id: 1 }];
@@ -108,9 +97,7 @@ async function touchDragUp(page: Page, x: number, y: number, px: number): Promis
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await cdp.detach();
 }
-
 const innerHeightOf = (page: Page): number => page.viewportSize()!.height;
-
 async function scrollDown(page: Page, method: "wheel" | "trackpad" | "touch", px: number): Promise<number> {
   const v = view(page);
   const pos = () => v.evaluate((el) => el.scrollTop + window.scrollY);
@@ -136,7 +123,6 @@ async function scrollDown(page: Page, method: "wheel" | "trackpad" | "touch", px
   }
   return last - before;
 }
-
 async function visibleSlotPoint(page: Page, id: string, hhmm: string): Promise<{ x: number; y: number } | null> {
   const col = column(page, id);
   const cb = await col.boundingBox();
@@ -149,14 +135,12 @@ async function visibleSlotPoint(page: Page, id: string, hhmm: string): Promise<{
   const inside = x >= vb.x && x <= vb.x + vb.w && y >= top && y <= vb.y + vb.h - 2;
   return inside ? { x, y } : null;
 }
-
 for (const vpName of ["desktop", "mobile"] as const) {
   const vp = VIEWPORTS[vpName];
   for (const n of [0, 1, 2, 6]) {
     test.describe(`${vpName} / ${n} working`, () => {
       test.use({ viewport: vp.viewport, hasTouch: vp.hasTouch, isMobile: vp.isMobile });
       test.setTimeout(240_000);
-
       if (n === 0) {
         test("EMPTY STATE: nobody working is an explicit empty state, not a blank or broken grid", async ({ page }) => {
           const s = await getStudio(0);
@@ -169,7 +153,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
         });
         return;
       }
-
       test(`LAYOUT (empty): ${n} column(s), headers aligned with columns, equal sane widths, no page overflow`, async ({ page }) => {
         const s = await getStudio(n);
         await openDay(page, s);
@@ -210,7 +193,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
         }
         if (n === 1 || n === 2) await expect(page.getByTestId("team-day-not-working")).toBeVisible();
       });
-
       for (const method of (vpName === "mobile" ? ["touch"] : ["wheel", "trackpad"]) as ("wheel" | "trackpad" | "touch")[]) {
         const tv = method === "trackpad" ? { target: "15:00", label: "3:00 PM" } : { target: vp.target, label: vp.label };
         test(`BOOKING (empty -> booked): ${method} scroll to ${tv.label}, select the slot where it is shown, book it, it lands in the right column at the right time`, async ({ page }) => {
@@ -221,7 +203,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
           await openDay(page, s);
           await expect(view(page)).toBeVisible({ timeout: 60_000 });
           await expect(headers(page)).toHaveCount(n);
-
           const col = column(page, target);
           if (!(await visibleSlotPoint(page, target, "08:00"))) {
             const vbox = await visibleBox(view(page));
@@ -240,7 +221,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
           const pt = vp.hasTouch ? null : await visibleSlotPoint(page, target, tv.target);
           if (!vp.hasTouch) expect(pt, `${tv.label} is reachable on screen after scrolling`).not.toBeNull();
           else await expect(column(page, target), "the target time is on screen after the touch scroll").toBeInViewport();
-
           if (vp.hasTouch) {
             const plus = column(page, target).getByRole("button", { name: /^Book .* on \d{4}-\d{2}-\d{2}$/ });
             await plus.scrollIntoViewIfNeeded();
@@ -257,7 +237,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
           await shot(page, vpName, n, `drawer-${method}`);
           await drawer.getByRole("button", { name: /^Book appointment$/ }).click();
           await expect(drawer).toBeHidden({ timeout: 20_000 });
-
           await expect.poll(async () => (await sql<{ c: number }>(
             "select count(*)::int c from public.appointments where studio_id=$1 and client_id=$2 and practitioner_id=$3 and (starts_at at time zone $4)::time = $5::time",
             [s.seed.studioId, clientId, target, TZ, tv.target]))[0].c, { timeout: 20_000 }).toBe(1);
@@ -274,7 +253,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
           await shot(page, vpName, n, `booked-${method}`);
         });
       }
-
       test(`LAYOUT (booked): seeded 12:00 bookings sit on the 12:00 label line in every column`, async ({ page }) => {
         const s = await getStudio(n);
         if (!s.booked12) {
@@ -296,7 +274,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
         }
         await shot(page, vpName, n, "booked12");
       });
-
       test(`RECALC: a date change recomputes the columns; the practitioner choice in the booking drawer follows`, async ({ page }) => {
         const s = await getStudio(n);
         await openDay(page, s);

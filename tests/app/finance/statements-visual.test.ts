@@ -3,23 +3,19 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: Record<string, unknown>) => createElement("a", { href: String(href), ...rest }, children as never),
   useLinkStatus: () => ({ pending: false }),
 }));
-
 import { ClientStatementView } from "@/app/(app)/financials/statements/client-statement-view";
 import { StatementsTabs } from "@/app/(app)/financials/statements/statements-chrome";
 import { buildStatementDocument } from "@/lib/finance/statement-document";
 import { methodBreakdown } from "@/lib/finance/statement-methods";
 import { VISIT_STATE_LABEL } from "@/lib/finance/statement-screen";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
 const fmt = (c: number) => "$" + (c / 100).toFixed(2);
-
 const visit = (over = {}) => ({
   appointmentId: "a1", clientId: "c1", startsAt: "2026-11-03T15:00:00Z", localDate: "2026-11-03", localTime: "10:00", serviceName: "Service A", scheduledMinutes: 60,
   practitionerId: "p1", practitionerName: "Practitioner One", eligibility: "treatment", feeCandidates: [{ source: "settlement_quote", cents: 6000 }],
@@ -41,9 +37,7 @@ const docFor = (visits: unknown[], extra: Record<string, unknown> = {}) => {
 };
 const props = (document: ReturnType<typeof docFor>, over = {}) => ({ document, month: "2026-11" as const, monthLabel: "November 2026", maxMonth: "2026-11" as const, view: "month" as const, notice: null, offDocumentWithMoney: 0, format: fmt, ...over });
 const html = (d: ReturnType<typeof docFor>, over = {}) => renderToStaticMarkup(createElement(ClientStatementView, props(d, over) as never));
-
 const split = visit({ appointmentId: "a9", localDate: "2026-11-05", lines: [{ kind: "collected_card_session", cents: 4000, source: "card" }, { kind: "collected_e_transfer", cents: 2000, source: "settlement" }] });
-
 describe("the payment-method breakdown adds no rule: it regroups the lines and must equal the total", () => {
   it("groups collected lines by method, under the labels the screen already uses, summing to total paid", () => {
     const d = docFor([visit(), split]);
@@ -78,7 +72,6 @@ describe("the payment-method breakdown adds no rule: it regroups the lines and m
     expect(src).not.toMatch(/Date\.now|new Date|fetch\(|process\.env|supabase/);
   });
 });
-
 describe("the client statement, restyled", () => {
   it("shows a prominent total, the VERIFIED sentence unchanged, the visit count and the method list", () => {
     const out = html(docFor([visit(), split]));
@@ -145,7 +138,6 @@ describe("the client statement, restyled", () => {
     expect(out).toMatch(/Total spend is money recorded as collected and kept/);
   });
 });
-
 describe("presentation only: the views reach no loader, client, write, Stripe or mail layer", () => {
   it.each(["client-statement-view.tsx", "clients-view.tsx", "statements-chrome.tsx", "client-finder.tsx"])("%s", (f) => {
     const src = read("app/(app)/financials/statements/" + f).replace(/\/\/.*$/gm, "");

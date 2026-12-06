@@ -10,9 +10,7 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 const CHECK_VIOLATION = "23514";
-
 type Ids = {
   studio: SeededStudio;
   sessionId: string;
@@ -21,14 +19,11 @@ type Ids = {
   imageId: string;
   planId: string;
 };
-
 type Expect =
   | { kind: "raise"; code?: string; message?: RegExp }
   | { kind: "null" }
   | { kind: "descriptor-not-found" };
-
 type Call = { label: string; sql: string; params: unknown[]; expect: Expect };
-
 type Case = {
   fn: string;
   positive: (own: Ids) => { sql: string; params: unknown[] };
@@ -36,7 +31,6 @@ type Case = {
   readOnly?: boolean;
   verify?: (rows: Array<Record<string, unknown>>) => void;
 };
-
 let A: SeededStudio;
 let B: SeededStudio;
 let aMember: { userId: string; practitionerId: string };
@@ -44,7 +38,6 @@ let bMember: { userId: string; practitionerId: string };
 let outsider: { userId: string };
 let aIds: Ids;
 let bIds: Ids;
-
 async function fixture(studio: SeededStudio): Promise<Ids> {
   const { sessionId, blockId } = await seedSession(studio);
   const entry = await adminQuery(
@@ -72,7 +65,6 @@ async function fixture(studio: SeededStudio): Promise<Ids> {
     planId: plan.rows[0].id as string,
   };
 }
-
 async function snapshot(): Promise<string> {
   const r = await adminQuery(
     `with s as (select id from public.sessions where studio_id = any($1::uuid[]))
@@ -91,11 +83,9 @@ async function snapshot(): Promise<string> {
   );
   return r.rows[0].h as string;
 }
-
 type Outcome =
   | { threw: { code?: string; message: string } }
   | { rows: Array<Record<string, unknown>> };
-
 async function attempt(userId: string, sql: string, params: unknown[]): Promise<Outcome> {
   try {
     const r = await asUser(userId, (q) => q(sql, params));
@@ -105,10 +95,8 @@ async function attempt(userId: string, sql: string, params: unknown[]): Promise<
     return { threw: { code: err.code, message: String(err.message ?? "") } };
   }
 }
-
 const firstValue = (rows: Array<Record<string, unknown>>) =>
   rows.length === 0 ? null : (Object.values(rows[0])[0] ?? null);
-
 function assertRefusal(label: string, outcome: Outcome, expected: Expect) {
   if (expected.kind === "raise") {
     expect("threw" in outcome, `${label}: must be refused, got ${JSON.stringify(outcome)}`).toBe(true);
@@ -127,7 +115,6 @@ function assertRefusal(label: string, outcome: Outcome, expected: Expect) {
     }
   }
 }
-
 beforeAll(async () => {
   A = await seedStudio("lintclin-a");
   B = await seedStudio("lintclin-b");
@@ -143,10 +130,8 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const J = (v: unknown) => JSON.stringify(v);
 const REASON = "synthetic removal reason";
-
 const CREATE_BLOCK_SQL = `select * from public.create_block_with_entry(
   $1,$2,$3::jsonb,$4::jsonb,$5::jsonb,$6,$7,$8::text[],$9,$10,$11,$12,$13,$14,$15::jsonb,
   $16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)`;
@@ -154,7 +139,6 @@ const createBlockParams = (session: string, client: string) => [
   session, client, J({ block_name: "Main", mode: "thermo" }), J({}), J([]), true, "chin", ["chin"],
   null, null, "thermo", 1, null, null, J([]), null, null, null, null, null, null, null, null, null, null, null,
 ];
-
 const PASS_SQL = `select * from public.add_electrolysis_pass(
   $1,$2,$3,$4::jsonb,$5,$6::text[],$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,
   $16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)`;
@@ -162,7 +146,6 @@ const passParams = (session: string, client: string, block: string) => [
   session, client, block, J({ block_name: "Main" }), "jaw", ["jaw"], null, null, "thermo", null, null, 1, null, null,
   J([]), null, null, null, null, null, null, null, null, null, null, null,
 ];
-
 const UPDATE_SQL = `select * from public.update_block_with_entry(
   $1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8,$9,$10,$11::text[],$12,$13,$14,$15,$16,$17,$18::jsonb,
   $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)`;
@@ -171,10 +154,8 @@ const updateParams = (session: string, client: string, block: string, withEntry:
   withEntry ? ["x"] : null, null, null, withEntry ? "thermo" : null, withEntry ? 1 : null, null, null,
   J([]), null, null, null, null, null, null, null, null, null, null, null,
 ];
-
 const AREAS = J([{ area: "Cheeks", laterality: "left" }]);
 const newId = () => randomUUID();
-
 const CASES: Case[] = [
   {
     fn: "create_treatment_image_metadata",
@@ -333,9 +314,7 @@ const CASES: Case[] = [
     ],
   },
 ];
-
 const DESCRIPTOR_TARGET = new Map<string, string>();
-
 async function descriptorTarget(studio: SeededStudio): Promise<string> {
   const source = newId();
   const target = newId();
@@ -356,12 +335,10 @@ async function descriptorTarget(studio: SeededStudio): Promise<string> {
   );
   return target;
 }
-
 beforeAll(async () => {
   DESCRIPTOR_TARGET.set(A.studioId, await descriptorTarget(A));
   DESCRIPTOR_TARGET.set(B.studioId, await descriptorTarget(B));
 });
-
 describe("LINT-CLINICAL: the harness can see a write (non-vacuity of every refusal below)", () => {
   it("the snapshot changes when studio A's data changes and not otherwise", async () => {
     const before = await snapshot();
@@ -371,7 +348,6 @@ describe("LINT-CLINICAL: the harness can see a write (non-vacuity of every refus
     await adminQuery(`update public.sessions set next_session_note = null where id = $1`, [aIds.sessionId]);
   });
 });
-
 describe.each(CASES)("LINT-CLINICAL $fn", (c) => {
   it.each([
     ["owner", () => A.userId],
@@ -387,7 +363,6 @@ describe.each(CASES)("LINT-CLINICAL $fn", (c) => {
     if (c.verify) c.verify(out.rows);
     if (!c.readOnly) expect(await snapshot(), "the positive control must write").not.toBe(before);
   });
-
   it.each([
     ["owner", () => A.userId],
     ["practitioner", () => aMember.userId],
@@ -401,7 +376,6 @@ describe.each(CASES)("LINT-CLINICAL $fn", (c) => {
       expect(await snapshot(), `${c.fn}: ${call.label} changed data`).toBe(before);
     }
   });
-
   it("NO MEMBERSHIP (the receptionist stand-in): a user with no practitioners row is refused on A's OWN ids, with no write", async () => {
     const first = c.refused(aIds, bIds)[0];
     const own = c.positive(await fixture(A));
@@ -410,7 +384,6 @@ describe.each(CASES)("LINT-CLINICAL $fn", (c) => {
     assertRefusal(`${c.fn}: outsider`, out, first.expect);
     expect(await snapshot(), `${c.fn}: outsider changed data`).toBe(before);
   });
-
   it.each([["anon" as const], ["service_role" as const]])("%s is refused on A's own ids", async (role) => {
     const own = c.positive(await fixture(A));
     const before = await snapshot();
@@ -424,7 +397,6 @@ describe.each(CASES)("LINT-CLINICAL $fn", (c) => {
     expect(await snapshot(), `${c.fn}: ${role} changed data`).toBe(before);
   });
 });
-
 describe("LINT-CLINICAL: B's data is also protected from B's own members' mistakes in A (symmetry)", () => {
   it("a member of B calling A's ids is refused and nothing changes", async () => {
     for (const c of CASES) {

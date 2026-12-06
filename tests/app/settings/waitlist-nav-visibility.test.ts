@@ -6,11 +6,9 @@ import {
   NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV,
   NEW_CLIENT_WAITLIST_SLUGS_ENV,
 } from "@/lib/booking/new-client-waitlist";
-
 const STUDIO_ID = "studio-willow";
 const OTHER_STUDIO_ID = "studio-other";
 const SLUG = "willow-electrolysis";
-
 type Row = { studio_id: string; status: string };
 type Recorded = {
   table: string;
@@ -18,7 +16,6 @@ type Recorded = {
   options: Record<string, unknown>;
   filters: Array<[string, string, unknown]>;
 };
-
 const scenario = {
   role: "owner" as "owner" | "member",
   rows: [] as Row[],
@@ -26,14 +23,12 @@ const scenario = {
 };
 const queries: Recorded[] = [];
 let clientsBuilt = 0;
-
 const admissionScenario: {
   value: { ok: boolean; mode?: string; source?: string };
 } = {
   value: { ok: true, mode: "open", source: "persisted" },
 };
 vi.mock("@/lib/booking/new-client-readiness", () => ({ getNewClientReadiness: async () => ({ status: "unknown", unavailable: [] }) }));
-
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/new-client-admission")>();
@@ -52,7 +47,6 @@ vi.mock("@/lib/supabase/queries", () => {
     requirePractitionerWithStudio: identity,
   };
 });
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     clientsBuilt += 1;
@@ -99,13 +93,11 @@ vi.mock("@/lib/supabase/server", () => ({
     };
   },
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     throw new Error("service-role client used by Settings layout");
   },
 }));
-
 const envKeys = [NEW_CLIENT_WAITLIST_SLUGS_ENV, NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV];
 let savedEnv: Array<readonly [string, string | undefined]> = [];
 async function waitlistTabShown(): Promise<boolean> {
@@ -114,7 +106,6 @@ async function waitlistTabShown(): Promise<boolean> {
   const sections: OverviewSection[] = tree.props.sections;
   return sections.some(section => section.links.some(link => link.href === "/waitlist" && link.label === "Waitlist"));
 }
-
 beforeEach(() => {
   admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
   savedEnv = envKeys.map((k) => [k, process.env[k]] as const);
@@ -124,7 +115,6 @@ beforeEach(() => {
   queries.length = 0;
   clientsBuilt = 0;
 });
-
 afterEach(() => {
   for (const [k, v] of savedEnv) {
     if (v === undefined) delete process.env[k];
@@ -132,7 +122,6 @@ afterEach(() => {
   }
   vi.restoreAllMocks();
 });
-
 describe("Settings → Waitlist tab visibility", () => {
   it("1. owner + active rows + flags OFF → visible", async () => {
     admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
@@ -142,7 +131,6 @@ describe("Settings → Waitlist tab visibility", () => {
     }));
     expect(await waitlistTabShown()).toBe(true);
   });
-
   it.each(["waiting", "claimed", "invited", "expired", "released"])(
     "1b. a single %s entry is enough with flags OFF",
     async (status) => {
@@ -151,19 +139,16 @@ describe("Settings → Waitlist tab visibility", () => {
       expect(await waitlistTabShown()).toBe(true);
     },
   );
-
   it("2. owner + PERSISTED WAITLIST → visible, without needing the presence read", async () => {
     admissionScenario.value = { ok: true, mode: "waitlist", source: "persisted" };
     expect(await waitlistTabShown()).toBe(true);
     expect(queries).toHaveLength(0);
     expect(clientsBuilt).toBe(0);
   });
-
   it("3. owner + no rows + mode OPEN → hidden", async () => {
     admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
     expect(await waitlistTabShown()).toBe(false);
   });
-
   it("4. member + active rows (any mode) → hidden, and nothing is read", async () => {
     scenario.role = "member";
     scenario.rows = [{ studio_id: STUDIO_ID, status: "waiting" }];
@@ -173,7 +158,6 @@ describe("Settings → Waitlist tab visibility", () => {
     expect(await waitlistTabShown()).toBe(false);
     expect(queries).toHaveLength(0);
   });
-
   it("5. removed/converted-only history + flags OFF → hidden", async () => {
     admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
     scenario.rows = [
@@ -182,12 +166,10 @@ describe("Settings → Waitlist tab visibility", () => {
     ];
     expect(await waitlistTabShown()).toBe(false);
   });
-
   it("6. the read is studio-scoped, HEAD-only, bounded to active states, on the user client", async () => {
     admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
     scenario.rows = [{ studio_id: OTHER_STUDIO_ID, status: "waiting" }];
     expect(await waitlistTabShown()).toBe(false);
-
     expect(queries).toHaveLength(1);
     const [q] = queries;
     expect(q.table).toBe("new_client_waitlist_entries");
@@ -200,7 +182,6 @@ describe("Settings → Waitlist tab visibility", () => {
     ]);
     expect(clientsBuilt).toBe(1);
   });
-
   it("fails closed: a read error hides the tab and does not throw", async () => {
     admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
     scenario.rows = [{ studio_id: STUDIO_ID, status: "waiting" }];
@@ -210,7 +191,6 @@ describe("Settings → Waitlist tab visibility", () => {
     expect(err.mock.calls.flat().join(" ")).toContain("waitlist_nav_presence_failed");
   });
 });
-
 describe("the presence rule stays navigation-only", () => {
   const ROOT = path.resolve(__dirname, "../../..");
   const LAYOUT = readFileSync(path.join(ROOT, "lib/settings/nav-registry.ts"), "utf8");
@@ -218,18 +198,15 @@ describe("the presence rule stays navigation-only", () => {
     path.join(ROOT, "lib/waitlist/operator-queue-presence.ts"),
     "utf8",
   );
-
   it("uses the RLS-scoped server client, never service-role", () => {
     for (const src of [LAYOUT, HELPER]) {
       expect(src).not.toMatch(/admin-server|createAdminClient|service[_-]?role_key/i);
     }
     expect(LAYOUT).toContain('from "@/lib/supabase/server"');
   });
-
   it("performs no write", () => {
     expect(HELPER).not.toMatch(/\.(insert|update|upsert|delete|rpc)\(/);
   });
-
   it("the tab's active states are the page's sections — one list, not two", () => {
     const PAGE = readFileSync(
       path.join(ROOT, "app/(app)/settings/waitlist/page.tsx"),
@@ -238,28 +215,23 @@ describe("the presence rule stays navigation-only", () => {
     expect(PAGE).toContain("const SECTION_STATUSES = OPERATOR_QUEUE_STATUSES;");
   });
 });
-
 describe("NEW-CLIENT-MODE-01: the nav follows the canonical mode", () => {
   const ACTIVE = [{ studio_id: STUDIO_ID, status: "waiting" }];
-
   it("WAITLIST + empty queue -> visible", async () => {
     admissionScenario.value = { ok: true, mode: "waitlist", source: "persisted" };
     scenario.rows = [];
     expect(await waitlistTabShown()).toBe(true);
   });
-
   it("OPEN + empty queue -> hidden", async () => {
     admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
     scenario.rows = [];
     expect(await waitlistTabShown()).toBe(false);
   });
-
   it("CLOSED + empty queue -> hidden", async () => {
     admissionScenario.value = { ok: true, mode: "closed", source: "persisted" };
     scenario.rows = [];
     expect(await waitlistTabShown()).toBe(false);
   });
-
   it.each([["open"], ["closed"]])(
     "%s + an ACTIVE queue -> visible, because the queue is real",
     async (mode) => {
@@ -268,19 +240,16 @@ describe("NEW-CLIENT-MODE-01: the nav follows the canonical mode", () => {
       expect(await waitlistTabShown()).toBe(true);
     },
   );
-
   it("UNKNOWN + an ACTIVE queue -> visible", async () => {
     admissionScenario.value = { ok: false };
     scenario.rows = ACTIVE;
     expect(await waitlistTabShown()).toBe(true);
   });
-
   it("UNKNOWN + empty queue -> hidden", async () => {
     admissionScenario.value = { ok: false };
     scenario.rows = [];
     expect(await waitlistTabShown()).toBe(false);
   });
-
   it.each([["waitlist"], ["open"], ["closed"]])(
     "a non-owner never sees it, whatever the mode (%s)",
     async (mode) => {
@@ -291,36 +260,29 @@ describe("NEW-CLIENT-MODE-01: the nav follows the canonical mode", () => {
     },
   );
 });
-
 describe("P2-B: the nav follows the durable commit path, not the mode alone", () => {
   const ACTIVE_ROWS = [{ studio_id: STUDIO_ID, status: "waiting" }];
   const DURABLE_ENV = NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV;
   const ORIGINAL_DURABLE = process.env[DURABLE_ENV];
-
   function durableList(value: string | undefined) {
     if (value === undefined) delete process.env[DURABLE_ENV];
     else process.env[DURABLE_ENV] = value;
   }
-
   const bridged = { ok: true, mode: "waitlist", source: "legacy_bridge" };
   const persisted = { ok: true, mode: "waitlist", source: "persisted" };
-
   afterEach(() => durableList(ORIGINAL_DURABLE));
-
   it("persisted WAITLIST + durable env OFF + empty queue -> VISIBLE", async () => {
     durableList(undefined);
     admissionScenario.value = persisted;
     scenario.rows = [];
     expect(await waitlistTabShown()).toBe(true);
   });
-
   it("legacy WAITLIST + durable ON + empty queue -> VISIBLE", async () => {
     durableList(SLUG);
     admissionScenario.value = bridged;
     scenario.rows = [];
     expect(await waitlistTabShown()).toBe(true);
   });
-
   it("legacy WAITLIST + durable OFF + empty queue -> HIDDEN", async () => {
     durableList(undefined);
     admissionScenario.value = bridged;
@@ -330,21 +292,18 @@ describe("P2-B: the nav follows the durable commit path, not the mode alone", ()
       "an email-committing studio has no durable queue to navigate to",
     ).toBe(false);
   });
-
   it("legacy WAITLIST + durable OFF + ACTIONABLE queue -> VISIBLE", async () => {
     durableList(undefined);
     admissionScenario.value = bridged;
     scenario.rows = ACTIVE_ROWS;
     expect(await waitlistTabShown()).toBe(true);
   });
-
   it("another studio in the durable list does not open THIS studio's tab", async () => {
     durableList("some-other-studio");
     admissionScenario.value = bridged;
     scenario.rows = [];
     expect(await waitlistTabShown()).toBe(false);
   });
-
   it.each([
     ["open", { ok: true, mode: "open", source: "persisted" }],
     ["closed", { ok: true, mode: "closed", source: "persisted" }],
@@ -358,7 +317,6 @@ describe("P2-B: the nav follows the durable commit path, not the mode alone", ()
       expect(await waitlistTabShown()).toBe(true);
     },
   );
-
   it("a NON-OWNER never sees the tab, in any bridge configuration", async () => {
     for (const durable of [undefined, SLUG]) {
       for (const value of [bridged, persisted]) {
@@ -373,7 +331,6 @@ describe("P2-B: the nav follows the durable commit path, not the mode alone", ()
       }
     }
   });
-
   it("the durable commit path is the SHARED decision, not a second rule", async () => {
     const { newClientWaitlistCommitIsDurable } = await import(
       "@/lib/booking/new-client-waitlist-durability-bridge"

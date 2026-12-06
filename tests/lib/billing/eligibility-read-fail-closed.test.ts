@@ -1,29 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 type Outcome =
   | { kind: "error" }
   | { kind: "zero" }
   | { kind: "empty" }
   | { kind: "rows"; data: unknown };
-
 const DB_ERROR = {
   code: "57014",
   message: "canceling statement due to statement timeout",
 };
-
 const h = vi.hoisted(() => ({
   livemode: false,
   outcomes: {} as Record<string, { kind: string; data?: unknown }>,
   reads: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
   cardAuthKind: "signed_current" as string,
 }));
-
 vi.mock("@/lib/stripe/server", () => ({
   inferStripeLivemode: () => h.livemode,
 }));
-
 vi.mock("@/lib/consent/current-card-authorization", () => ({
   getChargeReadyCardAuthorizationStatus: async () => ({
     kind: h.cardAuthKind,
@@ -40,7 +35,6 @@ vi.mock("@/lib/consent/current-card-authorization", () => ({
     signedAt: "2026-08-01T00:00:00.000Z",
   }),
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -83,22 +77,18 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     rpc: async () => ({ data: null, error: null }),
   }),
 }));
-
 const { getSessionPaymentEligibility } = await import(
   "@/lib/billing/session-payment-eligibility"
 );
 const { getManualFeeChargeEligibility } = await import(
   "@/lib/billing/manual-fee-eligibility"
 );
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const CLIENT = "22222222-2222-4222-8222-222222222222";
 const SESSION = "33333333-3333-4333-8333-333333333333";
 const APPT = "44444444-4444-4444-8444-444444444444";
-
 const READ_FAILED = /could not be verified/i;
 const RETRYABLE = /try again/i;
-
 function err(table: string) {
   h.outcomes[table] = { kind: "error" };
 }
@@ -108,7 +98,6 @@ function rows(table: string, data: unknown) {
 function empty(table: string) {
   h.outcomes[table] = { kind: "empty" };
 }
-
 function healthySession() {
   rows("studio_payment_jurisdictions", { payment_country: "CA", payment_currency: "cad" });
   rows("sessions", {
@@ -144,7 +133,6 @@ function healthySession() {
   });
   empty("payment_charge_attempts");
 }
-
 function healthyManualFee() {
   rows("appointments", {
     id: APPT,
@@ -195,14 +183,12 @@ function healthyManualFee() {
   empty("manual_fee_charge_attempts");
   rows("studio_payment_jurisdictions", { payment_country: "CA", payment_currency: "cad" });
 }
-
 function sessionArgs() {
   return { studioId: STUDIO, sessionId: SESSION };
 }
 function feeArgs() {
   return { studioId: STUDIO, appointmentId: APPT, chargeType: "no_show" as const };
 }
-
 async function sessionReasons() {
   const e = await getSessionPaymentEligibility(sessionArgs());
   return { eligible: e.eligible, reasons: e.eligible ? [] : e.blockingReasons };
@@ -211,31 +197,26 @@ async function feeReasons() {
   const e = await getManualFeeChargeEligibility(feeArgs());
   return { eligible: e.eligible, reasons: e.eligible ? [] : e.blockingReasons };
 }
-
 beforeEach(() => {
   h.livemode = false;
   h.outcomes = {};
   h.reads = [];
   h.cardAuthKind = "signed_current";
 });
-
 describe("harness fidelity (guards every assertion below from vacuity)", () => {
   it("a query ERROR and a clean ZERO produce DIFFERENT answers", async () => {
     healthySession();
     err("sessions");
     const a = await sessionReasons();
-
     h.outcomes = {};
     h.reads = [];
     healthySession();
     h.outcomes["sessions"] = { kind: "zero" };
     const b = await sessionReasons();
-
     expect(a.eligible).toBe(false);
     expect(b.eligible).toBe(false);
     expect(a.reasons.join("|")).not.toEqual(b.reasons.join("|"));
   });
-
   it("a clean EMPTY list is a third, distinct input", async () => {
     healthySession();
     empty("payment_charge_attempts");
@@ -249,7 +230,6 @@ describe("harness fidelity (guards every assertion below from vacuity)", () => {
     expect(bad.eligible).toBe(false);
   });
 });
-
 const SESSION_READS: Array<{
   table: string;
   label: string;
@@ -271,7 +251,6 @@ const SESSION_READS: Array<{
     cleanZeroCopy: /Studio payment settings are not configured/i,
   },
 ];
-
 describe("SESSION PAYMENT: read error != absence", () => {
   for (const r of SESSION_READS) {
     it(`${r.label} QUERY ERROR -> generic retryable reason, never the absence claim`, async () => {
@@ -285,7 +264,6 @@ describe("SESSION PAYMENT: read error != absence", () => {
       expect(joined).not.toMatch(r.cleanZeroCopy);
       expect(joined).not.toMatch(/57014|statement timeout|PGRST|supabase/i);
     });
-
     it(`${r.label} CLEAN ZERO -> keeps its specific actionable copy`, async () => {
       healthySession();
       h.outcomes[r.table] = { kind: "zero" };
@@ -296,7 +274,6 @@ describe("SESSION PAYMENT: read error != absence", () => {
       expect(joined).not.toMatch(READ_FAILED);
     });
   }
-
   it("a failed session read does NOT cascade into false downstream claims", async () => {
     healthySession();
     err("sessions");
@@ -305,14 +282,12 @@ describe("SESSION PAYMENT: read error != absence", () => {
     expect(joined).not.toMatch(/must add a card on file/i);
     expect(joined).not.toMatch(/not linked to a confirmed appointment/i);
   });
-
   it("CONTROL: with every read healthy the session IS eligible", async () => {
     healthySession();
     const { eligible } = await sessionReasons();
     expect(eligible).toBe(true);
   });
 });
-
 describe("SESSION PAYMENT: attempt history is load-bearing", () => {
   it("history QUERY ERROR is NEVER treated as empty history", async () => {
     healthySession();
@@ -321,14 +296,12 @@ describe("SESSION PAYMENT: attempt history is load-bearing", () => {
     expect(eligible).toBe(false);
     expect(reasons.join(" | ")).toMatch(READ_FAILED);
   });
-
   it("a genuine EMPTY list does not block", async () => {
     healthySession();
     empty("payment_charge_attempts");
     const { eligible } = await sessionReasons();
     expect(eligible).toBe(true);
   });
-
   it("an ACTIVE attempt still blocks with its specific duplicate copy", async () => {
     healthySession();
     rows("payment_charge_attempts", [
@@ -344,7 +317,6 @@ describe("SESSION PAYMENT: attempt history is load-bearing", () => {
     expect(reasons.join(" | ")).toMatch(/already prepared for this session/i);
   });
 });
-
 describe("SESSION PAYMENT: #585 authorization_unverified is preserved", () => {
   it("still blocks with its OWN truthful copy, not collapsed into the new reason", async () => {
     healthySession();
@@ -355,7 +327,6 @@ describe("SESSION PAYMENT: #585 authorization_unverified is preserved", () => {
     expect(joined).toMatch(/Card authorization could not be verified/i);
   });
 });
-
 const FEE_READS: Array<{ table: string; label: string; cleanZeroCopy: RegExp }> = [
   {
     table: "appointments",
@@ -388,7 +359,6 @@ const FEE_READS: Array<{ table: string; label: string; cleanZeroCopy: RegExp }> 
     cleanZeroCopy: /Studio not found/i,
   },
 ];
-
 describe("MANUAL FEE: read error != absence", () => {
   for (const r of FEE_READS) {
     it(`${r.label} QUERY ERROR -> generic retryable reason, never the absence claim`, async () => {
@@ -401,7 +371,6 @@ describe("MANUAL FEE: read error != absence", () => {
       expect(joined).not.toMatch(r.cleanZeroCopy);
       expect(joined).not.toMatch(/57014|statement timeout|PGRST|supabase/i);
     });
-
     it(`${r.label} CLEAN ZERO -> keeps its specific actionable copy`, async () => {
       healthyManualFee();
       h.outcomes[r.table] = { kind: "zero" };
@@ -412,13 +381,11 @@ describe("MANUAL FEE: read error != absence", () => {
       expect(joined).not.toMatch(READ_FAILED);
     });
   }
-
   it("CONTROL: with every read healthy the fee IS eligible in test mode", async () => {
     healthyManualFee();
     const { eligible } = await feeReasons();
     expect(eligible).toBe(true);
   });
-
   const studioRow = (over: Record<string, unknown>) =>
     rows("studios", { id: STUDIO, no_show_fee_cents: 5000, late_cancel_fee_cents: 5000, late_cancel_fee_enabled: true, no_show_fee_enabled: true, late_cancel_fee_mode: "fixed", no_show_fee_mode: "fixed", late_cancel_fee_percent_bp: null, no_show_fee_percent_bp: null, timezone: "America/Toronto", ...over });
   it("studio switch OFF for the type being charged blocks prepare with the plain setting message (test mode too)", async () => {
@@ -449,7 +416,6 @@ describe("MANUAL FEE: read error != absence", () => {
     expect(reasons.join(" | ")).not.toMatch(/turned off for this studio/i);
   });
 });
-
 describe("MANUAL FEE: BOTH history sources are load-bearing", () => {
   it("canonical history QUERY ERROR fails closed", async () => {
     healthyManualFee();
@@ -458,7 +424,6 @@ describe("MANUAL FEE: BOTH history sources are load-bearing", () => {
     expect(eligible).toBe(false);
     expect(reasons.join(" | ")).toMatch(READ_FAILED);
   });
-
   it("LEGACY history QUERY ERROR fails closed too", async () => {
     healthyManualFee();
     err("manual_fee_charge_attempts");
@@ -466,7 +431,6 @@ describe("MANUAL FEE: BOTH history sources are load-bearing", () => {
     expect(eligible).toBe(false);
     expect(reasons.join(" | ")).toMatch(READ_FAILED);
   });
-
   it("both genuinely empty -> no duplicate block", async () => {
     healthyManualFee();
     empty("payment_charge_attempts");
@@ -474,7 +438,6 @@ describe("MANUAL FEE: BOTH history sources are load-bearing", () => {
     const { eligible } = await feeReasons();
     expect(eligible).toBe(true);
   });
-
   it("an ACTIVE canonical attempt still blocks with its duplicate copy", async () => {
     healthyManualFee();
     rows("payment_charge_attempts", [
@@ -492,7 +455,6 @@ describe("MANUAL FEE: BOTH history sources are load-bearing", () => {
     expect(reasons.join(" | ")).toMatch(/active fee charge attempt already exists/i);
   });
 });
-
 describe("LEGACY failed rows: the provider facts decide whether the appointment is freed", () => {
   const legacy = (over: Record<string, unknown>) => ({
     id: "leg-1", charge_type: "no_show", status: "failed", amount_cents: 5000, currency: "cad",
@@ -533,7 +495,6 @@ describe("LEGACY failed rows: the provider facts decide whether the appointment 
     expect(m![1].split(/,\s*/)).toContain("stripe_status");
   });
 });
-
 describe("scoping survives the change", () => {
   it("session mode-bearing reads still filter the current stripe_livemode", async () => {
     h.livemode = true;
@@ -544,7 +505,6 @@ describe("scoping survives the change", () => {
       expect(read?.filters).toContainEqual(["stripe_livemode", true]);
     }
   });
-
   it("manual-fee history reads stay scoped to studio, appointment and mode", async () => {
     healthyManualFee();
     await feeReasons();
@@ -556,7 +516,6 @@ describe("scoping survives the change", () => {
     }
   });
 });
-
 describe("G1 guard-only eligibility country authority", () => {
   const setCountry = (country: "CA" | "US", currency: "cad" | "usd", observed: string | null, conflict: string | null = null) => {
     rows("studio_payment_jurisdictions", { payment_country: country, payment_currency: currency });
@@ -614,7 +573,6 @@ describe("G1 guard-only eligibility country authority", () => {
     err("payment_charge_attempts"); await refused(/could not be verified/i);
   });
 });
-
 describe("MANUAL FEE currency comes from the verified jurisdiction", () => {
   it("US studio: the eligible fee is usd (no CAD label for a US studio)", async () => {
     healthyManualFee();
@@ -653,7 +611,6 @@ describe("MANUAL FEE currency comes from the verified jurisdiction", () => {
     expect(e.eligible).toBe(false);
   });
 });
-
 describe("SESSION PAYMENT: existing attempts carry the persisted currency", () => {
   const attemptRow = (currency: unknown) => ({
     id: "att-1", status: "ready", amount_cents: 12000, currency, created_at: "2026-08-01T00:00:00.000Z",
@@ -669,7 +626,6 @@ describe("SESSION PAYMENT: existing attempts carry the persisted currency", () =
     },
   );
 });
-
 describe("MANUAL FEE percent mode: the amount comes from the reviewed price resolver, rounded once, and is never a fallback", () => {
   const pctStudio = (over: Record<string, unknown> = {}) =>
     rows("studios", {
@@ -688,7 +644,6 @@ describe("MANUAL FEE percent mode: the amount comes from the reviewed price reso
     return getManualFeeChargeEligibility(feeArgs());
   }
   const reasonsOf = (e: Awaited<ReturnType<typeof result>>) => (e.eligible ? [] : e.blockingReasons).join(" | ");
-
   it("menu price: 75% of $120.00 = $90.00, frozen with its basis", async () => {
     healthyManualFee(); pctStudio(); appt({ name: "Service", price_cents: 12000 }); empty("client_pricing");
     const e = await result();
@@ -887,7 +842,6 @@ describe("MANUAL FEE percent mode: the amount comes from the reviewed price reso
     expect(src).not.toMatch(/services\([^)]*studio_id/);
   });
 });
-
 describe("HON-90: Hone refuses a charge for a studio that is not ready, whatever Stripe would allow", () => {
   const NOT_ONBOARDED_OPTION_A = {
     id: "acct_option_a_probe",
@@ -900,12 +854,10 @@ describe("HON-90: Hone refuses a charge for a studio that is not ready, whatever
     requirements: { disabled_reason: "requirements.past_due", currently_due: ["identity.business_details.registered_name", "external_account"], eventually_due: [] },
   };
   const READY = { ...NOT_ONBOARDED_OPTION_A, charges_enabled: true, payouts_enabled: true, capabilities: { card_payments: "active", transfers: "active" }, requirements: { disabled_reason: null, currently_due: [], eventually_due: [] } };
-
   beforeEach(() => {
     healthySession();
     rows("studio_payment_jurisdictions", { payment_country: "US", payment_currency: "usd" });
   });
-
   async function withAccount(account: unknown) {
     const { accountToStatusSnapshot } = await import("@/lib/stripe/account");
     const snap = accountToStatusSnapshot(account as never);
@@ -918,7 +870,6 @@ describe("HON-90: Hone refuses a charge for a studio that is not ready, whatever
     });
     return snap;
   }
-
   it("the not-onboarded account's snapshot is not 'enabled', and the studio is refused with the plain-language reason", async () => {
     const snap = await withAccount(NOT_ONBOARDED_OPTION_A);
     expect(snap.chargesEnabled).toBe(false);
@@ -927,13 +878,11 @@ describe("HON-90: Hone refuses a charge for a studio that is not ready, whatever
     expect(r.eligible).toBe(false);
     expect(r.reasons.join(" ")).toMatch(/needs more information/i);
   });
-
   it("control (not vacuous): the same US/usd studio with a READY account is eligible", async () => {
     const snap = await withAccount(READY);
     expect(snap.status).toBe("enabled");
     expect((await sessionReasons()).eligible).toBe(true);
   });
-
   it("a US studio with no verified jurisdiction row is refused even when its account is ready", async () => {
     await withAccount(READY);
     empty("studio_payment_jurisdictions");

@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const root = join(__dirname, "..", "..");
 const NAME = "0351_studio_manual_fee_settings";
 const exec = (sql: string) => sql.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");
 const DOWN = exec(readFileSync(join(root, `supabase/rollbacks/${NAME}.down.sql`), "utf8"));
-
 describe("0351: rollback", () => {
   it("rollback removes every object the migration added", () => {
     for (const re of [

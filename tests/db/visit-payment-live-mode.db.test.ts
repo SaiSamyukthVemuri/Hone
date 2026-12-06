@@ -1,10 +1,8 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
-
 const created: string[] = [];
 async function visit(): Promise<PaymentScenario> {
   const s = await seedQuickCheckoutScenario({ appointmentStatus: "completed", withSession: true, attempt: "none", bookedService: { name: "Synthetic service", priceCents: 22500 } });
@@ -18,7 +16,6 @@ afterAll(async () => {
   await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'split_payments' and studio_id = any($1::uuid[])`, [created]).catch(() => undefined);
   await closePool();
 });
-
 const asOwner = <T,>(s: PaymentScenario, fn: (q: (t: string, p?: unknown[]) => Promise<{ rows: any[] }>) => Promise<T>) => asUser(s.practitionerUserId, fn);
 const ensure = (s: PaymentScenario, final: number | null = null, reason: string | null = null) => asOwner(s, (q) => q(`select * from public.ensure_visit_bill($1,$2,$3,$4,false)`, [s.studioId, s.appointmentId, final, reason])).then((r) => r.rows[0]);
 const cash = (s: PaymentScenario, cents: number) => asOwner(s, (q) => q(`select * from public.record_visit_external_payment($1,$2,'paid_cash',$3,$4,null)`, [s.studioId, s.appointmentId, cents, randomUUID()])).then((r) => r.rows[0]);
@@ -39,7 +36,6 @@ const card = (s: PaymentScenario, cents: number, live: boolean, status: "ready" 
      status === "succeeded" ? `pi_${tok()}` : null, status === "succeeded" ? `ch_${tok()}` : null, status === "succeeded" ? new Date().toISOString() : null],
   ).then((r) => r.rows[0].id as string);
 const goneLive = (s: PaymentScenario) => adminQuery(`select public.studio_has_gone_live($1) as v`, [s.studioId]).then((r) => r.rows[0].v as boolean);
-
 const goLive = (s: PaymentScenario) =>
   adminQuery(
     `insert into public.payment_charge_attempts
@@ -51,7 +47,6 @@ const goLive = (s: PaymentScenario) =>
         $5,$6,now()`,
     [s.studioId, s.clientId, s.sessionId, s.practitionerId, `pi_${tok()}`, `ch_${tok()}`],
   );
-
 describe("0394 real money only: which money counts toward a bill's capacity", () => {
   it("a TEST-ONLY studio: a test card never reduces Still to collect, real cash does, and the over-collect cap holds", async () => {
     const s = await visit();
@@ -65,7 +60,6 @@ describe("0394 real money only: which money counts toward a bill's capacity", ()
     expect((await cash(s, 10000)).result).toBe("recorded");
     expect(await position(s)).toMatchObject({ outstanding_cents: 0 });
   });
-
   it("an old test charge that covers the whole bill never blocks genuine cash, before or after the studio goes live", async () => {
     const s = await visit();
     await ensure(s);
@@ -77,7 +71,6 @@ describe("0394 real money only: which money counts toward a bill's capacity", ()
     expect((await cash(s, 22500)).result).toBe("recorded");
     expect((await cash(s, 1)).result).toBe("exceeds_balance");
   });
-
   it("a mixed visit: only the live card plus cash or transfer count, and the cap still holds", async () => {
     const s = await visit();
     await ensure(s);
@@ -91,7 +84,6 @@ describe("0394 real money only: which money counts toward a bill's capacity", ()
     expect((await cash(s, 7500)).result).toBe("recorded");
     expect(await position(s)).toMatchObject({ outstanding_cents: 0 });
   });
-
   it("the card wall: a live card is judged on real money (an old test charge does not refuse it) and over the real balance is refused; a TEST card is judged on the test room", async () => {
     const s = await visit();
     await ensure(s);
@@ -103,7 +95,6 @@ describe("0394 real money only: which money counts toward a bill's capacity", ()
     await card(t, 22500, false);
     await expect(card(t, 100, false)).rejects.toThrow(/exceeds_balance/);
   });
-
   it("a $60 test charge: the first live card may take the full remaining REAL balance, and one cent more is refused", async () => {
     const s = await visit();
     await ensure(s);
@@ -112,7 +103,6 @@ describe("0394 real money only: which money counts toward a bill's capacity", ()
     await card(s, 22500, true);
     expect(await position(s)).toMatchObject({ card_cents: 22500, outstanding_cents: 0 });
   });
-
   it("no command takes the mode as an input: the mode functions are not callable by the signed-in owner", async () => {
     const s = await visit();
     for (const sql of [`select public.studio_has_gone_live($1)`, `select public.card_counts_toward_capacity($1, false)`]) {
@@ -120,7 +110,6 @@ describe("0394 real money only: which money counts toward a bill's capacity", ()
     }
   });
 });
-
 let acct = 0;
 const connectLive = (s: PaymentScenario) =>
   adminQuery(
@@ -136,7 +125,6 @@ const transfer = async (s: PaymentScenario, cents: number) => {
   await asOwner(s, (q) => q(`select * from public.confirm_visit_external_payment($1,$2)`, [s.studioId, r.payment_id]));
   return r;
 };
-
 describe("0394 live studio = a live Connect account (no live card needed); real-money acceptance cases", () => {
   it("a TRIAL studio (a test settings row only) is not live: a test card never counts, and an old test charge NEVER blocks genuine cash", async () => {
     const s = await visit();
@@ -149,7 +137,6 @@ describe("0394 live studio = a live Connect account (no live card needed); real-
     expect((await cash(s, 1)).result).toBe("exceeds_balance");
     expect(await position(s)).toMatchObject({ confirmed_cents: 22500, outstanding_cents: 0 });
   });
-
   it("CASH-FIRST: a studio that connects live Stripe before any payment records cash as its first real money, with no live card run", async () => {
     const s = await visit();
     await ensure(s);
@@ -162,7 +149,6 @@ describe("0394 live studio = a live Connect account (no live card needed); real-
     expect((await cash(s, 100)).result).toBe("exceeds_balance");
     expect((await adminQuery(`select count(*)::int as n from public.payment_charge_attempts where studio_id=$1 and stripe_livemode = true`, [s.studioId])).rows[0].n).toBe(0);
   });
-
   it("NEVER CONNECTED studio (no settings row at all), cash and transfer only: both recorded, totals right, no Stripe anywhere", async () => {
     const s = await visit();
     await neverConnect(s);
@@ -174,7 +160,6 @@ describe("0394 live studio = a live Connect account (no live card needed); real-
     expect((await cash(s, 100)).result).toBe("exceeds_balance");
     expect((await adminQuery(`select count(*)::int as n from public.payment_charge_attempts where studio_id=$1`, [s.studioId])).rows[0].n).toBe(0);
   });
-
   for (const kind of ["trial", "connected live", "no Stripe connection"] as const) {
     it(`ACCEPTANCE (${kind}): $225 test charge + $225 cash leaves $0 to collect; a second cash, transfer or live card is refused exceeds_balance and nothing is written`, async () => {
       const s = await visit();
@@ -204,7 +189,6 @@ describe("0394 live studio = a live Connect account (no live card needed); real-
       expect(await position(s)).toMatchObject({ confirmed_cents: 22500, outstanding_cents: 0 });
     });
   }
-
   it("the mixed example ($100 test charge, $50 cash, $75 transfer on a $125 bill): only real money counts and the bill is paid, in a live studio and a trial one", async () => {
     for (const live of [true, false]) {
       const s = await visit();
@@ -216,7 +200,6 @@ describe("0394 live studio = a live Connect account (no live card needed); real-
       expect(await position(s)).toMatchObject({ total_cents: 12500, card_cents: 0, confirmed_cents: 12500, outstanding_cents: 0 });
     }
   });
-
   it("connecting live changes NOTHING about Still to collect (a test charge never counted), and clearing the binding flips only the room for a test card", async () => {
     const s = await visit();
     await ensure(s);
@@ -230,7 +213,6 @@ describe("0394 live studio = a live Connect account (no live card needed); real-
     expect(await position(s)).toMatchObject({ outstanding_cents: 22500, test_card_room_cents: 0 });
     expect((await cash(s, 22500)).result).toBe("recorded");
   });
-
   it("an owner cannot make a studio live: no insert, update or delete on the settings table, and none of the provisioning functions is executable by authenticated", async () => {
     const s = await visit();
     for (const sql of [
@@ -251,7 +233,6 @@ describe("0394 live studio = a live Connect account (no live card needed); real-
     }
   });
 });
-
 describe("the app probe and the SQL definition agree on the same fixtures", () => {
   type Filter = { col: string; op: "eq" | "notnull"; val?: unknown };
   const adapter = () => ({
@@ -283,21 +264,18 @@ describe("the app probe and the SQL definition agree on the same fixtures", () =
     }
   });
 });
-
 describe("a pre-bill card payment and the bill: the statement and the position cannot disagree about live money", () => {
   const ensureAt = (s: PaymentScenario, livemode: boolean) =>
     asOwner(s, (q) => q(`select * from public.ensure_visit_bill($1,$2,null,null,$3)`, [s.studioId, s.appointmentId, livemode])).then((r) => r.rows[0]);
   const bills = async (s: PaymentScenario) => Number((await adminQuery(`select count(*)::int as n from public.visit_bills where studio_id=$1`, [s.studioId])).rows[0].n);
   const refund = (s: PaymentScenario, full: boolean) =>
     adminQuery(`update public.payment_charge_attempts set refund_status='succeeded', refund_amount_cents = amount_cents - $2 where studio_id=$1`, [s.studioId, full ? 0 : 1000]);
-
   it("on a LIVE deployment a pre-bill live card refuses a bill (card_payment_exists), and nothing is written", async () => {
     const s = await visit();
     await card(s, 22500, true);
     expect((await ensureAt(s, true)).result).toBe("card_payment_exists");
     expect(await bills(s)).toBe(0);
   });
-
   it("a PARTLY refunded live card still refuses (the refund does not cover the payment); only a FULLY refunded one lets a bill be made", async () => {
     const s = await visit();
     await card(s, 22500, true);
@@ -308,7 +286,6 @@ describe("a pre-bill card payment and the bill: the statement and the position c
     expect((await ensureAt(s, true)).result).toBe("created");
     expect(await position(s)).toMatchObject({ card_cents: 0, outstanding_cents: 22500 });
   });
-
   it("a pre-bill TEST card on a LIVE deployment does not block a bill, and both the position and the statement leave it out (neither counts test money)", async () => {
     const s = await visit();
     await card(s, 22500, false);
@@ -318,14 +295,12 @@ describe("a pre-bill card payment and the bill: the statement and the position c
     expect(row.visit_bill_id).toBeNull();
     expect(row.stripe_livemode).toBe(false);
   });
-
   it("on a TEST deployment any pre-bill card refuses a bill, live or not", async () => {
     const s = await visit();
     await card(s, 22500, false);
     expect((await ensureAt(s, false)).result).toBe("card_payment_exists");
     expect(await bills(s)).toBe(0);
   });
-
   it("once a bill exists a new card payment is stamped with the bill, so no live payment can sit beside a bill without carrying it", async () => {
     const s = await visit();
     expect((await ensureAt(s, true)).result).toBe("created");

@@ -1,7 +1,6 @@
 import Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpsAlertInput } from "@/lib/ops/alerts";
-
 const CONSTRUCT_EVENT = vi.fn();
 const RECORD_OPS_ALERT = vi.fn<(input: OpsAlertInput) => Promise<void>>(async () => {});
 const NOTIFY_CRITICAL_OPS_ALERT = vi.fn(async () => {});
@@ -10,7 +9,6 @@ const ACCOUNTS_RETRIEVE = vi.fn();
 const PAYMENT_METHOD_RETRIEVE = vi.fn();
 const REFUNDS_LIST = vi.fn();
 const ENSURE_CARD_NOTIFICATION = vi.fn(async () => ({ eventType: "card_added", deduped: false }));
-
 vi.mock("@/lib/stripe/server", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/stripe/server")>();
   return {
@@ -33,15 +31,12 @@ vi.mock("@/lib/ops/alerts", async (importActual) => {
 });
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: CAPTURE_EVENT }));
 vi.mock("@/lib/billing/card-change-notification", () => ({ ensureCardChangeNotification: ENSURE_CARD_NOTIFICATION }));
-
 const ADMIN = { current: null as ReturnType<typeof makeAdmin> | null };
 const OPS_INSERT_ERROR = { current: null as null | { code: string; message: string } };
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ADMIN.current!.admin,
 }));
-
 type ReadResult = { data: unknown; error: unknown };
-
 function makeAdmin(reads: Record<string, ReadResult[]>, rpcs: Record<string, ReadResult | Error | ((args: Record<string, unknown>) => ReadResult)> = {}) {
   const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const eqCalls: Array<{ table: string; column: string; value: unknown }> = [];
@@ -123,7 +118,6 @@ function makeAdmin(reads: Record<string, ReadResult[]>, rpcs: Record<string, Rea
   };
   return { admin, rpcCalls, eqCalls, updateCalls, opsRows };
 }
-
 const CLAIM_OK = {
   data: [
     {
@@ -135,7 +129,6 @@ const CLAIM_OK = {
   ],
   error: null,
 };
-
 const ACCOUNT_OBJECT = {
   id: "acct_test_1",
   charges_enabled: false,
@@ -144,7 +137,6 @@ const ACCOUNT_OBJECT = {
   requirements: { currently_due: ["x"], eventually_due: [], disabled_reason: "requirements.past_due" },
   capabilities: { card_payments: "inactive", transfers: "inactive" },
 };
-
 function accountEvent(type = "account.updated") {
   return {
     id: "evt_1",
@@ -154,7 +146,6 @@ function accountEvent(type = "account.updated") {
     data: { object: ACCOUNT_OBJECT },
   };
 }
-
 function post(body = JSON.stringify({ any: "body" }), signature = "sig") {
   return new Request("https://hone.care/api/stripe/webhook", {
     method: "POST",
@@ -162,12 +153,10 @@ function post(body = JSON.stringify({ any: "body" }), signature = "sig") {
     body,
   });
 }
-
 async function callRoute(request = post()) {
   const mod = await import("@/app/api/stripe/webhook/route");
   return mod.POST(request);
 }
-
 beforeEach(() => {
   vi.resetModules();
   OPS_INSERT_ERROR.current = null;
@@ -183,9 +172,7 @@ beforeEach(() => {
   process.env.STRIPE_SECRET_KEY = "sk_test_x";
 });
 afterEach(() => vi.clearAllMocks());
-
 const names = (calls: Array<{ name: string }>) => calls.map((c) => c.name);
-
 describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound account", () => {
   it("1. a successful binding still syncs the account and marks the event processed", async () => {
     CONSTRUCT_EVENT.mockReturnValue(accountEvent());
@@ -203,7 +190,6 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
     expect(names(ADMIN.current.rpcCalls)).toContain("sync_studio_account_status");
     expect(names(ADMIN.current.rpcCalls)).toContain("mark_stripe_event_processed");
   });
-
   it("2. a genuinely unbound account is still recorded and acknowledged, without syncing", async () => {
     CONSTRUCT_EVENT.mockReturnValue(accountEvent());
     ADMIN.current = makeAdmin(
@@ -215,7 +201,6 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
     expect(names(ADMIN.current.rpcCalls)).not.toContain("sync_studio_account_status");
     expect(names(ADMIN.current.rpcCalls)).toContain("mark_stripe_event_processed");
   });
-
   it("3. a DATABASE ERROR on the binding read cannot masquerade as unbound", async () => {
     CONSTRUCT_EVENT.mockReturnValue(accountEvent());
     ADMIN.current = makeAdmin(
@@ -229,7 +214,6 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
     const res = await callRoute();
     expect(res.status).toBe(500);
   });
-
   it("4. THE DURABLE-LOSS INVARIANT: the event is never marked processed after that failure", async () => {
     CONSTRUCT_EVENT.mockReturnValue(accountEvent());
     ADMIN.current = makeAdmin(
@@ -246,7 +230,6 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
     expect(called).not.toContain("claim_stripe_event");
     expect(called).not.toContain("sync_studio_account_status");
   });
-
   it("5. a failed preserve-first-completion read releases the claim and stays retryable", async () => {
     CONSTRUCT_EVENT.mockReturnValue(accountEvent());
     ADMIN.current = makeAdmin(
@@ -265,7 +248,6 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
     expect(called).not.toContain("mark_stripe_event_processed");
     expect(called).not.toContain("sync_studio_account_status");
   });
-
   it("6. no Stripe API call is made on the failure path", async () => {
     CONSTRUCT_EVENT.mockReturnValue(accountEvent());
     ADMIN.current = makeAdmin(
@@ -279,7 +261,6 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
     await callRoute();
     expect(ACCOUNTS_RETRIEVE).not.toHaveBeenCalled();
   });
-
   it("7. the binding read stays scoped to THIS event's Stripe mode", async () => {
     CONSTRUCT_EVENT.mockReturnValue({ ...accountEvent(), livemode: true });
     ADMIN.current = makeAdmin(
@@ -292,7 +273,6 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
     );
     expect(modeFilter?.value).toBe(true);
   });
-
   it("8. other event families are unaffected by a HEALTHY binding read", async () => {
     CONSTRUCT_EVENT.mockReturnValue({
       id: "evt_2",
@@ -313,7 +293,6 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
     expect(names(ADMIN.current.rpcCalls)).toContain("mark_stripe_event_processed");
   });
 });
-
 describe("PAY-001 durable payment event identity", () => {
   const attempt = {
     id: "attempt-1", studio_id: "studio-1", client_id: "client-1",
@@ -383,7 +362,6 @@ describe("PAY-001 durable payment event identity", () => {
     ]));
   });
 });
-
 describe("PAY-002 signed refund status wiring", () => {
   function prepareRefund(status: string, attemptOverride: Record<string, unknown> = {}, refundOverride: Record<string, unknown> = {}) {
     CONSTRUCT_EVENT.mockReturnValue({ id: "evt_refund_1", created: 1770000000,
@@ -438,7 +416,6 @@ describe("PAY-002 signed refund status wiring", () => {
     },
   );
 });
-
 describe("PAY-006 signed setup success ordering orchestration", () => {
   function prepareSetup(outcome = "inserted", eventOverride: Record<string, unknown> = {}, cardId: string | null = ["inserted", "idempotent"].includes(outcome) ? "card-1" : null, existingCard: Record<string, unknown> | null = null) {
     const setupEvent = { id: "evt_setup_success", created: 1770000200,
@@ -583,7 +560,6 @@ describe("PAY-006 signed setup success ordering orchestration", () => {
     expect(ENSURE_CARD_NOTIFICATION).toHaveBeenCalledTimes(1);
   });
 });
-
 describe("PAY-005 capability retrieval stays retryable", () => {
   function prepareCapability() {
     CONSTRUCT_EVENT.mockReturnValue({ id: "evt_capability_1", type: "capability.updated", account: "acct_test_1", livemode: false,
@@ -649,7 +625,6 @@ describe("PAY-005 capability retrieval stays retryable", () => {
     expect(names(ADMIN.current!.rpcCalls)).toContain("mark_stripe_event_processed");
   });
 });
-
 describe("PAY-001 durable payment event identity", () => {
   const attempt = {
     id: "attempt-1", studio_id: "studio-1", client_id: "client-1",
@@ -698,7 +673,6 @@ describe("PAY-001 durable payment event identity", () => {
     ]));
   });
 });
-
 describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded"] as const)(
   "PAY-001 app-first %s binding",
   (type) => {
@@ -798,7 +772,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
         } },
       ]);
       expect(ACCOUNTS_RETRIEVE).not.toHaveBeenCalled();
-
       prepareBound();
       expect((await callRoute()).status).toBe(200);
       expect(CONSTRUCT_EVENT.mock.results.at(-1)!.value).toEqual(originalEnvelope);
@@ -928,7 +901,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
     });
   },
 );
-
 describe("production failed-attempt status boundary", () => {
   function prepare(status: unknown, error: unknown = { type: "card_error", code: "card_declined" }, original: string | null = "pi_1", row: Record<string, unknown> = {}) {
     CONSTRUCT_EVENT.mockReturnValue({ id: "evt_failed_status", created: 1770000000, type: "payment_intent.payment_failed", account: "acct_test_1", livemode: false,
@@ -1073,9 +1045,7 @@ describe("production failed-attempt status boundary", () => {
     expect((await callRoute()).status).toBe(500);
     expect(RECORD_OPS_ALERT).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ event: "stripe_webhook_processing_failed", severity: "critical" }));
   });
-
 });
-
 describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded"] as const)(
   "pending binding metadata order (future owner): %s", (type) => {
     function prepareMetadata(metadata: Record<string, string>, original: string | null = null) {
@@ -1139,7 +1109,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
     });
   },
 );
-
 describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded", "refund.created", "refund.updated", "refund.failed"] as const)("pending binding money order (future owner): %s", (type) => {
   function prepareMoney(objectOverride: Record<string, unknown> = {}, metadataOverride: Record<string, string> = {}) {
     const row = { id: "attempt-1", studio_id: "studio-1", client_id: "client-1", charge_reason: "session_payment",
@@ -1171,7 +1140,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
     expect(RECORD_OPS_ALERT).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       severity: "critical", event: "stripe_webhook_money_mismatch", safeDetails: expect.objectContaining({ target_event: type }),
     }));
-
     noMoneyWrite();
     expect(names(ADMIN.current!.rpcCalls)).toContain("mark_stripe_event_processed");
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("release_stripe_event_claim_with_error");
@@ -1180,7 +1148,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
     prepareMoney();
     expect((await callRoute()).status).toBe(500);
     expect(RECORD_OPS_ALERT).not.toHaveBeenCalled();
-
     noMoneyWrite();
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("mark_stripe_event_processed");
     expect(ADMIN.current!.rpcCalls.filter(({ name }) => name === "release_stripe_event_claim_with_error")).toEqual([
@@ -1192,13 +1159,11 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
     prepareMoney({ amount: 6000 }, { hone_client_id: "client-other" });
     expect((await callRoute()).status).toBe(200);
     expect(RECORD_OPS_ALERT).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ event: "stripe_webhook_metadata_mismatch", severity: "critical" }));
-
     noMoneyWrite();
     expect(names(ADMIN.current!.rpcCalls)).toContain("mark_stripe_event_processed");
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("release_stripe_event_claim_with_error");
   });
 });
-
 describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded"] as const)(
   "pending binding metadata order: %s", (type) => {
     function prepareMetadata(metadata: Record<string, string>, original: string | null = null) {
@@ -1268,7 +1233,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
     });
   },
 );
-
 describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded"] as const)("pending binding money order: %s", (type) => {
   function prepareMoney(objectOverride: Record<string, unknown> = {}, metadataOverride: Record<string, string> = {}) {
     const row = { id: "attempt-1", studio_id: "studio-1", client_id: "client-1", charge_reason: "session_payment",
@@ -1330,7 +1294,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("release_stripe_event_claim_with_error");
   });
 });
-
 describe("P1-B: the account arm records the Account's country", () => {
   const US_ACCOUNT = { ...ACCOUNT_OBJECT, country: "US", default_currency: "usd" };
   const RECORDED = {
@@ -1344,7 +1307,6 @@ describe("P1-B: the account arm records the Account's country", () => {
     ],
   });
   const record = () => ADMIN.current!.rpcCalls.find((c) => c.name === "record_stripe_account_jurisdiction");
-
   it("account.updated records country and default currency after the status sync", async () => {
     CONSTRUCT_EVENT.mockReturnValue({ ...accountEvent(), data: { object: US_ACCOUNT } });
     ADMIN.current = makeAdmin(bound(), { claim_stripe_event: CLAIM_OK, record_stripe_account_jurisdiction: RECORDED });
@@ -1360,7 +1322,6 @@ describe("P1-B: the account arm records the Account's country", () => {
     });
     expect(order).toContain("mark_stripe_event_processed");
   });
-
   it("capability.updated records the identity-verified retrieved Account", async () => {
     CONSTRUCT_EVENT.mockReturnValue({ ...accountEvent("capability.updated"), data: { object: { id: "card_payments", account: "acct_test_1" } } });
     ACCOUNTS_RETRIEVE.mockResolvedValue(US_ACCOUNT);
@@ -1368,7 +1329,6 @@ describe("P1-B: the account arm records the Account's country", () => {
     expect((await callRoute()).status).toBe(200);
     expect(record()?.args).toMatchObject({ p_stripe_account_id: "acct_test_1", p_country: "US" });
   });
-
   it("an rpc error fails the event retryably and never marks it processed", async () => {
     CONSTRUCT_EVENT.mockReturnValue({ ...accountEvent(), data: { object: US_ACCOUNT } });
     ADMIN.current = makeAdmin(bound(), {
@@ -1378,14 +1338,12 @@ describe("P1-B: the account arm records the Account's country", () => {
     expect((await callRoute()).status).toBe(500);
     expect(names(ADMIN.current.rpcCalls)).not.toContain("mark_stripe_event_processed");
   });
-
   it("an account.updated object for ANOTHER account is never recorded against this binding", async () => {
     CONSTRUCT_EVENT.mockReturnValue({ ...accountEvent(), data: { object: { ...US_ACCOUNT, id: "acct_other" } } });
     ADMIN.current = makeAdmin(bound(), { claim_stripe_event: CLAIM_OK, record_stripe_account_jurisdiction: RECORDED });
     await callRoute();
     expect(record()).toBeUndefined();
   });
-
   it.each([
     ["not_bound", { data: [{ out_result: "not_bound", out_account_country: null, out_payment_country: "US", out_matches: null }], error: null }],
     ["invalid_input", { data: [{ out_result: "invalid_input", out_account_country: null, out_payment_country: null, out_matches: null }], error: null }],
@@ -1400,7 +1358,6 @@ describe("P1-B: the account arm records the Account's country", () => {
     expect(names(ADMIN.current.rpcCalls)).toContain("record_stripe_account_jurisdiction");
     expect(names(ADMIN.current.rpcCalls)).not.toContain("mark_stripe_event_processed");
   });
-
   it("a persisted country_conflict is acknowledged: it is a recorded fact, not a retryable failure", async () => {
     CONSTRUCT_EVENT.mockReturnValue({ ...accountEvent(), data: { object: US_ACCOUNT } });
     ADMIN.current = makeAdmin(bound(), {
@@ -1414,7 +1371,6 @@ describe("P1-B: the account arm records the Account's country", () => {
     expect(names(ADMIN.current.rpcCalls)).toContain("mark_stripe_event_processed");
   });
 });
-
 describe("W-O1 governed refund refusal through the route, real alert writer", () => {
   function prepareCharge(refunds: unknown, refundStatus: string | null = "pending_stripe", rowOverride: Record<string, unknown> = {}, rpcExtra: Record<string, ReadResult | ((args: Record<string, unknown>) => ReadResult)> = {}) {
     const row = {
@@ -1446,7 +1402,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     ["the default payload with no refund object (refused before the command)", undefined, "charge_refunded_cumulative_evidence_refused"],
     ["a pending refund (refused by the bound command)", oneRefund("pending"), "stripe_webhook_bound_command_refused"],
   ] as const;
-
   it.each(refusals)("alert row written for %s: the refusal is final (200), nothing completed", async (_l, refunds, alert) => {
     prepareCharge(refunds);
     expect((await callRoute()).status).toBe(200);
@@ -1456,7 +1411,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     ]));
     expect(names(ADMIN.current!.rpcCalls)).toContain("mark_stripe_event_processed");
   });
-
   it.each(refusals)("alert insert FAILS for %s: the route answers 500, releases the claim, completes nothing", async (_l, refunds) => {
     prepareCharge(refunds);
     failInsert();
@@ -1466,7 +1420,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     expect(names(ADMIN.current!.rpcCalls)).toContain("release_stripe_event_claim_with_error");
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("mark_stripe_event_processed");
   });
-
   const recorded = { refunded_at: "2026-12-02T21:38:11Z", stripe_refund_id: "re_1" };
   it("omitted refund list + row already records the full refund: no alert, nothing written, processed", async () => {
     prepareCharge(undefined, "succeeded", recorded);
@@ -1489,14 +1442,12 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
       expect.objectContaining({ severity: "critical" }),
     ]));
   });
-
   describe("billed full refund with the refund list omitted by Stripe", () => {
     const billed = { flag_payment_refund_review: (a: Record<string, unknown>) => ({ data: [{ result: a.p_stripe_refund_id == null ? "billed" : "flagged" }], error: null }) };
     const fetched = (has_more = false) => ({ object: "list", has_more, data: [{ object: "refund", id: "re_dash", amount: 5000, currency: "cad",
       charge: "ch_1", payment_intent: "pi_1", status: "succeeded", metadata: {} }] });
     const flagCalls = () => ADMIN.current!.rpcCalls.filter((c) => c.name === "flag_payment_refund_review").map((c) => c.args.p_reason_code);
     beforeEach(() => { REFUNDS_LIST.mockReset(); });
-
     it("charge-level event FIRST: the list is read from Stripe, the refund placed, no alert, processed", async () => {
       REFUNDS_LIST.mockResolvedValue(fetched());
       prepareCharge(undefined, null, {}, billed);
@@ -1507,7 +1458,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
       expect(completionWrites()).toEqual([]);
       expect(names(ADMIN.current!.rpcCalls)).toContain("mark_stripe_event_processed");
     });
-
     it("DUPLICATE delivery of the same event: placed again (the database answers it idempotently), still no alert", async () => {
       REFUNDS_LIST.mockResolvedValue(fetched());
       const placed: unknown[] = [];
@@ -1519,7 +1469,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
       }
       expect(placed).toEqual(["evt_refund_refused", "evt_refund_refused"]);
     });
-
     it("GENUINELY incomplete evidence (Stripe's own list has more): the operator-only billed alert, nothing placed", async () => {
       REFUNDS_LIST.mockResolvedValue(fetched(true));
       prepareCharge(undefined, null, {}, billed);
@@ -1527,14 +1476,12 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
       expect(flagCalls()).toEqual(["list_incomplete", "list_incomplete"]);
       expect(ADMIN.current!.opsRows).toEqual([expect.objectContaining({ event: "billed_refund_list_incomplete", severity: "critical", studio_id: null, client_id: null })]);
     });
-
     it("an event that CARRIES an incomplete list never fetches and still alerts", async () => {
       prepareCharge({ object: "list", has_more: true, data: [] }, null, {}, billed);
       expect((await callRoute()).status).toBe(200);
       expect(REFUNDS_LIST).not.toHaveBeenCalled();
       expect(ADMIN.current!.opsRows).toEqual([expect.objectContaining({ event: "billed_refund_list_incomplete" })]);
     });
-
     it("a failed Stripe read answers 500 and releases the claim, so Stripe redelivers; no alert, nothing placed", async () => {
       REFUNDS_LIST.mockRejectedValue(new Error("network"));
       prepareCharge(undefined, null, {}, billed);
@@ -1544,7 +1491,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
       expect(names(ADMIN.current!.rpcCalls)).toContain("release_stripe_event_claim_with_error");
     });
   });
-
   describe.each(["identity_mismatch", "invalid_input", "terminal_refund_mismatch"])("a standalone refund refused by the bound command with %s", (code) => {
     const prepareRefused = (flag: "not_billed" | "billed") => {
       CONSTRUCT_EVENT.mockReturnValue({ id: "evt_refund_refused_" + code, created: 1770000000, type: "refund.updated",
@@ -1582,7 +1528,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
       expect(names(ADMIN.current!.rpcCalls)).not.toContain("mark_stripe_event_processed");
     });
   });
-
   it("alert insert FAILS for a refused standalone refund.updated: 500 and the claim is released", async () => {
     CONSTRUCT_EVENT.mockReturnValue({ id: "evt_refund_status_refused", created: 1770000000, type: "refund.updated",
       account: "acct_test_1", livemode: false, data: { object: { id: "re_1", charge: "ch_1", payment_intent: "pi_1",
@@ -1600,7 +1545,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     expect(names(ADMIN.current!.rpcCalls)).toContain("release_stripe_event_claim_with_error");
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("mark_stripe_event_processed");
   });
-
   it("control: with the same failing alert insert, a confirmed refund still completes (200)", async () => {
     prepareCharge(oneRefund("succeeded"));
     failInsert();
@@ -1608,7 +1552,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     expect(completionWrites()).toHaveLength(1);
     expect(names(ADMIN.current!.rpcCalls)).toContain("mark_stripe_event_processed");
   });
-
   it("already-refunded row, default payload, failing sink: retryable (500), nothing written", async () => {
     prepareCharge(undefined, "succeeded");
     failInsert();
@@ -1616,7 +1559,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     expect(ADMIN.current!.updateCalls).toEqual([]);
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("mark_stripe_event_processed");
   });
-
   it.each(refusals)("redelivery sequence for %s: fail -> retry succeeds once -> duplicate is a no-op", async (_l, refunds, alert) => {
     prepareCharge(refunds);
     failInsert();
@@ -1626,7 +1568,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     expect(release?.args).toMatchObject({ p_event_id: "evt_refund_refused", p_error: "stripe_webhook_refund_refusal_unrecorded" });
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("mark_stripe_event_processed");
     expect(ADMIN.current!.opsRows).toEqual([]);
-
     prepareCharge(refunds);
     OPS_INSERT_ERROR.current = null;
     const second = await callRoute();
@@ -1637,7 +1578,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     expect(marks[0].args.p_event_id).toBe("evt_refund_refused");
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("release_stripe_event_claim_with_error");
     expect(completionWrites()).toEqual([]);
-
     prepareCharge(refunds);
     ADMIN.current = makeAdmin({}, { claim_stripe_event: { data: [{ already_processed: true,
       currently_processing_elsewhere: false, claimed_by_this_request: false, claim_token: null }], error: null } });
@@ -1649,7 +1589,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     expect(ADMIN.current!.updateCalls).toEqual([]);
   });
 });
-
 describe("PINNED TODAY (HON-49): a partial refund recorded in Stripe is not recorded in Hone", () => {
   const attemptRow = () => ({
     id: "attempt-1", studio_id: "studio-1", client_id: "client-1", charge_reason: "session_payment",
@@ -1683,7 +1622,6 @@ describe("PINNED TODAY (HON-49): a partial refund recorded in Stripe is not reco
   }
   const alerts = () => ADMIN.current!.opsRows.filter((r) => r.event === "charge_refunded_partial_out_of_band");
   const ONLY_CLAIM_AND_MARK = ["claim_stripe_event", "flag_payment_refund_review", "mark_stripe_event_processed"];
-
   it("one signed partial refund (2000 of 5000): critical alert, no row change, only claim and mark commands, acknowledged", async () => {
     startDatabase(1);
     const res = await callRoute(partial("evt_partial_1", [{ id: "re_1", amount: 2000 }]));
@@ -1693,7 +1631,6 @@ describe("PINNED TODAY (HON-49): a partial refund recorded in Stripe is not reco
     expect(ADMIN.current!.updateCalls).toEqual([]);
     expect(names(ADMIN.current!.rpcCalls)).toEqual(ONLY_CLAIM_AND_MARK);
   });
-
   it("a second partial (3000 of 5000 in all) is treated the same: no row change, two critical alerts in all, only claim and mark commands each time", async () => {
     startDatabase(2);
     expect((await callRoute(partial("evt_partial_1", [{ id: "re_1", amount: 2000 }]))).status).toBe(200);
@@ -1707,7 +1644,6 @@ describe("PINNED TODAY (HON-49): a partial refund recorded in Stripe is not reco
     expect(ADMIN.current!.updateCalls).toEqual([]);
     expect(names(ADMIN.current!.rpcCalls)).toEqual([...ONLY_CLAIM_AND_MARK, ...ONLY_CLAIM_AND_MARK]);
   });
-
   it("with the row untouched, the panel and the balance both still say the whole charge is refundable and kept", async () => {
     const { refundDisplayState } = await import("@/lib/billing/refund-display-state");
     const { outstandingForAppointment } = await import("@/lib/billing/outstanding-balance");

@@ -9,7 +9,6 @@ import {
   E2E_SUPABASE_URL,
   E2E_WEB_SERVER_ENV,
 } from "../../e2e/helpers/local-env";
-
 const jar = vi.hoisted(() => new Map<string, string>());
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -29,10 +28,8 @@ import {
   seedEligibleQuickCheckoutScenario,
   type PaymentScenario,
 } from "./helpers/payment-seed";
-
 const LIVE = true;
 const PRICE = 15000;
-
 const created: string[] = [];
 afterAll(async () => {
   for (const studioId of created) {
@@ -42,7 +39,6 @@ afterAll(async () => {
   else process.env.SUPABASE_SERVICE_ROLE_KEY = savedServiceKey;
   await closePool();
 });
-
 async function cardlessChartedVisit(): Promise<PaymentScenario & { sessionId: string; entryId: string }> {
   const s = await seedEligibleQuickCheckoutScenario({
     label: "hon45",
@@ -53,7 +49,6 @@ async function cardlessChartedVisit(): Promise<PaymentScenario & { sessionId: st
     withSession: false,
   });
   created.push(s.studioId);
-
   const started = await asUser(s.practitionerUserId, (q) =>
     q(`select session_id from public.start_session($1, $2, $3, $4, $5)`, [
       s.clientId,
@@ -65,7 +60,6 @@ async function cardlessChartedVisit(): Promise<PaymentScenario & { sessionId: st
   );
   const sessionId = started.rows[0]?.session_id as string | undefined;
   if (!sessionId) throw new Error("hon45: start_session returned no session for a cardless studio");
-
   const pass = await asUser(s.practitionerUserId, (q) =>
     q(
       `select entry_id from public.add_electrolysis_pass(
@@ -82,7 +76,6 @@ async function cardlessChartedVisit(): Promise<PaymentScenario & { sessionId: st
   );
   const entryId = pass.rows[0]?.entry_id as string | undefined;
   if (!entryId) throw new Error("hon45: add_electrolysis_pass charted nothing for a cardless studio");
-
   await adminQuery(`select public.mark_appointment_complete($1, $2, $3)`, [
     s.appointmentId,
     s.studioId,
@@ -90,7 +83,6 @@ async function cardlessChartedVisit(): Promise<PaymentScenario & { sessionId: st
   ]);
   return { ...s, sessionId, entryId };
 }
-
 async function record(userId: string, studioId: string, appointmentId: string, method: string, cents: number) {
   return asUser(userId, async (q) => {
     const r = await q(
@@ -100,7 +92,6 @@ async function record(userId: string, studioId: string, appointmentId: string, m
     return r.rows[0] as { result: string; settlement_id: string | null };
   });
 }
-
 async function supersede(userId: string, studioId: string, targetId: string, method: string, cents: number, reason: string) {
   return asUser(userId, async (q) => {
     const r = await q(
@@ -110,7 +101,6 @@ async function supersede(userId: string, studioId: string, targetId: string, met
     return r.rows[0] as { result: string; settlement_id: string | null };
   });
 }
-
 async function settlements(studioId: string) {
   const r = await adminQuery(
     `select id, method, amount_cents, quoted_amount_cents, superseded_at, supersedes_id, supersede_reason
@@ -127,9 +117,7 @@ async function settlements(studioId: string) {
     supersede_reason: string | null;
   }>;
 }
-
 type SignedIn = { userId: string; cookies: Map<string, string> };
-
 async function signIn(practitionerId: string, label: string): Promise<SignedIn> {
   const email = `${label}-${randomUUID().slice(0, 8)}@harness.local`;
   const password = `Pw-${randomUUID()}`;
@@ -168,7 +156,6 @@ async function signIn(practitionerId: string, label: string): Promise<SignedIn> 
   if (cookies.size === 0) throw new Error("no auth cookie was written");
   return { userId: authUser.id, cookies };
 }
-
 async function ownerView(who: SignedIn, studioId: string, appointmentId: string): Promise<string | undefined> {
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
@@ -183,7 +170,6 @@ async function ownerView(who: SignedIn, studioId: string, appointmentId: string)
   }
   return state;
 }
-
 async function cardFacts(studioId: string) {
   const r = await adminQuery(
     `select
@@ -194,7 +180,6 @@ async function cardFacts(studioId: string) {
   );
   return r.rows[0] as { attempts: number; accounts: number; cards: number };
 }
-
 async function chartIntact(s: PaymentScenario & { sessionId: string; entryId: string }) {
   const r = await adminQuery(
     `select
@@ -211,16 +196,13 @@ async function chartIntact(s: PaymentScenario & { sessionId: string; entryId: st
     price_paid_cents: number | null;
   };
 }
-
 const INTACT_UNPAID = { sessions: 1, entries: 1, appointment_status: "completed", price_paid_cents: null };
-
 describe("HON-45 — a cardless clinic completes a charted visit with the amount left outstanding", () => {
   it("the visit is completed and charted with no payment account, no card and no charge attempt", async () => {
     const s = await cardlessChartedVisit();
     expect(await cardFacts(s.studioId)).toEqual({ attempts: 0, accounts: 0, cards: 0 });
     expect(await chartIntact(s)).toEqual(INTACT_UNPAID);
   });
-
   it("the OWNER records the visit as STILL OWED (a practitioner is refused: owner_only, HON-44); nothing reads as money received", async () => {
     const s = await cardlessChartedVisit();
     const member = await seedMember(
@@ -231,14 +213,11 @@ describe("HON-45 — a cardless clinic completes a charted visit with the amount
     const beforeView = await ownerView(owner, s.studioId, s.appointmentId);
     expect(beforeView).toBeDefined();
     expect(["settled_owing", "unavailable"]).not.toContain(beforeView);
-
     const refused = await record(member.userId, s.studioId, s.appointmentId, "still_owes", PRICE);
     expect(refused.result).toBe("owner_only");
     expect(await settlements(s.studioId)).toHaveLength(0);
-
     const out = await record(owner.userId, s.studioId, s.appointmentId, "still_owes", PRICE);
     expect(out.result).toBe("recorded");
-
     const rows = await settlements(s.studioId);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -248,7 +227,6 @@ describe("HON-45 — a cardless clinic completes a charted visit with the amount
       superseded_at: null,
     });
     expect(rows[0].amount_cents).toBe(rows[0].quoted_amount_cents);
-
     expect(await cardFacts(s.studioId)).toEqual({ attempts: 0, accounts: 0, cards: 0 });
     const flags = await adminQuery(
       `select public.appointment_has_live_card_money($1,$2,$3) as card_money,
@@ -256,17 +234,14 @@ describe("HON-45 — a cardless clinic completes a charted visit with the amount
       [s.studioId, s.appointmentId, LIVE],
     );
     expect(flags.rows[0]).toEqual({ card_money: false, blocking: false });
-
     expect(await ownerView(owner, s.studioId, s.appointmentId)).toBe("settled_owing");
     const other = await cardlessChartedVisit();
     const otherOwner = await signIn(other.practitionerId, "hon45-other");
     const otherView = await ownerView(otherOwner, s.studioId, s.appointmentId);
     expect(otherView).toBeDefined();
     expect(["settled_owing", "unavailable"]).not.toContain(otherView);
-
     expect(await chartIntact(s)).toEqual(INTACT_UNPAID);
   });
-
   it("today, when the third party pays later, only the OWNER can record it, and the outstanding history is kept", async () => {
     const s = await cardlessChartedVisit();
     const member = await seedMember(
@@ -276,17 +251,14 @@ describe("HON-45 — a cardless clinic completes a charted visit with the amount
     const owner = await signIn(s.practitionerId, "hon45-owner");
     const owed = await record(owner.userId, s.studioId, s.appointmentId, "still_owes", PRICE);
     expect(owed.result).toBe("recorded");
-
     const byMember = await supersede(member.userId, s.studioId, owed.settlement_id!, "paid_other_external", PRICE, "insurer paid");
     expect(byMember.result).toBe("not_owner");
     expect((await settlements(s.studioId)).filter((r) => r.superseded_at === null)).toEqual([
       expect.objectContaining({ method: "still_owes", amount_cents: PRICE }),
     ]);
     expect(await ownerView(owner, s.studioId, s.appointmentId)).toBe("settled_owing");
-
     const byOwner = await supersede(owner.userId, s.studioId, owed.settlement_id!, "paid_other_external", PRICE, "insurer paid");
     expect(byOwner.result).toBe("corrected");
-
     const rows = await settlements(s.studioId);
     expect(rows).toHaveLength(2);
     const original = rows.find((r) => r.id === owed.settlement_id)!;
@@ -301,14 +273,11 @@ describe("HON-45 — a cardless clinic completes a charted visit with the amount
         supersede_reason: "insurer paid",
       }),
     ]);
-
     expect(await ownerView(owner, s.studioId, s.appointmentId)).toBe("settled_other");
-
     expect(await cardFacts(s.studioId)).toEqual({ attempts: 0, accounts: 0, cards: 0 });
     expect(await chartIntact(s)).toEqual(INTACT_UNPAID);
   });
 });
-
 async function ownerUnpaid(who: SignedIn, studioId: string, viewerIsOwner = true) {
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
@@ -322,7 +291,6 @@ async function ownerUnpaid(who: SignedIn, studioId: string, viewerIsOwner = true
   }
   return load;
 }
-
 describe("HON-45 — clinical completion, appointment completion, payment and charge are separate facts, and an unpaid visit says so", () => {
   it("completion alone writes no payment fact: the owner reads exactly 'chargeable', and a non-owner is told 'unavailable', never free or paid", async () => {
     const s = await cardlessChartedVisit();
@@ -334,21 +302,17 @@ describe("HON-45 — clinical completion, appointment completion, payment and ch
     const asNonOwner = await getAppointmentPaymentStates(s.studioId, [s.appointmentId], TZ, false);
     expect(asNonOwner.get(s.appointmentId)).toBe("unavailable");
   });
-
   it("the owner's unpaid list shows the finished visit with the full price owed, keeps it owed after 'still owes' is recorded, and drops it only once a payment is recorded", async () => {
     const s = await cardlessChartedVisit();
     const owner = await signIn(s.practitionerId, "hon45-list-owner");
     const itemFor = (load: Awaited<ReturnType<typeof ownerUnpaid>>) => (load.ok ? load.items.find((i) => i.appointmentId === s.appointmentId) : undefined);
-
     const first = await ownerUnpaid(owner, s.studioId);
     expect(first.ok).toBe(true);
     expect(itemFor(first)?.balance).toMatchObject({ kind: "owed", outstandingCents: PRICE });
-
     expect((await record(owner.userId, s.studioId, s.appointmentId, "still_owes", PRICE)).result).toBe("recorded");
     const owing = await ownerUnpaid(owner, s.studioId);
     expect(owing.ok).toBe(true);
     expect(itemFor(owing)?.balance).toMatchObject({ kind: "owed", outstandingCents: PRICE });
-
     const owed = (await settlements(s.studioId)).find((r) => r.method === "still_owes")!;
     expect((await supersede(owner.userId, s.studioId, owed.id, "paid_other_external", PRICE, "insurer paid")).result).toBe("corrected");
     const paid = await ownerUnpaid(owner, s.studioId);
@@ -356,13 +320,11 @@ describe("HON-45 — clinical completion, appointment completion, payment and ch
     expect(itemFor(paid)).toBeUndefined();
     expect(await cardFacts(s.studioId)).toEqual({ attempts: 0, accounts: 0, cards: 0 });
   });
-
   it("a non-owner gets no answer from the unpaid loader, which is not an empty list", async () => {
     const s = await cardlessChartedVisit();
     const owner = await signIn(s.practitionerId, "hon45-guard-owner");
     expect(await ownerUnpaid(owner, s.studioId, false)).toEqual({ ok: false });
   });
-
   it("Finish pressed again, and from two sessions at once, completes the visit once and takes no payment", async () => {
     const s = await cardlessChartedVisit();
     const finish = () =>
@@ -374,7 +336,6 @@ describe("HON-45 — clinical completion, appointment completion, payment and ch
       (await adminQuery(`select count(*)::int as n from public.appointment_audit where appointment_id = $1 and action = 'marked_complete'`, [s.appointmentId]))
         .rows[0].n as number;
     expect(await audit()).toBe(1);
-
     const again = await finish();
     const together = await Promise.all([finish(), finish()]);
     console.info("HON-45 D1 repeat results:", JSON.stringify([again, ...together]));
@@ -385,7 +346,6 @@ describe("HON-45 — clinical completion, appointment completion, payment and ch
     const pay = await adminQuery(`select count(*)::int as n from public.appointment_payments where appointment_id = $1`, [s.appointmentId]);
     expect(pay.rows[0].n).toBe(0);
   });
-
   it("two sessions pressing Finish at the same moment on a started visit complete it exactly once", async () => {
     const s = await seedEligibleQuickCheckoutScenario({
       label: "hon45-race",
@@ -403,7 +363,6 @@ describe("HON-45 — clinical completion, appointment completion, payment and ch
       );
     const before = await adminQuery(`select status from public.appointments where id = $1`, [s.appointmentId]);
     expect(before.rows[0].status).toBe("confirmed");
-
     const results = await Promise.all([finish(), finish()]);
     console.info("HON-45 D1 race results:", JSON.stringify(results));
     expect(results.filter((r) => r === "completed")).toHaveLength(1);

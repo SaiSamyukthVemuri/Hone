@@ -1,10 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const root = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
-
 const ACTIONS = read("app/(app)/calendar/move-appointment-actions.ts");
 const DIALOG = read("app/(app)/calendar/MoveAppointmentDialog.tsx");
 const BUTTON = read("app/(app)/calendar/MoveAppointmentButton.tsx");
@@ -12,7 +10,6 @@ const NOTIFY = read("lib/email/notify-appointment-moved.ts");
 const DETAIL = read("app/(app)/calendar/[id]/page.tsx");
 const GATE = read("app/(app)/calendar/move-confirm-state.ts");
 const DRAWER = read("app/(app)/calendar/AppointmentPreviewDrawer.tsx");
-
 describe("Item 7 server — reassignment context + target-aware slots + submit", () => {
   it("loadMoveSlotsAction returns owner-only reassignment context + accepts a target", () => {
     expect(ACTIONS).toMatch(/targetPractitionerId\?: string \| null/);
@@ -44,7 +41,6 @@ describe("Item 7 server — reassignment context + target-aware slots + submit",
     expect(ACTIONS).toMatch(/Appointment \$\{verb\}/);
   });
 });
-
 describe("Item 7 UI — shared MoveAppointmentDialog reassignment", () => {
   it("shows the selector only when reassignEnabled and blocks confirmation without a valid target", () => {
     expect(DIALOG).toMatch(/\{reassignEnabled && \(/);
@@ -77,7 +73,6 @@ describe("Item 7 UI — shared MoveAppointmentDialog reassignment", () => {
     expect(DIALOG).toMatch(/targetPractitionerId: reassignEnabled \? target : null/);
   });
 });
-
 describe("Item 7 notification — truthful per-kind copy", () => {
   it("distinguishes moved / reassigned / moved_and_reassigned and never claims a time change for a reassignment", () => {
     expect(NOTIFY).toMatch(/resultKind\?: MoveNotificationKind/);
@@ -91,7 +86,6 @@ describe("Item 7 notification — truthful per-kind copy", () => {
     expect(NOTIFY).not.toMatch(/practitioner_id/);
   });
 });
-
 describe("Item 7 — single shared workflow (no parallel implementation)", () => {
   it("the button surfaces the per-kind success message", () => {
     expect(BUTTON).toMatch(/setNotice\(r\.message\)/);

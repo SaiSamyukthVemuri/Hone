@@ -1,13 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-
 const state = vi.hoisted(() => ({
   identity: "active" as "active" | "inactive" | "receptionist",
   inserted: [] as Array<Record<string, unknown>>,
   selects: [] as string[],
   reads: 0,
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: () => undefined }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("privileged client must not be used"); } }));
@@ -36,16 +34,13 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 import { createClientForCalendarBookingAction } from "@/app/(app)/calendar/actions";
-
 function form(name: string): FormData {
   const f = new FormData();
   f.set("name", name);
   return f;
 }
 beforeEach(() => { state.identity = "active"; state.inserted = []; state.selects = []; state.reads = 0; });
-
 describe("calendar quick-create, per role", () => {
   it("an active practitioner creates the client and gets back exactly five fields, no legal or preferred field", async () => {
     const r = await createClientForCalendarBookingAction(form("Synthetic New Client"));
@@ -70,7 +65,6 @@ describe("calendar quick-create, per role", () => {
     expect(state.selects).toHaveLength(0);
   });
 });
-
 describe("the other calendar actions that read a client's name", () => {
   const src = readFileSync("app/(app)/calendar/actions.ts", "utf8");
   it("every clients read in actions.ts lists its columns: no star, no legal identity", () => {

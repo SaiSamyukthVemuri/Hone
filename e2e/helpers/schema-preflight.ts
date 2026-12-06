@@ -2,9 +2,7 @@ type MigrationStateModule = {
   scanMigrations: (dir?: string) => { version: string; name: string }[];
   MIGRATIONS_DIR: string;
 };
-
 let migrationStateModule: MigrationStateModule | null = null;
-
 async function loadMigrationState(): Promise<MigrationStateModule> {
   if (!migrationStateModule) {
     migrationStateModule = (await import(
@@ -14,17 +12,13 @@ async function loadMigrationState(): Promise<MigrationStateModule> {
   }
   return migrationStateModule;
 }
-
 export const SCHEMA_FINGERPRINT_ENV = "HONE_E2E_SCHEMA_FINGERPRINT";
-
 export type MigrationIdentity = { version: string; name: string };
-
 export type PreflightFailureCode =
   | "LOCAL_AHEAD_OF_CHECKOUT"
   | "CHECKOUT_AHEAD_OF_LOCAL"
   | "IDENTITY_MISMATCH"
   | "STATE_UNAVAILABLE";
-
 export type PreflightVerdict =
   | { ok: true; matched: number; state: LocalDatabaseState }
   | {
@@ -35,17 +29,14 @@ export type PreflightVerdict =
       identityMismatches: { version: string; checkoutName: string; localName: string }[];
       unavailableReason: string | null;
     };
-
 export type PreflightPolicy = {
   lane: string;
   databaseUrl: string;
   migrationsDir?: string;
 };
-
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 const BANNED_URL_PATTERNS =
   /supabase\.co|supabase\.com|supabase\.in|pooler\.|amazonaws\.com|rds\.|azure|neon\.tech|render\.com|fly\.io/i;
-
 export function assertLoopbackDatabase(url: string, lane: string): void {
   if (BANNED_URL_PATTERNS.test(url)) {
     throw new Error(
@@ -67,11 +58,9 @@ export function assertLoopbackDatabase(url: string, lane: string): void {
     );
   }
 }
-
 export type ComparisonVerdict =
   | { ok: true; matched: number }
   | Extract<PreflightVerdict, { ok: false }>;
-
 export function compareMigrationState(
   checkout: readonly MigrationIdentity[],
   local: readonly MigrationIdentity[],
@@ -89,7 +78,6 @@ export function compareMigrationState(
           : "the local database reports no applied migrations",
     };
   }
-
   const duplicateVersions = (xs: readonly MigrationIdentity[]): string[] => {
     const counts = new Map<string, number>();
     for (const x of xs) counts.set(x.version, (counts.get(x.version) ?? 0) + 1);
@@ -98,7 +86,6 @@ export function compareMigrationState(
       .map(([version]) => version)
       .sort((a, b) => a.localeCompare(b));
   };
-
   const checkoutDupes = duplicateVersions(checkout);
   const localDupes = duplicateVersions(local);
   if (checkoutDupes.length > 0 || localDupes.length > 0) {
@@ -118,16 +105,13 @@ export function compareMigrationState(
       unavailableReason: `duplicate migration versions make the state ambiguous: ${sides.join("; ")}`,
     };
   }
-
   const byVersion = (xs: readonly MigrationIdentity[]) =>
     new Map(xs.map((x) => [x.version, x] as const));
   const c = byVersion(checkout);
   const l = byVersion(local);
-
   const localOnly: MigrationIdentity[] = [];
   const missingLocally: MigrationIdentity[] = [];
   const identityMismatches: { version: string; checkoutName: string; localName: string }[] = [];
-
   for (const [version, entry] of l) {
     if (!c.has(version)) localOnly.push(entry);
   }
@@ -140,14 +124,11 @@ export function compareMigrationState(
       identityMismatches.push({ version, checkoutName: cEntry.name, localName: lEntry.name });
     }
   }
-
   const codes: PreflightFailureCode[] = [];
   if (localOnly.length > 0) codes.push("LOCAL_AHEAD_OF_CHECKOUT");
   if (missingLocally.length > 0) codes.push("CHECKOUT_AHEAD_OF_LOCAL");
   if (identityMismatches.length > 0) codes.push("IDENTITY_MISMATCH");
-
   if (codes.length === 0) return { ok: true, matched: c.size };
-
   const sortByVersion = (a: MigrationIdentity, b: MigrationIdentity) =>
     a.version.localeCompare(b.version);
   return {
@@ -159,7 +140,6 @@ export function compareMigrationState(
     unavailableReason: null,
   };
 }
-
 export function fingerprintMigrationState(entries: readonly MigrationIdentity[]): string {
   const canonical = [...entries]
     .map((e) => `${e.version}_${e.name}`)
@@ -174,7 +154,6 @@ export function fingerprintMigrationState(entries: readonly MigrationIdentity[])
   }
   return `${entries.length}:${h1.toString(16)}${h2.toString(16)}`;
 }
-
 export type DatabaseIncarnation = {
   systemIdentifier: string;
   databaseOid: string;
@@ -186,12 +165,10 @@ export type DatabaseIncarnation = {
   publicTableOidHigh: string;
   publicTableOidSum: string;
 };
-
 export type LocalDatabaseState = {
   migrations: MigrationIdentity[];
   incarnation: DatabaseIncarnation;
 };
-
 export function formatIncarnation(i: DatabaseIncarnation): string {
   return [
     i.systemIdentifier,
@@ -205,7 +182,6 @@ export function formatIncarnation(i: DatabaseIncarnation): string {
     i.publicTableOidSum,
   ].join("|");
 }
-
 function hashString(input: string): string {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
@@ -216,19 +192,16 @@ function hashString(input: string): string {
   }
   return `${h1.toString(16)}${h2.toString(16)}`;
 }
-
 export function fingerprintDatabaseState(state: LocalDatabaseState): string {
   return `${fingerprintMigrationState(state.migrations)}@${hashString(
     formatIncarnation(state.incarnation),
   )}`;
 }
-
 export async function readCheckoutMigrationState(dir?: string): Promise<MigrationIdentity[]> {
   const mod = await loadMigrationState();
   const entries = mod.scanMigrations(dir ?? mod.MIGRATIONS_DIR);
   return entries.map((e) => ({ version: e.version, name: e.name }));
 }
-
 export async function readLocalMigrationState(
   databaseUrl: string,
   lane: string,
@@ -250,7 +223,6 @@ export async function readLocalMigrationState(
     await client.end().catch(() => {});
   }
 }
-
 export async function readLocalDatabaseState(
   databaseUrl: string,
   lane: string,
@@ -265,12 +237,10 @@ export async function readLocalDatabaseState(
   await client.connect();
   try {
     await client.query("begin transaction read only isolation level repeatable read");
-
     const { rows: migrationRows } = await client.query<{
       version: string;
       name: string | null;
     }>("select version, name from supabase_migrations.schema_migrations order by version asc");
-
     const { rows: incarnationRows } = await client.query<Record<string, string | null>>(
       `select
          (select system_identifier::text from pg_control_system())              as system_identifier,
@@ -287,9 +257,7 @@ export async function readLocalDatabaseState(
          (select coalesce(sum(oid::bigint)::text, 'none') from pg_class
             where relnamespace = 'public'::regnamespace and relkind = 'r')      as public_table_oid_sum`,
     );
-
     await client.query("commit");
-
     const r = incarnationRows[0] ?? {};
     const need = (k: string): string => {
       const v = r[k];
@@ -298,7 +266,6 @@ export async function readLocalDatabaseState(
       }
       return v;
     };
-
     return {
       migrations: migrationRows.map((m) => ({ version: m.version, name: m.name ?? "" })),
       incarnation: {
@@ -317,7 +284,6 @@ export async function readLocalDatabaseState(
     await client.end().catch(() => {});
   }
 }
-
 export function formatPreflightFailure(
   policy: PreflightPolicy,
   context: { branch: string; sha: string; checkoutCount: number; localCount: number },
@@ -326,7 +292,6 @@ export function formatPreflightFailure(
   const lines: string[] = [];
   const list = (xs: MigrationIdentity[]) =>
     xs.map((x) => `    ${x.version}_${x.name}`).join("\n");
-
   lines.push("");
   lines.push("=".repeat(72));
   lines.push("E2E SCHEMA PREFLIGHT FAILED");
@@ -345,7 +310,6 @@ export function formatPreflightFailure(
   lines.push(`  ${context.localCount} migration(s) applied`);
   lines.push("");
   lines.push("Reason:");
-
   if (verdict.codes.includes("STATE_UNAVAILABLE")) {
     lines.push(`  migration state could not be determined reliably — ${verdict.unavailableReason}`);
   }
@@ -366,7 +330,6 @@ export function formatPreflightFailure(
       lines.push(`    ${m.version}: checkout has "${m.checkoutName}", database has "${m.localName}"`);
     }
   }
-
   lines.push("");
   lines.push("Do not continue browser E2E against this stack.");
   lines.push("");
@@ -382,7 +345,6 @@ export function formatPreflightFailure(
   lines.push("");
   return lines.join("\n");
 }
-
 export async function runSchemaPreflight(
   policy: PreflightPolicy,
   context: { branch: string; sha: string },
@@ -408,7 +370,6 @@ export async function runSchemaPreflight(
       ),
     );
   }
-
   let state: LocalDatabaseState;
   try {
     state = await readLocalDatabaseState(policy.databaseUrl, policy.lane);
@@ -431,7 +392,6 @@ export async function runSchemaPreflight(
       ),
     );
   }
-
   const verdict = compareMigrationState(checkout, state.migrations);
   if (!verdict.ok) {
     throw new Error(

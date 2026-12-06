@@ -2,14 +2,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CopyButton } = await import("@/components/copy-button");
 const { BookingLinkCard } = await import("@/app/(app)/settings/booking/BookingLinkCard");
 const { copyText } = await import("@/lib/clipboard/copy-text");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const mounts: HTMLElement[] = [];
 function render(el: ReturnType<typeof createElement>) {
   const host = document.createElement("div");
@@ -23,7 +21,6 @@ function setClipboard(v: unknown) {
 }
 const flush = async () => { await act(async () => { await Promise.resolve(); await new Promise((r) => requestAnimationFrame(() => r(null))); }); };
 afterEach(() => { mounts.splice(0).forEach((m) => m.remove()); vi.restoreAllMocks(); setClipboard(undefined); });
-
 describe("copyText", () => {
   it("true only after the write resolves; false for a rejection, a synchronous throw and a missing API", async () => {
     const w = vi.fn().mockResolvedValue(undefined);
@@ -38,7 +35,6 @@ describe("copyText", () => {
     expect(await copyText("x")).toBe(false);
   });
 });
-
 describe("booking-link copy control (reference)", () => {
   const url = "https://hone.care/book/studio-one";
   it("success: 'Copied' appears only after the write, the confirmation is announced, and the accessible name says what is copied", async () => {
@@ -79,7 +75,6 @@ describe("booking-link copy control (reference)", () => {
     expect(h.textContent).toMatch(/Couldn’t copy/);
   });
 });
-
 describe("composes the Button primitive (touch floor, focus, press)", () => {
   it("every variant carries the primitive's 44px touch floor, focus ring and press treatment, and no hand-rolled button remains", async () => {
     setClipboard({ writeText: () => Promise.resolve() });
@@ -96,7 +91,6 @@ describe("composes the Button primitive (touch floor, focus, press)", () => {
     expect(src).toMatch(/from "@\/components\/ui\/button"/);
   });
 });
-
 describe("a value shown nowhere else is revealed on failure", () => {
   it("renders a read-only, selected field with the value", async () => {
     setClipboard(undefined);
@@ -138,7 +132,6 @@ describe("a value shown nowhere else is revealed on failure", () => {
     }
   });
 });
-
 describe("no copy site is left with a bare, throwable clipboard call", () => {
   const ROOT = path.resolve(__dirname, "../..");
   it("only the shared helper touches navigator.clipboard.writeText", () => {

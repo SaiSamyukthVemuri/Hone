@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { admitBatchItem, replaceInvitation, type ClaimedItem } from "@/lib/waitlist/over-invite-port";
 import { runBatchChunk, type WorkerDeps } from "@/lib/waitlist/over-invite-worker";
-
 const item: ClaimedItem = {
   itemId: "i1", batchId: "b", studioId: "s", entryId: "e1", actorUserId: "a", serviceId: "svc",
   startDate: "2026-12-01", endDate: "2026-12-07", allowedWeekdays: null, ttlHours: 48,
 };
 const issuedRow = { invitation_id: "inv", raw_token: "TOKEN", issued_at: "2026-12-01T00:00:00Z", expires_at: "2026-12-04T00:00:00Z", delivery_email: "x@example.test", delivery_name: "N" };
-
 function studio(opts: { opens?: string; error?: boolean; afterOpen?: string } = {}) {
   const calls: string[] = [];
   let open = false;
@@ -34,7 +32,6 @@ const serveOnce = (items: ClaimedItem[]): WorkerDeps["claim"] => {
   };
 };
 const count = (calls: string[], n: string) => calls.filter((c) => c === n).length;
-
 describe("admit for a studio with no open round", () => {
   it("opens the round through the single-invite command with the owner as actor, then admits once more", async () => {
     const s = studio();
@@ -174,7 +171,6 @@ describe("admit for a studio with no open round", () => {
     expect(settled).toEqual(["i1:skipped:no_round_open"]);
   });
 });
-
 describe("replace for a studio with no open round (the retry path)", () => {
   const input = { studioId: "s", actorUserId: "a", entryId: "e", expectedInvitationId: "inv-1" };
   it("opens the round and asks again once", async () => {

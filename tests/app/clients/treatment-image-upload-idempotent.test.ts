@@ -1,12 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const CLIENT = "22222222-2222-2222-2222-222222222222";
 const OTHER_CLIENT = "33333333-3333-3333-3333-333333333333";
 const PRACT = "44444444-4444-4444-4444-444444444444";
 const UPLOAD_ID = "5b0e8d1c-7f3a-4c2e-9a6b-1d2e3f405162";
 const SESSION = "66666666-6666-4666-8666-666666666666";
-
 type Row = { id: string; studio_id: string; client_id: string; session_id: string | null; session_block_id: string | null; deleted_at: string | null; storage_path: string; capture_stage?: string | null };
 const rows = new Map<string, Row>();
 const objects = new Map<string, Buffer>();
@@ -18,7 +16,6 @@ let insertFailsOnce = false;
 let labelFails = false;
 let restoreFails = false;
 const labelCalls: Array<{ id: string; stage: string }> = [];
-
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: vi.fn(async () => ({
@@ -26,7 +23,6 @@ vi.mock("@/lib/supabase/queries", () => ({
     studio: { id: STUDIO },
   })),
 }));
-
 function chainFor(table: string) {
   const filters: Record<string, unknown> = {};
   const chain: Record<string, unknown> = {};
@@ -52,7 +48,6 @@ function chainFor(table: string) {
   });
   return chain;
 }
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
     from: vi.fn((table: string) => chainFor(table)),
@@ -94,7 +89,6 @@ vi.mock("@/lib/supabase/server", () => ({
     }),
   })),
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: vi.fn(() => ({
     from: vi.fn((table: string) => chainFor(table)),
@@ -135,9 +129,7 @@ vi.mock("@/lib/images/treatment-image-sanitize", () => ({
     contentType: "image/jpeg",
   })),
 }));
-
 import { uploadTreatmentImageAction } from "@/app/(app)/clients/[id]/images/actions";
-
 function formData(uploadId: string | null = UPLOAD_ID, clientId = CLIENT, stage?: "before" | "after"): FormData {
   const fd = new FormData();
   fd.set("clientId", clientId);
@@ -149,9 +141,7 @@ function formData(uploadId: string | null = UPLOAD_ID, clientId = CLIENT, stage?
   fd.set("file", new File([Buffer.from("original-bytes")], "photo.jpg", { type: "image/jpeg" }));
   return fd;
 }
-
 const EXPECTED_PATH = `${STUDIO}/${CLIENT}/${UPLOAD_ID}.jpg`;
-
 afterEach(() => {
   rows.clear();
   objects.clear();
@@ -165,14 +155,12 @@ afterEach(() => {
   labelCalls.length = 0;
   vi.clearAllMocks();
 });
-
 describe("upload retry with the same upload id", () => {
   it("uses the browser's upload id as the image id and storage path", async () => {
     expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
     expect([...rows.keys()]).toEqual([UPLOAD_ID]);
     expect([...objects.keys()]).toEqual([EXPECTED_PATH]);
   });
-
   it("the same id sent twice (response lost, then Retry) leaves one row and one object, and both succeed", async () => {
     expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
     expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
@@ -180,14 +168,12 @@ describe("upload retry with the same upload id", () => {
     expect(objects.size).toBe(1);
     expect(removed).toEqual([]);
   });
-
   it("a retry after the object was stored but the row was not (request died in between) records it once", async () => {
     objects.set(EXPECTED_PATH, Buffer.from("sanitized-bytes"));
     expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
     expect(rows.size).toBe(1);
     expect(objects.size).toBe(1);
   });
-
   it("a concurrent duplicate that records the row first does not remove the stored photo", async () => {
     insertRaceOnce = true;
     expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
@@ -195,7 +181,6 @@ describe("upload retry with the same upload id", () => {
     expect(objects.has(EXPECTED_PATH)).toBe(true);
     expect(removed).toEqual([]);
   });
-
   it("refuses an id already used for another client, storing and removing nothing", async () => {
     expect(await uploadTreatmentImageAction(formData(UPLOAD_ID, OTHER_CLIENT))).toEqual({ ok: true });
     const before = new Map(objects);
@@ -206,7 +191,6 @@ describe("upload retry with the same upload id", () => {
     expect(objects).toEqual(before);
     expect(removed).toEqual([]);
   });
-
   it("refuses an id whose photo was archived, and leaves the archived photo's object alone", async () => {
     expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
     rows.get(UPLOAD_ID)!.deleted_at = "2026-12-05T00:00:00Z";
@@ -215,7 +199,6 @@ describe("upload retry with the same upload id", () => {
     expect(objects.has(EXPECTED_PATH)).toBe(true);
     expect(removed).toEqual([]);
   });
-
   it("refuses an upload id that is not a UUID, before any storage write", async () => {
     for (const bad of ["../../etc", "not-a-uuid", `${UPLOAD_ID}/x`, ""]) {
       const res = await uploadTreatmentImageAction(formData(bad));
@@ -227,14 +210,12 @@ describe("upload retry with the same upload id", () => {
     }
     expect([...objects.keys()].every((p) => !p.includes("..") && !p.includes("not-a-uuid"))).toBe(true);
   });
-
   it("without an upload id (a page from before this change) the server still mints one", async () => {
     expect(await uploadTreatmentImageAction(formData(null))).toEqual({ ok: true });
     expect(rows.size).toBe(1);
     expect([...rows.keys()][0]).not.toBe(UPLOAD_ID);
   });
 });
-
 describe("same-id attempts never leave a recorded photo without its object", () => {
   it("B records the photo while A is about to remove the object: the object survives", async () => {
     insertFailsOnce = true;
@@ -247,7 +228,6 @@ describe("same-id attempts never leave a recorded photo without its object", () 
     expect(rows.size).toBe(1);
     expect(objects.has(EXPECTED_PATH)).toBe(true);
   });
-
   it("A removes the object just before B records the photo: B puts the object back", async () => {
     objects.set(EXPECTED_PATH, Buffer.from("sanitized-bytes"));
     beforeInsert = async () => {
@@ -258,7 +238,6 @@ describe("same-id attempts never leave a recorded photo without its object", () 
     expect(objects.has(EXPECTED_PATH)).toBe(true);
   });
 });
-
 describe("a restore that storage refuses is a retryable failure", () => {
   it("retry of a recorded photo whose object is missing: the 503 is reported, the row stays", async () => {
     expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
@@ -272,7 +251,6 @@ describe("a restore that storage refuses is a retryable failure", () => {
     expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
     expect(objects.has(EXPECTED_PATH)).toBe(true);
   });
-
   it("cleanup removed the object after the row was recorded, and the put-back is refused: not a success", async () => {
     objects.set(EXPECTED_PATH, Buffer.from("sanitized-bytes"));
     beforeInsert = async () => {
@@ -284,7 +262,6 @@ describe("a restore that storage refuses is a retryable failure", () => {
     expect(rows.size).toBe(1);
   });
 });
-
 describe("a same-id retry keeps the capture-stage outcome", () => {
   it("re-attempts the label on retry and reports success when it now saves", async () => {
     labelFails = true;
@@ -297,7 +274,6 @@ describe("a same-id retry keeps the capture-stage outcome", () => {
     ]);
     expect(rows.size).toBe(1);
   });
-
   it("keeps a later correction: Before saved, response lost, corrected to After, retry leaves After", async () => {
     expect(await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "before"))).toEqual({ ok: true });
     expect(rows.get(UPLOAD_ID)?.capture_stage).toBe("before");
@@ -307,7 +283,6 @@ describe("a same-id retry keeps the capture-stage outcome", () => {
     expect(rows.get(UPLOAD_ID)?.capture_stage).toBe("after");
     expect(labelCalls).toEqual([]);
   });
-
   it("keeps the same label without writing it again when the retry finds it already saved", async () => {
     await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "after"));
     labelCalls.length = 0;
@@ -315,7 +290,6 @@ describe("a same-id retry keeps the capture-stage outcome", () => {
     expect(rows.get(UPLOAD_ID)?.capture_stage).toBe("after");
     expect(labelCalls).toEqual([]);
   });
-
   it("still reports labelNotSaved on retry when the label cannot be saved", async () => {
     labelFails = true;
     await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "before"));

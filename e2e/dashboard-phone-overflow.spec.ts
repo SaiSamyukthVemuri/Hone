@@ -10,10 +10,8 @@ import {
   sql,
 } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
-
 const T = 15_000;
 const LONG_NAME = "Abcdefghij".repeat(9) + "Klmno";
-
 async function seedStudioWithName(name = LONG_NAME) {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
@@ -25,7 +23,6 @@ async function seedStudioWithName(name = LONG_NAME) {
   await seedFutureAppointmentAt(seed.studioId, owner, clientId, tz, "16:00");
   return { seed, clientId, tz };
 }
-
 async function assertNoSidewaysOverflow(page: Page, width: number) {
   const report = await page.evaluate((vw) => {
     const doc = document.documentElement;
@@ -54,7 +51,6 @@ async function assertNoSidewaysOverflow(page: Page, width: number) {
   expect(report.offenders, report.offenders.join("\n")).toEqual([]);
   await assertSummaryStripTextInsideCells(page);
 }
-
 async function assertSummaryStripTextInsideCells(page: Page) {
   const bad = await page.evaluate(() => {
     const out: string[] = [];
@@ -76,11 +72,9 @@ async function assertSummaryStripTextInsideCells(page: Page) {
   });
   expect(bad, bad.join("\n")).toEqual([]);
 }
-
 for (const width of [320, 390]) {
   test.describe(`dashboard at ${width}px with a 95-character unbroken client name`, () => {
     test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
-
     test(`owner: no sideways scroll, Needs attention and the Today rows stay inside the page`, async ({ page }) => {
       const { seed } = await seedStudioWithName();
       await loginByMagicLink(page, seed.ownerEmail);
@@ -89,7 +83,6 @@ for (const width of [320, 390]) {
       await expect(page.locator("[data-attention-client]").first()).toBeVisible({ timeout: T });
       await assertNoSidewaysOverflow(page, width);
     });
-
     test(`practitioner: no sideways scroll with the same name on their own appointments`, async ({ page }) => {
       const { seed, clientId, tz } = await seedStudioWithName();
       const member = await seedE2eMember(seed);
@@ -101,10 +94,8 @@ for (const width of [320, 390]) {
     });
   });
 }
-
 test.describe("tapping the appointment name on a 390px touch phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
   test("opens the client profile on every one of 5 taps across the rows", async ({ page }) => {
     const { seed, clientId } = await seedStudioWithName();
     await loginByMagicLink(page, seed.ownerEmail);
@@ -133,10 +124,8 @@ test.describe("tapping the appointment name on a 390px touch phone", () => {
     }
   });
 });
-
 test.describe("dashboard navigation on a touch tablet", () => {
   test.use({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
-
   test("the practitioner can open the client's profile and return to the same appointment", async ({ page }) => {
     const { seed, clientId, tz } = await seedStudioWithName("Li");
     const practitioner = await seedE2eMember(seed);

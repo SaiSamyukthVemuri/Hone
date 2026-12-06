@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const queries: Array<{ table: string; op: string }> = [];
-
 const scenario = {
   studio: {
     id: "studio-1",
@@ -23,7 +21,6 @@ const scenario = {
   reservationError: null as { code: string } | null,
   defaultsThrow: false,
 };
-
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/rate-limit/public", () => ({
@@ -37,7 +34,6 @@ vi.mock("@/lib/app-origin", () => ({
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => scenario.studio,
 }));
-
 vi.mock("@/lib/booking/studio-wide-availability", () => ({
   getStudioWideDefaultsSafe: async () => {
     queries.push({ table: "studio_availability_default", op: "bulk" });
@@ -55,7 +51,6 @@ vi.mock("@/lib/booking/studio-wide-availability", () => ({
     return scenario.overrides;
   },
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -102,7 +97,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 vi.mock("@/lib/email/send-appointment", () => ({
   sendBookingConfirmationToClient: async () => ({ ok: true }),
   sendBookingNotificationToStudio: async () => ({ ok: true }),
@@ -118,14 +112,11 @@ vi.mock("@/lib/notifications/practitioner-notifications", () => ({
 vi.mock("@/lib/intake/queries", () => ({
   ensureIntakeForClient: async () => ({ id: "i", url: "https://x/i" }),
 }));
-
 const { fetchNextAvailableDateAction, fetchPublicSlotsAction } = await import("@/app/book/[slug]/actions");
-
 function openDay(dow: number) {
   return { day_of_week: dow, is_open: true, open_time: "09:00", close_time: "17:00" };
 }
 const CALL = { slug: "studio-a", serviceId: "svc-1" };
-
 beforeEach(() => {
   queries.length = 0;
   scenario.studio = {
@@ -145,10 +136,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-05T12:00:00.000Z"));
 });
-
 const full = (d: string) => ({ starts_at: `${d}T04:00:00.000Z`, ends_at: `${d}T23:59:00.000Z`, source_kind: "appointment", source_id: "a" });
 const part = (d: string, fromUtc: string, toUtc: string) => ({ starts_at: `${d}T${fromUtc}:00.000Z`, ends_at: `${d}T${toUtc}:00.000Z`, source_kind: "appointment", source_id: "p" });
-
 describe("HON-15 exposure today (unauthenticated visitor)", () => {
   it("EXPOSED: chaining 'next available' from each answer enumerates every open date in the horizon, one call per open date", async () => {
     const busyDays = ["2026-10-07", "2026-10-08", "2026-10-12", "2026-10-20", "2026-11-02"];
@@ -172,7 +161,6 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     expect(found.length).toBeGreaterThan(60);
     expect(calls).toBe(found.length + 1);
   });
-
   it("EXPOSED: a day's slot list reveals each booked interval exactly (a missing slot is a booking)", async () => {
     scenario.reservations = [part("2026-10-06", "15:00", "17:00")];
     const r = await fetchPublicSlotsAction({ ...CALL, date: "2026-10-06" });
@@ -185,7 +173,6 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     expect(labels).not.toContain("12:00 PM");
     expect(labels).toContain("1:00 PM");
   });
-
   it("a slot carries only start, end and a label: no practitioner, no count, no client", async () => {
     const r = await fetchPublicSlotsAction({ ...CALL, date: "2026-10-06" });
     expect(r.ok).toBe(true);
@@ -194,7 +181,6 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     for (const s of r.slots) expect(Object.keys(s).sort()).toEqual(["end", "start", "startLabel"]);
     expect(Object.keys(r).sort()).toEqual(["ok", "slots"]);
   });
-
   it("a closed or fully booked day looks the same: an empty list (no reason is given)", async () => {
     scenario.reservations = [full("2026-10-06")];
     const booked = await fetchPublicSlotsAction({ ...CALL, date: "2026-10-06" });
@@ -204,14 +190,12 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     expect(booked).toEqual({ ok: true, slots: [] });
     expect(blocked).toEqual({ ok: true, slots: [] });
   });
-
   it("the public path is studio-wide: it never passes a practitioner, so per-practitioner availability is not exposed", async () => {
     const src = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
     const slotsFn = src.slice(src.indexOf("export async function fetchPublicSlotsAction"), src.indexOf("export async function fetchNextAvailableDateAction"));
     expect(slotsFn).not.toMatch(/practitioner/i);
     expect(slotsFn).toMatch(/default_appointment_duration_minutes[\s\S]*params\.date,\s*service\.default_duration_minutes,\s*\)/);
   });
-
   it("the only throttle is 60 requests per minute per (IP, studio), and it FAILS OPEN when unset or when the backend errors", () => {
     const rl = readFileSync(join(process.cwd(), "lib/rate-limit/public.ts"), "utf8");
     const fn = rl.slice(rl.indexOf("export async function limitPublicSlots"), rl.indexOf("export async function limitPublicBooking"));
@@ -220,7 +204,6 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     expect(fn).toContain("return { allowed: true }; // fail open");
     expect(fn).toContain("limiter.limit(`${hashId(ip)}:${args.slug}`)");
   });
-
   it("both actions apply the same gate before any read, and neither requires a session", () => {
     const src = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
     for (const name of ["fetchPublicSlotsAction", "fetchNextAvailableDateAction"]) {

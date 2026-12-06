@@ -4,9 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { buildStatement, type StatementCardRow } from "@/lib/finance/statement";
 import { STATEMENT_MONTH_NOTICE, STATEMENT_NO_TOTAL, STATEMENT_UNNAMED_PRACTITIONER } from "@/lib/finance/statement-copy";
-
 vi.mock("server-only", () => ({}));
-
 const row = (over: Partial<StatementCardRow>): StatementCardRow => ({
   appointmentId: "a1",
   chargeReason: "session_payment",
@@ -22,7 +20,6 @@ const row = (over: Partial<StatementCardRow>): StatementCardRow => ({
   ...over,
 });
 const fmt = (c: number) => `$${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")} CAD`;
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: Record<string, unknown>) => createElement("a", { href: String(href), ...rest }, children as never),
@@ -31,7 +28,6 @@ vi.mock("next/link", () => ({
 import { bucketMethodBreakdown, studioVisitStatus, visitCollectedCents } from "@/lib/finance/statement-methods";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import { latestFirst, parsePageParam, slicePage, STUDIO_VISITS_PAGE_SIZE } from "@/lib/finance/statement-paging";
-
 const ids = Array.from({ length: 11 }, (_, i) => `a${i + 1}`);
 const day = (i: number) => `2026-11-${String(i + 1).padStart(2, "0")}T15:00:00Z`;
 const build = (over: { extraCard?: StatementCardRow[]; settlements?: { appointmentId: string; method: string; amountCents: number; currency: string }[]; onlyIds?: string[] } = {}) => {
@@ -60,7 +56,6 @@ async function renderWith(statement: ReturnType<typeof buildStatement>, page = 1
     }),
   );
 }
-
 describe("thousands separators: formatMoney with the digits grouped and nothing else changed", () => {
   it("groups whole dollars, keeps cents, sign and the currency label; below $1,000 the text is formatMoney's own", async () => {
     const { formatMoney } = await import("@/lib/billing/payment-jurisdiction");
@@ -73,7 +68,6 @@ describe("thousands separators: formatMoney with the digits grouped and nothing 
     for (const c of [100000, 484500, 123456789]) expect(formatStatementMoney(c, "cad").replace(/,/g, "")).toBe(formatMoney(c, "cad"));
   });
 });
-
 describe("paging: a pure slice of the list it is given", () => {
   it("parsePageParam: positive whole numbers only, otherwise page 1", () => {
     expect(parsePageParam("3")).toBe(3);
@@ -89,7 +83,6 @@ describe("paging: a pure slice of the list it is given", () => {
     expect(slicePage([], 3)).toMatchObject({ page: 1, pages: 1, from: 0, to: 0, total: 0, items: [] });
   });
 });
-
 describe("the visit table: latest first, paged, and the totals never depend on either", () => {
   it("lists the latest visit first and pages over THAT order (page 1 holds the 8 latest, page 2 the 3 earliest)", async () => {
     const st = build();
@@ -127,7 +120,6 @@ describe("the visit table: latest first, paged, and the totals never depend on e
     expect(await renderWith(build({ onlyIds: ["a1", "a2"] }), 1)).not.toContain('aria-label="Visit pages"');
   });
 });
-
 describe("the method bar appears only when the segments reconcile to the collected total", () => {
   it("one method: one full-width segment; the list and the total agree", async () => {
     const out = await renderWith(build({ onlyIds: ["a1"] }));
@@ -163,7 +155,6 @@ describe("the method bar appears only when the segments reconcile to the collect
     expect(bucketMethodBreakdown({ ...st.all, collectedCents: st.all.collectedCents + 1 })).toBeNull();
   });
 });
-
 describe("what a visit row says", () => {
   it("studioVisitStatus: Payment recorded when money was collected with no price known; otherwise the adjustment or note in the screen's own words", () => {
     expect(studioVisitStatus([{ kind: "collected_cash", cents: 100 }])).toEqual({ label: "Payment recorded", tone: "neutral" });
@@ -194,7 +185,6 @@ describe("what a visit row says", () => {
     expect(out.match(/<details/g)?.length).toBe(2);
   });
 });
-
 describe("nothing was removed: every breakdown label, note and the verified sentence are still on the page, inside the labelled disclosure", () => {
   it("lists every collected, adjustment and not-totalled label, the notes, the practitioner block and the totals", async () => {
     const out = await renderWith(build({ onlyIds: ["a1"] }));
@@ -205,7 +195,6 @@ describe("nothing was removed: every breakdown label, note and the verified sent
     expect(out.match(/Collected in total: \$1,000\.00 CAD/g)?.length).toBe(2);
   });
 });
-
 describe("the chrome", () => {
   it("the month arrows keep their words for screen readers, the picker auto-submits its own GET form, and 'Show month' stays for no-JS", async () => {
     const out = await renderWith(build({ onlyIds: ["a1"] }), 1, { maxMonth: "2026-12" });
@@ -222,7 +211,6 @@ describe("the chrome", () => {
     expect(src).not.toMatch(/(^|[\s"])-mx-\[45px\]/m);
   });
 });
-
 describe("a part-payment with a still-owing note does not read as Paid, and the note shows beside the method", () => {
   it("renders 'Payment recorded' with the money AND the still-owing wording in the row", async () => {
     const st = build({ onlyIds: ["a1"], settlements: [{ appointmentId: "a1", method: "still_owes", amountCents: 0, currency: "cad" }] });
@@ -233,7 +221,6 @@ describe("a part-payment with a still-owing note does not read as Paid, and the 
     expect(out).toMatch(/>Card<\/span>/);
   });
 });
-
 describe("latest first is deterministic", () => {
   it("equal times break on the id; a start time that does not parse sorts last, never NaN into the order", () => {
     const rows = [

@@ -5,19 +5,15 @@ import {
   DRAWER, SLOT, TZ, type Team, type User,
 } from "./hon48-support/five-user-team";
 import { contestedWindowFailures } from "./hon48-support/contested-window";
-
 test.describe.configure({ mode: "serial" });
-
 let t: Team;
 let moveDay: string;
-
 test.beforeAll(async ({ browser }) => {
   t = await setupFiveUserTeam(browser, 3);
   const [d] = await sql<{ day: string }>("select ((now() at time zone $1)::date+6)::text as day", [TZ]);
   moveDay = d.day;
 });
 test.afterAll(async () => { await closeTeam(t); });
-
 async function seedAppointment(practitionerId: string, clientId: string, date: string, local: string, minutes = 60, bufferMinutes = 0) {
   const [row] = await sql<{ id: string }>(
     "insert into public.appointments " +
@@ -28,7 +24,6 @@ async function seedAppointment(practitionerId: string, clientId: string, date: s
   );
   return row.id;
 }
-
 async function openMove(page: Page, appointmentId: string, date: string) {
   await page.goto(`/calendar/${appointmentId}`);
   await page.getByRole("button", { name: /^Move appointment$/ }).click();
@@ -43,10 +38,8 @@ async function openMove(page: Page, appointmentId: string, date: string) {
   await expect(dialog.getByRole("button", { name: SLOT }).first()).toBeVisible({ timeout: 20_000 });
   return dialog;
 }
-
 const startOf = async (id: string) =>
   (await sql<{ s: string }>("select starts_at::text as s from public.appointments where id=$1", [id]))[0].s;
-
 test("M: two users move different appointments onto the same practitioner and slot: one holds it", async () => {
   const bo = t.users[1];
   const cy = t.users[2];
@@ -58,7 +51,6 @@ test("M: two users move different appointments onto the same practitioner and sl
   const orig1 = await startOf(a1);
   const orig2 = await startOf(a2);
   void cy; void ed;
-
   const owner = t.contexts[0].page;
   const boPage = t.contexts[1].page;
   const d1 = await openMove(owner, a1, moveDay);
@@ -69,7 +61,6 @@ test("M: two users move different appointments onto the same practitioner and sl
   await expect(confirm(d1)).toBeEnabled();
   await expect(confirm(d2)).toBeEnabled();
   await Promise.all([confirm(d1).click(), confirm(d2).click()]);
-
   await expect
     .poll(async () => [(await startOf(a1)) !== orig1, (await startOf(a2)) !== orig2].filter(Boolean).length, { timeout: 20_000 })
     .toBe(1);
@@ -86,7 +77,6 @@ test("M: two users move different appointments onto the same practitioner and sl
   expect(await reservationCount(a1)).toBe(1);
   expect(await reservationCount(a2)).toBe(1);
 });
-
 test("R: the owner reassigns an appointment from one practitioner to another", async () => {
   const di = t.users[3];
   const ed = t.users[4];
@@ -109,7 +99,6 @@ test("R: the owner reassigns an appointment from one practitioner to another", a
   expect((await rows(t.seed, di.practitionerId, clientId)).length).toBe(0);
   expect((await rows(t.seed, ed.practitionerId, clientId)).length).toBe(1);
 });
-
 test("K: a block and a booking contend for the same practitioner and window: never both", async () => {
   const cy = t.users[2];
   const { clientId } = await seedE2eClient(t.seed);
@@ -124,7 +113,6 @@ test("K: a block and a booking contend for the same practitioner and window: nev
   const hour24 = (hh % 12) + (/pm/i.test(mer) ? 12 : 0);
   const startHM = `${String(hour24).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
   const endHM = `${String(Math.min(hour24 + 1, 23)).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
-
   await owner.goto("/settings/availability");
   const s = owner.getByRole("heading", { name: "Block time" }).locator("xpath=ancestor::section[1]");
   await s.getByLabel("Date").fill(t.day);
@@ -132,10 +120,8 @@ test("K: a block and a booking contend for the same practitioner and window: nev
   await s.getByLabel("End", { exact: true }).fill(endHM);
   await s.getByLabel("Applies to").selectOption({ label: `Only ${cy.name}` });
   const addBlock = s.getByRole("button", { name: "Add block" });
-
   await Promise.all([submit.click(), addBlock.click()]);
   await owner.waitForTimeout(5_000);
-
   const bookings = await rows(t.seed, cy.practitionerId, clientId);
   const blocks = await sql<{ id: string }>(
     "select id from public.studio_timed_blocks where studio_id=$1 and practitioner_id=$2 " +
@@ -146,7 +132,6 @@ test("K: a block and a booking contend for the same practitioner and window: nev
   expect(bookings.length + blocks.length, "at least one of the two commits").toBeGreaterThanOrEqual(1);
   expect(!(bookings.length === 1 && blocks.length >= 1), "a booking and a block never hold the same window").toBe(true);
 });
-
 test("B: a studio buffer keeps the slots inside it off the booking drawer", async () => {
   await setStudioBufferMinutes(t.seed.studioId, 30);
   const ed = t.users[4];
@@ -166,7 +151,6 @@ test("B: a studio buffer keeps the slots inside it off the booking drawer", asyn
   expect(labels, "the buffer after it is not offered").not.toContain("1:00 PM");
   expect(labels, "the first slot after the buffer is offered").toContain("1:30 PM");
 });
-
 test("K2: a REPEATING break and a booking contend for the same practitioner and window: never both", async () => {
   const di = t.users[3];
   const { clientId } = await seedE2eClient(t.seed);
@@ -185,7 +169,6 @@ test("K2: a REPEATING break and a booking contend for the same practitioner and 
   const [dow] = await sql<{ dow: number }>("select extract(dow from $1::date)::int as dow", [t.day]);
   const short = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dow.dow];
   const label = `Break-${t.seed.runId.slice(0, 6)}`;
-
   await owner.goto("/settings/availability");
   const s = owner.getByRole("heading", { name: "Repeating breaks" }).locator("xpath=ancestor::section[1]");
   await s.getByLabel("Label").fill(label);
@@ -200,10 +183,8 @@ test("K2: a REPEATING break and a booking contend for the same practitioner and 
   await expect(weekdays.getByRole("button", { name: short })).toHaveAttribute("aria-pressed", "true");
   await s.getByLabel("Applies to").selectOption({ label: `Only ${di.name}` });
   const add = s.getByRole("button", { name: "Add repeating break" });
-
   await Promise.all([submit.click(), add.click()]);
   await owner.waitForTimeout(6_000);
-
   const bookings = await rows(t.seed, di.practitionerId, clientId);
   const rules = await sql<{ id: string }>(
     "select id from public.studio_recurring_break_rules where studio_id=$1 and practitioner_id=$2 and label=$3",

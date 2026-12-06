@@ -2,13 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { readFileSync } from "node:fs";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "@/e2e/helpers/local-env";
-
 type SentMail = {
   payload: { from: string; to: string; subject: string; html: string; text: string; replyTo?: string };
   idempotencyKey?: string;
 };
 type CookieWrite = { name: string; value: string; options: Record<string, unknown> };
-
 const hoisted = vi.hoisted(() => ({
   sends: [] as SentMail[],
   writes: [] as CookieWrite[],
@@ -16,7 +14,6 @@ const hoisted = vi.hoisted(() => ({
   refuse: { on: false },
   requestHeaders: new Headers({ "x-forwarded-for": "203.0.113.11" }),
 }));
-
 vi.mock("@/lib/email/client", () => ({
   FROM_ADDRESS: "Hone <hello@hone.care>",
   getResendTransport: () => null,
@@ -32,7 +29,6 @@ vi.mock("@/lib/email/client", () => ({
     },
   },
 }));
-
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) =>
@@ -45,39 +41,32 @@ vi.mock("next/headers", () => ({
   }),
   headers: async () => hoisted.requestHeaders,
 }));
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const savedEnv = {
   url: process.env.NEXT_PUBLIC_SUPABASE_URL,
   key: process.env.SUPABASE_SERVICE_ROLE_KEY,
   secret: process.env.APPOINTMENT_SIGNING_SECRET,
 };
-
 beforeAll(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
   process.env.APPOINTMENT_SIGNING_SECRET = "wait-integration-journey-secret";
 });
-
 afterAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = savedEnv.url;
   process.env.SUPABASE_SERVICE_ROLE_KEY = savedEnv.key;
   process.env.APPOINTMENT_SIGNING_SECRET = savedEnv.secret;
   await closePool();
 });
-
 beforeEach(() => {
   hoisted.sends.length = 0;
   hoisted.writes.length = 0;
   hoisted.jar.clear();
   hoisted.refuse.on = false;
 });
-
 const CAPABILITY_COOKIE = "wl_proof_capability";
-
 type Offer = {
   studio: SeededStudio;
   slug: string;
@@ -89,7 +78,6 @@ type Offer = {
   name: string;
   phone: string | null;
 };
-
 type OfferOpts = {
   weekdays?: number[] | null;
   startOffset?: number;
@@ -97,7 +85,6 @@ type OfferOpts = {
   consultation?: boolean;
   phone?: string | null;
 };
-
 async function makeBookableStudio(label: string, consultation: boolean) {
   const studio = await seedStudio(label);
   const slug = `wl-j3-${studio.studioId.slice(0, 8)}`;
@@ -127,7 +114,6 @@ async function makeBookableStudio(label: string, consultation: boolean) {
   );
   return { studio, slug, serviceId: svc.rows[0].id as string };
 }
-
 async function seedOffer(label: string, opts: OfferOpts = {}): Promise<Offer> {
   const consultation = opts.consultation ?? true;
   const phone = opts.phone === undefined ? "+15550000123" : opts.phone;
@@ -166,15 +152,12 @@ async function seedOffer(label: string, opts: OfferOpts = {}): Promise<Offer> {
     invitationId: issued.rows[0].invitation_id as string,
   };
 }
-
 function codeFromDeliveredEmail(text: string): string {
   const m = /Your confirmation code is ([^\s]+)/.exec(text);
   expect(m, "the delivered email must state a confirmation code").not.toBeNull();
   return (m as RegExpExecArray)[1];
 }
-
 const actions = () => import("@/app/invitation/[token]/actions");
-
 async function proveWithDeliveredCode(offer: Offer) {
   const { requestInvitationProofAction, submitInvitationProofAction } = await actions();
   const requested = await requestInvitationProofAction(offer.token);
@@ -188,7 +171,6 @@ async function proveWithDeliveredCode(offer: Offer) {
   });
   return { requested, submitted, code };
 }
-
 async function invitationRow(invitationId: string) {
   const r = await adminQuery(
     `select redeemed_at, declined_at, released_at,
@@ -198,7 +180,6 @@ async function invitationRow(invitationId: string) {
   );
   return r.rows[0];
 }
-
 async function identityRpc(token: string, capability: string | null) {
   const r = await adminQuery(
     `select result, name, email, phone
@@ -212,22 +193,17 @@ async function identityRpc(token: string, capability: string | null) {
     phone: string | null;
   };
 }
-
 const rawCapabilityFromJar = () =>
   (hoisted.jar.get(CAPABILITY_COOKIE) as string | undefined)?.split(".")[0] ?? null;
-
 const proofSends = () =>
   hoisted.sends.filter((m) => m.payload.subject.includes("confirmation code"));
-
 const apptCount = async (studioId: string) =>
   (await adminQuery(`select id from public.appointments where studio_id = $1`, [studioId])).rows
     .length;
-
 describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
   it("mints, delivers, proves, scopes, resolves identity and BOOKS", async () => {
     const offer = await seedOffer("journey");
     const { loadInvitationAction, bookInvitationSlotAction } = await actions();
-
     const { beginRecipientProof } = await import("@/lib/booking/waitlist-invitation");
     const probe = await seedOffer("authority");
     const begun = await beginRecipientProof(probe.token, 15);
@@ -239,7 +215,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(begun.expiresAt).toBeTruthy();
     expect(begun.issuedAt).toBeTruthy();
     expect(Date.parse(begun.expiresAt) - Date.parse(begun.issuedAt)).toBe(15 * 60_000);
-
     const { requested, submitted, code } = await proveWithDeliveredCode(offer);
     expect(proofSends()).toHaveLength(1);
     const sent = proofSends()[0];
@@ -250,13 +225,11 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(sent.idempotencyKey).not.toContain(code);
     expect(sent.payload.text).toContain("expires in 15 minutes");
     expect(requested.stage.kind === "sent" && requested.stage.maskedContact).not.toBe(offer.email);
-
     expect(submitted.kind).toBe("offer");
     if (submitted.kind !== "offer") throw new Error(`got ${submitted.kind}`);
     const afterProof = await invitationRow(offer.invitationId);
     expect(afterProof.proof_capability_hash).toBeTruthy();
     expect(afterProof.proof_challenge_hash).toBeNull();
-
     const capWrite = hoisted.writes.filter((w) => w.name === CAPABILITY_COOKIE && w.value !== "");
     expect(capWrite).toHaveLength(1);
     expect(capWrite[0].options.httpOnly).toBe(true);
@@ -265,7 +238,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     const rawCapability = rawCapabilityFromJar() as string;
     expect(JSON.stringify(submitted)).not.toContain(rawCapability);
     expect(JSON.stringify(submitted)).not.toContain(code);
-
     const loaded = await loadInvitationAction(offer.token);
     expect(loaded.kind).toBe("offer");
     if (loaded.kind !== "offer") throw new Error("expected the proven offer");
@@ -282,24 +254,20 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
       expect(day.date <= e).toBe(true);
     }
     expect(loaded.presentation.serviceName).toContain("Consultation");
-
     const ident = await identityRpc(offer.token, rawCapability);
     expect(ident.result).toBe("resolved");
     expect(ident.name).toBe(offer.name);
     expect(ident.email).toBe(offer.email);
     expect(ident.phone).toBe(offer.phone);
-
     const chosen = slots[0];
     const booked = await bookInvitationSlotAction(offer.token, chosen.start);
     expect(booked.kind).toBe("booked");
-
     const appts = await adminQuery(
       `select id, starts_at from public.appointments
         where studio_id = $1 and service_id = $2`,
       [offer.studio.studioId, offer.serviceId],
     );
     expect(appts.rows).toHaveLength(1);
-
     const client = await adminQuery(
       `select c.name, c.email, c.phone
          from public.clients c
@@ -310,13 +278,11 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(client.rows[0].email).toBe(offer.email);
     expect(client.rows[0].name).toBe(offer.name);
     expect(client.rows[0].phone).toBe(offer.phone);
-
     const audit = await adminQuery(
       `select id, action from public.appointment_audit where appointment_id = $1`,
       [appts.rows[0].id],
     );
     expect(audit.rows, "the mandatory audit row for THIS appointment").toHaveLength(1);
-
     const entryAfter = await adminQuery(
       `select status, converted_at, converted_client_id
          from public.new_client_waitlist_entries where id = $1`,
@@ -330,15 +296,12 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
       ])).rows[0].client_id,
     );
     expect(entryAfter.rows[0].status).not.toBe("invited");
-
     expect(await invitationRow(offer.invitationId).then((r) => r.redeemed_at)).not.toBeNull();
     const again = await bookInvitationSlotAction(offer.token, chosen.start);
     expect(again.kind).not.toBe("booked");
     expect(await apptCount(offer.studio.studioId)).toBe(1);
-
     expect(proofSends()).toHaveLength(1);
   });
-
   it("P1: a SUCCESSFUL booking stays confirmed in its own response, then reopens as the neutral 'already used'", async () => {
     const offer = await seedOffer("reload-booked");
     const { loadInvitationAction, bookInvitationSlotAction } = await actions();
@@ -346,14 +309,11 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     const loaded = await loadInvitationAction(offer.token);
     if (loaded.kind !== "offer") throw new Error("expected an offer");
     const slot = loaded.days.flatMap((d) => d.slots)[0]!;
-
     const proofCookie = hoisted.jar.get(CAPABILITY_COOKIE) as string;
     expect(proofCookie, "the holder proved before booking").toBeTruthy();
-
     const booked = await bookInvitationSlotAction(offer.token, slot.start);
     expect(booked.kind, "the original response keeps its confirmed success").toBe("booked");
     expect(await apptCount(offer.studio.studioId)).toBe(1);
-
     expect(hoisted.jar.has(CAPABILITY_COOKIE)).toBe(false);
     const reopened = await loadInvitationAction(offer.token);
     expect(reopened.kind).toBe("closed");
@@ -361,39 +321,31 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(reopened.reason).toBe("already_used");
     expect(reopened.reason).not.toBe("already_redeemed");
     expect((reopened as unknown as { days?: unknown }).days).toBeUndefined();
-
     hoisted.jar.set(CAPABILITY_COOKIE, proofCookie);
     const proven = await loadInvitationAction(offer.token);
     expect(proven.kind).toBe("closed");
     if (proven.kind !== "closed") throw new Error("expected closed");
     expect(proven.reason).toBe("used_contact_studio");
   });
-
   it("P1: a refusal AFTER redemption is consumed_without_booking, and reopens as the neutral 'already used'", async () => {
     const offer = await seedOffer("post-redeem-refusal");
     const { loadInvitationAction, bookInvitationSlotAction } = await actions();
     await proveWithDeliveredCode(offer);
-
     const loaded = await loadInvitationAction(offer.token);
     if (loaded.kind !== "offer") throw new Error("expected an offer");
     const slot = loaded.days.flatMap((d) => d.slots)[0]!;
     expect(slot, "the fixture must offer an IN-SCOPE slot").toBeTruthy();
-
     await adminQuery(
       `insert into public.clients (studio_id, name, email, archived_at)
        values ($1, $2, $3, now())`,
       [offer.studio.studioId, "Archived Prior", offer.email],
     );
-
     const res = await bookInvitationSlotAction(offer.token, slot.start);
-
     const inv = await invitationRow(offer.invitationId);
     expect(inv.redeemed_at, "the invitation must actually be redeemed").not.toBeNull();
-
     expect(res.kind).toBe("closed");
     if (res.kind !== "closed") throw new Error("expected closed");
     expect(res.reason).toBe("consumed_without_booking");
-
     expect(await apptCount(offer.studio.studioId)).toBe(0);
     const entry = await adminQuery(
       `select status, converted_at from public.new_client_waitlist_entries where id = $1`,
@@ -401,7 +353,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     );
     expect(entry.rows[0].status).not.toBe("converted");
     expect(entry.rows[0].converted_at).toBeNull();
-
     const proofCookie2 = hoisted.jar.get(CAPABILITY_COOKIE) as string | undefined;
     hoisted.jar.delete(CAPABILITY_COOKIE);
     const reopened = await loadInvitationAction(offer.token);
@@ -414,12 +365,10 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
       const provenAgain = await loadInvitationAction(offer.token);
       expect(provenAgain.kind === "closed" && provenAgain.reason).toBe("used_contact_studio");
     }
-
     expect((reopened as unknown as { days?: unknown }).days).toBeUndefined();
     expect((reopened as unknown as { slots?: unknown }).slots).toBeUndefined();
     expect(await apptCount(offer.studio.studioId)).toBe(0);
   });
-
   it("NO post-book conversion writer exists on the application path", () => {
     const strip = (t: string) =>
       t.replace(/\/\*[\s\S]*?\*\//g, (m) => " ".repeat(m.length))
@@ -429,7 +378,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(bookSrc).not.toContain("recordInvitationConversion");
     expect(bookSrc).not.toContain("record_new_client_waitlist_conversion");
   });
-
   it("a REFUSED booking writes no appointment, no audit and no conversion", async () => {
     const offer = await seedOffer("refusal-trio");
     const { loadInvitationAction, bookInvitationSlotAction } = await actions();
@@ -438,11 +386,9 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     if (loaded.kind !== "offer") throw new Error("expected an offer");
     const slot = loaded.days.flatMap((d) => d.slots)[0];
     expect(slot, "the fixture must offer a bookable slot").toBeTruthy();
-
     const beyond = new Date(Date.parse(slot!.start) + 400 * 24 * 60 * 60 * 1000);
     const refused = await bookInvitationSlotAction(offer.token, beyond.toISOString());
     expect(refused.kind).not.toBe("booked");
-
     expect(await apptCount(offer.studio.studioId)).toBe(0);
     const audits = await adminQuery(
       `select a.id from public.appointment_audit a where a.studio_id = $1`,
@@ -458,12 +404,10 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(entry.rows[0].converted_at).toBeNull();
     expect(entry.rows[0].converted_client_id).toBeNull();
   });
-
   it("scope is INDEPENDENTLY rechecked at mutation time", async () => {
     const offer = await seedOffer("recheck", { weekdays: [1], startOffset: 1, endOffset: 20 });
     const { bookInvitationSlotAction, loadInvitationAction } = await actions();
     await proveWithDeliveredCode(offer);
-
     const loaded = await loadInvitationAction(offer.token);
     if (loaded.kind !== "offer") throw new Error("expected the proven offer");
     for (const day of loaded.days) {
@@ -475,16 +419,13 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     const offered = loaded.days[0].slots[0].start;
     const tuesday = new Date(Date.parse(offered) + 24 * 3600_000).toISOString();
     expect(new Date(tuesday).getUTCDay()).toBe(2);
-
     const refused = await bookInvitationSlotAction(offer.token, tuesday);
     expect(refused.kind).not.toBe("booked");
     expect(await apptCount(offer.studio.studioId)).toBe(0);
-
     const ok = await bookInvitationSlotAction(offer.token, offered);
     expect(ok.kind).toBe("booked");
     expect(await apptCount(offer.studio.studioId)).toBe(1);
   });
-
   it("an out-of-scope DATE is refused at the mutation", async () => {
     const offer = await seedOffer("date", { startOffset: 1, endOffset: 3 });
     const { bookInvitationSlotAction, loadInvitationAction } = await actions();
@@ -493,17 +434,14 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     if (loaded.kind !== "offer") throw new Error("expected the proven offer");
     expect(loaded.days.length).toBeGreaterThan(0);
     expect(loaded.days.length).toBeLessThanOrEqual(3);
-
     const beyond = new Date(Date.now() + 30 * 86_400_000);
     beyond.setUTCHours(10, 0, 0, 0);
     const out = await bookInvitationSlotAction(offer.token, beyond.toISOString());
     expect(out.kind).not.toBe("booked");
     expect(await apptCount(offer.studio.studioId)).toBe(0);
-
     const ok = await bookInvitationSlotAction(offer.token, loaded.days[0].slots[0].start);
     expect(ok.kind).toBe("booked");
   });
-
   it("the waitlist FEATURE FLAG does not gate an issued invitation, and scope still binds", async () => {
     expect(process.env.NEW_CLIENT_WAITLIST_SLUGS ?? "").toBe("");
     const offer = await seedOffer("flagoff", { weekdays: [3], startOffset: 1, endOffset: 20 });
@@ -513,40 +451,32 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     if (loaded.kind !== "offer") throw new Error("expected the proven offer");
     const wednesday = loaded.days[0].slots[0].start;
     expect(new Date(wednesday).getUTCDay()).toBe(3);
-
     const off = await bookInvitationSlotAction(
       offer.token,
       new Date(Date.parse(wednesday) + 24 * 3600_000).toISOString(),
     );
     expect(off.kind).not.toBe("booked");
     expect(await apptCount(offer.studio.studioId)).toBe(0);
-
     const ok = await bookInvitationSlotAction(offer.token, wednesday);
     expect(ok.kind).toBe("booked");
   });
-
   it("a nullable phone is carried as null and asked for, not invented", async () => {
     const offer = await seedOffer("nophone", { phone: null });
     const { bookInvitationSlotAction, loadInvitationAction } = await actions();
     await proveWithDeliveredCode(offer);
     const cap = rawCapabilityFromJar() as string;
-
     const ident = await identityRpc(offer.token, cap);
     expect(ident.result).toBe("resolved");
     expect(ident.phone).toBeNull();
-
     const loaded = await loadInvitationAction(offer.token);
     if (loaded.kind !== "offer") throw new Error("expected the proven offer");
     const slot = loaded.days[0].slots[0].start;
-
     const asked = await bookInvitationSlotAction(offer.token, slot);
     expect(asked.kind).not.toBe("booked");
     expect(await apptCount(offer.studio.studioId)).toBe(0);
-
     const ok = await bookInvitationSlotAction(offer.token, slot, "+15550009999");
     expect(ok.kind).toBe("booked");
   });
-
   it("a proven capability declines; the invitation closes through DB authority", async () => {
     const offer = await seedOffer("decline");
     const { declineInvitationAction } = await actions();
@@ -557,26 +487,20 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(row.declined_at).not.toBeNull();
     expect(row.redeemed_at).toBeNull();
   });
-
   it("A. a DB-rejected capability does not render proven, and recovers", async () => {
     const offer = await seedOffer("stalecap");
     const { loadInvitationAction, bookInvitationSlotAction, requestInvitationProofAction } =
       await actions();
     await proveWithDeliveredCode(offer);
-
     const cookie = hoisted.jar.get(CAPABILITY_COOKIE) as string;
     expect(cookie).toBeTruthy();
     const [cap, expiresAtMs] = cookie.split(".");
     expect(Number(expiresAtMs)).toBeGreaterThan(Date.now());
-
     await requestInvitationProofAction(offer.token);
     expect(await invitationRow(offer.invitationId).then((r) => r.proof_capability_hash)).toBeNull();
-
     hoisted.jar.set(CAPABILITY_COOKIE, cookie);
     hoisted.writes.length = 0;
-
     expect((await identityRpc(offer.token, cap)).result).not.toBe("resolved");
-
     const view = await loadInvitationAction(offer.token);
     expect(view.kind).toBe("proof");
     if (view.kind !== "proof") throw new Error("expected the proof screen");
@@ -584,7 +508,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(view.notice).toBe("proof_lapsed");
     expect(hoisted.writes.some((w) => w.name === CAPABILITY_COOKIE && w.value === "")).toBe(true);
     expect(hoisted.jar.has(CAPABILITY_COOKIE)).toBe(false);
-
     hoisted.jar.set(CAPABILITY_COOKIE, cookie);
     const booked = await bookInvitationSlotAction(
       offer.token,
@@ -595,19 +518,15 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(await apptCount(offer.studio.studioId)).toBe(0);
     expect(await invitationRow(offer.invitationId).then((r) => r.redeemed_at)).toBeNull();
   });
-
   it("B. the identity RPC resolves for nobody but a live proven capability", async () => {
     const mine = await seedOffer("ident-a");
     const theirs = await seedOffer("ident-b");
-
     expect((await identityRpc(mine.token, null)).result).not.toBe("resolved");
     expect((await identityRpc(mine.token, "f".repeat(64))).result).not.toBe("resolved");
-
     await proveWithDeliveredCode(theirs);
     const theirCap = rawCapabilityFromJar() as string;
     expect((await identityRpc(mine.token, theirCap)).result).not.toBe("resolved");
     expect((await identityRpc(theirs.token, theirCap)).result).toBe("resolved");
-
     await adminQuery(
       `update public.new_client_waitlist_invitations
           set proof_capability_expires_at = now() - interval '1 minute' where id = $1`,
@@ -618,7 +537,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(expired.name).toBeNull();
     expect(expired.email).toBeNull();
     expect(expired.phone).toBeNull();
-
     const fresh = await seedOffer("ident-c");
     await proveWithDeliveredCode(fresh);
     const freshCap = rawCapabilityFromJar() as string;
@@ -626,7 +544,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     await requestInvitationProofAction(fresh.token);
     expect((await identityRpc(fresh.token, freshCap)).result).not.toBe("resolved");
   });
-
   it("B. a NON-PROOF identity failure is not dressed up as a lapsed proof", async () => {
     const offer = await seedOffer("notproof");
     const { bookInvitationSlotAction, loadInvitationAction } = await actions();
@@ -634,7 +551,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     const loaded = await loadInvitationAction(offer.token);
     if (loaded.kind !== "offer") throw new Error("expected the proven offer");
     const slot = loaded.days[0].slots[0].start;
-
     await adminQuery(
       `update public.new_client_waitlist_invitations set released_at = now() where id = $1`,
       [offer.invitationId],
@@ -644,7 +560,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(out.kind).not.toBe("booked");
     expect(await apptCount(offer.studio.studioId)).toBe(0);
   });
-
   it("B. service_role still has NO direct read of the entries table", async () => {
     const priv = await adminQuery(
       `select has_table_privilege('service_role','public.new_client_waitlist_entries','SELECT') tbl,
@@ -652,7 +567,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     );
     expect(priv.rows[0].tbl).toBe(false);
     expect(priv.rows[0].col).toBe(false);
-
     const src = readFileSync("app/invitation/[token]/actions.ts", "utf8");
     const code = src
       .split("\n")
@@ -664,7 +578,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(code).not.toContain('.from("new_client_waitlist_entries")');
     expect(code).toContain("resolve_waitlist_invitation_recipient_identity");
   });
-
   it("bearer alone cannot book and cannot decline", async () => {
     const offer = await seedOffer("bearer");
     const { bookInvitationSlotAction, declineInvitationAction, loadInvitationAction } =
@@ -680,7 +593,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(row.declined_at).toBeNull();
     expect(await apptCount(offer.studio.studioId)).toBe(0);
   });
-
   it("a wrong code is refused, and the real one still works after it", async () => {
     const offer = await seedOffer("wrongcode");
     const { requestInvitationProofAction, submitInvitationProofAction } = await actions();
@@ -698,7 +610,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(await invitationRow(offer.invitationId).then((r) => r.proof_capability_hash)).toBeNull();
     expect((await submitInvitationProofAction(offer.token, real, prev)).kind).toBe("offer");
   });
-
   it("an EXPIRED challenge cannot be exchanged", async () => {
     const offer = await seedOffer("expired");
     const { requestInvitationProofAction, submitInvitationProofAction } = await actions();
@@ -719,7 +630,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(out.kind).toBe("proof");
     expect(await invitationRow(offer.invitationId).then((r) => r.proof_capability_hash)).toBeNull();
   });
-
   it("a capability minted for ANOTHER invitation authorises nothing here", async () => {
     const mine = await seedOffer("cross-a");
     const theirs = await seedOffer("cross-b");
@@ -735,7 +645,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(row.redeemed_at).toBeNull();
     expect(row.declined_at).toBeNull();
   });
-
   it("an out-of-scope SERVICE closes the offer BEFORE proof is even attempted", async () => {
     const offer = await seedOffer("svc", { consultation: false });
     const { requestInvitationProofAction, loadInvitationAction } = await actions();
@@ -746,7 +655,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(hoisted.sends).toHaveLength(0);
     expect(await invitationRow(offer.invitationId).then((r) => r.proof_challenge_hash)).toBeNull();
   });
-
   it("DELIVERY REFUSED IS NEVER REPORTED AS DELIVERED", async () => {
     const offer = await seedOffer("refused");
     const { requestInvitationProofAction } = await actions();
@@ -758,7 +666,6 @@ describe("WAIT INTEGRATION-01 — recipient journey, accepted stack", () => {
     expect(out.stage.kind).toBe("unavailable");
     expect(hoisted.sends.length).toBeGreaterThan(0);
   });
-
   it("MALFORMED delivery timing is refused before the provider is reached", async () => {
     const { sendWaitlistRecipientProofEmail } = await import("@/lib/waitlist/delivery/send");
     const studio = { id: "00000000-0000-0000-0000-000000000001", name: "Timing" };

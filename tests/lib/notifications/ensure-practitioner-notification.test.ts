@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ensurePractitionerNotification } from "@/lib/notifications/practitioner-notifications";
-
 type FakeOpts = {
   insertError: { code: string; message?: string } | null;
   existingRow: { id: string } | null;
   selectError?: { code: string; message?: string } | null;
 };
-
 function fakeAdmin(opts: FakeOpts): {
   admin: SupabaseClient;
   inserts: number;
@@ -46,7 +44,6 @@ function fakeAdmin(opts: FakeOpts): {
     },
   };
 }
-
 const baseInput = {
   studioId: "11111111-1111-1111-1111-111111111111",
   practitionerId: null,
@@ -57,7 +54,6 @@ const baseInput = {
   href: "/clients/22222222-2222-2222-2222-222222222222?tab=overview",
   dedupeKey: "stripe:setup_intent:test:seti_abc",
 };
-
 describe("ensurePractitionerNotification — hardened 23505 handling", () => {
   it("clean insert returns { deduped: false } and does NOT run the dedupe check", async () => {
     const f = fakeAdmin({ insertError: null, existingRow: null });
@@ -66,7 +62,6 @@ describe("ensurePractitionerNotification — hardened 23505 handling", () => {
     expect(f.inserts).toBe(1);
     expect(f.selects).toBe(0);
   });
-
   it("23505 WITH a matching dedupe row => { deduped: true } (idempotent)", async () => {
     const f = fakeAdmin({
       insertError: { code: "23505", message: "duplicate key" },
@@ -76,7 +71,6 @@ describe("ensurePractitionerNotification — hardened 23505 handling", () => {
     expect(r).toEqual({ deduped: true });
     expect(f.selects).toBe(1);
   });
-
   it("23505 with NO matching dedupe row => THROWS (unrelated unique constraint, not swallowed)", async () => {
     const f = fakeAdmin({
       insertError: { code: "23505", message: "some other unique" },
@@ -86,7 +80,6 @@ describe("ensurePractitionerNotification — hardened 23505 handling", () => {
       ensurePractitionerNotification(f.admin, baseInput),
     ).rejects.toThrow(/unexpected_unique_violation/);
   });
-
   it("a non-23505 insert error => THROWS (so the Stripe claim is released and retried)", async () => {
     const f = fakeAdmin({
       insertError: { code: "23503", message: "fk violation" },
@@ -96,7 +89,6 @@ describe("ensurePractitionerNotification — hardened 23505 handling", () => {
       ensurePractitionerNotification(f.admin, baseInput),
     ).rejects.toThrow(/ensure_practitioner_notification_failed:23503/);
   });
-
   it("a failure of the dedupe-check SELECT => THROWS (does not falsely dedupe)", async () => {
     const f = fakeAdmin({
       insertError: { code: "23505" },
@@ -107,7 +99,6 @@ describe("ensurePractitionerNotification — hardened 23505 handling", () => {
       ensurePractitionerNotification(f.admin, baseInput),
     ).rejects.toThrow(/dedupe_check_failed:08006/);
   });
-
   it("an unknown event type => THROWS before any insert", async () => {
     const f = fakeAdmin({ insertError: null, existingRow: null });
     await expect(

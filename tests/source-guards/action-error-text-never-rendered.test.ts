@@ -2,25 +2,19 @@ import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
-
 const NOT_YET_CONVERTED: Record<string, string> = {
   "app/(auth)/login/page.tsx": "auth provider message; not a settings/client server action",
 };
 const CEILING = 1;
-
 const LEAK = /\b(?:err|e|error|ex|caught)(?: as [A-Za-z]+)?\.message\b/;
-
 function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
 }
-
 const files = execFileSync("git", ["ls-files", "app", "components"], { cwd: ROOT, encoding: "utf8" })
   .split("\n")
   .filter((f) => f.endsWith(".tsx"));
 const leaking = files.filter((f) => LEAK.test(stripComments(readFileSync(path.join(ROOT, f), "utf8"))));
-
 describe("no form renders a caught error's own text", () => {
   it("every leaking file is on the explicit allow-list", () => {
     const unexpected = leaking.filter((f) => !(f in NOT_YET_CONVERTED));
@@ -44,7 +38,6 @@ describe("no form renders a caught error's own text", () => {
     }
   });
 });
-
 describe("the fallback catches name the next step", () => {
   const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
   it.each([

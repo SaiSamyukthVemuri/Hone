@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { seedE2eStudio, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test("owner configures 48-hour and same-day fees, enables separately, and cannot use stale policy rules", async ({
   page,
 }) => {

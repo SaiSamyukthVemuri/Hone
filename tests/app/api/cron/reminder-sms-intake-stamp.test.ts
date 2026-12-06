@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
   const state = {
@@ -38,7 +37,6 @@ const h = vi.hoisted(() => {
     },
     practitioner: null,
   };
-
   type Filter = [op: string, column: string, value: unknown];
   function query(table: string) {
     const filters: Filter[] = [];
@@ -85,7 +83,6 @@ const h = vi.hoisted(() => {
       Promise.resolve(answer()).then(resolve, reject);
     return b;
   }
-
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args: Record<string, unknown>) => {
@@ -103,7 +100,6 @@ const h = vi.hoisted(() => {
   };
   return { state, admin };
 });
-
 vi.mock("@/lib/platform-leads/alert-delivery", () => ({
   recoverLeadAlertsOnReminderTrigger: async () => ({ ran: false, reason: "offline_fixture" }),
 }));
@@ -124,9 +120,7 @@ vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: () => Promise.resolve() }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
-
 import { GET } from "@/app/api/cron/appointment-reminders/route";
-
 const ENV_KEYS = [
   "VERCEL_ENV",
   "TWILIO_ACCOUNT_SID",
@@ -139,7 +133,6 @@ let fetchMock: ReturnType<typeof vi.fn>;
 const SID = `SM${"3c".repeat(16)}`;
 const answer = (status: number, body: unknown) => () =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-08T17:00:00.000Z"));
@@ -170,7 +163,6 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
 });
-
 async function run() {
   const res = await GET(new Request("https://hone.care/api/cron/appointment-reminders"));
   expect(res.status).toBe(200);
@@ -178,12 +170,10 @@ async function run() {
   const recorded = h.state.rpcs.filter((r) => r.fn === "record_sms_result").map((r) => r.args.p_success);
   return { sms24: body.sms_reminder_24h!, recorded };
 }
-
 function sentBody(): string {
   const init = fetchMock.mock.calls[0]?.[1] as { body?: unknown } | undefined;
   return new URLSearchParams(String(init?.body ?? "")).get("Body") ?? "";
 }
-
 function expectStampedOnce() {
   expect(h.state.intakeUpdates, "intake-link metadata left stale").toHaveLength(1);
   expect(h.state.intakeUpdates[0]).toMatchObject({ intake_link_send_count: 2 });
@@ -192,7 +182,6 @@ function expectStampedOnce() {
     "intake_link_last_sent_at",
   );
 }
-
 describe("STAMPED: the SMS carrying the link was accepted or possibly accepted", () => {
   it("accepted: stamped once", async () => {
     const { sms24, recorded } = await run();
@@ -201,7 +190,6 @@ describe("STAMPED: the SMS carrying the link was accepted or possibly accepted",
     expect(sms24).toMatchObject({ attempted: 1, succeeded: 1, failed: 0, intakeCtaIncluded: 1 });
     expectStampedOnce();
   });
-
   for (const [label, impl] of [
     ["a Twilio 5xx", answer(503, { message: "upstream" })],
     ["a success without a readable SID", answer(201, { sid: "not-a-sid" })],
@@ -217,7 +205,6 @@ describe("STAMPED: the SMS carrying the link was accepted or possibly accepted",
     });
   }
 });
-
 describe("NOT stamped: the link never left Hone, or the message did not carry it", () => {
   it("a definite refusal carrying the link", async () => {
     fetchMock.mockImplementation(answer(400, { code: 21211, message: "invalid To" }));
@@ -227,7 +214,6 @@ describe("NOT stamped: the link never left Hone, or the message did not carry it
     expect(sms24).toMatchObject({ attempted: 1, failed: 1, intakeCtaIncluded: 0 });
     expect(h.state.intakeUpdates).toEqual([]);
   });
-
   for (const [label, claim] of [
     ["a claim refused (another run holds the slot)", "not_claimed"],
     ["a claim that could not be reached", "error"],
@@ -247,7 +233,6 @@ describe("NOT stamped: the link never left Hone, or the message did not carry it
       expect(h.state.intakeUpdates).toEqual([]);
     });
   }
-
   for (const [label, impl] of [
     ["accepted", answer(201, { sid: SID })],
     ["possibly sent", answer(503, {})],
@@ -263,7 +248,6 @@ describe("NOT stamped: the link never left Hone, or the message did not carry it
     });
   }
 });
-
 describe("MSG-005: queued SMS uses current recipient eligibility", () => {
   it.each(["STOP", "revoked consent", "missing phone", "switch disabled", "client reassigned", "read unavailable"] as const)("refuses %s after candidate selection, before claim/transport", async (change) => {
     if (change === "STOP") h.state.liveClient.sms_opted_out_at = "2026-10-09T16:00:00Z";
@@ -280,7 +264,6 @@ describe("MSG-005: queued SMS uses current recipient eligibility", () => {
     expect(sms24).toMatchObject({ attempted: 0, skipped: 1 });
     expect(h.state.liveReads).toEqual([[ ["eq", "id", "00000000-0000-4000-8000-000000000001"], ["eq", "studio_id", "studio-1"] ]]);
   });
-
   it("dispatches only to the current phone, never the queued destination", async () => {
     h.state.liveClient.phone = "+16045550188";
     const { sms24 } = await run();

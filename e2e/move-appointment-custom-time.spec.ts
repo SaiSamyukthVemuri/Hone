@@ -17,13 +17,10 @@ import {
 } from "./helpers/seed";
 import { bookAppointment, loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { utcInstantFromLocal } from "../lib/booking/tz";
-
 test.describe.configure({ mode: "serial" });
-
 let seed: E2eSeed;
 let clientId: string;
 let apptId: string;
-
 async function expectNoPageOverflow(page: Page, label: string) {
   const w = await page.evaluate(() => ({
     s: document.documentElement.scrollWidth,
@@ -31,21 +28,17 @@ async function expectNoPageOverflow(page: Page, label: string) {
   }));
   expect(w.s, `${label}: no horizontal overflow (${w.s} vs ${w.c})`).toBeLessThanOrEqual(w.c);
 }
-
 const instant = (v: string | Date): number => new Date(v).getTime();
-
 const futureYmd = (offsetDays: number) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(
     new Date(Date.now() + offsetDays * 86_400_000),
   );
-
 async function ownerCtx(browser: Browser, viewport: { width: number; height: number }, touch: boolean) {
   const ctx = await browser.newContext({ viewport, hasTouch: touch, ...(touch ? { deviceScaleFactor: 2 } : {}) });
   const page = await ctx.newPage();
   await loginAsOwner(page, seed);
   return { ctx, page };
 }
-
 async function openCustom(page: Page) {
   await page.goto(`/calendar/${apptId}`);
   const dialog = page.getByRole("dialog", { name: "Move appointment" });
@@ -56,31 +49,24 @@ async function openCustom(page: Page) {
   await customBtn.click();
   return dialog;
 }
-
 async function customMove(page: Page, label: string, date: string, time: string) {
   const before = await getAppointmentsForClient(seed.studioId, clientId);
   const prev = before.find((a) => a.id === apptId)!;
-
   const dialog = await openCustom(page);
   const timeInput = dialog.locator('input[type="time"]');
   const dateInput = dialog.locator('input[type="date"]');
   const ack = dialog.getByRole("checkbox");
   const confirm = dialog.getByRole("button", { name: /^Move appointment$/ });
-
   await expect(dialog.getByText(/Custom time can be outside regular operating hours/)).toBeVisible();
   await expect(confirm).toBeDisabled();
-
   await dateInput.fill(date);
   await timeInput.fill(time);
   await expect(confirm, `${label}: still disabled before acknowledgement`).toBeDisabled();
-
   if (label === "mobile") await expectNoPageOverflow(page, "mobile custom sheet");
-
   await ack.check();
   await expect(confirm, `${label}: enabled after acknowledgement`).toBeEnabled();
   await confirm.click();
   await expect(dialog).toHaveCount(0, { timeout: 15_000 });
-
   const after = await getAppointmentsForClient(seed.studioId, clientId);
   expect(after, `${label}: no duplicate appointment (row count unchanged)`).toHaveLength(before.length);
   const moved = after.find((a) => a.id === apptId)!;
@@ -88,7 +74,6 @@ async function customMove(page: Page, label: string, date: string, time: string)
   expect(moved.status).toBe("confirmed");
   expect(instant(moved.starts_at), `${label}: moved to the custom time`).not.toBe(instant(prev.starts_at));
 }
-
 test("owner custom-time move works across mobile, tablet, desktop; non-owner cannot", async ({ browser }) => {
   await test.step("seed + book one confirmed appointment", async () => {
     const ctx = await browser.newContext();
@@ -101,13 +86,11 @@ test("owner custom-time move works across mobile, tablet, desktop; non-owner can
     apptId = appts[0].id;
     await ctx.close();
   });
-
   await test.step("mobile: owner moves to an OUTSIDE-HOURS custom time (05:00, before the 06:00 open)", async () => {
     const { ctx, page } = await ownerCtx(browser, { width: 390, height: 844 }, true);
     await customMove(page, "mobile", futureYmd(400), "05:00");
     await ctx.close();
   });
-
   await test.step("tablet: owner moves to a late outside-hours custom time (23:00)", async () => {
     const { ctx, page } = await ownerCtx(browser, { width: 820, height: 1180 }, true);
     await customMove(page, "tablet", futureYmd(401), "23:00");
@@ -117,7 +100,6 @@ test("owner custom-time move works across mobile, tablet, desktop; non-owner can
     await expectNoPageOverflow(page, "tablet landscape custom dialog");
     await ctx.close();
   });
-
   await test.step("desktop: Escape closes when idle; typed time and keyboard acknowledgement persist the exact move", async () => {
     const { ctx, page } = await ownerCtx(browser, { width: 1280, height: 800 }, false);
     const dialog = await openCustom(page);
@@ -147,7 +129,6 @@ test("owner custom-time move works across mobile, tablet, desktop; non-owner can
     expect(instant(moved.starts_at)).toBe(utcInstantFromLocal(date, "15:30", tz).getTime());
     await ctx.close();
   });
-
   await test.step("non-owner: NO custom-time option; available mode still works", async () => {
     const member = await seedE2eMember(seed);
     const ctx: BrowserContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 });
@@ -163,7 +144,6 @@ test("owner custom-time move works across mobile, tablet, desktop; non-owner can
     await ctx.close();
   });
 });
-
 type Fixture = {
   seed: E2eSeed;
   tz: string;
@@ -172,7 +152,6 @@ type Fixture = {
   B: { email: string; displayName: string; practitionerId: string };
   serviceId: string;
 };
-
 async function capacityFixture(): Promise<Fixture> {
   const seed = await seedE2eStudio();
   const tz = await getStudioTimezone(seed.studioId);
@@ -188,10 +167,8 @@ async function capacityFixture(): Promise<Fixture> {
   const serviceId = await getE2eServiceId(seed.studioId);
   return { seed, tz, clientId, A, B, serviceId };
 }
-
 const attachService = (apptId: string, serviceId: string) =>
   sql(`update public.appointments set service_id = $2 where id = $1`, [apptId, serviceId]);
-
 async function seedLocalTimeOnFutureDate(f: Fixture, offsetDays: number, localHHMM: string) {
   const rows = await sql<{ startu: string; endu: string }>(
     `select (to_char((now() at time zone $1)::date + $3::int, 'YYYY-MM-DD') || ' ' || $2)::timestamp at time zone $1 as startu,
@@ -206,13 +183,11 @@ async function seedLocalTimeOnFutureDate(f: Fixture, offsetDays: number, localHH
     new Date(rows[0].endu).toISOString(),
   );
 }
-
 const removeEligibility = (serviceId: string, practitionerId: string) =>
   sql(`delete from public.service_practitioners where service_id = $1 and practitioner_id = $2`, [
     serviceId,
     practitionerId,
   ]);
-
 async function openMoveDialog(page: Page, apptId: string) {
   await page.goto(`/calendar/${apptId}`);
   await page.getByRole("button", { name: /^Move appointment$/ }).click();
@@ -220,17 +195,14 @@ async function openMoveDialog(page: Page, apptId: string) {
   await expect(dialog).toBeVisible();
   return dialog;
 }
-
 async function fillCustom(dialog: ReturnType<Page["getByRole"]>, date: string, time: string) {
   await dialog.getByRole("button", { name: "Custom time" }).click();
   await dialog.locator('input[type="date"]').fill(date);
   await dialog.locator('input[type="time"]').fill(time);
   await dialog.getByRole("checkbox").check();
 }
-
 test.describe("EMERG-02 — custom-time move gate", () => {
 test.describe.configure({ mode: "default" });
-
 test("EMERG-02 A: ineligible current practitioner — custom time states WHY at the footer, and reassignment recovers", async ({
   browser,
 }) => {
@@ -238,37 +210,30 @@ test("EMERG-02 A: ineligible current practitioner — custom time states WHY at 
   const apptId = await seedFutureAppointmentAt(f.seed.studioId, f.A.practitionerId, f.clientId, f.tz, "15:00");
   await attachService(apptId, f.serviceId);
   await removeEligibility(f.serviceId, f.A.practitionerId);
-
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
   await loginByMagicLink(page, f.seed.ownerEmail);
   const dialog = await openMoveDialog(page, apptId);
   await expect(dialog.getByLabel("Practitioner")).toBeVisible({ timeout: 20_000 });
-
   await fillCustom(dialog, futureYmd(410), "05:00");
-
   const confirm = dialog.getByRole("button", { name: /^Move appointment$/ });
   await expect(confirm, "blocked while the current practitioner cannot hold the appointment").toBeDisabled();
   const reason = dialog.getByTestId("confirm-disabled-reason");
   await expect(reason, "a disabled primary action must state its prerequisite").toBeVisible();
   await expect(reason).toContainText(/practitioner/i);
-
   await dialog.getByLabel("Practitioner").selectOption({ label: f.B.displayName });
   await expect(reason).toHaveCount(0);
   await expect(confirm.or(dialog.getByRole("button", { name: /Move and reassign appointment/ }))).toBeEnabled();
   await ctx.close();
 });
-
 test("EMERG-02 B (negative control): a capacity-ON studio CANNOT hold an unassigned confirmed appointment", async () => {
   const f = await capacityFixture();
   const apptId = await seedFutureAppointmentAt(f.seed.studioId, f.A.practitionerId, f.clientId, f.tz, "16:00");
   await attachService(apptId, f.serviceId);
-
   await expect(
     sql(`update public.appointments set practitioner_id = null where id = $1`, [apptId]),
   ).rejects.toThrow(/appointments_capacity_requires_practitioner/);
 });
-
 test("EMERG-02 M: the prerequisite is legible and the flow usable on a 390x844 touch viewport", async ({
   browser,
 }) => {
@@ -276,7 +241,6 @@ test("EMERG-02 M: the prerequisite is legible and the flow usable on a 390x844 t
   const apptId = await seedFutureAppointmentAt(f.seed.studioId, f.A.practitionerId, f.clientId, f.tz, "17:00");
   await attachService(apptId, f.serviceId);
   await removeEligibility(f.serviceId, f.A.practitionerId);
-
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
@@ -287,7 +251,6 @@ test("EMERG-02 M: the prerequisite is legible and the flow usable on a 390x844 t
   const dialog = await openMoveDialog(page, apptId);
   await expect(dialog.getByLabel("Practitioner")).toBeVisible({ timeout: 20_000 });
   await fillCustom(dialog, futureYmd(413), "05:45");
-
   const reason = dialog.getByTestId("confirm-disabled-reason");
   await expect(reason).toBeVisible();
   await expect(reason).toBeInViewport();
@@ -295,37 +258,30 @@ test("EMERG-02 M: the prerequisite is legible and the flow usable on a 390x844 t
   await expect(confirm).toBeInViewport();
   await expect(confirm).toBeDisabled();
   await expectNoPageOverflow(page, "mobile custom-time prerequisite");
-
   await dialog.getByLabel("Practitioner").selectOption({ label: f.B.displayName });
   await expect(reason).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: /Move and reassign appointment/ })).toBeEnabled();
   await expectNoPageOverflow(page, "mobile custom-time ready");
   await ctx.close();
 });
-
 test("EMERG-02 H: selecting the appointment's CURRENT generated slot is not a move", async ({ browser }) => {
   const f = await capacityFixture();
   const apptId = await seedLocalTimeOnFutureDate(f, 3, "15:00");
   await attachService(apptId, f.serviceId);
-
   const before = await sql<{ starts_at: Date }>(
     `select starts_at from public.appointments where id = $1`,
     [apptId],
   );
-
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
   await loginByMagicLink(page, f.seed.ownerEmail);
   const dialog = await openMoveDialog(page, apptId);
-
   const currentSlot = dialog.getByRole("button", { name: "3:00 PM", exact: true });
   await expect(currentSlot).toBeVisible({ timeout: 20_000 });
   await currentSlot.click();
-
   const confirm = dialog.getByRole("button", { name: /^Move appointment$/ });
   await expect(confirm, "the same instant in a different spelling is not a change").toBeDisabled();
   await expect(dialog.getByTestId("confirm-disabled-reason")).toContainText(/different time/i);
-
   const after = await sql<{ starts_at: Date }>(
     `select starts_at from public.appointments where id = $1`,
     [apptId],
@@ -333,25 +289,21 @@ test("EMERG-02 H: selecting the appointment's CURRENT generated slot is not a mo
   expect(new Date(after[0].starts_at).getTime()).toBe(new Date(before[0].starts_at).getTime());
   await ctx.close();
 });
-
 test("EMERG-02 L: an appointment ALREADY outside published hours moves to another custom time", async ({ browser }) => {
   const f = await capacityFixture();
   const apptId = await seedLocalTimeOnFutureDate(f, 3, "04:00");
   await attachService(apptId, f.serviceId);
-
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
   await loginByMagicLink(page, f.seed.ownerEmail);
   const dialog = await openMoveDialog(page, apptId);
   await expect(dialog.getByLabel("Practitioner")).toBeVisible({ timeout: 20_000 });
   await fillCustom(dialog, futureYmd(412), "05:15");
-
   const confirm = dialog.getByRole("button", { name: /^Move appointment$/ });
   await expect(dialog.getByTestId("confirm-disabled-reason")).toHaveCount(0);
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(dialog).toHaveCount(0, { timeout: 20_000 });
-
   const rows = await sql<{ practitioner_id: string | null; starts_at: string }>(
     `select practitioner_id, starts_at from public.appointments where id = $1`,
     [apptId],

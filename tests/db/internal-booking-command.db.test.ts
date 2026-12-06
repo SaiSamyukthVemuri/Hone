@@ -3,15 +3,12 @@ import { Client } from "pg";
 import { adminQuery, asRole, asUser, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioA, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
 const owner = () => B.practitioners.find((p) => p.role === "owner")!;
-
 const T = (hhmm: string) => `2031-09-15T${hhmm}:00Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -36,7 +33,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 type BookOut = { ok: true; result: string; id: string | null } | { ok: false; code: string | undefined };
 const book = (
   actor: string,
@@ -61,7 +57,6 @@ const book = (
   )
     .then((r) => ({ ok: true as const, result: r.rows[0].result as string, id: r.rows[0].appointment_id as string | null }))
     .catch((e) => ({ ok: false as const, code: (e as { code?: string }).code }));
-
 const setBooking = (v: boolean) =>
   adminQuery(`update public.studios set practitioner_capacity_booking_enabled = $2 where id = $1`, [B.studioId, v]);
 const setCap = (v: boolean) =>
@@ -72,7 +67,6 @@ const insScopedBlock = (pid: string | null, s: string, e: string) =>
      values ($1,$2,$3,$4,'break',$5)`,
     [randomUUID(), B.studioId, s, e, pid],
   );
-
 describe("0142 booking contracts (capacity ON, booking ON)", () => {
   it("two bookings for A at the same time: one succeeds, one fails (23P01)", async () => {
     const first = await book(owner().practitionerId, P(1), T("10:00"));
@@ -80,24 +74,20 @@ describe("0142 booking contracts (capacity ON, booking ON)", () => {
     const second = await book(owner().practitionerId, P(1), T("10:00"));
     expect(second).toMatchObject({ ok: false, code: "23P01" });
   });
-
   it("bookings for A and B at the same time both succeed (parallel practitioners)", async () => {
     expect(await book(owner().practitionerId, P(1), T("11:00"))).toMatchObject({ ok: true, result: "created" });
     expect(await book(owner().practitionerId, P(2), T("11:00"))).toMatchObject({ ok: true, result: "created" });
   });
-
   it("a scoped A block collides with an A booking, but NOT a B booking", async () => {
     await insScopedBlock(P(1), T("13:00"), T("13:30"));
     expect(await book(owner().practitionerId, P(1), T("13:00"))).toMatchObject({ ok: false, code: "23P01" });
     expect(await book(owner().practitionerId, P(2), T("13:00"))).toMatchObject({ ok: true, result: "created" });
   });
-
   it("owner may book for any eligible practitioner; a member may book only for themselves", async () => {
     expect(await book(owner().practitionerId, P(2), T("14:00"))).toMatchObject({ ok: true, result: "created" });
     expect(await book(P(1), P(2), T("14:30"))).toMatchObject({ ok: true, result: "not_authorized" });
     expect(await book(P(1), P(1), T("14:30"))).toMatchObject({ ok: true, result: "created" });
   });
-
   it("rejects inactive, ineligible, and cross-studio targets", async () => {
     await adminQuery(`update public.practitioners set active = false where id = $1`, [P(2)]);
     expect(await book(owner().practitionerId, P(2), T("15:00"))).toMatchObject({ result: "invalid_practitioner" });
@@ -112,19 +102,16 @@ describe("0142 booking contracts (capacity ON, booking ON)", () => {
       await dropSynthStudio(A);
     }
   });
-
   it("rejects a past time and a non-positive duration", async () => {
     expect(await book(owner().practitionerId, P(1), "2020-01-01T10:00:00Z")).toMatchObject({ result: "invalid_time" });
     expect(await book(owner().practitionerId, P(1), T("16:00"), { dur: 0 })).toMatchObject({ result: "invalid_duration" });
   });
 });
-
 describe("0142 booking-state contract", () => {
   it("capacity-ready / booking-PAUSED rejects new creation", async () => {
     await setBooking(false);
     expect(await book(owner().practitionerId, P(1), T("10:00"))).toMatchObject({ result: "booking_paused" });
   });
-
   it("Legacy (capacity OFF) preserves studio-wide single-chair booking, self-assigned", async () => {
     await setBooking(false);
     await setCap(false);
@@ -132,7 +119,6 @@ describe("0142 booking-state contract", () => {
     expect(await book(P(2), P(2), T("12:00"))).toMatchObject({ ok: false, code: "23P01" });
   });
 });
-
 describe("0142 concurrency + privilege", () => {
   it("the advisory lock serializes concurrent bookings for the studio (second blocks)", async () => {
     const a = new Client({ connectionString: resolveLocalDbUrl() });
@@ -164,7 +150,6 @@ describe("0142 concurrency + privilege", () => {
       await b.end();
     }
   });
-
   it("booking blocks under the SAME lock while retirement holds it (no deadlock)", async () => {
     await setBooking(false);
     const a = new Client({ connectionString: resolveLocalDbUrl() });
@@ -194,7 +179,6 @@ describe("0142 concurrency + privilege", () => {
       await b.end();
     }
   });
-
   it("is service_role only — anon and authenticated are denied (42501)", async () => {
     const call = (q: (t: string, p?: unknown[]) => Promise<unknown>) =>
       q(`select public.create_internal_appointment_v2($1,$2,$3,$4,$5,$6::timestamptz,$7,$8,$9,$10)`, [

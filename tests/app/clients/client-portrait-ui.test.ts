@@ -1,11 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
 const ROOT = process.cwd();
 const DIR = "app/(app)/clients/[id]/images";
 const read = (f: string) => readFileSync(join(ROOT, DIR, f), "utf8");
-
 describe("0231 portrait UI", () => {
   it("the control is offered ONLY on client-scoped photos, on the touch-floor primitive", () => {
     const src = read("PortraitControl.tsx");
@@ -17,7 +15,6 @@ describe("0231 portrait UI", () => {
     expect(src).toMatch(/save\(null\)/);
     expect(src).toMatch(/save\(imageId\)/);
   });
-
   it("sends the displayed image as the clear precondition and reports a conflict", () => {
     expect(read("PortraitControl.tsx")).toMatch(/expectedImageId: next === null \? imageId : null/);
     const actions = read("actions.ts");
@@ -26,7 +23,6 @@ describe("0231 portrait UI", () => {
     expect(fn).toMatch(/error.code === "P0231"/);
     expect(fn).toContain("The ID photo changed. Reload and try again.");
   });
-
   it("the page marks client scope from BOTH links being empty, and passes the pointer", () => {
     const page = read("page.tsx");
     expect(page).toMatch(/\.select\(`id, \$\{preferredNameColumn\(includePreferred\)\}name, portrait_image_id`\)/);
@@ -37,7 +33,6 @@ describe("0231 portrait UI", () => {
       /\{portraitEnabled && <PortraitControl clientId=\{clientId\} imageId=\{img\.id\} clientScope=\{img\.clientScope\} isPortrait=\{img\.id === portraitImageId\} \/>\}/,
     );
   });
-
   it("the action gates auth, calls the 0231 command, and keeps errors generic", () => {
     const actions = read("actions.ts");
     const fn = actions.slice(actions.indexOf("export async function setClientPortraitAction"));
@@ -47,10 +42,8 @@ describe("0231 portrait UI", () => {
     expect(fn).toMatch(/"Could not update the ID photo\."/);
   });
 });
-
 describe("0231 portrait in the profile header: the Photos-tab trust boundary", () => {
   const helper = readFileSync(join(ROOT, "lib/images/client-portrait.ts"), "utf8");
-
   it("reads the row under RLS, scoped to studio + client + client-scope + unarchived", () => {
     expect(helper).toMatch(/import "server-only";/);
     expect(helper).toMatch(/const supabase = await createClient\(\);/);
@@ -65,7 +58,6 @@ describe("0231 portrait in the profile header: the Photos-tab trust boundary", (
       expect(helper).toMatch(f);
     }
   });
-
   it("validates the path BEFORE the admin client signs, with the shared 60 s TTL", () => {
     const validate = helper.indexOf("validateTreatmentImagePath({");
     const sign = helper.indexOf("createSignedUrl(");
@@ -74,7 +66,6 @@ describe("0231 portrait in the profile header: the Photos-tab trust boundary", (
     expect(helper).toMatch(/if \(!ok\) return null;/);
     expect(helper).toMatch(/TREATMENT_IMAGE_SIGNED_URL_TTL_SECONDS/);
   });
-
   it("signs the bounded derivative only AFTER the original, from the validated path (Codex P2 4302682032)", () => {
     const original = helper.indexOf("storage.createSignedUrl(row.storage_path");
     const derive = helper.indexOf("buildTreatmentImageThumbPath(row.storage_path)");
@@ -84,14 +75,12 @@ describe("0231 portrait in the profile header: the Photos-tab trust boundary", (
     expect(thumb).toBeGreaterThan(derive);
     expect(helper).toMatch(/return \{ url: data\.signedUrl, thumbUrl \};/);
   });
-
   it("the redesigned profile header shows initials only: no portrait is read, signed or rendered", () => {
     const page = readFileSync(join(ROOT, "app/(app)/clients/[id]/page.tsx"), "utf8");
     expect(page).not.toMatch(/signedClientPortraitUrl|ClientPortrait\b|clientPortraitEnabled|portrait_image_id/);
     expect(page).toMatch(/data-testid="client-profile-avatar"/);
     expect(page).toMatch(/clientAvatarInitials\(clientDisplay\)/);
   });
-
   it("the header avatar loads the derivative first, demotes to the original, and re-mints an EXPIRED URL once per variant", () => {
     const comp = readFileSync(join(ROOT, "app/(app)/clients/[id]/ClientPortrait.tsx"), "utf8");
     expect(comp).toMatch(/^"use client";/);

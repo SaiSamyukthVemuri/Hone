@@ -5,7 +5,6 @@ import {
   buildIntakeSubmittedText,
   buildRescheduledText,
 } from "@/lib/notifications/notification-text";
-
 describe("buildBookedText", () => {
   it("builds the exact studio-facing wording", () => {
     expect(buildBookedText({ clientName: "Kit", serviceName: "Consultation", dayLabel: "Tue, 1 Dec", timeLabel: "5:00 PM" })).toEqual({
@@ -14,7 +13,6 @@ describe("buildBookedText", () => {
     });
   });
 });
-
 describe("buildRescheduledText", () => {
   it("names the client and both times", () => {
     expect(buildRescheduledText({ clientName: "Kit", fromLabel: "Tue 5:00 PM", toLabel: "Wed 9:00 AM" })).toEqual({
@@ -23,7 +21,6 @@ describe("buildRescheduledText", () => {
     });
   });
 });
-
 describe("buildIntakeSubmittedText", () => {
   it("names the client when there is a name", () => {
     expect(buildIntakeSubmittedText({ clientName: "Kit" })).toEqual({ title: "Intake submitted", body: "Kit submitted an intake form." });
@@ -36,11 +33,9 @@ describe("buildIntakeSubmittedText", () => {
     expect(out.body.replace("Kit", "")).toBe(" submitted an intake form.");
   });
 });
-
 describe("buildCancelledText", () => {
   const when = { dayLabel: "Tue, 1 Dec", timeLabel: "5:00 PM" };
   const base = { staffName: null, byStaff: false, clientName: "Kit" as string | null, serviceName: "Consultation", when, reasonLabel: null as string | null };
-
   it("a client's own cancel names the client", () => {
     expect(buildCancelledText(base)).toEqual({ title: "Appointment cancelled", body: "Kit cancelled Consultation on Tue, 1 Dec at 5:00 PM." });
   });
@@ -63,11 +58,9 @@ describe("buildCancelledText", () => {
     expect(buildCancelledText({ ...base, reasonLabel: "" }).body).toBe("Kit cancelled Consultation on Tue, 1 Dec at 5:00 PM.");
   });
 });
-
 describe("the builders add no content of their own", () => {
   const SENTINELS = { a: "ZZA", b: "ZZB", c: "ZZC", d: "ZZD" };
   const strip = (text: string) => Object.values(SENTINELS).reduce((t, v) => t.split(v).join(""), text);
-
   it("booked", () => {
     const { body } = buildBookedText({ clientName: SENTINELS.a, serviceName: SENTINELS.b, dayLabel: SENTINELS.c, timeLabel: SENTINELS.d });
     expect(strip(body)).toBe(" booked  for  at .");

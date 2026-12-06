@@ -11,7 +11,6 @@ import {
   TOKEN_PLACEHOLDER,
   canonicalizeTokenPaths,
 } from "@/lib/security/token-routes";
-
 const CANARY: Record<string, string> = {
   "/portal/verify": "CANARYPORTALq7Wm2xR8vLbT4nZpK6sJdH3gYcF9eA",
   "/cancel": "CANARYCANCEL5tGvB1nMxQ7wZrY2kLpD8fJsH4cVeR",
@@ -20,9 +19,7 @@ const CANARY: Record<string, string> = {
   "/intake": "CANARYINTAKE6wRfT9pLmX3nQbV8kYdH2jZsG5cAeN",
   "/calendar-feed": "CANARYFEED2mQxJ7bWvD4tNpL9gYkR6hZfC3sVeA8u",
 };
-
 const ALL_CANARIES = Object.values(CANARY);
-
 function expectNoCanary(payload: unknown, note: string) {
   const serialized = JSON.stringify(payload);
   for (const canary of ALL_CANARIES) {
@@ -35,11 +32,9 @@ function expectNoCanary(payload: unknown, note: string) {
     );
   }
 }
-
 function errorEvent(over: Partial<ErrorEvent> = {}): ErrorEvent {
   return { event_id: "e1", ...over } as ErrorEvent;
 }
-
 describe("F-PRIV-001 A. request.url — every route family, every URL form", () => {
   for (const prefix of TOKEN_ROUTE_PREFIXES) {
     const token = CANARY[prefix];
@@ -66,7 +61,6 @@ describe("F-PRIV-001 A. request.url — every route family, every URL form", () 
     }
   }
 });
-
 describe("F-PRIV-001 B. event.transaction — the surface with NO prior scrub", () => {
   for (const prefix of TOKEN_ROUTE_PREFIXES) {
     const token = CANARY[prefix];
@@ -90,14 +84,12 @@ describe("F-PRIV-001 B. event.transaction — the surface with NO prior scrub", 
       });
     }
   }
-
   it("an HTTP method prefix is preserved — it is diagnostic, not secret", () => {
     const out = scrubErrorEvent(
       errorEvent({ transaction: `GET /intake/${CANARY["/intake"]}` }),
     );
     expect(out.transaction).toBe(`GET /intake/${TOKEN_PLACEHOLDER}`);
   });
-
   it("an already-safe framework template canonicalizes to the same value", () => {
     expect(canonicalizeTokenPaths("/intake/[token]")).toBe(
       `/intake/${TOKEN_PLACEHOLDER}`,
@@ -107,7 +99,6 @@ describe("F-PRIV-001 B. event.transaction — the surface with NO prior scrub", 
     );
   });
 });
-
 describe("F-PRIV-001 C. breadcrumbs", () => {
   for (const prefix of TOKEN_ROUTE_PREFIXES) {
     const token = CANARY[prefix];
@@ -124,7 +115,6 @@ describe("F-PRIV-001 C. breadcrumbs", () => {
         message: `navigated to https://hone.care${prefix}/${token} ok`,
       } as Breadcrumb);
       expectNoCanary(msg, "breadcrumb message");
-
       const nested = scrubBreadcrumb({
         category: "ui.click",
         data: { detail: { href: `${prefix}/${token}` } },
@@ -132,7 +122,6 @@ describe("F-PRIV-001 C. breadcrumbs", () => {
       expectNoCanary(nested, "nested breadcrumb data");
     });
   }
-
   it("fetch/xhr breadcrumb URLs still lose their query and fragment", () => {
     for (const category of ["fetch", "xhr"]) {
       const out = scrubBreadcrumb({
@@ -146,7 +135,6 @@ describe("F-PRIV-001 C. breadcrumbs", () => {
       expect(url).not.toContain("abc123");
     }
   });
-
   it("breadcrumbs attached to an event are scrubbed too", () => {
     const out = scrubErrorEvent(
       errorEvent({
@@ -159,7 +147,6 @@ describe("F-PRIV-001 C. breadcrumbs", () => {
     expectNoCanary(out, "in-event breadcrumbs");
   });
 });
-
 describe("F-PRIV-001 D. errors, spans and recursive containers", () => {
   for (const prefix of TOKEN_ROUTE_PREFIXES) {
     const token = CANARY[prefix];
@@ -176,7 +163,6 @@ describe("F-PRIV-001 D. errors, spans and recursive containers", () => {
       );
       expectNoCanary(out, `error surfaces ${prefix}`);
     });
-
     it(`${prefix} :: span description and span data`, () => {
       const out = scrubTransactionEvent({
         type: "transaction",
@@ -188,7 +174,6 @@ describe("F-PRIV-001 D. errors, spans and recursive containers", () => {
     });
   }
 });
-
 describe("F-PRIV-001 E. credential shapes — independence from token syntax", () => {
   const shapes: Record<string, string> = {
     base64url: "aGVsbG8td29ybGQtdG9rZW4tdmFsdWU_LWFiYw",
@@ -217,7 +202,6 @@ describe("F-PRIV-001 E. credential shapes — independence from token syntax", (
     });
   }
 });
-
 describe("F-PRIV-001 F. non-regression — diagnostics stay useful", () => {
   it("ordinary routes keep their identifiers", () => {
     for (const url of [
@@ -230,7 +214,6 @@ describe("F-PRIV-001 F. non-regression — diagnostics stay useful", () => {
       expect(canonicalizeTokenPaths(url)).toBe(url);
     }
   });
-
   it("existing email / JWT / Bearer / Supabase / phone redaction still works", () => {
     expect(redactString("mail chloe@example.com here")).not.toContain(
       "chloe@example.com",
@@ -244,7 +227,6 @@ describe("F-PRIV-001 F. non-regression — diagnostics stay useful", () => {
     expect(redactString("sb-abcdef-auth-token")).toContain(TOKEN_PLACEHOLDER);
     expect(redactString("call 416 555 1234 now")).not.toContain("416 555 1234");
   });
-
   it("cookies, headers and query strings are still removed", () => {
     const out = scrubErrorEvent(
       errorEvent({
@@ -261,12 +243,10 @@ describe("F-PRIV-001 F. non-regression — diagnostics stay useful", () => {
     expect(out.request?.query_string).toBeUndefined();
     expect(String(out.request?.url)).not.toContain("secret");
   });
-
   it("console breadcrumbs are still dropped entirely", () => {
     expect(scrubBreadcrumb({ category: "console", message: "x" })).toBeNull();
   });
 });
-
 describe("F-PRIV-001 G. idempotence", () => {
   it("scrubbing twice equals scrubbing once, for every family and surface", () => {
     for (const prefix of TOKEN_ROUTE_PREFIXES) {
@@ -288,7 +268,6 @@ describe("F-PRIV-001 G. idempotence", () => {
     }
   });
 });
-
 describe("F-PRIV-001 H. generated-token matrix (deterministic)", () => {
   const ALPHABET =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~";
@@ -302,7 +281,6 @@ describe("F-PRIV-001 H. generated-token matrix (deterministic)", () => {
     }
     return out;
   }
-
   it("100+ generated credentials never survive any surface, and never throw", () => {
     let checked = 0;
     for (let seed = 1; seed <= 120; seed += 1) {
@@ -334,7 +312,6 @@ describe("F-PRIV-001 H. generated-token matrix (deterministic)", () => {
     }
     expect(checked).toBe(120);
   });
-
   it("malformed and hostile inputs do not throw", () => {
     for (const bad of [
       "/intake/",
@@ -351,7 +328,6 @@ describe("F-PRIV-001 H. generated-token matrix (deterministic)", () => {
     }
   });
 });
-
 describe("F-PRIV-001 I. no token-derived hash or fingerprint is emitted", () => {
   it("the placeholder is a fixed constant, identical for every credential", () => {
     const a = canonicalizeTokenPaths(`/intake/${"A".repeat(40)}`);

@@ -1,12 +1,9 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
-
 afterAll(async () => {
   await closePool();
 });
-
 type Pol = { tablename: string; policyname: string; cmd: string; roles: string; qual: string | null; with_check: string | null };
-
 async function writePolicies(): Promise<Pol[]> {
   const r = await adminQuery(
     `select p.tablename, p.policyname, p.cmd, p.roles::text as roles, p.qual, p.with_check
@@ -15,7 +12,6 @@ async function writePolicies(): Promise<Pol[]> {
   );
   return r.rows as Pol[];
 }
-
 const SCOPED = /is_studio_member|is_studio_owner|can_use_client_legal_identity|member_owns_scoped_timed_block|session_is_visible|auth\.uid\(\)/i;
 const scopedText = (p: Pol) =>
   `${p.qual ?? ""} ${p.with_check ?? ""}`.replace(/auth\.uid\(\)\s+is\s+not\s+null/gi, "").replace(/\(\s*select\s+auth\.uid\(\)\s*\)\s+is\s+not\s+null/gi, "");
@@ -23,7 +19,6 @@ const requiresOwnerOnly = (p: Pol) => {
   const t = `${p.qual ?? ""} ${p.with_check ?? ""}`;
   return /is_studio_owner|role\s*=\s*'owner'/i.test(t) && !/is_studio_member/i.test(t);
 };
-
 describe("HON-44 catalog: every authenticated write policy is scoped to the caller's studio or identity", () => {
   it("no write policy on a tenant table is unscoped (true / no studio or identity term)", async () => {
     const all = await writePolicies();
@@ -33,7 +28,6 @@ describe("HON-44 catalog: every authenticated write policy is scoped to the call
       .map((p) => `${p.tablename}.${p.policyname} (${p.cmd})`);
     expect(offenders).toEqual([]);
   });
-
   it("an anonymous-reachable write policy can never match an anonymous caller (0391 retired the two public sign-up inserts)", async () => {
     const anon = (await writePolicies()).filter((p) => /\banon\b|\{\}|public/.test(p.roles));
     const offenders = anon
@@ -42,7 +36,6 @@ describe("HON-44 catalog: every authenticated write policy is scoped to the call
     expect(offenders).toEqual([]);
   });
 });
-
 const OWNER_ONLY_WRITE_TABLES = [
   "studios",
   "services", // owner-only writes (0302; 0339 re-creates them); behaviour in owner-only-catalog-writes.db.test.ts
@@ -57,7 +50,6 @@ const OWNER_ONLY_WRITE_TABLES = [
   "import_batches",
   "imported_treatment_memories",
 ];
-
 describe("HON-44 catalog: owner-only-by-design tables have no member-level write policy", () => {
   it.each(OWNER_ONLY_WRITE_TABLES)("%s: has write policies and every one requires ownership", async (table) => {
     const exists = await adminQuery(`select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relname = $1`, [table]);
@@ -68,7 +60,6 @@ describe("HON-44 catalog: owner-only-by-design tables have no member-level write
     expect(nonOwner).toEqual([]);
   });
 });
-
 describe("HON-44 catalog: exposed SECURITY DEFINER functions are bound to an identity", () => {
   it("every non-trigger definer function executable by anon or authenticated references auth.uid()/auth.jwt() directly or through a helper (two levels)", async () => {
     const r = await adminQuery(
@@ -96,7 +87,6 @@ describe("HON-44 catalog: exposed SECURITY DEFINER functions are bound to an ide
     );
     expect(total.rows[0].n).toBeGreaterThan(10);
   });
-
   it("anonymous callers can execute no definer function other than the pinned predicates", async () => {
     const r = await adminQuery(
       `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace

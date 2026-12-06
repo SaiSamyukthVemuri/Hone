@@ -1,15 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
-
 let a: SeededStudio;
 let b: SeededStudio;
 let colleague: { userId: string; practitionerId: string };
-
 const ADD = `select public.add_client_clinical_note($1, $2, $3, $4::text[], $5, $6, $7) as id`;
 const BUDGET = `select public.upsert_client_budget_context($1, $2, $3, $4)`;
 const DIRECT = `insert into public.client_clinical_notes (client_id, studio_id, practitioner_id, kind, body, supersedes_note_id) values ($1, $2, $3, $4, $5, $6) returning id`;
-
 beforeAll(async () => {
   a = await seedStudio("sv-a");
   b = await seedStudio("sv-b");
@@ -19,7 +16,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const add = (user: string, clientId: string, kind: string, body: string, supersedes: string | null = null, generation: string | null = null, areas: string[] = [], occurredAt: string | null = null) =>
   asUser(user, async (q) => (await q(ADD, [clientId, kind, body, areas, occurredAt, supersedes, generation])).rows[0].id as string);
 const note = async (id: string) => (await adminQuery(`select * from public.client_clinical_notes where id = $1`, [id])).rows[0];
@@ -33,7 +29,6 @@ const code = async (p: Promise<unknown>) => {
     return (e as { code?: string }).code ?? "?";
   }
 };
-
 describe("add: same row as the direct insert, with and without a draft", () => {
   it("stores the note with attribution and studio from the SESSION, areas and a backdated date", async () => {
     const id = await add(a.userId, a.clientId, "skin_hair_analysis", "wrapper body", null, null, ["chin", "lip"], "2026-11-01T10:00:00Z");
@@ -57,7 +52,6 @@ describe("add: same row as the direct insert, with and without a draft", () => {
     expect(d.generation).toBeNull();
   });
 });
-
 describe("revise: one revision per note, a concurrent second revision is the 23505 stale conflict", () => {
   it("revises, links supersedes, and clears only the author's revise-target draft", async () => {
     const base = await add(a.userId, a.clientId, "consultation", "base");
@@ -75,7 +69,6 @@ describe("revise: one revision per note, a concurrent second revision is the 235
     expect(await code(add(a.userId, a.clientId, "skin_hair_analysis", "wrong kind", base))).not.toBe("ok");
   });
 });
-
 describe("gates: studio and practitioner come from the session, never an argument", () => {
   it("the function takes no studio or practitioner argument", async () => {
     const args = (await adminQuery(`select pg_get_function_arguments(oid) as a from pg_proc where proname in ('add_client_clinical_note','upsert_client_budget_context')`)).rows.map((r) => r.a as string).join(" ");
@@ -132,7 +125,6 @@ describe("gates: studio and practitioner come from the session, never an argumen
     expect((await adminQuery(`select count(*)::int n from public.client_clinical_notes where client_id = $1`, [a.clientId])).rows[0].n).toBe(before);
   });
 });
-
 describe("budget upsert: with and without a draft", () => {
   it("inserts then overwrites the one row per client, attributed to the session practitioner", async () => {
     await asUser(a.userId, (q) => q(BUDGET, [a.clientId, "no_stated_limit", "first", null]));
@@ -155,7 +147,6 @@ describe("budget upsert: with and without a draft", () => {
     expect((await draft(a, colleague.practitionerId, "budget", "current")).fields).toEqual({ budget_notes: "theirs" });
   });
 });
-
 describe("shape and grants", () => {
   it("both wrappers are SECURITY INVOKER with a pinned search_path", async () => {
     const rows = (await adminQuery(`select proname, prosecdef, proconfig from pg_proc where proname in ('add_client_clinical_note','upsert_client_budget_context')`)).rows;

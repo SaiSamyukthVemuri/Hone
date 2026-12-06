@@ -2,10 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadLinkableAppointments } from "@/lib/waitlist/followup-linkable";
 import type { FollowUpRow } from "@/lib/waitlist/followups-owner";
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-11-09T12:00:00.000Z");
-
 function fake(tables: Record<string, Array<Record<string, unknown>>>) {
   const inCols: Array<[string, string]> = [];
   const inSizes: Array<[string, number]> = [];
@@ -39,12 +37,10 @@ function fake(tables: Record<string, Array<Record<string, unknown>>>) {
   };
   return { db: db as unknown as SupabaseClient, inCols, inSizes, limits };
 }
-
 const row = (o: Partial<FollowUpRow> = {}): FollowUpRow => ({
   followupId: "f1", kind: "decline", invitationId: "i1", entryId: "e1", clientName: "Synthetic Person", openedAt: "", status: "open",
   whyNotWork: null, betterTimes: null, answersErasedAt: null, submittedAt: null, closedAt: null, eraseBy: null, ...o,
 });
-
 describe("link-booking candidates", () => {
   const world = (clientNormalized: string) =>
     fake({
@@ -52,7 +48,6 @@ describe("link-booking candidates", () => {
       clients: [{ id: "c1", studio_id: STUDIO, email: "Pat@Example.TEST", normalized_email: clientNormalized }],
       appointments: [{ id: "a1", studio_id: STUDIO, client_id: "c1", starts_at: "2026-11-12T15:00:00.000Z", created_at: "2026-11-01T09:00:00.000Z", status: "scheduled" }],
     });
-
   it("offers the link for a client whose stored email is mixed case, by matching normalized_email", async () => {
     const w = world("pat@example.test");
     const out = await loadLinkableAppointments(w.db, STUDIO, [row()], "UTC", NOW);
@@ -71,7 +66,6 @@ describe("link-booking candidates", () => {
     expect(out.get("f1")?.items[0].label).not.toMatch(/pat|example|Synthetic/i);
   });
 });
-
 describe("every displayed open follow-up is linkable, not just the first 20", () => {
   const many = (n: number) => {
     const entries: Array<Record<string, unknown>> = [];
@@ -115,7 +109,6 @@ describe("every displayed open follow-up is linkable, not just the first 20", ()
     expect(out.get("f2")?.more).toBe(false);
   });
 });
-
 describe("the booking just made is always offered (Codex P2, contract step 6)", () => {
   const person = (appointments: Array<Record<string, unknown>>) =>
     fake({

@@ -13,14 +13,12 @@ import {
   type DeclineRecords,
 } from "@/lib/waitlist/decline-visibility";
 import type { FollowUpList, FollowUpRow } from "@/lib/waitlist/followups-owner";
-
 const row = (id: string, entry: string, at: string) => ({ id, entry_id: entry, declined_at: at });
 const fu = (over: Partial<FollowUpRow>): FollowUpRow => ({
   followupId: "f1", kind: "decline", invitationId: "i1", entryId: "e1", clientName: "X", openedAt: "2026-08-01T00:00:00Z", status: "open",
   whyNotWork: "too early", betterTimes: "evenings", answersErasedAt: null, submittedAt: "2026-08-01T00:00:00Z", closedAt: null, eraseBy: null, ...over,
 });
 const ok = (rows: FollowUpRow[], capped?: true): FollowUpList => ({ kind: "ok", rows, ...(capped ? { capped } : {}) });
-
 describe("latestDeclinePerPerson", () => {
   it("keeps one row per entry: the most recent decline, newest first", () => {
     const out = latestDeclinePerPerson([
@@ -39,7 +37,6 @@ describe("latestDeclinePerPerson", () => {
     expect(a).toEqual(b);
   });
 });
-
 describe("declinedCount", () => {
   it("counts people, and unknown is null, never 0", () => {
     const ok: DeclineRecords = { kind: "ok", rows: [row("i1", "e-a", "2026-08-10T10:00:00Z"), row("i2", "e-a", "2026-08-11T10:00:00Z"), row("i3", "e-b", "2026-08-12T10:00:00Z")] };
@@ -48,7 +45,6 @@ describe("declinedCount", () => {
     expect(declinedCount({ kind: "unknown" })).toBeNull();
   });
 });
-
 describe("declinedPeople", () => {
   it("joins names by entry id, never by name; a missing entry keeps the row with no name", () => {
     const rec: DeclineRecords = { kind: "ok", rows: [row("i1", "e-a", "2026-08-10T10:00:00Z"), row("i2", "e-b", "2026-08-11T10:00:00Z")] };
@@ -58,7 +54,6 @@ describe("declinedPeople", () => {
     expect(declinedPeople({ kind: "unknown" }, null)).toEqual([]);
   });
 });
-
 describe("answersFor", () => {
   it("gate off is 'not collected', which is not 'none on record'", () => {
     expect(answersFor("i1", false, ok([fu({})]))).toEqual({ kind: "not_collected" });
@@ -97,7 +92,6 @@ describe("answersFor", () => {
     expect(answersFor("i1", true, ok([fu({ whyNotWork: null, betterTimes: null })]))).toEqual({ kind: "none_on_record" });
   });
 });
-
 describe("labels", () => {
   it("formats the decline time in the studio's zone and falls back to UTC for a bad zone", () => {
     expect(declinedAtLabel("2026-08-21T10:00:00Z", "America/Toronto")).toBe("Aug 21, 2026, 6:00 AM EDT");
@@ -112,7 +106,6 @@ describe("labels", () => {
     expect(declinedSummaryText(null)).toContain("couldn’t count");
   });
 });
-
 describe("declinedPageWindow", () => {
   it("covers every person exactly once across the pages of 50", () => {
     expect(declinedPageWindow(0, "1")).toEqual({ page: 1, pageCount: 1, from: 0, to: 0 });
@@ -127,7 +120,6 @@ describe("declinedPageWindow", () => {
     expect(declinedPageWindow(120, "3abc").page).toBe(3);
   });
 });
-
 describe("declinedPageHref and the outcome note", () => {
   it("the address carries the view and a page number only, and page 1 carries none", () => {
     expect(declinedPageHref("/settings/waitlist", 1)).toBe("/settings/waitlist?view=declined");
@@ -140,7 +132,6 @@ describe("declinedPageHref and the outcome note", () => {
     expect(DECLINE_OUTCOME_NOTE).not.toMatch(/cancel/i);
   });
 });
-
 describe("answerStateText: every state names its own arm", () => {
   it("says exactly the sentence for each known state", () => {
     expect(answerStateText({ kind: "not_collected" })).toBe("Answer not collected");

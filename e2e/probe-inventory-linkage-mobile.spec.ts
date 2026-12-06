@@ -11,19 +11,15 @@ import {
   sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
 const T = 20_000;
 const F3_KEY = "sterex-gold-two-piece-f3-short";
 const F2_KEY = "sterex-stainless-steel-two-piece-f2-short";
-
 async function selectF3Probe(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: "Sterex", exact: true }).click();
   await page.getByRole("button", { name: "Gold", exact: true }).click();
   await page.getByRole("button", { name: "F3 Short", exact: true }).click();
 }
-
 test("Velona inventory registration, chart save and next-visit recall keep the confirmed lot", async ({ page }) => {
   const studio = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(studio);
@@ -43,7 +39,6 @@ test("Velona inventory registration, chart save and next-visit recall keep the c
     [studio.studioId, key, lot],
   );
   expect(item?.manufacturer_name).toBe("Velona");
-
   const pickForVisit = async (visitId: string) => {
     await page.goto(`/clients/${clientId}/sessions/${visitId}`);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
@@ -64,7 +59,6 @@ test("Velona inventory registration, chart save and next-visit recall keep the c
   await page.getByTestId(/^edit-area-/).first().click();
   await expect(page.getByTestId("probe-lot-input")).toHaveValue(lot);
   await expect(page.getByText("Velona · Insulated · One-piece · F4", { exact: true }).first()).toBeVisible();
-
   const alternative = await seedE2eProbeInventoryItem(studio, { probeKey: key, lotNumber: "DIFFERENT-F4" });
   const [nextVisit] = await sql<{ id: string }>(
     `insert into public.sessions (studio_id, client_id, practitioner_id, modality)
@@ -77,7 +71,6 @@ test("Velona inventory registration, chart save and next-visit recall keep the c
   await expect(recalled).not.toHaveValue("DIFFERENT-F4");
   await expect(page.getByRole("button", { name: "Confirm lot/batch" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Confirmed ✓" })).toHaveCount(0);
-
   await page.reload();
   await page.getByTestId("add-settings-block-cta").click();
   await page.getByRole("button", { name: "Chin", exact: true }).click();
@@ -95,7 +88,6 @@ test("Velona inventory registration, chart save and next-visit recall keep the c
   await expect(page.getByTestId("probe-lot-input")).toHaveValue(lot);
   await expect(page.getByText("Velona · Insulated · One-piece · F4", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Confirmed ✓" })).toBeVisible();
-
   await page.getByTestId("probe-lot-input").click();
   await page.getByTestId(`probe-lot-option-${alternative.itemId}`).click();
   await expect(page.getByRole("button", { name: "Confirmed ✓" })).toHaveCount(0);
@@ -105,7 +97,6 @@ test("Velona inventory registration, chart save and next-visit recall keep the c
     .toEqual([{ lot: "DIFFERENT-F4", itemId: alternative.itemId }]);
   expect(await getSessionBlockInventoryLinks(sessionId)).toEqual([{ lot, itemId: item.id }]);
 });
-
 test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload preserves link, probe switch re-resolves", async ({
   page,
 }) => {
@@ -124,11 +115,9 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
     expiryDate: null,
   });
   await loginAsOwner(page, seed);
-
   const openCharting = async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   };
-
   await test.step("add an area + select the F3 probe → its sole ACTIVE lot auto-fills, linked, UNconfirmed", async () => {
     await openCharting();
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
@@ -158,7 +147,6 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
     );
     await expect(page.getByTestId("probe-lot-input")).not.toHaveValue("F2-OTHER");
   });
-
   await test.step("confirm the package + save → durable link AND snapshot AND confirmation persist", async () => {
     await page.getByRole("button", { name: "Confirm lot/batch" }).click();
     await expect(
@@ -177,7 +165,6 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
     expect(saved?.probe_lot_confirmed).toBe(true);
     expect(saved?.probe_key).toBe(F3_KEY);
   });
-
   await test.step("#16 reload + edit → the saved inventory link is preserved (not re-resolved away)", async () => {
     await openCharting();
     await expect(page.getByText("F3-ACTIVE", { exact: false }).first()).toBeVisible({
@@ -191,7 +178,6 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
     });
     await expect(page.getByTestId("probe-lot-linked")).toBeVisible();
   });
-
   await test.step("#7 switch the probe to F2 → the F3 link is dropped and the F2 lot re-resolves", async () => {
     await page.getByRole("button", { name: "Change" }).click();
     await page.getByRole("button", { name: "Stainless steel", exact: true }).click();
@@ -208,7 +194,6 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
       .toBe(JSON.stringify([{ lot: "F2-OTHER", itemId: f2Id }]));
   });
 });
-
 test("#7/#18 a later inventory lot correction never rewrites a charted block's frozen snapshot", async ({
   page,
 }) => {
@@ -220,7 +205,6 @@ test("#7/#18 a later inventory lot correction never rewrites a charted block's f
     expiryDate: null,
   });
   await loginAsOwner(page, seed);
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await expect(page.getByText(/Areas treated with these settings/i)).toBeVisible({
@@ -231,7 +215,6 @@ test("#7/#18 a later inventory lot correction never rewrites a charted block's f
   await expect(page.getByTestId("probe-lot-input")).toHaveValue("ORIG-LOT", {
     timeout: T,
   });
-
   await test.step("confirm + save the linked block", async () => {
     await page.getByRole("button", { name: "Confirm lot/batch" }).click();
     await page.getByTestId("save-treatment-area").click();
@@ -241,7 +224,6 @@ test("#7/#18 a later inventory lot correction never rewrites a charted block's f
       })
       .toBe(JSON.stringify([{ lot: "ORIG-LOT", itemId }]));
   });
-
   await test.step("inventory lot is later corrected, then an UNRELATED edit is saved → snapshot stays ORIG-LOT", async () => {
     await updateProbeInventoryLotNumber(itemId, "CORRECTED-LOT");
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
@@ -260,7 +242,6 @@ test("#7/#18 a later inventory lot correction never rewrites a charted block's f
       .toBe(JSON.stringify([{ lot: "ORIG-LOT", itemId }]));
   });
 });
-
 test("#3 inventory probe RECLASSIFICATION never blocks an unrelated historical edit (stored probe + link unchanged)", async ({
   page,
 }) => {
@@ -272,7 +253,6 @@ test("#3 inventory probe RECLASSIFICATION never blocks an unrelated historical e
     expiryDate: null,
   });
   await loginAsOwner(page, seed);
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await expect(page.getByText(/Areas treated with these settings/i)).toBeVisible({
@@ -284,7 +264,6 @@ test("#3 inventory probe RECLASSIFICATION never blocks an unrelated historical e
   await expect(page.getByTestId("probe-lot-input")).toHaveValue("RC-LOT", {
     timeout: T,
   });
-
   await test.step("confirm + save the F3-linked block", async () => {
     await page.getByRole("button", { name: "Confirm lot/batch" }).click();
     await page.getByTestId("save-treatment-area").click();
@@ -297,7 +276,6 @@ test("#3 inventory probe RECLASSIFICATION never blocks an unrelated historical e
       })
       .toBe(JSON.stringify([{ lot: "RC-LOT", itemId }]));
   });
-
   await test.step("inventory item is later reclassified to a DIFFERENT probe, then an unrelated edit saves without a 'different probe' error", async () => {
     await updateProbeInventoryProbeKey(itemId, F2_KEY);
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
@@ -318,7 +296,6 @@ test("#3 inventory probe RECLASSIFICATION never blocks an unrelated historical e
     expect(saved?.probe_key).toBe(F3_KEY);
   });
 });
-
 test("manual probe-lot entry stays available and is never inventory-linked (#6/#11)", async ({
   page,
 }) => {
@@ -330,7 +307,6 @@ test("manual probe-lot entry stays available and is never inventory-linked (#6/#
     expiryDate: null,
   });
   await loginAsOwner(page, seed);
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await expect(page.getByText(/Areas treated with these settings/i)).toBeVisible({
@@ -341,13 +317,11 @@ test("manual probe-lot entry stays available and is never inventory-linked (#6/#
   await expect(page.getByTestId("probe-lot-input")).toHaveValue("F3-ACTIVE", {
     timeout: T,
   });
-
   await test.step("typing a manual lot breaks the link and flags it as manual", async () => {
     await page.getByTestId("probe-lot-input").fill("HAND-WRITTEN-42");
     await expect(page.getByTestId("probe-lot-manual")).toBeVisible();
     await expect(page.getByTestId("probe-lot-linked")).toHaveCount(0);
   });
-
   await test.step("save → the snapshot is the typed text with NO inventory link", async () => {
     await page.getByRole("button", { name: "Confirm lot/batch" }).click();
     await page.getByTestId("save-treatment-area").click();

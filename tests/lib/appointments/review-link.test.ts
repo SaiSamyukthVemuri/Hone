@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { CANDIDATE_LIMIT, MAX_CANDIDATE_IDS, MAX_SESSION_PAGES, SESSION_PAGE, shouldShowReviewLink } from "@/lib/appointments/review-link";
 import { classifyForCheck, type OpenAppointment, type PractitionerLite } from "@/lib/appointments/check-practitioner";
-
 type Prac = { id: string; role: string; active: boolean; display_name: string; email: string | null };
 type Sess = { performed_by_practitioner_id: string | null; started_at: string | null; deleted_at: string | null };
 type Flat = Sess & { appointment_id: string } & Record<string, unknown>;
 type Appt = { id: string; status?: string; starts_at: string; practitioner_id: string | null; created_by_practitioner_id: string | null; sessions: Sess[] };
-
 function db(opts: { pracs: Prac[] | Error; appts?: Appt[] | Error }) {
   const log: { table: string; select: string; head: boolean }[] = [];
   const inSizes: number[] = [];
@@ -80,12 +78,10 @@ function db(opts: { pracs: Prac[] | Error; appts?: Appt[] | Error }) {
     } as never,
   };
 }
-
 const owner: Prac = { id: "o", role: "owner", active: true, display_name: "Owner", email: "o@x.test" };
 const second: Prac = { id: "p2", role: "practitioner", active: true, display_name: "Second", email: "p@x.test" };
 const appt = (o: Partial<Appt> & { id: string }): Appt => ({ starts_at: "2031-01-01T10:00:00Z", practitioner_id: "o", created_by_practitioner_id: "o", sessions: [], ...o });
 const sess = (by: string | null, deleted: string | null = null): Sess => ({ performed_by_practitioner_id: by, started_at: "2030-12-01T10:00:00Z", deleted_at: deleted });
-
 describe("shouldShowReviewLink", () => {
   it("(a) solo owner, nothing to review: hidden", async () => {
     const t = db({ pracs: [owner], appts: [appt({ id: "a1" }), appt({ id: "a2", sessions: [sess("o")] })] });
@@ -160,7 +156,6 @@ describe("shouldShowReviewLink", () => {
     expect(await shouldShowReviewLink("s", db({ pracs: [owner], appts: flood }).client)).toBe(true);
   });
 });
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const SELECT_FULL = "id, starts_at, practitioner_id, created_by_practitioner_id, sessions(performed_by_practitioner_id, started_at, deleted_at)";
 async function legacyShouldShowReviewLink(studioId: string, client: never): Promise<boolean> {
@@ -177,7 +172,6 @@ async function legacyShouldShowReviewLink(studioId: string, client: never): Prom
   const active = practitioners.filter((p) => p.active);
   if (active.length > 1) return true;
   const soleId = active[0]?.id ?? null;
-
   const none = await supabase
     .from("appointments")
     .select("id", { count: "exact", head: true })
@@ -185,7 +179,6 @@ async function legacyShouldShowReviewLink(studioId: string, client: never): Prom
     .eq("status", "confirmed")
     .is("practitioner_id", null);
   if (none.error || (none.count ?? 0) > 0) return true;
-
   const candidates = () =>
     supabase
       .from("appointments")
@@ -208,7 +201,6 @@ async function legacyShouldShowReviewLink(studioId: string, client: never): Prom
     for (const row of rows) ids.add(row.id);
   }
   if (ids.size === 0) return false;
-
   const res = await supabase.from("appointments").select(SELECT_FULL).eq("studio_id", studioId).eq("status", "confirmed").in("id", [...ids]);
   if (res.error) return true;
   const rows = (res.data ?? []) as unknown as {
@@ -233,9 +225,7 @@ async function legacyShouldShowReviewLink(studioId: string, client: never): Prom
   });
   return classifyForCheck(open, practitioners, new Date()).length > 0;
 }
-
 /* eslint-enable @typescript-eslint/no-explicit-any */
-
 function rng(seed: number) {
   let x = seed >>> 0;
   return () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 2 ** 32);
@@ -257,7 +247,6 @@ function mixedStudio(seed: number, n: number): Appt[] {
     });
   });
 }
-
 describe("V-1b B: sessions-driven A2 is equivalent to the appointments-driven shape", () => {
   it("agrees on 400 seeded mixed studios, sole practitioner and none, across sizes", async () => {
     let shown = 0;
@@ -277,7 +266,6 @@ describe("V-1b B: sessions-driven A2 is equivalent to the appointments-driven sh
     expect(shown).toBeGreaterThan(40);
     expect(hidden).toBeGreaterThan(40);
   });
-
   it("a single candidate hidden among many non-candidate sessions is still found (cancelled and practitioner-less appointments do not count, but do not hide a real one)", async () => {
     const noise = Array.from({ length: 250 }, (_, i) => appt({ id: `n${String(i).padStart(4, "0")}`, status: "cancelled", sessions: [sess("gone")] }));
     const real = appt({ id: "z9999", sessions: [sess("gone")] });
@@ -286,19 +274,16 @@ describe("V-1b B: sessions-driven A2 is equivalent to the appointments-driven sh
     expect(await legacyShouldShowReviewLink("s", db({ pracs: [owner], appts: [...noise, real] }).client)).toBe(true);
     expect(await shouldShowReviewLink("s", db({ pracs: [owner], appts: noise }).client)).toBe(false);
   });
-
   it("only ever asks for sessions another performer charted: a clean solo studio reads no confirmation and no appointment list", async () => {
     const clean = Array.from({ length: 3000 }, (_, i) => appt({ id: `c${i}`, sessions: [sess("o")] }));
     const t = db({ pracs: [owner], appts: clean });
     expect(await shouldShowReviewLink("s", t.client)).toBe(false);
     expect(t.confirmSizes).toEqual([]);
   });
-
   it("a scan longer than its page cap fails toward SHOWING, never toward hiding", async () => {
     const noise = Array.from({ length: SESSION_PAGE * MAX_SESSION_PAGES + 5 }, (_, i) => appt({ id: `q${String(i).padStart(5, "0")}`, status: "cancelled", sessions: [sess("gone")] }));
     expect(await shouldShowReviewLink("s", db({ pracs: [owner], appts: noise }).client)).toBe(true);
   });
-
   it("the confirmation filter stays small: never more than the candidate limit of ids per read", async () => {
     const hits = Array.from({ length: SESSION_PAGE }, (_, i) => appt({ id: `h${String(i).padStart(3, "0")}`, status: "cancelled", sessions: [sess("gone")] }));
     const t = db({ pracs: [owner], appts: hits });

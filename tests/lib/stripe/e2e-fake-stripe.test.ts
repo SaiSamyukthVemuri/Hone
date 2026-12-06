@@ -12,27 +12,23 @@ import {
   getFakeStripeCalls,
   resetFakeStripeState,
 } from "@/lib/stripe/e2e-fake-stripe";
-
 const LOCAL_E2E_ENV = {
   HONE_E2E_FAKE_STRIPE: "1",
   HONE_E2E_RUN_ID: "run-abcd1234",
   NODE_ENV: "production", // local `next start`
 } as unknown as NodeJS.ProcessEnv;
-
 describe("activation guard — ALLOWED only in the exact local-E2E shape", () => {
   it("allows fake mode with the flag + a valid run id + no deployment markers", () => {
     expect(() => assertE2eFakeStripeAllowed(LOCAL_E2E_ENV)).not.toThrow();
     expect(isE2eFakeStripeEnabled(LOCAL_E2E_ENV)).toBe(true);
   });
 });
-
 describe("activation guard — REJECTED matrix (fail-closed)", () => {
   const reject = (env: Record<string, string | undefined>) => {
     const e = env as unknown as NodeJS.ProcessEnv;
     expect(() => assertE2eFakeStripeAllowed(e)).toThrow();
     expect(isE2eFakeStripeEnabled(e)).toBe(false);
   };
-
   it("1. flag absent", () => reject({ HONE_E2E_RUN_ID: "run-abcd1234" }));
   it("2. flag not exactly '1'", () => {
     reject({ HONE_E2E_FAKE_STRIPE: "true", HONE_E2E_RUN_ID: "run-abcd1234" });
@@ -73,7 +69,6 @@ describe("activation guard — REJECTED matrix (fail-closed)", () => {
     }
   });
 });
-
 describe("isValidE2eRunId", () => {
   it("accepts a well-formed token, rejects malformed", () => {
     expect(isValidE2eRunId("run-abcd1234")).toBe(true);
@@ -84,7 +79,6 @@ describe("isValidE2eRunId", () => {
     expect(isValidE2eRunId("bad!id")).toBe(false);
   });
 });
-
 describe("fail-LOUD deployment guard", () => {
   it("throws when the flag is set in a Vercel/deployed environment", () => {
     for (const dep of [
@@ -115,13 +109,11 @@ describe("fail-LOUD deployment guard", () => {
     ).not.toThrow();
   });
 });
-
 describe("exposure / dependency guards (no browser or request control)", () => {
   const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
   const GUARD = read("lib/stripe/e2e-fake-guard.ts");
   const FAKE = read("lib/stripe/e2e-fake-stripe.ts");
   const SEAM = read("lib/stripe/session-payment-stripe.ts");
-
   it("guard + fake + seam are server-only modules", () => {
     for (const src of [GUARD, FAKE, SEAM]) {
       expect(src.trimStart().startsWith('import "server-only"')).toBe(true);
@@ -154,7 +146,6 @@ describe("exposure / dependency guards (no browser or request control)", () => {
     expect(FAKE).not.toMatch(/STRIPE_SECRET_KEY/);
   });
 });
-
 describe("production-path invariance (seam)", () => {
   const SEAM = readFileSync(
     join(process.cwd(), "lib/stripe/session-payment-stripe.ts"),
@@ -171,7 +162,6 @@ describe("production-path invariance (seam)", () => {
     );
   });
 });
-
 describe("fake-call recorder — invocation vs effect, run-isolated, test-safe", () => {
   const RUN = "run-testABC123";
   const prev = process.env.HONE_E2E_RUN_ID;
@@ -181,12 +171,10 @@ describe("fake-call recorder — invocation vs effect, run-isolated, test-safe",
     if (prev === undefined) delete process.env.HONE_E2E_RUN_ID;
     else process.env.HONE_E2E_RUN_ID = prev;
   });
-
   const invocations = (run: string) =>
     getFakeStripeCalls(run).filter((c) => c.method === "pi_create");
   const effects = (run: string) =>
     getFakeStripeCalls(run).filter((c) => c.method === "pi_create" && !c.replay);
-
   it("first call: invocation 1, effect 1, replay false + captures key/account/id", async () => {
     process.env.HONE_E2E_RUN_ID = RUN;
     const stripe = createFakeStripe();
@@ -210,7 +198,6 @@ describe("fake-call recorder — invocation vs effect, run-isolated, test-safe",
       replay: false,
     });
   });
-
   it("same idempotency key again: invocation 2, effect stays 1, 2nd is replay + same id", async () => {
     process.env.HONE_E2E_RUN_ID = RUN;
     const stripe = createFakeStripe();
@@ -227,7 +214,6 @@ describe("fake-call recorder — invocation vs effect, run-isolated, test-safe",
     expect(invocations(RUN)[1].replay).toBe(true);
     expect(invocations(RUN)[1].resultId).toBe(a.id);
   });
-
   it("different idempotency key: invocation AND effect both increase", async () => {
     process.env.HONE_E2E_RUN_ID = RUN;
     const stripe = createFakeStripe();
@@ -241,7 +227,6 @@ describe("fake-call recorder — invocation vs effect, run-isolated, test-safe",
     expect(invocations(RUN)).toHaveLength(2);
     expect(effects(RUN)).toHaveLength(2);
   });
-
   it("isolates calls by run id — one run cannot read another run's calls", async () => {
     process.env.HONE_E2E_RUN_ID = RUN;
     const s1 = createFakeStripe();
@@ -261,7 +246,6 @@ describe("fake-call recorder — invocation vs effect, run-isolated, test-safe",
       getFakeStripeCalls("run-otherXYZ")[0].resultId,
     );
   });
-
   it("reset only clears the requested run", async () => {
     process.env.HONE_E2E_RUN_ID = RUN;
     const s = createFakeStripe();
@@ -272,7 +256,6 @@ describe("fake-call recorder — invocation vs effect, run-isolated, test-safe",
     resetFakeStripeState(RUN);
     expect(getFakeStripeCalls(RUN)).toHaveLength(0);
   });
-
   it("the recorded shape carries no client/email/card/PHI fields", () => {
     const keys = ["method", "idempotencyKey", "stripeAccount", "amountCents", "currency", "resultId", "replay"];
     const src = readFileSync(join(process.cwd(), "lib/stripe/e2e-fake-stripe.ts"), "utf8");

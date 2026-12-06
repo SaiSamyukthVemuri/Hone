@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { OWNER_ONLY_NOTIFICATION_EVENT_TYPES, scopeNotificationsToViewer } from "@/lib/notifications/owner-only-events";
-
 const OWNER_A = "bbbbbbbb-0000-4000-8000-00000000000a";
 const OWNER_B = "bbbbbbbb-0000-4000-8000-00000000000b";
 const STAFF = "bbbbbbbb-0000-4000-8000-0000000000cc";
-
 type Row = { id: string; event_type: string; practitioner_id: string | null; read_at: string | null; dedupe_key?: string | null };
-
 function table(rows: Row[]) {
   const preds: Array<(r: Row) => boolean> = [];
   const q = {
@@ -36,11 +33,9 @@ function table(rows: Row[]) {
   };
   return q;
 }
-
 type Fake = ReturnType<typeof table>;
 const scope = (t: Fake, owner: boolean, viewer: string): Fake =>
   scopeNotificationsToViewer(t as unknown as Parameters<typeof scopeNotificationsToViewer>[0], owner, viewer) as unknown as Fake;
-
 const seed = (): Row[] => [
   { id: "1", event_type: "new_booking", practitioner_id: STAFF, read_at: null },
   { id: "2", event_type: "new_booking", practitioner_id: null, read_at: null },
@@ -54,9 +49,7 @@ const seed = (): Row[] => [
   { id: "7", event_type: "waitlist_offer_declined", practitioner_id: OWNER_A, read_at: null },
   { id: "8", event_type: "intake_submitted", practitioner_id: null, read_at: null },
 ];
-
 const ids = (rows: Row[]) => rows.map((r) => r.id).sort();
-
 describe("scopeNotificationsToViewer", () => {
   it("an owner sees only her own cancellation rows plus the studio-wide one, and every other type", () => {
     const a = scope(table(seed()), true, OWNER_A).rows();
@@ -64,14 +57,12 @@ describe("scopeNotificationsToViewer", () => {
     const b = scope(table(seed()), true, OWNER_B).rows();
     expect(ids(b)).toEqual(["1", "10", "11", "2", "4", "5", "6", "7", "8", "9"]);
   });
-
   it("a non-owner never sees the owner-only types, including waitlist_offer_declined, nor another recipient's cancellation row (legacy studio-wide rows are unchanged)", () => {
     expect(OWNER_ONLY_NOTIFICATION_EVENT_TYPES).toContain("waitlist_offer_declined");
     expect(OWNER_ONLY_NOTIFICATION_EVENT_TYPES).toContain("waitlist_withdrawal_requested");
     const s = scope(table(seed()), false, STAFF).rows();
     expect(ids(s)).toEqual(["1", "10", "11", "2", "8", "9"]);
   });
-
   it("new_booking, intake and every non-cancellation type: the list and the unread badge are identical before and after", () => {
     const before = (owner: boolean) =>
       seed().filter((r) => r.event_type !== "appointment_cancelled" && (owner || !["card_added", "card_replaced", "waitlist_offer_declined"].includes(r.event_type)));
@@ -82,7 +73,6 @@ describe("scopeNotificationsToViewer", () => {
       expect(after(owner, viewer).filter((r) => r.read_at === null).length).toBe(before(owner).filter((r) => r.read_at === null).length);
     }
   });
-
   it("LEGACY cancellation rows stay visible to every owner, whichever practitioner they name, in the list and the unread badge (they were studio-wide before)", () => {
     for (const viewer of [OWNER_A, OWNER_B]) {
       const seen = ids(scope(table(seed()).is("read_at", null), true, viewer).rows());
@@ -90,7 +80,6 @@ describe("scopeNotificationsToViewer", () => {
     }
     expect(ids(scope(table(seed()), true, OWNER_A).rows())).not.toContain("4");
   });
-
   it("each owner's row has its own read state: marking all read as one owner leaves the other's unread", () => {
     const rows = seed();
     const marked = scope(table(rows).is("read_at", null), true, OWNER_A).markRead();
@@ -99,12 +88,10 @@ describe("scopeNotificationsToViewer", () => {
     expect(rows.find((r) => r.id === "4")?.read_at).toBeNull();
     expect(ids(scope(table(rows).is("read_at", null), true, OWNER_B).rows())).toContain("4");
   });
-
   it("refuses a viewer id that is not a uuid (it is interpolated into a filter string)", () => {
     expect(() => scope(table(seed()), true, "x,practitioner_id.is.null")).toThrow();
   });
 });
-
 describe("waitlist_offer_declined wording and link (the decline command writes the row; these are the strings its DB test pins)", () => {
   it("title, empty body and link are exactly the agreed strings, and no name variant exists", async () => {
     const m = await import("@/lib/notifications/waitlist-offer-declined");

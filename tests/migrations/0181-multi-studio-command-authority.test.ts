@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-
 const ROOT = join(__dirname, "..", "..");
-
 describe("chain census — no unconstrained actor LIMIT 1 survives", () => {
   const SUPERSEDED: Record<string, string> = {
     "0168_treatment_image_write_commands.sql": "0178",
     "0167_session_write_commands.sql": "0181",
   };
-
   it("finds no unconstrained resolver outside the superseded allow-list", () => {
     const dir = join(ROOT, "supabase/migrations");
     const offenders: string[] = [];

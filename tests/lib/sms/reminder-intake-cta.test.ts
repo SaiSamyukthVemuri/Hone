@@ -1,23 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { build24hReminderSms, build2hReminderSms } from "@/lib/sms/templates";
-
 const START = new Date("2026-06-03T18:30:00Z");
 const TZ = "America/Toronto";
 const INTAKE_URL = "https://hone.care/intake/eyJhbGciOi.sig";
 const MANAGE_URL = "https://hone.care/manage/tok";
-
 const BUILDERS = [
   { kind: "24h" as const, build: build24hReminderSms },
   { kind: "2h" as const, build: build2hReminderSms },
 ];
-
 const base = {
   studioName: "Willow",
   startsAt: START,
   timezone: TZ,
   manageUrl: MANAGE_URL,
 };
-
 describe.each(BUILDERS)("$kind reminder SMS without an intake link", ({ build }) => {
   it("renders no intake wording and no intake link", () => {
     for (const body of [build({ ...base }), build({ ...base, intakeUrl: null })]) {
@@ -25,21 +21,17 @@ describe.each(BUILDERS)("$kind reminder SMS without an intake link", ({ build })
       expect(body).not.toContain("/intake/");
     }
   });
-
   it("is byte-identical whether intakeUrl is absent or explicitly null", () => {
     expect(build({ ...base, intakeUrl: null })).toBe(build({ ...base }));
   });
 });
-
 describe.each(BUILDERS)("$kind reminder SMS WITH an intake link", ({ kind, build }) => {
   const plain = build({ ...base });
   const body = build({ ...base, intakeUrl: INTAKE_URL });
-
   it("carries a concise intake CTA and the secure link", () => {
     expect(body).toContain("complete your intake form");
     expect(body).toContain(INTAKE_URL);
   });
-
   it("uses this window's ruled wording", () => {
     if (kind === "24h") {
       expect(body).toContain(
@@ -51,14 +43,12 @@ describe.each(BUILDERS)("$kind reminder SMS WITH an intake link", ({ kind, build
       );
     }
   });
-
   it("ADDS to the appointment reminder rather than replacing it", () => {
     expect(body).toContain("Willow");
     expect(body).toContain("2:30 PM");
     expect(body).toContain(MANAGE_URL);
     expect(body.length).toBeGreaterThan(plain.length);
   });
-
   it("stays ONE message: a single body, not an appointment SMS plus an intake SMS", () => {
     expect(body.match(/complete your intake form/g) ?? []).toHaveLength(1);
     expect(body.match(/Manage appointment:/g) ?? []).toHaveLength(1);
@@ -66,18 +56,15 @@ describe.each(BUILDERS)("$kind reminder SMS WITH an intake link", ({ kind, build
       body.match(/Do not reply here except STOP to opt out\./g) ?? [],
     ).toHaveLength(1);
   });
-
   it("NEVER states completion state and carries no clinical or health detail", () => {
     expect(body).not.toMatch(/incomplete|not completed|still need|missing|overdue/i);
     expect(body).not.toMatch(/\b(medical|health|diagnos|condition|medication|treatment plan)\b/i);
   });
-
   it("keeps the STOP disclosure last, per the shipped SMS contract", () => {
     expect(body.trimEnd().endsWith("Do not reply here except STOP to opt out.")).toBe(
       true,
     );
   });
-
   it("follows the existing studio-safe part convention", () => {
     const intakeAt = body.indexOf("complete your intake form");
     const manageAt = body.indexOf("Manage appointment:");

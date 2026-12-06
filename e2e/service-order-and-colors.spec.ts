@@ -8,27 +8,21 @@ import {
   getPublicBookingServiceOrder,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 const T = 20_000;
-
 const CONSULT = "Client Consultation";
-
 async function openServices(page: Page) {
   await page.goto("/settings/services");
   await expect(page.getByRole("heading", { name: "Services", exact: true })).toBeVisible({
     timeout: T,
   });
 }
-
 async function screenOrder(page: Page): Promise<string[]> {
   return page
     .locator('[data-testid^="service-row-"] [data-service-name]')
     .allTextContents();
 }
-
 test.describe("service reorder", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
-
   test("one tap = one position; Move to top reaches the top in ONE tap", async ({ page }) => {
     const seed = await seedE2eStudio();
     const ids = await seedE2eTiedServices(seed.studioId, [
@@ -44,17 +38,13 @@ test.describe("service reorder", () => {
     await loginAsOwner(page, seed);
     await openServices(page);
     await page.getByRole("button", { name: "Reorder services" }).click();
-
     const total = (await getStudioServiceOrder(seed.studioId)).length;
     const expectedPositions = Array.from({ length: total }, (_, i) => (i + 1) * 10);
-
     await test.step("the seeded studio really is tied at the legacy default", async () => {
       const rows = await getStudioServiceOrder(seed.studioId);
       expect(rows.filter((r) => r.sort_order === 100).length).toBeGreaterThanOrEqual(4);
     });
-
     const consultId = ids[CONSULT];
-
     await test.step("Move to top puts Client Consultation first — in one tap", async () => {
       await page.getByTestId(`move-top-${consultId}`).click();
       await expect
@@ -62,16 +52,13 @@ test.describe("service reorder", () => {
         .toBe(CONSULT);
       await expect(await screenOrder(page)).toContain(CONSULT);
     });
-
     await test.step("positions are normalized to unique 10, 20, 30 …", async () => {
       const rows = await getStudioServiceOrder(seed.studioId);
       expect(rows.map((r) => r.sort_order)).toEqual(expectedPositions);
       expect(new Set(rows.map((r) => r.sort_order)).size).toBe(rows.length);
     });
-
     const positionOf = async (name: string) =>
       (await getStudioServiceOrder(seed.studioId)).findIndex((r) => r.name === name);
-
     await test.step("Move down moves exactly ONE position — not two, not zero", async () => {
       const before = (await getStudioServiceOrder(seed.studioId)).map((r) => r.name);
       const from = before.indexOf(CONSULT);
@@ -82,13 +69,11 @@ test.describe("service reorder", () => {
       [expected[from], expected[from + 1]] = [expected[from + 1], expected[from]];
       expect(after).toEqual(expected);
     });
-
     await test.step("Move up returns it, exactly one position", async () => {
       const from = await positionOf(CONSULT);
       await page.getByTestId(`move-up-${consultId}`).click();
       await expect.poll(() => positionOf(CONSULT), { timeout: T }).toBe(from - 1);
     });
-
     await test.step("Move to bottom, then back to top, round-trips", async () => {
       await page.getByTestId(`move-bottom-${consultId}`).click();
       await expect
@@ -99,19 +84,16 @@ test.describe("service reorder", () => {
         .poll(async () => (await getStudioServiceOrder(seed.studioId))[0]?.name, { timeout: T })
         .toBe(CONSULT);
     });
-
     await test.step("the boundary controls are disabled at the ends", async () => {
       await expect(page.getByTestId(`move-top-${consultId}`)).toBeDisabled();
       await expect(page.getByTestId(`move-up-${consultId}`)).toBeDisabled();
       await expect(page.getByTestId(`move-down-${consultId}`)).toBeEnabled();
     });
-
     await test.step("the public booking query resolves to the SAME order", async () => {
       const settingsOrder = (await getStudioServiceOrder(seed.studioId)).map((r) => r.name);
       const bookingOrder = await getPublicBookingServiceOrder(seed.studioId);
       expect(bookingOrder).toEqual(settingsOrder);
     });
-
     await test.step("the service editor offers list reordering after reload", async () => {
       await page.reload();
       await page.getByRole("button", { name: `Edit ${CONSULT}`, exact: true }).click();
@@ -119,22 +101,18 @@ test.describe("service reorder", () => {
       await expect(editor.getByLabel("Service name")).toBeVisible();
       await expect(editor.getByLabel("Position number")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Reorder services" })).toBeVisible();
-
     });
   });
-
   test("hiding and re-showing never collides with the normalized sequence", async ({ page }) => {
     const seed = await seedE2eStudio();
     const ids = await seedE2eTiedServices(seed.studioId, ["Alpha", "Beta", "Gamma"]);
     await loginAsOwner(page, seed);
     await openServices(page);
     await page.getByRole("button", { name: "Reorder services" }).click();
-
     await page.getByTestId(`move-top-${ids["Gamma"]}`).click();
     await expect
       .poll(async () => (await getStudioServiceOrder(seed.studioId))[0]?.name, { timeout: T })
       .toBe("Gamma");
-
     const betaRow = page.locator(`[data-testid="service-row-${ids["Beta"]}"]`);
     await betaRow.getByRole("button", { name: "Edit Beta" }).click();
     const betaEditor = page.getByRole("region", { name: "Service editor" });
@@ -150,7 +128,6 @@ test.describe("service reorder", () => {
         timeout: T,
       })
       .toBe(true);
-
     const rows = await getStudioServiceOrder(seed.studioId);
     expect(rows.map((r) => r.sort_order)).toEqual(
       Array.from({ length: rows.length }, (_, i) => (i + 1) * 10),
@@ -159,10 +136,8 @@ test.describe("service reorder", () => {
     expect(rows.at(-1)?.name).toBe("Beta");
   });
 });
-
 test.describe("iPhone profile", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
   test("move controls are tappable at 390px and the row shows its colour + position", async ({
     page,
   }) => {
@@ -171,13 +146,11 @@ test.describe("iPhone profile", () => {
     await loginAsOwner(page, seed);
     await openServices(page);
     await page.getByRole("button", { name: "Reorder services" }).click();
-
     const overflow = await page.evaluate(() => ({
       s: document.documentElement.scrollWidth,
       c: document.documentElement.clientWidth,
     }));
     expect(overflow.s, "no horizontal overflow at 390px").toBeLessThanOrEqual(overflow.c);
-
     for (const move of ["top", "up", "down", "bottom"]) {
       const btn = page.getByTestId(`move-${move}-${ids["Beta"]}`);
       await expect(btn).toBeVisible();
@@ -188,14 +161,12 @@ test.describe("iPhone profile", () => {
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(390);
     }
-
     await test.step("a tap moves the row and persists", async () => {
       await page.getByTestId(`move-top-${ids["Gamma"]}`).tap();
       await expect
         .poll(async () => (await getStudioServiceOrder(seed.studioId))[0]?.name, { timeout: T })
         .toBe("Gamma");
     });
-
     await test.step("the collapsed row is readable without opening it", async () => {
       const row = page.locator(`[data-testid="service-row-${ids["Gamma"]}"]`);
       const text = await row.innerText();
@@ -205,14 +176,12 @@ test.describe("iPhone profile", () => {
       expect(text).toMatch(/Visible in booking/i);
       expect(text).toMatch(/Position 1 of \d+/);
     });
-
     await test.step("colour is never the only identifier", async () => {
       const row = page.locator(`[data-testid="service-row-${ids["Gamma"]}"]`);
       await expect(row.locator("[aria-hidden=true].rounded-full")).toBeVisible();
       const text = await row.innerText();
       expect(text.toLowerCase()).toMatch(/amber|emerald|teal|sky|indigo|violet|orange|lime|fuchsia|slate/);
     });
-
     await test.step("each service has its own full-width touch target", async () => {
       const boxes = await page.locator('[data-testid^="service-row-"] button[aria-controls]')
         .evaluateAll((buttons) => buttons.map((button) => {
@@ -227,17 +196,14 @@ test.describe("iPhone profile", () => {
       }
     });
   });
-
   test("all ten colour choices are offered, and none of them is red/rose/pink", async ({ page }) => {
     const seed = await seedE2eStudio();
     const ids = await seedE2eTiedServices(seed.studioId, ["Alpha"]);
     await loginAsOwner(page, seed);
     await openServices(page);
-
     const row = page.locator(`[data-testid="service-row-${ids["Alpha"]}"]`);
     await row.getByRole("button", { name: "Edit Alpha" }).click();
     const editor = page.getByRole("region", { name: "Service editor" });
-
     for (const key of [
       "amber",
       "emerald",
@@ -255,7 +221,6 @@ test.describe("iPhone profile", () => {
     for (const banned of ["red", "rose", "pink", "blue", "cyan"]) {
       await expect(page.getByRole("button", { name: `Calendar color: ${banned}` })).toHaveCount(0);
     }
-
     await editor.getByRole("button", { name: "Calendar color: fuchsia" }).click();
     await editor.getByRole("button", { name: /save changes/i }).click();
     await expect

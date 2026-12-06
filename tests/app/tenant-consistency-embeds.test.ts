@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
-
 function grepFixed(literal: string): string {
   return execSync(
     `grep -rnF '${literal}' app lib components --include='*.ts' --include='*.tsx' 2>/dev/null || true`,
@@ -9,7 +8,6 @@ function grepFixed(literal: string): string {
     .toString()
     .trim();
 }
-
 describe("no column-hint embeds remain on 0094-replaced relationships", () => {
   it("no appointments-via-appointment_id hint (sessions -> appointments)", () => {
     expect(grepFixed("appointments:appointment_id(")).toBe("");
@@ -22,7 +20,6 @@ describe("no column-hint embeds remain on 0094-replaced relationships", () => {
     expect(grepFixed("sessions:session_id(")).toBe("");
   });
 });
-
 describe("no column-hint embeds remain on 0151-replaced relationships", () => {
   it("no services-via-service_id hint (appointments -> services)", () => {
     expect(grepFixed("services:service_id(")).toBe("");
@@ -36,7 +33,6 @@ describe("no column-hint embeds remain on 0151-replaced relationships", () => {
     expect(grepFixed("practitioners:practitioner_id(")).toBe("");
   });
 });
-
 describe("the replaced embeds now use the bare table name (composite FK resolves)", () => {
   it("session-payment-eligibility embeds appointments(...) bare", () => {
     expect(grepFixed("appointments(id, status, starts_at)")).not.toBe("");

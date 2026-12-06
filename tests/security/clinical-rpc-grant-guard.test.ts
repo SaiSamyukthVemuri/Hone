@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-
 const MIG_DIR = join(process.cwd(), "supabase/migrations");
 const DEFAULT_GRANTED_ROLES = ["public", "anon", "service_role"] as const;
-
 const SERVICE_ROLE_CALLABLE: ReadonlyArray<{ fn: string; why: string }> = [
   { fn: "claim_calendar_sync_op", why: "0124 outbox worker — service-role only by design" },
   { fn: "record_calendar_sync_result", why: "0124 outbox worker — service-role only by design" },
   { fn: "copy_session_setup", why: "0157 provenance ledger — service_role-only RPC" },
 ];
-
 type Created = {
   file: string;
   fn: string;
@@ -18,13 +15,11 @@ type Created = {
   isTrigger: boolean;
   body: string;
 };
-
 function migrationFiles(): string[] {
   return readdirSync(MIG_DIR)
     .filter((f) => /^\d{4}_.*\.sql$/.test(f))
     .sort();
 }
-
 function createdFunctions(file: string): Created[] {
   const sql = readFileSync(join(MIG_DIR, file), "utf8");
   const code = sql
@@ -49,22 +44,18 @@ function createdFunctions(file: string): Created[] {
   }
   return out;
 }
-
 describe("clinical RPC grant guard — authenticated-only commands", () => {
   const created = migrationFiles().flatMap(createdFunctions);
-
   const authOnly = created.filter(
     (c) =>
       c.requiresAuthUid &&
       !c.isTrigger &&
       !SERVICE_ROLE_CALLABLE.some((s) => s.fn === c.fn),
   );
-
   it("finds at least one authenticated-only command to check", () => {
     expect(authOnly.length).toBeGreaterThan(0);
     expect(authOnly.map((c) => c.fn)).toContain("create_laser_entry");
   });
-
   it("excludes trigger functions, which are not directly callable", () => {
     const triggers = created.filter((c) => c.isTrigger).map((c) => c.fn);
     expect(triggers).toContain("enforce_intake_terminal_immutability");
@@ -72,7 +63,6 @@ describe("clinical RPC grant guard — authenticated-only commands", () => {
       "enforce_intake_terminal_immutability",
     );
   });
-
   for (const role of DEFAULT_GRANTED_ROLES) {
     it(`every authenticated-only command revokes EXECUTE from ${role}`, () => {
       const missing: string[] = [];
@@ -101,7 +91,6 @@ describe("clinical RPC grant guard — authenticated-only commands", () => {
       ).toEqual([]);
     });
   }
-
   function isInternalHelper(fn: string): boolean {
     const revoked = migrationFiles().some((f) => {
       const sql = readFileSync(join(MIG_DIR, f), "utf8")
@@ -127,7 +116,6 @@ describe("clinical RPC grant guard — authenticated-only commands", () => {
     });
     return revoked && !granted;
   }
-
   it("internal helpers are revoked from authenticated and never granted back", () => {
     for (const fn of [
       "assert_session_writable",
@@ -137,7 +125,6 @@ describe("clinical RPC grant guard — authenticated-only commands", () => {
       expect(isInternalHelper(fn), `${fn} must be revoked from authenticated and not granted back`).toBe(true);
     }
   });
-
   it("every authenticated-only COMMAND grants EXECUTE to authenticated", () => {
     const missing: string[] = [];
     const normalised = migrationFiles().map((f) =>
@@ -158,7 +145,6 @@ describe("clinical RPC grant guard — authenticated-only commands", () => {
     }
     expect(missing).toEqual([]);
   }, 30_000);
-
   it("the service-role-callable exemption list is small, named and justified", () => {
     expect(SERVICE_ROLE_CALLABLE.length).toBeLessThanOrEqual(5);
     for (const e of SERVICE_ROLE_CALLABLE) {
@@ -166,7 +152,6 @@ describe("clinical RPC grant guard — authenticated-only commands", () => {
       expect(e.why.length).toBeGreaterThan(20);
     }
   });
-
   it("create_laser_entry is NOT on the service-role-callable list", () => {
     expect(SERVICE_ROLE_CALLABLE.map((e) => e.fn)).not.toContain("create_laser_entry");
   });

@@ -5,11 +5,9 @@ import {
   treatmentPhotoScopeLabel,
   treatmentPhotoAreaLabel,
 } from "@/app/(app)/clients/[id]/images/photo-context";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 describe("treatmentPhotoScopeLabel (most-specific scope wins)", () => {
   it("client-only → 'Client photo'", () => {
     expect(
@@ -30,7 +28,6 @@ describe("treatmentPhotoScopeLabel (most-specific scope wins)", () => {
     ).toBe("Treatment area photo");
   });
 });
-
 describe("treatmentPhotoAreaLabel", () => {
   it("no attached block → no area tag (null)", () => {
     expect(treatmentPhotoAreaLabel(null, null)).toBeNull();
@@ -77,7 +74,6 @@ describe("treatmentPhotoAreaLabel", () => {
       }),
     ).toBe("Treatment area: Lip");
   });
-
   it("migration 0128: a multi-area block's photo shows EVERY area, not just the first", () => {
     expect(
       treatmentPhotoAreaLabel("b1", {
@@ -92,13 +88,11 @@ describe("treatmentPhotoAreaLabel", () => {
     ).toBe("Treatment area: Left Cheeks · Right Sideburns");
   });
 });
-
 describe("UI wiring: context tags rendered, no raw IDs/paths/URLs", () => {
   const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
   const MANAGER = read(
     "app/(app)/clients/[id]/images/TreatmentImagesManager.tsx",
   );
-
   it("page computes labels server-side and embeds the session block area", () => {
     expect(PAGE).toMatch(/treatmentPhotoScopeLabel/);
     expect(PAGE).toMatch(/treatmentPhotoAreaLabel/);

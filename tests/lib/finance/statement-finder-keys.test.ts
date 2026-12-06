@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FINDER_INITIAL, onFinderInput, onFinderKey } from "@/lib/finance/statement-finder-keys";
-
 const typed = onFinderInput("ada");
-
 describe("typing", () => {
   it("opens the list when there is text, clears the highlight, and closes on an empty or blank query", () => {
     expect(typed).toEqual({ query: "ada", open: true, active: null });
@@ -10,7 +8,6 @@ describe("typing", () => {
     expect(onFinderInput("")).toEqual(FINDER_INITIAL);
   });
 });
-
 describe("arrow keys", () => {
   it("ArrowDown highlights the first, then moves and wraps; ArrowUp starts at the last and wraps", () => {
     let s = typed;
@@ -34,7 +31,6 @@ describe("arrow keys", () => {
     expect(onFinderKey({ ...typed, open: false }, "End", 3).state.active).toBeNull();
   });
 });
-
 describe("Enter and Escape", () => {
   it("Enter opens ONLY an explicitly highlighted option, and closes the list", () => {
     const r = onFinderKey({ ...typed, active: 1 }, "Enter", 3);

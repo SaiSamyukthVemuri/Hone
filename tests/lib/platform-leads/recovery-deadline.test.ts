@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Resend } from "resend";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
 import { fakeLeadAlertDb, fakeResendFetch, type Stall } from "./helpers/fake-transports";
-
 const ops = vi.hoisted(() => ({ alerts: [] as Array<{ event: string; signal: AbortSignal | null }> }));
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (input: { event: string }, opts: { signal?: AbortSignal | null } = {}) => {
@@ -17,7 +16,6 @@ vi.mock("@/lib/ops/alerts", () => ({
 }));
 const afterCtl = vi.hoisted(() => ({ handed: [] as unknown[] }));
 vi.mock("next/server", () => ({ after: (task: unknown) => { afterCtl.handed.push(task); } }));
-
 import {
   LEAD_ALERT_LEASE_SECONDS,
   LEAD_ALERT_SETTLE_RESERVE_MS,
@@ -27,15 +25,12 @@ import {
   recipientKey,
   type ReminderTriggerLeadAlertResult,
 } from "@/lib/platform-leads/alert-delivery";
-
 const OPS = "ops@hone.example";
 const ENV = { LEAD_ALERT_RECIPIENTS: OPS, ADMIN_EMAILS: OPS };
 const TRIGGER_EVERY_MS = 15 * 60_000;
-
 let db: ReturnType<typeof fakeLeadAlertDb>;
 let provider: ReturnType<typeof fakeResendFetch>;
 let resend: IdempotentEmailTransport;
-
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse("2026-10-13T12:00:00Z") });
   ops.alerts.length = 0;
@@ -49,7 +44,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-
 async function trigger(env: Record<string, string> = ENV): Promise<{ out: ReminderTriggerLeadAlertResult; elapsed: number }> {
   const started = Date.now();
   let out: ReminderTriggerLeadAlertResult | undefined;
@@ -61,19 +55,16 @@ async function trigger(env: Record<string, string> = ENV): Promise<{ out: Remind
   expect(out, "the recovery finished inside BUDGET + REPORT").toBeDefined();
   return { out: out!, elapsed: Date.now() - started };
 }
-
 function summaryOf(out: ReminderTriggerLeadAlertResult) {
   if (!out.ran) throw new Error(`did not run: ${out.reason}`);
   return out.summary;
 }
-
 function nothingLeftRunning() {
   expect(db.inflight, "database requests still running").toBe(0);
   expect(provider.inflight, "provider requests still running").toBe(0);
   expect(afterCtl.handed, "nothing needs keeping alive").toHaveLength(0);
   expect(vi.getTimerCount(), "no deadline timer left behind").toBe(0);
 }
-
 describe("a stalled database call is cancelled at the deadline, its outcome unknown", () => {
   for (const [fn, stall] of [
     ["claim_platform_lead_alert", "before"],
@@ -92,7 +83,6 @@ describe("a stalled database call is cancelled at the deadline, its outcome unkn
       expect(ops.alerts.map((a) => a.event)).toEqual(["lead_alert_recovery_failed"]);
       expect(ops.alerts[0].signal?.aborted).toBe(true);
       nothingLeftRunning();
-
       delete db.stalls[fn];
       await vi.advanceTimersByTimeAsync(TRIGGER_EVERY_MS - first.elapsed);
       const second = await trigger();
@@ -102,7 +92,6 @@ describe("a stalled database call is cancelled at the deadline, its outcome unkn
       nothingLeftRunning();
     });
   }
-
   it("settle held BEFORE its effect after an accepted send: unknown, then the same key REPLAYS -- delivered once", async () => {
     db.add("a1");
     db.stalls.settle_platform_lead_alert = "before";
@@ -112,7 +101,6 @@ describe("a stalled database call is cancelled at the deadline, its outcome unkn
     expect(provider.delivered).toBe(1);
     expect(db.alert("a1").status).toBe("pending");
     nothingLeftRunning();
-
     delete db.stalls.settle_platform_lead_alert;
     await vi.advanceTimersByTimeAsync(TRIGGER_EVERY_MS - first.elapsed);
     const second = await trigger();
@@ -121,14 +109,12 @@ describe("a stalled database call is cancelled at the deadline, its outcome unkn
     expect(provider.delivered).toBe(1);
     expect(db.alert("a1")).toMatchObject({ status: "accepted", messageId: "email-1", attempts: 2 });
   });
-
   it("settle held AFTER its effect: unknown in this run, yet already settled -- the next trigger sends nothing", async () => {
     db.add("a1");
     db.stalls.settle_platform_lead_alert = "after";
     const first = await trigger();
     expect(summaryOf(first.out)).toMatchObject({ ok: false, timedOut: true, unknown: 1, accepted: 0 });
     nothingLeftRunning();
-
     delete db.stalls.settle_platform_lead_alert;
     await vi.advanceTimersByTimeAsync(TRIGGER_EVERY_MS - first.elapsed);
     const second = await trigger();
@@ -136,7 +122,6 @@ describe("a stalled database call is cancelled at the deadline, its outcome unkn
     expect(provider.requests).toHaveLength(1);
     expect(provider.delivered).toBe(1);
   });
-
   it("the settle keeps its reserve but is still bounded: a send that uses its whole window leaves the settle exactly the reserve", async () => {
     db.add("a1");
     provider.setMode("hang");
@@ -148,7 +133,6 @@ describe("a stalled database call is cancelled at the deadline, its outcome unkn
     nothingLeftRunning();
   });
 });
-
 describe("a timeout AFTER the provider accepted", () => {
   it("the request is cancelled at the send deadline, settled as a retry; the next trigger replays the same key -- delivered once", async () => {
     db.add("a1");
@@ -160,7 +144,6 @@ describe("a timeout AFTER the provider accepted", () => {
     expect(provider.delivered).toBe(1);
     expect(db.settles).toEqual([expect.objectContaining({ p_outcome: "retry", p_error_code: "provider_timeout" })]);
     nothingLeftRunning();
-
     provider.setMode("ok");
     await vi.advanceTimersByTimeAsync(TRIGGER_EVERY_MS - first.elapsed);
     const second = await trigger();
@@ -170,7 +153,6 @@ describe("a timeout AFTER the provider accepted", () => {
     expect(db.alert("a1")).toMatchObject({ status: "accepted", messageId: "email-1" });
   });
 });
-
 describe("an overlapping recovery", () => {
   it("a second trigger while the first is stalled cannot claim the leased alert; neither sends it twice", async () => {
     db.add("a1");
@@ -181,16 +163,13 @@ describe("an overlapping recovery", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(provider.requests).toHaveLength(1);
     expect(firstOut).toBeUndefined();
-
     const second = await trigger();
     expect(summaryOf(second.out)).toMatchObject({ ok: true, drained: true, attempted: 0 });
     expect(provider.requests).toHaveLength(1);
-
     await vi.advanceTimersByTimeAsync(BUDGET + REPORT);
     await firstRun;
     expect(summaryOf(firstOut!)).toMatchObject({ ok: false, unknown: 1 });
     nothingLeftRunning();
-
     delete db.stalls.settle_platform_lead_alert;
     await vi.advanceTimersByTimeAsync(LEAD_ALERT_LEASE_SECONDS * 1000);
     const third = await trigger();
@@ -198,7 +177,6 @@ describe("an overlapping recovery", () => {
     expect(provider.delivered).toBe(1);
   });
 });
-
 describe("disabled configuration", () => {
   it("no database request, no provider request, no timer -- at once", async () => {
     db.add("a1");

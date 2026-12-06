@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const STATE = readFileSync(
   path.resolve(__dirname, "../../../lib/onboarding/state.ts"),
   "utf8",
@@ -10,11 +9,9 @@ const ACTIONS = readFileSync(
   path.resolve(__dirname, "../../../app/(app)/dashboard/onboarding-actions.ts"),
   "utf8",
 );
-
 function block(src: string, re: RegExp): string {
   return src.match(re)?.[0] ?? "";
 }
-
 describe("completion/celebration never leak raw DB error text", () => {
   const complete = block(
     STATE,
@@ -24,27 +21,23 @@ describe("completion/celebration never leak raw DB error text", () => {
     STATE,
     /export async function markCelebrated\([\s\S]*?\n\}/,
   );
-
   it("state.completeOnboarding does not return or read error.message", () => {
     expect(complete).toBeTruthy();
     expect(complete).not.toMatch(/error\.message/);
     expect(complete).not.toMatch(/error:\s*error/);
     expect(complete).toMatch(/logOnboardingDbError\("complete"/);
   });
-
   it("state.markCelebrated does not return or read error.message", () => {
     expect(celebrate).toBeTruthy();
     expect(celebrate).not.toMatch(/error\.message/);
     expect(celebrate).toMatch(/logOnboardingDbError\("celebrate"/);
   });
-
   it("the bounded marker is onboarding_action_db_error:<op>:<safe_code>, no leaky interpolation", () => {
     const marker = block(STATE, /function logOnboardingDbError[\s\S]*?\n\}/);
     expect(marker).toMatch(/onboarding_action_db_error:\$\{op\}:\$\{code\}/);
     expect(marker).not.toMatch(/\$\{\s*(error|studio|user|data)/i);
     expect(marker).not.toMatch(/\.message/);
   });
-
   it("the actions return FIXED codes, never res.error / error.message", () => {
     const completeAction = block(
       ACTIONS,

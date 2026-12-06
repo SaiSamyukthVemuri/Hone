@@ -5,9 +5,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ChartingViewContext } from "@/components/charting-view-context";
 import { NewViewHint } from "@/components/charting-view-context";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -24,7 +22,6 @@ function mount(view: "current" | "new" | null, child: ReturnType<typeof createEl
   act(() => root!.render(el));
   return host;
 }
-
 describe("NewViewHint", () => {
   const hint = () => createElement(NewViewHint, { testId: "h", children: "Blank stays blank." });
   it("renders its text in New view", () => {
@@ -37,7 +34,6 @@ describe("NewViewHint", () => {
     expect(mount(null, hint()).querySelector('[data-testid="h"]')).toBeNull();
   });
 });
-
 describe("the New view subtitle", () => {
   const page = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8");
   it("is present on the session page as a New-view-only hint under the title", () => {

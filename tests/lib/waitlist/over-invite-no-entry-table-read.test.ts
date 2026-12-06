@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-
 vi.mock("server-only", () => ({}));
 const touched: string[] = [];
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -12,9 +11,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     rpc: async () => ({ data: null, error: null }),
   }),
 }));
-
 const { liveWorkerDeps } = await import("@/lib/waitlist/over-invite-run");
-
 describe("the background worker never reads the waitlist entries with the service role", () => {
   it("its pre-send check asks the database nothing", async () => {
     const deps = liveWorkerDeps(async () => {});

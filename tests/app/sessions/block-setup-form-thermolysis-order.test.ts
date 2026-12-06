@@ -1,19 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const FORM_PATH = path.resolve(
   __dirname,
   "../../../app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx",
 );
 const SOURCE = readFileSync(FORM_PATH, "utf8");
-
 function findOrThrow(haystack: string, needle: string, label: string): number {
   const idx = haystack.indexOf(needle);
   if (idx === -1) throw new Error(`Expected to find '${needle}' (${label})`);
   return idx;
 }
-
 describe("thermolysis input order in block-setup-form.tsx", () => {
   const thermoOpenIdx = SOURCE.indexOf("const thermoSection =");
   const galvOpenIdx = SOURCE.indexOf("const galvSection =");
@@ -28,7 +25,6 @@ describe("thermolysis input order in block-setup-form.tsx", () => {
     );
   }
   const thermoBlock = SOURCE.slice(thermoOpenIdx, galvOpenIdx);
-
   it("renders the Thermolysis duration label BEFORE the Thermolysis intensity label", () => {
     const durationIdx = findOrThrow(
       thermoBlock,
@@ -42,7 +38,6 @@ describe("thermolysis input order in block-setup-form.tsx", () => {
     );
     expect(durationIdx).toBeLessThan(intensityIdx);
   });
-
   it("the rendered inputs bind to the unchanged persisted field names", () => {
     expect(thermoBlock).toMatch(/value=\{draft\.thermolysisDurationSeconds\}/);
     expect(thermoBlock).toMatch(/value=\{draft\.thermolysisIntensityPercent\}/);
@@ -54,7 +49,6 @@ describe("thermolysis input order in block-setup-form.tsx", () => {
     );
   });
 });
-
 describe("pulse count renders AFTER the thermolysis readings (Duration -> Intensity -> Pulse count)", () => {
   it("Thermolysis pulse count label appears after the second thermolysis input", () => {
     const formDurationIdx = SOURCE.indexOf("Thermolysis duration (s)");
@@ -67,7 +61,6 @@ describe("pulse count renders AFTER the thermolysis readings (Duration -> Intens
     expect(formIntensityIdx).toBeLessThan(pulseIdx);
     expect(SOURCE.indexOf(">Pulse count<")).toBe(-1);
   });
-
   it("Thermolysis pulse count is a thermolysis concept (renders inside the thermolysis section, thermo/blend only)", () => {
     const thermoOpenIdx = SOURCE.indexOf("const thermoSection =");
     const galvOpenIdx = SOURCE.indexOf("const galvSection =");
@@ -91,7 +84,6 @@ describe("pulse count renders AFTER the thermolysis readings (Duration -> Intens
     expect(SOURCE).not.toMatch(/\{mode !== "galv" && \(/);
   });
 });
-
 describe("galvanic input order (preserved, not changed by PR #162)", () => {
   const galvOpenIdx = SOURCE.indexOf("const galvSection =");
   if (galvOpenIdx === -1) {
@@ -102,7 +94,6 @@ describe("galvanic input order (preserved, not changed by PR #162)", () => {
     throw new Error("Could not find the component return after galvSection.");
   }
   const galvBlock = SOURCE.slice(galvOpenIdx, renderIdx);
-
   it("Galvanic duration (s) appears before Galvanic intensity %", () => {
     const durationIdx = galvBlock.indexOf("Galvanic duration");
     const intensityIdx = galvBlock.indexOf("Galvanic intensity");
@@ -111,7 +102,6 @@ describe("galvanic input order (preserved, not changed by PR #162)", () => {
     expect(durationIdx).toBeLessThan(intensityIdx);
   });
 });
-
 describe("persisted field names are unchanged by PR #162", () => {
   it("block-actions.ts still writes thermolysis_duration_seconds + thermolysis_intensity_percent + pulse_count", () => {
     const actions = readFileSync(

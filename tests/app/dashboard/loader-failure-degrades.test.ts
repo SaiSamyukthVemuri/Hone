@@ -2,7 +2,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/dashboard/attention-actions", () => ({ dismissAttentionAction: vi.fn(), restoreAttentionAction: vi.fn() }));
@@ -10,11 +9,9 @@ vi.mock("@/lib/dashboard/attention-dismissal-store", () => ({ loadMyDismissals: 
 vi.mock("next/link", () => ({
   default: (p: { href: string; children?: unknown }) => createElement("a", { href: p.href }, p.children as never),
 }));
-
 const { NeedsAttentionSection, NeedsAttentionHeadingCount } = await import(
   "@/app/(app)/dashboard/secondary-stack"
 );
-
 const ok = {
   attentionSources: () => Promise.resolve([[], 1, null, []]) as never,
   staffManaged: () => Promise.resolve(false),
@@ -25,7 +22,6 @@ const ok = {
   expiringSupplies: () => Promise.resolve([]) as never,
 };
 type Key = keyof typeof ok;
-
 function props(failing?: Key) {
   const p: Record<string, unknown> = { isOwner: false, todayLocal: "2026-11-02", studioId: "studio-1", studioTimezone: "America/Toronto", unpaidAll: false, unpaidHrefs: { all: "?unpaid=all", recent: "?" } };
   for (const k of Object.keys(ok) as Key[]) {
@@ -34,19 +30,16 @@ function props(failing?: Key) {
   }
   return p as never;
 }
-
 const section = async (failing?: Key) => renderToStaticMarkup((await NeedsAttentionSection(props(failing))) as never);
 const inner = async (el: { props: unknown }) => {
   const child = (el.props as { children: { type: (p: unknown) => Promise<unknown>; props: unknown } }).children;
   return renderToStaticMarkup((await child.type(child.props)) as never);
 };
-
 const CASES: Array<{ loader: Key; named: string; clientAffecting: boolean }> = [
   { loader: "followUpAssistant", named: "missing records", clientAffecting: true },
   { loader: "procedureActions", named: "record details", clientAffecting: true },
   { loader: "expiringSupplies", named: "expiring supplies", clientAffecting: false },
 ];
-
 describe("one failing Needs attention loader degrades to its own unavailable state", () => {
   it("a recorded reaction alone creates no dashboard work or hidden-client count", async () => {
     const input = {
@@ -63,14 +56,12 @@ describe("one failing Needs attention loader degrades to its own unavailable sta
     expect(html).not.toContain("needs-attention-capped");
     expect(await inner(NeedsAttentionHeadingCount(input as never) as never)).toContain("0 clients, 0 items");
   });
-
   it("control: nothing failing renders the all-clear and a real count", async () => {
     const out = await section();
     expect(out).toContain("Nothing needs attention right now");
     expect(out).not.toContain("Could not check");
     expect(await inner(NeedsAttentionHeadingCount(props()) as never)).toContain("0 clients, 0 items");
   });
-
   it.each(CASES)("$loader rejecting: the panel renders, names $named, and is not the all-clear", async ({ loader, named }) => {
     const out = await section(loader);
     expect(out).toContain(`Could not check ${named}`);
@@ -78,7 +69,6 @@ describe("one failing Needs attention loader degrades to its own unavailable sta
     expect(out).not.toContain("Nothing needs attention right now");
     for (const other of CASES.filter((c) => c.loader !== loader)) expect(out).not.toContain(other.named);
   });
-
   it.each(CASES)("$loader rejecting: the heading count does not claim a number when the check feeds client cards", async ({ loader, clientAffecting }) => {
     const count = await inner(NeedsAttentionHeadingCount(props(loader)) as never);
     if (clientAffecting) {
@@ -87,7 +77,6 @@ describe("one failing Needs attention loader degrades to its own unavailable sta
       expect(count).toContain("0 clients");
     }
   });
-
   it("several loaders failing at once are listed together in plain words", async () => {
     const p = props() as Record<string, unknown>;
     p.procedureActions = Promise.reject(new Error("x"));
@@ -98,7 +87,6 @@ describe("one failing Needs attention loader degrades to its own unavailable sta
     expect(out).toContain("Could not check missing records and record details");
   });
 });
-
 describe("source pins", () => {
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
   it("the owner's practice-metrics read keeps its DAT-002 refusal (awaited bare on purpose; e2e pins it on a real revoke)", () => {

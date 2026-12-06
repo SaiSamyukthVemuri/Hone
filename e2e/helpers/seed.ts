@@ -7,7 +7,6 @@ import {
   E2E_WEB_SERVER_ENV,
 } from "./local-env";
 import { timezoneWithLocalMorning } from "./timezone";
-
 export type E2eSeed = {
   runId: string;
   studioId: string;
@@ -18,7 +17,6 @@ export type E2eSeed = {
   clientName: string;
   clientEmail: string;
 };
-
 export async function sql<T = Record<string, unknown>>(
   text: string,
   params: unknown[] = [],
@@ -44,7 +42,6 @@ export async function sql<T = Record<string, unknown>>(
     await client.end();
   }
 }
-
 export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2eSeed> {
   const runId = randomUUID().slice(0, 8);
   const slug = `e2e-studio-${runId}`;
@@ -53,7 +50,6 @@ export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2
   const serviceName = `E2E Consultation ${runId}`;
   const clientName = `E2E Client ${runId}`;
   const clientEmail = `e2e-client-${runId}@harness.local`;
-
   await sql(
     `insert into public.studios
        (id, name, owner_email, slug, timezone, buffer_minutes,
@@ -61,21 +57,18 @@ export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2
      values ($1, $2, $3, $4, $5, 0, 30)`,
     [studioId, studioName, ownerEmail, slug, timezoneWithLocalMorning()],
   );
-
   await sql(
     `insert into public.studio_availability_default
        (studio_id, day_of_week, is_open, open_time, close_time)
      select $1, d, true, '06:00', '22:00' from generate_series(0, 6) d`,
     [studioId],
   );
-
   await sql(
     `insert into public.services
        (studio_id, name, modality, default_duration_minutes, price_cents, active)
      values ($1, $2, 'consultation', 30, 0, true)`,
     [studioId, serviceName],
   );
-
   await sql(
     `insert into public.pending_invitations (studio_id, email, role, display_name)
      values ($1, $2, 'owner', $3)`,
@@ -116,7 +109,6 @@ export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2
   if (practitioner.length !== 1 || practitioner[0].role !== "owner") {
     throw new Error("seed failed: owner practitioner was not provisioned");
   }
-
   return {
     runId,
     studioId,
@@ -128,7 +120,6 @@ export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2
     clientEmail,
   };
 }
-
 export async function seedE2eMember(
   seed: E2eSeed,
   options: { recipientModePrefix?: string } = {},
@@ -186,7 +177,6 @@ export async function seedE2eMember(
   );
   return { email, displayName, practitionerId: pr[0]!.id };
 }
-
 export async function setStudioCapacityEnabled(
   studioId: string,
   enabled: boolean,
@@ -196,7 +186,6 @@ export async function setStudioCapacityEnabled(
     [studioId, enabled],
   );
 }
-
 export async function setStudioCapacityBookingEnabled(
   studioId: string,
   enabled: boolean,
@@ -206,7 +195,6 @@ export async function setStudioCapacityBookingEnabled(
     [studioId, enabled],
   );
 }
-
 export async function setStudioBufferMinutes(
   studioId: string,
   minutes: number,
@@ -216,7 +204,6 @@ export async function setStudioBufferMinutes(
     minutes,
   ]);
 }
-
 export async function seedStudioWideDefault(
   studioId: string,
   dayOfWeek: number,
@@ -233,7 +220,6 @@ export async function seedStudioWideDefault(
     [studioId, dayOfWeek, isOpen, openTime, closeTime],
   );
 }
-
 export async function seedPractitionerDefault(
   studioId: string,
   practitionerId: string,
@@ -251,7 +237,6 @@ export async function seedPractitionerDefault(
     [studioId, dayOfWeek, practitionerId, isOpen, openTime, closeTime],
   );
 }
-
 export async function getPractitionerWeekday(
   studioId: string,
   practitionerId: string,
@@ -268,7 +253,6 @@ export async function getPractitionerWeekday(
   );
   return rows[0] ?? null;
 }
-
 export async function setPractitionerActive(
   practitionerId: string,
   active: boolean,
@@ -278,7 +262,6 @@ export async function setPractitionerActive(
     active,
   ]);
 }
-
 export async function setStudioTimeFormat(
   studioId: string,
   format: "12h" | "24h",
@@ -288,7 +271,6 @@ export async function setStudioTimeFormat(
     format,
   ]);
 }
-
 export async function getE2eServiceId(studioId: string): Promise<string> {
   const rows = await sql<{ id: string }>(
     `select id from public.services where studio_id = $1 limit 1`,
@@ -296,7 +278,6 @@ export async function getE2eServiceId(studioId: string): Promise<string> {
   );
   return rows[0].id;
 }
-
 export async function seedServiceEligibility(
   studioId: string,
   serviceId: string,
@@ -309,7 +290,6 @@ export async function seedServiceEligibility(
     [studioId, serviceId, practitionerId],
   );
 }
-
 export async function seedFutureAppointmentAt(
   studioId: string,
   practitionerId: string,
@@ -326,12 +306,10 @@ export async function seedFutureAppointmentAt(
   const endIso = new Date(rows[0].endu).toISOString();
   return seedConfirmedAppointment(studioId, practitionerId, clientId, startIso, endIso);
 }
-
 export async function getStudioTimezone(studioId: string): Promise<string> {
   const rows = await sql<{ timezone: string }>(`select timezone from public.studios where id = $1`, [studioId]);
   return rows[0].timezone;
 }
-
 export async function getAppointmentAuditActions(appointmentId: string): Promise<string[]> {
   const rows = await sql<{ action: string }>(
     `select action from public.appointment_audit where appointment_id = $1 order by created_at`,
@@ -339,7 +317,6 @@ export async function getAppointmentAuditActions(appointmentId: string): Promise
   );
   return rows.map((r) => r.action);
 }
-
 export async function getOwnerPractitionerId(studioId: string): Promise<string> {
   const rows = await sql<{ id: string }>(
     `select id from public.practitioners where studio_id = $1 and role = 'owner' limit 1`,
@@ -347,7 +324,6 @@ export async function getOwnerPractitionerId(studioId: string): Promise<string> 
   );
   return rows[0].id;
 }
-
 export async function getClientAppointmentsWithPractitioner(
   studioId: string,
   clientId: string,
@@ -358,11 +334,9 @@ export async function getClientAppointmentsWithPractitioner(
     [studioId, clientId],
   );
 }
-
 export async function setStudioTimezone(studioId: string, tz: string): Promise<void> {
   await sql(`update public.studios set timezone = $2 where id = $1`, [studioId, tz]);
 }
-
 export async function getTimedBlockScopes(
   studioId: string,
 ): Promise<Array<{ id: string; practitioner_id: string | null }>> {
@@ -371,7 +345,6 @@ export async function getTimedBlockScopes(
     [studioId],
   );
 }
-
 export async function getTimedBlocksByNote(
   studioId: string,
   note: string,
@@ -392,7 +365,6 @@ export async function getTimedBlocksByNote(
     [studioId, note],
   );
 }
-
 export async function getAppointmentInterval(
   appointmentId: string,
 ): Promise<{ starts_at: string; ends_at: string; status: string } | null> {
@@ -402,7 +374,6 @@ export async function getAppointmentInterval(
   );
   return rows[0] ?? null;
 }
-
 export async function getSourceReservationKeys(
   sourceKind: string,
   sourceId: string,
@@ -414,7 +385,6 @@ export async function getSourceReservationKeys(
   );
   return rows.map((r) => r.resource_key);
 }
-
 export async function getRecurringRuleScopes(
   studioId: string,
 ): Promise<Array<{ id: string; practitioner_id: string | null; active: boolean; label: string }>> {
@@ -424,7 +394,6 @@ export async function getRecurringRuleScopes(
     [studioId],
   );
 }
-
 export async function seedActiveScopedRule(
   studioId: string,
   practitionerId: string,
@@ -441,7 +410,6 @@ export async function seedActiveScopedRule(
   );
   return rows[0]!.id;
 }
-
 export async function seedConfirmedAppointment(
   studioId: string,
   practitionerId: string,
@@ -458,7 +426,6 @@ export async function seedConfirmedAppointment(
   );
   return rows[0]!.id;
 }
-
 export async function seedNoStudioAuthUser(): Promise<{ email: string }> {
   const runId = randomUUID().slice(0, 8);
   const email = `e2e-nostudio-${runId}@harness.local`;
@@ -489,7 +456,6 @@ export async function seedNoStudioAuthUser(): Promise<{ email: string }> {
   }
   return { email };
 }
-
 export async function seedOperatorAuthUser(): Promise<{ email: string }> {
   const email = "e2e-operator@harness.local";
   const existing = await sql<{ count: string }>(
@@ -525,7 +491,6 @@ export async function seedOperatorAuthUser(): Promise<{ email: string }> {
   }
   return { email };
 }
-
 export async function getStudioWeeklyDefaults(
   studioId: string,
 ): Promise<
@@ -545,7 +510,6 @@ export async function getStudioWeeklyDefaults(
     [studioId],
   );
 }
-
 export async function createLocalAuthUser(email: string): Promise<string> {
   const response = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
     method: "POST",
@@ -564,7 +528,6 @@ export async function createLocalAuthUser(email: string): Promise<string> {
   const body = (await response.json()) as { id: string };
   return body.id;
 }
-
 export async function insertBareStudio(
   label: string,
   ownerEmail?: string,
@@ -582,7 +545,6 @@ export async function insertBareStudio(
   );
   return { studioId, slug, name, ownerEmail: resolvedOwnerEmail };
 }
-
 export async function insertPendingInvite(
   studioId: string,
   email: string,
@@ -594,7 +556,6 @@ export async function insertPendingInvite(
     [studioId, email, role, "E2E Invitee"],
   );
 }
-
 export async function insertEvidenceMembership(
   userId: string,
   email: string,
@@ -611,7 +572,6 @@ export async function insertEvidenceMembership(
   );
   return { studioId };
 }
-
 export async function insertMembershipInStudio(
   studioId: string,
   userId: string,
@@ -627,7 +587,6 @@ export async function insertMembershipInStudio(
     [studioId, userId, email, active],
   );
 }
-
 export async function getWelcomeEmailStatusBySlug(
   slug: string,
 ): Promise<string | null> {
@@ -640,7 +599,6 @@ export async function getWelcomeEmailStatusBySlug(
   );
   return rows[0]?.welcome_email_status ?? null;
 }
-
 export async function getWelcomeEmailStateByStudio(studioId: string): Promise<{
   status: string;
   attemptId: string | null;
@@ -668,7 +626,6 @@ export async function getWelcomeEmailStateByStudio(studioId: string): Promise<{
       }
     : null;
 }
-
 export async function seedWelcomeEmailInProgress(
   studioId: string,
 ): Promise<string> {
@@ -686,7 +643,6 @@ export async function seedWelcomeEmailInProgress(
   );
   return attemptId;
 }
-
 export async function countStudiosByOwnerEmail(email: string): Promise<number> {
   const rows = await sql<{ count: string }>(
     `select count(*)::text as count from public.studios
@@ -695,7 +651,6 @@ export async function countStudiosByOwnerEmail(email: string): Promise<number> {
   );
   return Number(rows[0]?.count ?? "0");
 }
-
 export async function countPendingInvitesForStudio(
   studioId: string,
 ): Promise<number> {
@@ -706,7 +661,6 @@ export async function countPendingInvitesForStudio(
   );
   return Number(rows[0]?.count ?? "0");
 }
-
 export async function setStudioOnboardingV2Enabled(
   studioId: string,
   enabled: boolean,
@@ -716,7 +670,6 @@ export async function setStudioOnboardingV2Enabled(
     [studioId, enabled],
   );
 }
-
 export async function setStudioGoogleCalendarConnectionEnabled(
   studioId: string,
   enabled: boolean,
@@ -726,14 +679,12 @@ export async function setStudioGoogleCalendarConnectionEnabled(
     [studioId, enabled],
   );
 }
-
 export async function setE2eOwnerActive(studioId: string, active: boolean): Promise<void> {
   await sql(
     `update public.practitioners set active = $2 where studio_id = $1 and role = 'owner'`,
     [studioId, active],
   );
 }
-
 export async function getE2eOwnerConnectionState(
   studioId: string,
 ): Promise<{
@@ -761,13 +712,11 @@ export async function getE2eOwnerConnectionState(
   );
   return rows[0] ?? null;
 }
-
 export async function getE2eCalendarSyncCounts(): Promise<{ outbox: number; links: number }> {
   const outbox = await sql<{ n: string }>(`select count(*)::text as n from public.calendar_sync_outbox`);
   const links = await sql<{ n: string }>(`select count(*)::text as n from public.calendar_event_links`);
   return { outbox: Number(outbox[0]?.n ?? "0"), links: Number(links[0]?.n ?? "0") };
 }
-
 export async function seedE2eGoogleConnection(
   studioId: string,
   grantedScopes: string[],
@@ -798,7 +747,6 @@ export async function seedE2eGoogleConnection(
     [connId, studioId],
   );
 }
-
 export async function seedE2eDraftSessionWithLegacyChipEntry(
   seed: E2eSeed,
   comments: string,
@@ -838,7 +786,6 @@ export async function seedE2eDraftSessionWithLegacyChipEntry(
   );
   return { clientId, sessionId, blockId, entryId };
 }
-
 export async function getEntryObservationChips(
   sessionId: string,
   which: "first" | "last" = "first",
@@ -851,7 +798,6 @@ export async function getEntryObservationChips(
   );
   return rows[0]?.observation_chips ?? [];
 }
-
 export async function seedE2eDraftElectrolysisSession(
   seed: E2eSeed,
 ): Promise<{ clientId: string; sessionId: string }> {
@@ -874,7 +820,6 @@ export async function seedE2eDraftElectrolysisSession(
   );
   return { clientId, sessionId };
 }
-
 export async function seedE2eClientWithPreviousAreas(
   seed: E2eSeed,
 ): Promise<{ clientId: string; todaySessionId: string; previousSessionId: string }> {
@@ -922,7 +867,6 @@ export async function seedE2eClientWithPreviousAreas(
   );
   return { clientId, todaySessionId, previousSessionId };
 }
-
 export async function getSessionBlockCount(sessionId: string): Promise<number> {
   const rows = await sql<{ n: string }>(
     `select count(*)::int as n from public.session_blocks
@@ -931,7 +875,6 @@ export async function getSessionBlockCount(sessionId: string): Promise<number> {
   );
   return Number(rows[0]?.n ?? 0);
 }
-
 export async function getSavedBlockSetup(
   sessionId: string,
 ): Promise<Record<string, unknown> | null> {
@@ -967,7 +910,6 @@ export async function getSavedBlockSetup(
   );
   return { ...block, entry: entries[0] ?? null, entries: allEntries };
 }
-
 export async function seedE2eChartedThermolysisBlock(
   seed: E2eSeed,
   sessionId: string,
@@ -1020,7 +962,6 @@ export async function seedE2eChartedThermolysisBlock(
   );
   return { blockId };
 }
-
 export async function seedE2eChartedBlendBlockWithGalvanicIntensity(
   seed: E2eSeed,
   sessionId: string,
@@ -1081,7 +1022,6 @@ export async function seedE2eChartedBlendBlockWithGalvanicIntensity(
   );
   return { blockId };
 }
-
 export async function seedE2eBareBlock(
   seed: E2eSeed,
   sessionId: string,
@@ -1095,7 +1035,6 @@ export async function seedE2eBareBlock(
   );
   return { blockId };
 }
-
 export async function getBlockPrimaryEntry(
   blockId: string,
 ): Promise<Record<string, unknown> | null> {
@@ -1110,7 +1049,6 @@ export async function getBlockPrimaryEntry(
   );
   return rows[0] ?? null;
 }
-
 export async function getBlockEntryCount(blockId: string): Promise<number> {
   const rows = await sql<{ n: string }>(
     `select count(*)::int as n from public.electrolysis_entries
@@ -1119,7 +1057,6 @@ export async function getBlockEntryCount(blockId: string): Promise<number> {
   );
   return Number(rows[0]?.n ?? 0);
 }
-
 export async function seedE2eChartedProbeLot(
   seed: E2eSeed,
   sessionId: string,
@@ -1151,7 +1088,6 @@ export async function seedE2eChartedProbeLot(
   );
   return { blockId };
 }
-
 export async function seedE2eProbeInventoryItem(
   seed: E2eSeed,
   opts: {
@@ -1180,14 +1116,12 @@ export async function seedE2eProbeInventoryItem(
   );
   return { itemId };
 }
-
 export async function expireProbeInventoryItem(itemId: string): Promise<void> {
   await sql(
     `update public.record_keeping_sterile_items set expiry_date = '2000-01-01' where id = $1`,
     [itemId],
   );
 }
-
 export async function seedE2eOverdueDisinfectant(
   seed: E2eSeed,
   opts: { name?: string; discardDueDate?: string; datePrepared?: string } = {},
@@ -1207,7 +1141,6 @@ export async function seedE2eOverdueDisinfectant(
   );
   return { recordId };
 }
-
 export async function getDisinfectantDateDiscarded(
   recordId: string,
 ): Promise<string | null> {
@@ -1217,7 +1150,6 @@ export async function getDisinfectantDateDiscarded(
   );
   return rows[0]?.date_discarded ?? null;
 }
-
 export async function getBlockPrimaryArea(
   sessionId: string,
 ): Promise<string | null> {
@@ -1229,7 +1161,6 @@ export async function getBlockPrimaryArea(
   );
   return rows[0]?.primary_area ?? null;
 }
-
 export async function seedE2eBlockWithStructuredAreas(
   seed: E2eSeed,
   sessionId: string,
@@ -1257,7 +1188,6 @@ export async function seedE2eBlockWithStructuredAreas(
   }
   return { blockId };
 }
-
 export async function seedE2eInactivateSession(
   sessionId: string,
   how: { deleted?: boolean; recordStatus?: "void" },
@@ -1274,7 +1204,6 @@ export async function seedE2eInactivateSession(
     }
   }
 }
-
 export async function seedE2eLegacyBlock(
   seed: E2eSeed,
   sessionId: string,
@@ -1296,7 +1225,6 @@ export async function seedE2eLegacyBlock(
   );
   return { blockId };
 }
-
 export async function getSessionBlockProbeLots(
   sessionId: string,
 ): Promise<Array<string | null>> {
@@ -1308,7 +1236,6 @@ export async function getSessionBlockProbeLots(
   );
   return rows.map((r) => r.probe_lot_number);
 }
-
 export async function updateProbeInventoryLotNumber(
   itemId: string,
   newLot: string,
@@ -1318,7 +1245,6 @@ export async function updateProbeInventoryLotNumber(
     [itemId, newLot],
   );
 }
-
 export async function updateProbeInventoryProbeKey(
   itemId: string,
   newProbeKey: string,
@@ -1328,7 +1254,6 @@ export async function updateProbeInventoryProbeKey(
     [itemId, newProbeKey],
   );
 }
-
 export async function getSessionBlockInventoryLinks(
   sessionId: string,
 ): Promise<Array<{ lot: string | null; itemId: string | null }>> {
@@ -1346,7 +1271,6 @@ export async function getSessionBlockInventoryLinks(
     itemId: r.probe_inventory_item_id,
   }));
 }
-
 export async function bumpSessionBlockUpdatedAt(sessionId: string): Promise<void> {
   await sql(
     `update public.session_blocks
@@ -1355,7 +1279,6 @@ export async function bumpSessionBlockUpdatedAt(sessionId: string): Promise<void
     [sessionId],
   );
 }
-
 export async function getFirstBlockMinutes(sessionId: string): Promise<number | null> {
   const rows = await sql<{ minutes_performed: number | null }>(
     `select minutes_performed from public.session_blocks
@@ -1365,7 +1288,6 @@ export async function getFirstBlockMinutes(sessionId: string): Promise<number | 
   );
   return rows[0]?.minutes_performed ?? null;
 }
-
 export async function getFirstBlockRow(sessionId: string): Promise<{
   mode: string | null;
   energy_level: number | null;
@@ -1388,7 +1310,6 @@ export async function getFirstBlockRow(sessionId: string): Promise<{
   );
   return rows[0] ?? null;
 }
-
 export async function getFirstEntryRow(sessionId: string): Promise<{
   mode: string | null;
   galvanic_ma: number | null;
@@ -1408,7 +1329,6 @@ export async function getFirstEntryRow(sessionId: string): Promise<{
   );
   return rows[0] ?? null;
 }
-
 export async function seedE2eRepeatClientTwoAreas(seed: E2eSeed): Promise<{
   clientId: string;
   todaySessionId: string;
@@ -1438,7 +1358,6 @@ export async function seedE2eRepeatClientTwoAreas(seed: E2eSeed): Promise<{
      values ($1,$2,$3,$4,'electrolysis','2026-01-01T10:00:00Z')`,
     [previousSessionId, seed.studioId, clientId, prac.id],
   );
-
   const areas = [
     { area: "Chin", side: "left", mode: "thermo", energy: 11, freq: "13.56 MHz" },
     { area: "Upper lip", side: "bilateral", mode: "thermo", energy: 24, freq: "27.12 MHz" },
@@ -1469,7 +1388,6 @@ export async function seedE2eRepeatClientTwoAreas(seed: E2eSeed): Promise<{
       [randomUUID(), previousSessionId, blockId, a.area, a.mode, a.energy, a.freq],
     );
   }
-
   await sql(
     `insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at)
      values ($1,$2,$3,$4,'electrolysis','2026-06-01T10:00:00Z')`,
@@ -1477,7 +1395,6 @@ export async function seedE2eRepeatClientTwoAreas(seed: E2eSeed): Promise<{
   );
   return { clientId, todaySessionId, previousSessionId };
 }
-
 export async function getSessionBlocksWithFacts(sessionId: string): Promise<
   Array<{
     id: string;
@@ -1515,7 +1432,6 @@ export async function getSessionBlocksWithFacts(sessionId: string): Promise<
     [sessionId],
   );
 }
-
 export async function getCopyOperationCount(sessionId: string): Promise<number> {
   const rows = await sql<{ n: string }>(
     `select count(*)::int as n from public.session_copy_operations where target_session_id = $1`,
@@ -1523,7 +1439,6 @@ export async function getCopyOperationCount(sessionId: string): Promise<number> 
   );
   return Number(rows[0]?.n ?? 0);
 }
-
 export async function getSessionContentDigest(sessionId: string): Promise<string> {
   const rows = await sql<{ digest: string }>(
     `select coalesce(md5(string_agg(row_line, '|' order by row_line)), 'empty') as digest
@@ -1544,7 +1459,6 @@ export async function getSessionContentDigest(sessionId: string): Promise<string
   );
   return rows[0]?.digest ?? "empty";
 }
-
 export async function bumpSourceBlockEnergy(sessionId: string): Promise<void> {
   const [actor] = await sql<{ user_id: string }>(
     `select p.user_id from public.sessions s
@@ -1560,7 +1474,6 @@ export async function bumpSourceBlockEnergy(sessionId: string): Promise<void> {
     actor.user_id,
   );
 }
-
 export async function seedE2eTiedServices(
   studioId: string,
   names: ReadonlyArray<string>,
@@ -1577,7 +1490,6 @@ export async function seedE2eTiedServices(
   }
   return out;
 }
-
 export async function getPublicBookingServiceOrder(studioId: string): Promise<string[]> {
   const rows = await sql<{ name: string }>(
     `select name from public.services
@@ -1587,7 +1499,6 @@ export async function getPublicBookingServiceOrder(studioId: string): Promise<st
   );
   return rows.map((r) => r.name);
 }
-
 export async function getStudioServiceOrder(
   studioId: string,
 ): Promise<Array<{ name: string; sort_order: number; calendar_color: string | null }>> {
@@ -1600,7 +1511,6 @@ export async function getStudioServiceOrder(
   );
   return rows.map((r) => ({ ...r, sort_order: Number(r.sort_order) }));
 }
-
 export async function seedE2eDashboardMemoryClient(
   seed: E2eSeed,
   opts: { cautionNote: string | null; nextVisitNote?: string | null },
@@ -1661,7 +1571,6 @@ export async function seedE2eDashboardMemoryClient(
   );
   return { clientId, appointmentId };
 }
-
 export async function seedE2eSecondAppointmentToday(
   seed: E2eSeed,
   clientId: string,
@@ -1684,7 +1593,6 @@ export async function seedE2eSecondAppointmentToday(
   );
   return { appointmentId };
 }
-
 export async function seedE2eEndedAppointmentSession(
   seed: E2eSeed,
   opts: {
@@ -1786,7 +1694,6 @@ export async function seedE2eEndedAppointmentSession(
   }
   return { clientId, sessionId, appointmentId };
 }
-
 export async function seedE2eLaserSessionWithEntry(
   seed: E2eSeed,
   opts: { deleted: boolean },
@@ -1816,7 +1723,6 @@ export async function seedE2eLaserSessionWithEntry(
   );
   return { clientId, sessionId };
 }
-
 export async function seedE2eCrossClientLinkedSession(
   seed: E2eSeed,
 ): Promise<{ clientId: string; sessionId: string; appointmentId: string }> {
@@ -1855,7 +1761,6 @@ export async function seedE2eCrossClientLinkedSession(
   );
   return { clientId, sessionId, appointmentId };
 }
-
 export async function seedE2eFullDetailSentinels(
   studioId: string,
   clientId: string,
@@ -1896,13 +1801,11 @@ export async function seedE2eFullDetailSentinels(
     block.user_id,
   );
 }
-
 export async function seedE2eUnlinkedSession(
   seed: E2eSeed,
 ): Promise<{ clientId: string; sessionId: string }> {
   return seedE2eDraftElectrolysisSession(seed);
 }
-
 export async function setStudioPostcareText(
   studioId: string,
   text: string | null,
@@ -1912,7 +1815,6 @@ export async function setStudioPostcareText(
     text,
   ]);
 }
-
 export async function getAppointmentPostcareState(appointmentId: string): Promise<{
   status: string;
   sentAt: string | null;
@@ -1933,7 +1835,6 @@ export async function getAppointmentPostcareState(appointmentId: string): Promis
     attempts: rows[0].postcare_email_send_attempts,
   };
 }
-
 export async function getSessionAftercareStamp(
   sessionId: string,
 ): Promise<string | null> {
@@ -1943,7 +1844,6 @@ export async function getSessionAftercareStamp(
   );
   return rows[0]?.aftercare_and_risks_explained_at ?? null;
 }
-
 export async function getSessionBlockAreas(sessionId: string): Promise<string[]> {
   const rows = await sql<{ area: string; laterality: string }>(
     `select a.area, a.laterality
@@ -1955,7 +1855,6 @@ export async function getSessionBlockAreas(sessionId: string): Promise<string[]>
   );
   return rows.map((r) => `${r.area}|${r.laterality}`);
 }
-
 export async function getSessionBlockPrimaryAreas(sessionId: string): Promise<Array<string | null>> {
   const rows = await sql<{ primary_area: string | null }>(
     `select primary_area
@@ -1966,7 +1865,6 @@ export async function getSessionBlockPrimaryAreas(sessionId: string): Promise<Ar
   );
   return rows.map((r) => r.primary_area);
 }
-
 export async function seedE2eClient(seed: E2eSeed): Promise<{ clientId: string }> {
   const clientId = randomUUID();
   const uniq = randomUUID().slice(0, 8);
@@ -1981,7 +1879,6 @@ export async function seedE2eClient(seed: E2eSeed): Promise<{ clientId: string }
   );
   return { clientId };
 }
-
 export async function seedPinnedNote(
   studioId: string,
   clientId: string,
@@ -1996,7 +1893,6 @@ export async function seedPinnedNote(
   );
   return rows[0]!.id;
 }
-
 export async function getPinnedNoteById(
   noteId: string,
 ): Promise<{ id: string; text: string } | null> {
@@ -2006,7 +1902,6 @@ export async function getPinnedNoteById(
   );
   return rows[0] ?? null;
 }
-
 export async function getClinicalNoteCount(
   clientId: string,
   kind?: string,
@@ -2018,7 +1913,6 @@ export async function getClinicalNoteCount(
   );
   return Number(rows[0]?.n ?? 0);
 }
-
 export async function getLatestClinicalNoteBody(
   clientId: string,
   kind: string,
@@ -2036,7 +1930,6 @@ export async function getLatestClinicalNoteBody(
   );
   return rows[0]?.body ?? null;
 }
-
 export async function getAmendmentCount(sessionId: string): Promise<number> {
   const rows = await sql<{ n: string }>(
     `select count(*)::text as n from public.clinical_record_amendments where session_id = $1`,
@@ -2044,7 +1937,6 @@ export async function getAmendmentCount(sessionId: string): Promise<number> {
   );
   return Number(rows[0]?.n ?? "0");
 }
-
 export async function getClinicalAuditEventCount(
   sessionId: string,
   operationType: string,
@@ -2056,7 +1948,6 @@ export async function getClinicalAuditEventCount(
   );
   return Number(rows[0]?.n ?? "0");
 }
-
 export async function getSessionRecordState(
   sessionId: string,
 ): Promise<{ record_version: number; current_snapshot_id: string | null }> {
@@ -2066,9 +1957,7 @@ export async function getSessionRecordState(
   );
   return rows[0];
 }
-
 const E2E_INTAKE_SIGNING_SECRET = "dummy-intake-signing-secret";
-
 function base64Url(buf: Buffer): string {
   return buf
     .toString("base64")
@@ -2076,7 +1965,6 @@ function base64Url(buf: Buffer): string {
     .replace(/\//g, "_")
     .replace(/=+$/g, "");
 }
-
 export function mintIntakeToken(intakeId: string): string {
   const expiresAt = new Date(Date.now() + 13 * 24 * 60 * 60 * 1000);
   const payload = base64Url(
@@ -2089,7 +1977,6 @@ export function mintIntakeToken(intakeId: string): string {
   );
   return `${payload}.${signature}`;
 }
-
 export async function getIntakeTokenForClient(
   studioId: string,
   clientEmail: string,
@@ -2106,7 +1993,6 @@ export async function getIntakeTokenForClient(
   if (!intakeId) return null;
   return mintIntakeToken(intakeId);
 }
-
 export async function setIntakeCurrentStep(
   intakeId: string,
   step: number,
@@ -2116,7 +2002,6 @@ export async function setIntakeCurrentStep(
     step,
   ]);
 }
-
 export async function getClientIdByEmail(
   studioId: string,
   clientEmail: string,
@@ -2127,7 +2012,6 @@ export async function getClientIdByEmail(
   );
   return rows[0]?.id ?? null;
 }
-
 export async function getAppointmentsForClient(
   studioId: string,
   clientId: string,
@@ -2138,7 +2022,6 @@ export async function getAppointmentsForClient(
     [studioId, clientId],
   );
 }
-
 function base64url(buf: Buffer): string {
   return buf
     .toString("base64")
@@ -2146,7 +2029,6 @@ function base64url(buf: Buffer): string {
     .replace(/\//g, "_")
     .replace(/=+$/g, "");
 }
-
 export async function getCancellationToken(
   studioId: string,
   appointmentId: string,
@@ -2173,7 +2055,6 @@ export async function getCancellationToken(
   );
   return `${payloadB64}.${sig}`;
 }
-
 export async function getServiceCalendarColor(serviceId: string): Promise<string | null> {
   const rows = await sql<{ calendar_color: string | null }>(
     `select calendar_color from public.services where id=$1`,
@@ -2181,7 +2062,6 @@ export async function getServiceCalendarColor(serviceId: string): Promise<string
   );
   return rows[0]?.calendar_color ?? null;
 }
-
 export async function getTreatmentPlanCount(clientId: string): Promise<number> {
   const rows = await sql<{ n: string }>(
     `select count(*)::int n from public.treatment_plans where client_id=$1`,
@@ -2189,7 +2069,6 @@ export async function getTreatmentPlanCount(clientId: string): Promise<number> {
   );
   return Number(rows[0]?.n ?? 0);
 }
-
 export async function seedLegacyClientSkinNotes(
   clientId: string,
   text: string,
@@ -2199,7 +2078,6 @@ export async function seedLegacyClientSkinNotes(
     text,
   ]);
 }
-
 export async function seedClientPersonalNotes(clientId: string, text: string): Promise<void> {
   await sql(
     `insert into public.client_personal_notes (client_id, studio_id, personal_notes)
@@ -2215,9 +2093,7 @@ export async function getClientPersonalNotes(clientId: string): Promise<string> 
   );
   return rows[0]?.personal_notes ?? "";
 }
-
 export type E2eIntakeState = "in_progress" | "submitted" | "reviewed";
-
 export async function seedE2eIntake(
   studioId: string,
   clientId: string,
@@ -2250,7 +2126,6 @@ export async function seedE2eIntake(
   }
   return id;
 }
-
 export type E2eIntakeRow = {
   id: string;
   client_id: string;
@@ -2261,7 +2136,6 @@ export type E2eIntakeRow = {
   practitioner_notes: string | null;
   responses: Record<string, unknown>;
 };
-
 export async function getIntakeRow(intakeId: string): Promise<E2eIntakeRow | null> {
   const rows = await sql<E2eIntakeRow>(
     `select id, client_id, status,
@@ -2276,7 +2150,6 @@ export async function getIntakeRow(intakeId: string): Promise<E2eIntakeRow | nul
   );
   return rows[0] ?? null;
 }
-
 export async function countReviewedIntakes(studioId: string): Promise<number> {
   const rows = await sql<{ n: string }>(
     `select count(*)::int n from public.client_intake_forms
@@ -2285,7 +2158,6 @@ export async function countReviewedIntakes(studioId: string): Promise<number> {
   );
   return Number(rows[0]?.n ?? 0);
 }
-
 export async function markReviewedOutOfBand(
   intakeId: string,
   practitionerId: string,
@@ -2328,7 +2200,6 @@ export async function markReviewedOutOfBand(
     await client.end();
   }
 }
-
 export type SecondStudio = {
   studioId: string;
   studioName: string;
@@ -2337,7 +2208,6 @@ export type SecondStudio = {
   clientId: string;
   clientName: string;
 };
-
 export async function seedSecondStudioForSameUser(
   seed: E2eSeed,
 ): Promise<SecondStudio> {
@@ -2347,7 +2217,6 @@ export async function seedSecondStudioForSameUser(
   const studioName = `E2E Studio B ${uniq}`;
   const slug = `e2e-studio-b-${uniq}`;
   const clientName = `E2E Client B ${uniq}`;
-
   const owner = await sql<{ user_id: string; email: string }>(
     `select pr.user_id, pr.email from public.practitioners pr
       where pr.studio_id = $1 and pr.role = 'owner' limit 1`,
@@ -2355,7 +2224,6 @@ export async function seedSecondStudioForSameUser(
   );
   const userId = owner[0]?.user_id;
   if (!userId) throw new Error("seed failed: no owner user for the first studio");
-
   await sql(
     `insert into public.studios
        (id, name, owner_email, slug, timezone, buffer_minutes,
@@ -2363,7 +2231,6 @@ export async function seedSecondStudioForSameUser(
      values ($1, $2, $3, $4, $5, 0, 30)`,
     [studioId, studioName, owner[0].email, slug, timezoneWithLocalMorning()],
   );
-
   const pr = await sql<{ id: string }>(
     `insert into public.practitioners
        (studio_id, user_id, display_name, email, role, active,
@@ -2373,12 +2240,10 @@ export async function seedSecondStudioForSameUser(
      returning id`,
     [studioId, userId, `E2E Owner B ${uniq}`, owner[0].email],
   );
-
   await sql(
     `insert into public.clients (id, studio_id, name) values ($1, $2, $3)`,
     [clientId, studioId, clientName],
   );
-
   return {
     studioId,
     studioName,
@@ -2388,7 +2253,6 @@ export async function seedSecondStudioForSameUser(
     clientName,
   };
 }
-
 export async function getOwnerPractitionerIdForStudio(
   studioId: string,
 ): Promise<string> {
@@ -2399,7 +2263,6 @@ export async function getOwnerPractitionerIdForStudio(
   if (!rows[0]) throw new Error("no owner practitioner for studio");
   return rows[0].id;
 }
-
 export async function seedClientInStudio(
   studioId: string,
   label: string,
@@ -2412,7 +2275,6 @@ export async function seedClientInStudio(
   );
   return { clientId, clientName };
 }
-
 export async function getSessionsForClient(clientId: string): Promise<
   Array<{ id: string; studio_id: string; practitioner_id: string; modality: string }>
 > {
@@ -2423,7 +2285,6 @@ export async function getSessionsForClient(clientId: string): Promise<
     [clientId],
   );
 }
-
 export async function seedE2eDashboardClient(
   seed: E2eSeed,
   opts: { label: string; withEmail?: boolean },
@@ -2441,7 +2302,6 @@ export async function seedE2eDashboardClient(
   );
   return { clientId, name };
 }
-
 export async function seedE2eTodayAppointment(
   seed: E2eSeed,
   opts: {
@@ -2498,7 +2358,6 @@ export async function seedE2eTodayAppointment(
   );
   return { appointmentId: rows[0]!.id };
 }
-
 export async function seedE2eActiveCardOnFile(
   seed: E2eSeed,
   clientId: string,
@@ -2508,7 +2367,6 @@ export async function seedE2eActiveCardOnFile(
   const uniq = randomUUID().slice(0, 8);
   const accountId = `acct_e2e_${seed.runId}_${livemode ? "live" : "test"}`;
   const customerId = `cus_e2e_${uniq}`;
-
   await sql(
     `insert into public.studio_payment_settings
        (studio_id, stripe_account_id, stripe_account_status, stripe_charges_enabled,
@@ -2541,7 +2399,6 @@ export async function seedE2eActiveCardOnFile(
     ],
   );
 }
-
 export async function seedE2eCardOnFileCapability(seed: E2eSeed): Promise<void> {
   await sql(
     `insert into public.consent_form_templates
@@ -2551,7 +2408,6 @@ export async function seedE2eCardOnFileCapability(seed: E2eSeed): Promise<void> 
     [seed.studioId],
   );
 }
-
 export async function setPlatformRolloutMode(mode: "off" | "pilot" | "all"): Promise<void> {
   await sql(`update public.platform_rollouts set mode = $1, updated_at = now() where key = 'charting_new_view_xcell'`, [mode]);
 }

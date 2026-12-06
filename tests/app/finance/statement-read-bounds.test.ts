@@ -1,12 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-
 type Result = { data: unknown[] | null; error: unknown };
 type Call = { table: string; method: string; args: unknown[] };
-
 function recording(results: Record<string, Result>) {
   const calls: Call[] = [];
   const client = {
@@ -25,7 +22,6 @@ function recording(results: Record<string, Result>) {
   } as unknown as SupabaseClient;
   return { client, calls };
 }
-
 const ok = (data: unknown[]): Result => ({ data, error: null });
 const appt = (i: number) => ({ id: `a${i}`, starts_at: "2026-11-03T15:00:00Z", practitioner_id: "p1", service_id: null, clients: null });
 const studio = { id: "s1", timezone: "America/Toronto" };
@@ -42,7 +38,6 @@ const healthy = (): Record<string, Result> => ({
   services: ok([]),
   practitioners: ok([]),
 });
-
 describe("the 1000-row ceiling: exactly 1000 is a possibly truncated read", () => {
   it("999 appointments are read; exactly 1000 is refused as too many; neither is shown as a partial month", async () => {
     const { loadStatementView } = await import("@/lib/finance/statement-read");
@@ -68,7 +63,6 @@ describe("the 1000-row ceiling: exactly 1000 is a possibly truncated read", () =
     }
   });
 });
-
 describe("settlements: only the live disposition is read (superseded_at IS NULL)", () => {
   it("the settlements query filters superseded rows out, and no other table is given that filter by mistake", async () => {
     const { loadStatementView } = await import("@/lib/finance/statement-read");

@@ -1,16 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const T = 20_000;
-
 const SYNTHETIC_PROFILE_ID = "synthetic:demo-multineedle";
 const SYNTHETIC_VERSION = 2;
 const SYNTHETIC_CHANNELS = 4;
-
 async function noOverflow(page: Page) {
   const [sw, cw] = await page.evaluate(() => [
     document.documentElement.scrollWidth,
@@ -21,7 +17,6 @@ async function noOverflow(page: Page) {
     `no horizontal overflow (scrollWidth ${sw} vs clientWidth ${cw})`,
   ).toBeLessThanOrEqual(cw);
 }
-
 async function registerMachine(studioId: string, displayName: string) {
   const id = randomUUID();
   await sql(
@@ -30,7 +25,6 @@ async function registerMachine(studioId: string, displayName: string) {
      values ($1, $2, $3, $4, $5)`,
     [id, studioId, SYNTHETIC_PROFILE_ID, SYNTHETIC_VERSION, displayName],
   );
-
   await sql(
     `select public.sync_machine_profile_contract($1, $2, 'galvanic', $3, null, $4::jsonb)`,
     [
@@ -52,7 +46,6 @@ async function registerMachine(studioId: string, displayName: string) {
   );
   return id;
 }
-
 async function readingsFor({ blockId }: { blockId: string }) {
   return sql<{
     field_key: string;
@@ -75,7 +68,6 @@ async function readingsFor({ blockId }: { blockId: string }) {
     [blockId],
   );
 }
-
 async function readingsInStudio(studioId: string) {
   return sql<{ field_key: string; session_block_id: string }>(
     `select field_key, session_block_id
@@ -85,7 +77,6 @@ async function readingsInStudio(studioId: string) {
     [studioId],
   );
 }
-
 async function seedNextVisitForSameClient(
   studioId: string,
   clientId: string,
@@ -105,7 +96,6 @@ async function seedNextVisitForSameClient(
   );
   return { sessionId: rows[0]!.id };
 }
-
 async function openSettingsForm(page: Page, clientId: string, sessionId: string) {
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
@@ -113,19 +103,16 @@ async function openSettingsForm(page: Page, clientId: string, sessionId: string)
     timeout: T,
   });
 }
-
 async function openMachinePanel(page: Page): Promise<boolean> {
   await expect(page.getByTestId("machine-first-trigger")).toBeVisible({ timeout: T });
   await page.getByTestId("machine-first-open").click();
   await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
-
   const select = page.getByTestId("machine-select");
   const chosen = page.getByTestId("machine-chosen");
   if ((await select.count()) === 0) return (await chosen.count()) > 0;
   const options = await select.locator("option").count();
   return options > 1 || (await chosen.count()) > 0;
 }
-
 test("machine-first: no real model is ever offered, and the synthetic workflow records and retrieves @390px", async ({
   page,
 }) => {
@@ -133,27 +120,22 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
-
   let gateOpen = false;
-
   await test.step("1: the panel makes no request until asked, then opens", async () => {
     await openSettingsForm(page, clientId, sessionId);
     gateOpen = await openMachinePanel(page);
     await noOverflow(page);
   });
-
   await test.step("2: no REAL model is offered, and no procurement wall is shown", async () => {
     const optionText = (
       await page.getByTestId("machine-select").locator("option").allTextContents()
     ).join(" | ");
-
     for (const real of ["Silhouet-Tone", "Permanence", "Dectro", "Apilus"]) {
       expect(
         optionText,
         `${real} was OFFERED as selectable while its evidence is incomplete`,
       ).not.toContain(real);
     }
-
     const panel = await page.getByTestId("machine-first-panel").innerText();
     for (const gone of [
       "Not yet selectable",
@@ -169,7 +151,6 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
       ).not.toContain(gone);
     }
   });
-
   if (!gateOpen) {
     await test.step("GATE CLOSED: nothing is selectable, which is the rule under test", async () => {
       await expect(
@@ -193,9 +174,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     });
     return;
   }
-
   let blockId = "";
-
   await test.step("3: the synthetic machine is selectable, and names its model", async () => {
     await expect(page.getByTestId("machine-select")).toBeVisible({
       timeout: T,
@@ -209,7 +188,6 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     });
     await noOverflow(page);
   });
-
   await test.step("4: the chart shows that model's NATIVE fields", async () => {
     await expect(page.getByTestId("field-label-current")).toHaveText("Current", {
       timeout: T,
@@ -218,7 +196,6 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     await expect(page.getByTestId("field-label-duration")).toHaveText("Time");
     await expect(page.getByTestId("field-unit-duration")).toHaveText("(s)");
   });
-
   await test.step("5: save the settings block, so there is a block to record against", async () => {
     await page.getByTestId("save-treatment-area").click();
     await expect
@@ -236,7 +213,6 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
       )
       .not.toBe("");
   });
-
   await test.step("6: READINGS SAVE to the database, with native unit and precision", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
@@ -244,15 +220,12 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     expect(open, "the machine panel did not offer a selection on the edit form").toBe(
       true,
     );
-
     await page.getByTestId("machine-select").selectOption(machineId);
-
     await page.getByTestId("reading-current").fill("135");
     await page.getByTestId("reading-duration").fill("300.5");
     await page.getByTestId("reading-energy_shown").fill("12.25");
     await page.getByTestId("machine-reading-save").click();
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({ timeout: T });
-
     const rows = await readingsFor({ blockId });
     expect(rows.map((r) => r.field_key)).toEqual([
       "current",
@@ -267,17 +240,14 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     expect(byField.get("current")!.machine_profile_id).toBe(SYNTHETIC_PROFILE_ID);
     expect(byField.get("current")!.machine_profile_version).toBe(SYNTHETIC_VERSION);
     expect(byField.get("current")!.recorded_by_practitioner_id).not.toBeNull();
-
     expect(byField.get("current")!.observation_source).toBe("practitioner-entered");
     expect(
       byField.get("energy_shown")!.observation_source,
       "a blanket practitioner-entered mutation must fail here",
     ).toBe("machine-displayed");
-
     expect(byField.get("current")!.group_key).toBe("g1");
     expect(byField.get("current")!.channels).toEqual([]);
   });
-
   await test.step("7: a reading cannot exist WITHOUT a capture", async () => {
     const before = await readingsFor({ blockId });
     let refused = false;
@@ -297,28 +267,23 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     expect(refused, "a reading with no capture was accepted").toBe(true);
     const after = await readingsFor({ blockId });
     expect(after).toEqual(before);
-
     const orphans = await sql<{ n: string }>(
       `select count(*)::text as n from public.treatment_setup_readings
         where capture_id is null`,
     );
     expect(orphans[0]!.n, "an orphan reading exists somewhere").toBe("0");
   });
-
   await test.step("7b: a mid-treatment change APPENDS a revision, through the UI", async () => {
     await page.getByTestId("machine-reading-record-change").click({ timeout: T });
-
     await expect(
       page.getByTestId("reading-current"),
       "a new capture must start empty, never from the capture just saved",
     ).toHaveValue("");
     await expect(page.getByTestId("reading-energy_shown")).toHaveValue("");
-
     await page.getByTestId("reading-current").fill("180");
     await page.getByTestId("reading-duration").fill("300.5");
     await page.getByTestId("machine-reading-save").click();
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({ timeout: T });
-
     const caps = await sql<{ revision: number; fields: string }>(
       `select c.revision,
               (select count(*)::text from public.treatment_setup_readings r
@@ -331,7 +296,6 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
       [1, "3"],
       [2, "2"],
     ]);
-
     const currents = await sql<{ revision: number; v: string }>(
       `select revision, value_numeric::text as v
          from public.treatment_setup_readings
@@ -347,7 +311,6 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
       [2, "180"],
     ]);
   });
-
   await test.step("8: RELOAD — the remembered machine survives a fresh page load", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
@@ -360,7 +323,6 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
       "database",
       { timeout: T },
     );
-
     const remembered = await sql<{ default_machine_id: string | null }>(
       `select p.default_machine_id
          from public.practitioners p
@@ -369,19 +331,16 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     );
     expect(remembered[0]?.default_machine_id).toBe(machineId);
   });
-
   await test.step("9: NEXT-VISIT RETRIEVAL — the prior setup is shown on a new visit", async () => {
     const next = await seedNextVisitForSameClient(seed.studioId, clientId);
     await page.goto(`/clients/${clientId}/sessions/${next.sessionId}`);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openMachinePanel(page);
-
     const prior = page.getByTestId("machine-prior-setup");
     await expect(prior).toBeVisible({ timeout: T });
     await expect(prior).toContainText("Previous treatment");
     await expect(prior).toContainText(/reference only/i);
     await expect(prior).toContainText("Synthetic Demo Multineedle");
-
     await expect(prior.getByTestId("prior-setup-unit")).toHaveText("Room 1 demo", {
       timeout: T,
     });
@@ -391,7 +350,6 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     await expect(prior).not.toContainText("135");
     await noOverflow(page);
   });
-
   await test.step("9b: ANOTHER client's chart does NOT show this setup", async () => {
     const stranger = await seedE2eDraftElectrolysisSession(seed);
     await page.goto(`/clients/${stranger.clientId}/sessions/${stranger.sessionId}`);
@@ -402,7 +360,6 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
       "another client's chart showed this client's recorded setup",
     ).toHaveCount(0);
   });
-
   await test.step("10: BOTH revisions survive the new visit, unchanged", async () => {
     const rows = await sql<{ field_key: string; revision: number; v: string }>(
       `select field_key, revision, value_numeric::text as v
@@ -422,12 +379,10 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
       ["energy_shown", 1, "12.25"],
     ]);
   });
-
   await test.step("13: TWO setting groups record distinct channels and values", async () => {
     const fresh = await seedNextVisitForSameClient(seed.studioId, clientId);
     await page.goto(`/clients/${clientId}/sessions/${fresh.sessionId}`);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-
     await page.getByTestId("save-treatment-area").click();
     await expect
       .poll(
@@ -445,12 +400,10 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
     await openMachinePanel(page);
     await page.getByTestId("machine-select").selectOption(machineId);
-
     await page.getByTestId("setting-group-g1-channel-1").click();
     await page.getByTestId("setting-group-g1-channel-2").click();
     await page.getByTestId("reading-current").fill("120");
     await page.getByTestId("reading-duration").fill("300.0");
-
     await page.getByTestId("setting-group-add").click();
     await expect(page.getByTestId("setting-group-g2")).toBeVisible({ timeout: T });
     await expect(
@@ -461,10 +414,8 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     await page.getByTestId("setting-group-g2-channel-4").click();
     await page.getByTestId("reading-g2-current").fill("80");
     await page.getByTestId("reading-g2-duration").fill("240.0");
-
     await page.getByTestId("machine-reading-save").click();
     await expect(page.getByTestId("machine-reading-saved")).toBeVisible({ timeout: T });
-
     const second = await sql<{
       group_key: string;
       channels: number[];
@@ -486,12 +437,10 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     expect(second[1]!.v).toBe("80");
     expect(second[0]!.revision).toBe(1);
     expect(second[1]!.revision).toBe(1);
-
     const after = await seedNextVisitForSameClient(seed.studioId, clientId);
     await page.goto(`/clients/${clientId}/sessions/${after.sessionId}`);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openMachinePanel(page);
-
     const prior = page.getByTestId("machine-prior-setup");
     await expect(prior).toBeVisible({ timeout: T });
     await expect(prior, "group 1's probes").toContainText("Channels 1, 2", {
@@ -504,7 +453,6 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     await expect(prior).toContainText("120");
     await expect(prior).toContainText("80");
   });
-
   await test.step("11: a FAILED selection write is reported, and changes nothing stored", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
@@ -512,7 +460,6 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     await expect(page.getByTestId("machine-chosen")).toContainText("Room 1 demo", {
       timeout: T,
     });
-
     await page.getByTestId("machine-select").selectOption("");
     await expect(page.getByTestId("machine-select")).toBeVisible({ timeout: T });
     await expect(page.getByTestId("machine-first-status")).toContainText(
@@ -525,17 +472,13 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
       [seed.studioId],
     );
     expect(cleared[0]?.default_machine_id, "the clear really persisted").toBeNull();
-
     await sql(`update public.studio_machines set retired_at = now() where id = $1`, [
       machineId,
     ]);
-
     await page.getByTestId("machine-select").selectOption(machineId);
-
     await expect(page.getByTestId("machine-selection-not-remembered")).toBeVisible({
       timeout: T,
     });
-
     await expect(page.getByTestId("machine-first-status")).toContainText(
       "nothing yet",
       { timeout: T },
@@ -550,25 +493,20 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
       "a refused write must leave the stored selection alone",
     ).toBeNull();
   });
-
   await test.step("12: the RETIRED unit is still NAMED in next-visit guidance", async () => {
     const next = await seedNextVisitForSameClient(seed.studioId, clientId);
     await page.goto(`/clients/${clientId}/sessions/${next.sessionId}`);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-
     await openMachinePanel(page);
-
     const prior = page.getByTestId("machine-prior-setup");
     await expect(prior).toBeVisible({ timeout: T });
     await expect(
       prior.getByTestId("prior-setup-unit"),
       "a retired unit must still be nameable: that is what machinesByIds is for",
     ).toHaveText("Room 1 demo", { timeout: T });
-
     await expect(
       page.getByTestId("machine-select").locator(`option[value="${machineId}"]`),
     ).toHaveCount(0);
-
     const stillRetired = await sql<{ retired: boolean }>(
       `select retired_at is not null as retired from public.studio_machines where id = $1`,
       [machineId],

@@ -10,14 +10,11 @@ import {
   userQuery,
   type SeededStudio,
 } from "./helpers/harness";
-
 const CHECK_VIOLATION = "23514";
-
 let A: SeededStudio;
 let B: SeededStudio;
 let sessionA: string;
 let blockA: string;
-
 beforeAll(async () => {
   A = await seedStudio("l18p4-a");
   B = await seedStudio("l18p4-b");
@@ -28,17 +25,13 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const CREATE = `select public.create_treatment_image_metadata($1,$2,$3,$4,$5,$6,$7,$8,$9)`;
 const NOTE = `select public.set_treatment_image_note($1,$2,$3)`;
 const ARCHIVE = `select public.archive_treatment_image($1,$2)`;
-
 const newId = async () =>
   (await adminQuery(`select gen_random_uuid() id`)).rows[0].id as string;
-
 const pathFor = (studioId: string, clientId: string, id: string) =>
   `${studioId}/${clientId}/${id}.jpg`;
-
 function createArgs(
   id: string,
   over: Partial<{
@@ -67,7 +60,6 @@ function createArgs(
     over.size ?? 12345,
   ];
 }
-
 async function expectDenied(userId: string, sql: string, params: unknown[]) {
   let got: string | undefined;
   try {
@@ -77,7 +69,6 @@ async function expectDenied(userId: string, sql: string, params: unknown[]) {
   }
   expect(got).toBe(CHECK_VIOLATION);
 }
-
 const readImage = async (id: string) =>
   (
     await adminQuery(
@@ -87,7 +78,6 @@ const readImage = async (id: string) =>
       [id],
     )
   ).rows[0];
-
 describe("0168 — create_treatment_image_metadata", () => {
   it("1. records a valid same-studio image and DERIVES uploaded_by", async () => {
     const id = await newId();
@@ -99,7 +89,6 @@ describe("0168 — create_treatment_image_metadata", () => {
     expect(row.storage_bucket).toBe("treatment-images");
     expect(row.deleted_at).toBeNull();
   });
-
   it("2. an UNAUTHENTICATED caller is refused", async () => {
     const id = await newId();
     let code: string | undefined;
@@ -110,7 +99,6 @@ describe("0168 — create_treatment_image_metadata", () => {
     }
     expect(code).toBe(CHECK_VIOLATION);
   });
-
   it("3. an INACTIVE practitioner is refused", async () => {
     const m = await seedMember(A, "l18p4-inactive");
     await adminQuery(`update public.practitioners set active=false where id=$1`, [
@@ -118,7 +106,6 @@ describe("0168 — create_treatment_image_metadata", () => {
     ]);
     await expectDenied(m.userId, CREATE, createArgs(await newId()));
   });
-
   it("4. another studio's client is refused", async () => {
     const id = await newId();
     await expectDenied(
@@ -127,7 +114,6 @@ describe("0168 — create_treatment_image_metadata", () => {
       createArgs(id, { clientId: B.clientId, studioForPath: A.studioId }),
     );
   });
-
   it("5. a session belonging to a DIFFERENT client is refused", async () => {
     const other = await adminQuery(
       `insert into public.clients (studio_id, name) values ($1,'Other') returning id`,
@@ -144,7 +130,6 @@ describe("0168 — create_treatment_image_metadata", () => {
       createArgs(await newId(), { sessionId: otherSession.rows[0].id }),
     );
   });
-
   it("6. a block whose session belongs to another client is refused", async () => {
     const other = await adminQuery(
       `insert into public.clients (studio_id, name) values ($1,'Other2') returning id`,
@@ -165,14 +150,12 @@ describe("0168 — create_treatment_image_metadata", () => {
       createArgs(await newId(), { blockId: b.rows[0].id }),
     );
   });
-
   it("7. a block DERIVES its session, and a disagreeing session id is refused", async () => {
     const id = await newId();
     await userQuery(A.userId, CREATE, createArgs(id, { blockId: blockA }));
     const row = await readImage(id);
     expect(row.session_block_id).toBe(blockA);
     expect(row.session_id).toBe(sessionA);
-
     const other = await seedSession(A);
     await expectDenied(
       A.userId,
@@ -180,7 +163,6 @@ describe("0168 — create_treatment_image_metadata", () => {
       createArgs(await newId(), { blockId: blockA, sessionId: other.sessionId }),
     );
   });
-
   it("8. a forged bucket is refused", async () => {
     await expectDenied(
       A.userId,
@@ -188,7 +170,6 @@ describe("0168 — create_treatment_image_metadata", () => {
       createArgs(await newId(), { bucket: "public-assets" }),
     );
   });
-
   it("9. a forged path pointing at ANOTHER studio's prefix is refused", async () => {
     const id = await newId();
     await expectDenied(
@@ -197,7 +178,6 @@ describe("0168 — create_treatment_image_metadata", () => {
       createArgs(id, { path: pathFor(B.studioId, B.clientId, id) }),
     );
   });
-
   it("10. a path whose id does not match the recorded id is refused", async () => {
     const id = await newId();
     const wrong = await newId();
@@ -207,7 +187,6 @@ describe("0168 — create_treatment_image_metadata", () => {
       createArgs(id, { path: pathFor(A.studioId, A.clientId, wrong) }),
     );
   });
-
   it("11. the command cannot touch storage at all", async () => {
     const src = (
       await adminQuery(
@@ -218,35 +197,29 @@ describe("0168 — create_treatment_image_metadata", () => {
     expect(src).not.toMatch(/storage\./);
   });
 });
-
 describe("0168 — set_treatment_image_note", () => {
   let imageId: string;
   beforeAll(async () => {
     imageId = await newId();
     await userQuery(A.userId, CREATE, createArgs(imageId));
   });
-
   it("12. saves a note", async () => {
     const r = await userQuery(A.userId, NOTE, [imageId, A.clientId, "  tender area  "]);
     expect(r.rows[0].set_treatment_image_note).toBe(imageId);
     expect((await readImage(imageId)).practitioner_note).toBe("tender area");
   });
-
   it("13. whitespace-only CLEARS the note to NULL", async () => {
     await userQuery(A.userId, NOTE, [imageId, A.clientId, "     "]);
     expect((await readImage(imageId)).practitioner_note).toBeNull();
   });
-
   it("14. an over-limit note is refused as a backstop", async () => {
     await expectDenied(A.userId, NOTE, [imageId, A.clientId, "x".repeat(1001)]);
   });
-
   it("15. exactly the limit is accepted", async () => {
     await userQuery(A.userId, NOTE, [imageId, A.clientId, "y".repeat(1000)]);
     expect((await readImage(imageId)).practitioner_note).toHaveLength(1000);
     await userQuery(A.userId, NOTE, [imageId, A.clientId, ""]);
   });
-
   it("16. a same-studio CROSS-CLIENT note returns no row (generic not found)", async () => {
     const other = await adminQuery(
       `insert into public.clients (studio_id, name) values ($1,'Other3') returning id`,
@@ -255,12 +228,10 @@ describe("0168 — set_treatment_image_note", () => {
     const r = await userQuery(A.userId, NOTE, [imageId, other.rows[0].id, "nope"]);
     expect(r.rows[0].set_treatment_image_note).toBeNull();
   });
-
   it("17. another studio's image returns no row", async () => {
     const r = await userQuery(B.userId, NOTE, [imageId, A.clientId, "nope"]);
     expect(r.rows[0].set_treatment_image_note).toBeNull();
   });
-
   it("18. an ARCHIVED image cannot be edited", async () => {
     const id = await newId();
     await userQuery(A.userId, CREATE, createArgs(id));
@@ -270,7 +241,6 @@ describe("0168 — set_treatment_image_note", () => {
     expect((await readImage(id)).practitioner_note).toBeNull();
   });
 });
-
 describe("0168 — archive_treatment_image", () => {
   it("19. soft-archives and DERIVES deleted_by from the actor", async () => {
     const id = await newId();
@@ -282,7 +252,6 @@ describe("0168 — archive_treatment_image", () => {
     expect(row.deleted_at).not.toBeNull();
     expect(row.deleted_by).toBe(m.practitionerId);
   });
-
   it("20. the row still EXISTS — archive is soft, never a delete", async () => {
     const id = await newId();
     await userQuery(A.userId, CREATE, createArgs(id));
@@ -293,7 +262,6 @@ describe("0168 — archive_treatment_image", () => {
     );
     expect(still.rows[0].n).toBe(1);
   });
-
   it("21. an ALREADY-archived image returns no row", async () => {
     const id = await newId();
     await userQuery(A.userId, CREATE, createArgs(id));
@@ -301,7 +269,6 @@ describe("0168 — archive_treatment_image", () => {
     const again = await userQuery(A.userId, ARCHIVE, [id, A.clientId]);
     expect(again.rows[0].archive_treatment_image).toBeNull();
   });
-
   it("22. a cross-client and a cross-studio archive return no row", async () => {
     const id = await newId();
     await userQuery(A.userId, CREATE, createArgs(id));
@@ -319,7 +286,6 @@ describe("0168 — archive_treatment_image", () => {
     ).toBeNull();
     expect((await readImage(id)).deleted_at).toBeNull();
   });
-
   it("23. no command deletes a storage object or a row", async () => {
     const src = (
       await adminQuery(
@@ -332,7 +298,6 @@ describe("0168 — archive_treatment_image", () => {
     expect(src).not.toMatch(/storage\./);
   });
 });
-
 describe("0168 — preserved protections and privileges", () => {
   it("24. the exact trigger inventory retains integrity, finalized and sessionless-stage guards", async () => {
     const r = await adminQuery(
@@ -347,7 +312,6 @@ describe("0168 — preserved protections and privileges", () => {
       "treatment_images_set_updated_at",
     ]);
   });
-
   it("25. an image on a legacy FINALIZED session keeps its protection", async () => {
     const s = await seedSession(A);
     await seedLegacyRecordStatus(s.sessionId, "finalized");
@@ -366,7 +330,6 @@ describe("0168 — preserved protections and privileges", () => {
       expect(sess.rows[0].record_status).toBe("finalized");
     }
   });
-
   it("26. exact privilege matrix", async () => {
     const r = await adminQuery(
       `select p.proname,
@@ -392,7 +355,6 @@ describe("0168 — preserved protections and privileges", () => {
       expect(row.svc_x, `${row.proname} service_role`).toBe(false);
     }
   });
-
   it("27. all four are SECURITY DEFINER with an EMPTY search_path", async () => {
     const r = await adminQuery(
       `select p.proname, p.prosecdef, array_to_string(p.proconfig, ',') cfg
@@ -413,7 +375,6 @@ describe("0168 — preserved protections and privileges", () => {
       expect(row.cfg, `${row.proname} search_path`).toBe('search_path=""');
     }
   });
-
   it("28. direct table DML is revoked by 0169; 0168 itself revoked nothing", async () => {
     const r = await adminQuery(
       `select has_table_privilege('authenticated','public.treatment_images','INSERT') i,

@@ -7,14 +7,11 @@ import {
   parseCadAmountToCents,
 } from "@/lib/billing/cad-amount";
 import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
-
 const CEILING = SESSION_PAYMENT_AMOUNT_CEILING_CENTS;
-
 function cents(raw: string): number | null {
   const r = parseCadAmountToCents(raw, CEILING);
   return r.ok ? r.cents : null;
 }
-
 describe("ordinary CAD amounts parse to exact cents", () => {
   const ACCEPTED: Array<[string, number]> = [
     ["0", 0],
@@ -34,14 +31,12 @@ describe("ordinary CAD amounts parse to exact cents", () => {
     ["2000.00", 200_000],
     ["2000", 200_000],
   ];
-
   for (const [raw, expected] of ACCEPTED) {
     it(`${JSON.stringify(raw)} -> ${expected} cents`, () => {
       expect(cents(raw)).toBe(expected);
     });
   }
 });
-
 describe("cents are exact for every accepted input", () => {
   const FLOAT_HOSTILE: Array<[string, number]> = [
     ["0.07", 7],
@@ -53,20 +48,17 @@ describe("cents are exact for every accepted input", () => {
     ["1.13", 113],
     ["1999.99", 199_999],
   ];
-
   for (const [raw, expected] of FLOAT_HOSTILE) {
     it(`${JSON.stringify(raw)} -> ${expected === -1 ? "rejected" : expected}`, () => {
       expect(cents(raw)).toBe(expected === -1 ? null : expected);
     });
   }
-
   it("agrees with exact decimal arithmetic across the whole cent range", () => {
     for (let c = 0; c <= 5_000; c += 1) {
       expect(cents(centsToAmountInputValue(c))).toBe(c);
     }
   });
 });
-
 describe("malformed input is REJECTED, never normalised", () => {
   const MALFORMED = [
     "",
@@ -105,13 +97,11 @@ describe("malformed input is REJECTED, never normalised", () => {
     "1 200", // non-breaking space
     "١٢٠",
   ];
-
   for (const raw of MALFORMED) {
     it(`rejects ${JSON.stringify(raw)}`, () => {
       expect(cents(raw)).toBeNull();
     });
   }
-
   it("reports blank separately from malformed, so copy can differ", () => {
     expect(parseCadAmountToCents("", CEILING)).toEqual({
       ok: false,
@@ -126,41 +116,34 @@ describe("malformed input is REJECTED, never normalised", () => {
       reason: "malformed",
     });
   });
-
   it("never turns a third decimal into a charge, in either direction", () => {
     expect(cents("10.994")).toBeNull();
     expect(cents("10.999")).toBeNull();
     expect(cents("0.001")).toBeNull();
   });
 });
-
 describe("the ceiling rejects rather than clamps", () => {
   it("accepts exactly the ceiling", () => {
     expect(cents("2000.00")).toBe(CEILING);
   });
-
   it("rejects one cent above the ceiling", () => {
     expect(parseCadAmountToCents("2000.01", CEILING)).toEqual({
       ok: false,
       reason: "above_ceiling",
     });
   });
-
   it("rejects an absurd magnitude without clamping to the ceiling", () => {
     const r = parseCadAmountToCents("999999999999", CEILING);
     expect(r.ok).toBe(false);
     expect(r).not.toHaveProperty("cents");
   });
-
   it("stays exact past Number.MAX_SAFE_INTEGER instead of losing precision", () => {
     expect(cents("9007199254740993")).toBeNull();
     expect(cents("90071992547409.93")).toBeNull();
   });
-
   it("bounds the input length before doing any numeric work", () => {
     expect(cents("9".repeat(1000))).toBeNull();
   });
-
   it("honours a caller-supplied ceiling rather than a hard-coded one", () => {
     expect(parseCadAmountToCents("5.01", 500)).toEqual({
       ok: false,
@@ -169,17 +152,14 @@ describe("the ceiling rejects rather than clamps", () => {
     expect(parseCadAmountToCents("5.00", 500)).toEqual({ ok: true, cents: 500 });
   });
 });
-
 describe("the implementation itself never multiplies a float", () => {
   const SRC = readFileSync(
     path.resolve(__dirname, "../../../lib/billing/cad-amount.ts"),
     "utf8",
   ).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-
   it("uses BigInt for the cents computation", () => {
     expect(SRC).toMatch(/BigInt\(wholeDigits\) \* 100n \+ BigInt\(fractionDigits\)/);
   });
-
   it("contains no float multiplication, rounding, clamping or parseFloat", () => {
     expect(SRC).not.toMatch(/\* *100(?!n)/);
     expect(SRC).not.toMatch(/Math\.round\(/);
@@ -190,7 +170,6 @@ describe("the implementation itself never multiplies a float", () => {
     expect((SRC.match(/Number\(/g) ?? []).length).toBe(1);
   });
 });
-
 describe("formatting round-trips with parsing", () => {
   it("formats cents as CAD", () => {
     expect(formatCadFromCents(0)).toBe("$0.00");
@@ -200,18 +179,15 @@ describe("formatting round-trips with parsing", () => {
     expect(formatCadFromCents(14_500)).toBe("$145.00");
     expect(formatCadFromCents(200_000)).toBe("$2000.00");
   });
-
   it("formats a negative amount without losing the sign", () => {
     expect(formatCadFromCents(-2_500)).toBe("-$25.00");
   });
-
   it("prefills an input with a value the parser accepts back unchanged", () => {
     for (const c of [1, 99, 100, 12_000, 14_500, 200_000]) {
       expect(centsToAmountInputValue(c)).not.toMatch(/[$,]/);
       expect(cents(centsToAmountInputValue(c))).toBe(c);
     }
   });
-
   it("normalises a value outside its domain rather than emitting nonsense", () => {
     for (const bad of [0, -1, -2_500, NaN, Infinity, -Infinity, 12.7]) {
       const out = centsToAmountInputValue(bad);

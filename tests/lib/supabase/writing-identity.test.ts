@@ -1,42 +1,33 @@
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const { IdentityRefusalError } = await import(
   "@/lib/supabase/identity-refusal"
 );
-
 const getCurrentPractitionerWithStudio = vi.fn();
-
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: () =>
     getCurrentPractitionerWithStudio() as unknown,
 }));
-
 const {
   resolveWritingIdentity,
   IDENTITY_REFUSED_NO_MEMBERSHIP,
   IDENTITY_REFUSED_CHOOSE_STUDIO,
   IDENTITY_NOT_SIGNED_IN,
 } = await import("@/lib/supabase/writing-identity");
-
 const {
   outcomeFromRecordResult,
   afterOutcome,
   afterDraftChanged,
   initialSaveState,
 } = await import("@/lib/machines/save-attempt");
-
 beforeEach(() => {
   getCurrentPractitionerWithStudio.mockReset();
 });
-
 const IDENTITY = {
   practitioner: { id: "prac-1", active: true },
   studio: { id: "studio-1" },
 };
-
 describe("a controlled identity refusal is REJECTED, not unknown", () => {
   it("a removed membership", () => {
     getCurrentPractitionerWithStudio.mockImplementation(() => {
@@ -51,7 +42,6 @@ describe("a controlled identity refusal is REJECTED, not unknown", () => {
       error: IDENTITY_REFUSED_NO_MEMBERSHIP,
     });
   });
-
   it("an invalid studio selection, with its OWN wording", () => {
     getCurrentPractitionerWithStudio.mockImplementation(() => {
       throw new IdentityRefusalError(
@@ -65,7 +55,6 @@ describe("a controlled identity refusal is REJECTED, not unknown", () => {
       error: IDENTITY_REFUSED_CHOOSE_STUDIO,
     });
   });
-
   it("and BOTH messages say nothing was saved, which is the whole point", () => {
     for (const m of [
       IDENTITY_REFUSED_NO_MEMBERSHIP,
@@ -76,7 +65,6 @@ describe("a controlled identity refusal is REJECTED, not unknown", () => {
       );
     }
   });
-
   it("a FALSY identity is unauthenticated, not a crash", () => {
     getCurrentPractitionerWithStudio.mockResolvedValue(null);
     return expect(resolveWritingIdentity()).resolves.toEqual({
@@ -85,11 +73,9 @@ describe("a controlled identity refusal is REJECTED, not unknown", () => {
       error: IDENTITY_NOT_SIGNED_IN,
     });
   });
-
   it("and unauthenticated is NOT folded into rejected", () => {
     expect(IDENTITY_NOT_SIGNED_IN).not.toBe(IDENTITY_REFUSED_NO_MEMBERSHIP);
   });
-
   it("passes identity through untouched when it resolves", () => {
     getCurrentPractitionerWithStudio.mockResolvedValue(IDENTITY);
     return expect(resolveWritingIdentity()).resolves.toEqual({
@@ -98,7 +84,6 @@ describe("a controlled identity refusal is REJECTED, not unknown", () => {
     });
   });
 });
-
 describe("and everything else is re-thrown UNCHANGED", () => {
   it("a Next redirect signal still propagates", async () => {
     const signal = Object.assign(new Error("NEXT_REDIRECT"), {
@@ -109,7 +94,6 @@ describe("and everything else is re-thrown UNCHANGED", () => {
     });
     await expect(resolveWritingIdentity()).rejects.toBe(signal);
   });
-
   it("a notFound signal still propagates", async () => {
     const signal = Object.assign(new Error("NEXT_HTTP_ERROR_FALLBACK;404"), {
       digest: "NEXT_HTTP_ERROR_FALLBACK;404",
@@ -119,7 +103,6 @@ describe("and everything else is re-thrown UNCHANGED", () => {
     });
     await expect(resolveWritingIdentity()).rejects.toBe(signal);
   });
-
   it("A GENUINE UNKNOWN still propagates, so the caller still holds the retry", async () => {
     const fault = new Error("connection terminated unexpectedly");
     getCurrentPractitionerWithStudio.mockImplementation(() => {
@@ -127,7 +110,6 @@ describe("and everything else is re-thrown UNCHANGED", () => {
     });
     await expect(resolveWritingIdentity()).rejects.toBe(fault);
   });
-
   it("and a LOOK-ALIKE is not honoured, because classification is by TYPE", async () => {
     const lookAlike = Object.assign(
       new Error("No active practitioner found for the signed-in user."),
@@ -139,12 +121,9 @@ describe("and everything else is re-thrown UNCHANGED", () => {
     await expect(resolveWritingIdentity()).rejects.toBe(lookAlike);
   });
 });
-
 describe("what the REVISION entry then does with it", () => {
-
   const settled = initialSaveState();
   const lost = afterOutcome(settled, "key-1", { kind: "unknown" });
-
   it("FROM A SETTLED STATE a rejected result is definitive and unfreezes", () => {
     const outcome = outcomeFromRecordResult(
       { ok: false, code: "rejected", error: IDENTITY_REFUSED_NO_MEMBERSHIP },
@@ -163,7 +142,6 @@ describe("what the REVISION entry then does with it", () => {
     expect(next.key).toBe("key-1");
     expect(afterDraftChanged(next).key, "an edit could not drop a settled key").toBeNull();
   });
-
   it("FROM AN UNRESOLVED STATE the same result may NOT unfreeze", () => {
     expect(lost.unresolved).toBe(true);
     const next = afterOutcome(lost, "key-1", {
@@ -178,7 +156,6 @@ describe("what the REVISION entry then does with it", () => {
     expect(afterDraftChanged(next).key).toBe("key-1");
     expect(next.message).toBe(IDENTITY_REFUSED_NO_MEMBERSHIP);
   });
-
   it("CONTROL: an UNKNOWN result still freezes, and still holds the key", () => {
     const outcome = outcomeFromRecordResult({ ok: false, code: "unknown" }, 1);
     expect(outcome).toEqual({ kind: "unknown" });
@@ -191,7 +168,6 @@ describe("what the REVISION entry then does with it", () => {
     ).toBe("key-1");
   });
 });
-
 describe("and BOTH sites resolve identity through the one helper", () => {
   const read = (rel: string) =>
     readFileSync(nodePath.resolve(__dirname, "../../..", rel), "utf8")
@@ -199,12 +175,10 @@ describe("and BOTH sites resolve identity through the one helper", () => {
       // name at length, and a guard reading raw text is tripped by the prose.
       .replace(/\/\/[^\n]*/g, "")
       .replace(/\/\*[\s\S]*?\*\//g, "");
-
   const SITES = [
     "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
     "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts",
   ];
-
   it("each imports and calls resolveWritingIdentity", () => {
     for (const rel of SITES) {
       const code = read(rel);
@@ -216,19 +190,16 @@ describe("and BOTH sites resolve identity through the one helper", () => {
       );
     }
   });
-
   it("the INITIAL write reports unresolved: false on that path", () => {
     expect(read(SITES[0]!)).toMatch(
       /if \(!who\.ok\) \{\s*return \{ ok: false, error: who\.error, unresolved: false \};/,
     );
   });
-
   it("the REVISION write FORWARDS the helper's own code", () => {
     expect(read(SITES[1]!)).toMatch(
       /if \(!who\.ok\) \{\s*return \{ ok: false, code: who\.code, error: who\.error \};/,
     );
   });
-
   it("ANTI-VACUITY: the stripped sources are still the actions", () => {
     for (const rel of SITES) {
       const code = read(rel);
@@ -237,7 +208,6 @@ describe("and BOTH sites resolve identity through the one helper", () => {
     }
   });
 });
-
 describe("and the THROW SITE still raises the typed refusal", () => {
   const stripped = readFileSync(
     nodePath.resolve(__dirname, "../../..", "lib/supabase/queries.ts"),
@@ -245,19 +215,16 @@ describe("and the THROW SITE still raises the typed refusal", () => {
   )
     .replace(/\/\/[^\n]*/g, "")
     .replace(/\/\*[\s\S]*?\*\//g, "");
-
   it("a removed membership throws IdentityRefusalError", () => {
     expect(stripped).toMatch(
       /throw new IdentityRefusalError\(\s*"no-active-practitioner",/,
     );
   });
-
   it("an invalid studio selection throws IdentityRefusalError", () => {
     expect(stripped).toMatch(
       /throw new IdentityRefusalError\(\s*"studio-choice-required",/,
     );
   });
-
   it("and NEITHER sentence is raised as a plain Error any more", () => {
     expect(
       stripped,
@@ -268,7 +235,6 @@ describe("and the THROW SITE still raises the typed refusal", () => {
       "the studio-choice refusal is an untyped Error again",
     ).not.toMatch(/throw new Error\(\s*[`"]Multiple active studio memberships/);
   });
-
   it("ANTI-VACUITY: the stripped source is still queries.ts", () => {
     expect(stripped).toMatch(
       /export async function getCurrentPractitionerWithStudio/,

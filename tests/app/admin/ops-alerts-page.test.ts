@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const PAGE = readFileSync(
   path.join(ROOT, "app/admin/ops-alerts/page.tsx"),
@@ -12,7 +11,6 @@ const ACTIONS = readFileSync(
   "utf8",
 );
 const LAYOUT = readFileSync(path.join(ROOT, "app/admin/layout.tsx"), "utf8");
-
 function codeOnly(src: string): string {
   return src
     .split("\n")
@@ -20,27 +18,23 @@ function codeOnly(src: string): string {
     .join("\n");
 }
 const ACTIONS_CODE = codeOnly(ACTIONS);
-
 describe("admin-only access", () => {
   it("the admin layout guards every /admin route including ops-alerts", () => {
     expect(LAYOUT).toMatch(/if \(!user\) redirect\("\/login"\);/);
     expect(LAYOUT).toMatch(/if \(!isAdmin\(user\.email\)\) redirect\("\/dashboard"\);/);
     expect(LAYOUT).toMatch(/href="\/admin\/ops-alerts"/);
   });
-
   it("the resolve action re-checks isAdmin server-side (non-admin refused)", () => {
     expect(ACTIONS_CODE).toMatch(
       /if \(!user \|\| !isAdmin\(user\.email\)\) \{\s*\n?\s*throw new Error\("Unauthorized\."\);/,
     );
   });
 });
-
 describe("unresolved alerts rendering", () => {
   it("fetches unresolved first (resolved_at IS NULL) plus a recent resolved list", () => {
     expect(PAGE).toMatch(/\.is\("resolved_at", null\)/);
     expect(PAGE).toMatch(/\.not\("resolved_at", "is", null\)/);
   });
-
   it("orders critical > warning > info, newest first within severity", () => {
     expect(PAGE).toMatch(/critical: 0,\s*\n?\s*warning: 1,\s*\n?\s*info: 2,/);
     expect(PAGE).toMatch(
@@ -50,7 +44,6 @@ describe("unresolved alerts rendering", () => {
       /SEVERITY_ORDER\[a\.severity\] - SEVERITY_ORDER\[b\.severity\]/,
     );
   });
-
   it("renders severity, event, created time, message, ids, and a details expander", () => {
     for (const pin of [
       "severityBadge(alert.severity)",
@@ -63,35 +56,29 @@ describe("unresolved alerts rendering", () => {
       expect(PAGE).toContain(pin);
     }
   });
-
   it("safe metadata only: page renders columns + safe_details (redacted at write), nothing clinical or card-shaped", () => {
     expect(PAGE).not.toMatch(/allergies|intake|skin_notes|session_notes/);
     expect(PAGE).not.toMatch(/card_number|cvc|last4|client_secret/);
     expect(PAGE).toMatch(/createAdminClient/);
   });
 });
-
 describe("mark resolved", () => {
   it("conditional UPDATE only when still unresolved", () => {
     expect(ACTIONS_CODE).toMatch(
       /\.update\(\{\s*\n?\s*resolved_at: new Date\(\)\.toISOString\(\),\s*\n?\s*resolved_by_practitioner_id: practitionerId,\s*\n?\s*resolution_note: note,\s*\n?\s*\}\)\s*\n?\s*\.eq\("id", alertId\)\s*\n?\s*\.is\("resolved_at", null\)/,
     );
   });
-
   it("attribution is plurality-safe for a platform-global operation", () => {
     expect(ACTIONS_CODE).toMatch(/practitionerRows\.length === 1/);
     expect(ACTIONS_CODE).not.toMatch(/\.maybeSingle\(\)|\.single\(\)|\.limit\(1\)/);
   });
-
   it("resolution note is optional and length-capped to the DB CHECK", () => {
     expect(ACTIONS_CODE).toMatch(/\.slice\(0, 2000\)/);
   });
-
   it("revalidates the dashboard after resolving", () => {
     expect(ACTIONS_CODE).toMatch(/revalidatePath\("\/admin\/ops-alerts"\)/);
   });
 });
-
 describe("PR #195: app-path smoke action", () => {
   it("the test-alert action re-checks isAdmin and calls the REAL recordOpsAlert", () => {
     const body = ACTIONS_CODE.slice(
@@ -102,7 +89,6 @@ describe("PR #195: app-path smoke action", () => {
     expect(body).toMatch(/await recordOpsAlert\(\{/);
     expect(ACTIONS).toMatch(/import \{ recordOpsAlert \} from "@\/lib\/ops\/alerts"/);
   });
-
   it("the payload is exactly the agreed smoke shape", () => {
     expect(ACTIONS_CODE).toMatch(/severity: "critical",/);
     expect(ACTIONS_CODE).toMatch(/event: "smoke_test_critical_alert_app_path",/);
@@ -113,19 +99,16 @@ describe("PR #195: app-path smoke action", () => {
       /safeDetails: \{\s*\n?\s*smoke: true,\s*\n?\s*pr: 195,\s*\n?\s*path: "app",\s*\n?\s*\}/,
     );
   });
-
   it("the button renders on the admin page bound to the action", () => {
     expect(PAGE).toMatch(/action=\{sendTestCriticalAlertAction\}/);
     expect(PAGE).toMatch(/Send test critical alert/);
   });
-
   it("the smoke touches no Stripe/payment/client surface", () => {
     expect(ACTIONS_CODE).not.toMatch(
       /paymentIntents|stripe|charge|client_payment|clients\b/i,
     );
   });
 });
-
 describe("PR #193 boundaries", () => {
   it("no payment/Stripe runtime surface", () => {
     const all = PAGE + ACTIONS_CODE;
@@ -133,13 +116,11 @@ describe("PR #193 boundaries", () => {
       /paymentIntents|refunds\.create|charges\.create|checkout\.sessions|STRIPE_ALLOW_LIVE_MODE|getStripe/,
     );
   });
-
   it("no public access: route lives under the guarded /admin tree", () => {
     expect(PAGE).not.toMatch(/export const runtime/);
     expect(ACTIONS).toMatch(/"use server"/);
   });
 });
-
 const authState = vi.hoisted(() => ({
   user: null as { id: string; email: string } | null,
   error: null as { message: string } | null,
@@ -164,13 +145,11 @@ vi.mock("@/lib/admin", () => ({
   isAdmin: (email: string) => authState.allowed && email === "operator@hone.example",
 }));
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
-
 describe("SEC-002 independently authorized privileged loaders", () => {
   beforeEach(() => {
     authState.user = null; authState.error = null; authState.allowed = true;
     privilegedReads.clients = 0;
   });
-
   it.each(["ordinary-studio-A", "ordinary-studio-B", "deactivated-member"])(
     "refuses %s without trusting studio role or layout", async (id) => {
       authState.user = { id, email: "member@hone.example" };

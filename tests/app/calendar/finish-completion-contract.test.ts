@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const APPT = "aaaaaaaa-0000-4000-8000-000000000001";
 const STUDIO = "bbbbbbbb-0000-4000-8000-000000000002";
 const PRACT = "cccccccc-0000-4000-8000-000000000003";
 const CLAIM_TOKEN = "2026-08-10T15:04:05.123+00:00";
-
 const h = vi.hoisted(() => ({
   rpcs: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   tables: [] as string[],
@@ -12,7 +10,6 @@ const h = vi.hoisted(() => ({
   sendPostcare: vi.fn(),
   revalidate: vi.fn(),
 }));
-
 function row() {
   return {
     id: APPT,
@@ -38,7 +35,6 @@ function row() {
     practitioner: { display_name: "Prac" },
   };
 }
-
 vi.mock("next/cache", () => ({ revalidatePath: h.revalidate }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () => { throw new Error("no RLS client in this path"); } }) }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -71,17 +67,13 @@ vi.mock("@/lib/email/send-appointment", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   sendPostcareToClient: h.sendPostcare,
 }));
-
 import { markAppointmentCompleteAction } from "@/app/(app)/calendar/actions";
-
 function form() {
   const fd = new FormData();
   fd.set("appointment_id", APPT);
   return fd;
 }
-
 const MONEY = /payment|charge|stripe|refund|fee|settlement/i;
-
 beforeEach(() => {
   h.rpcs.length = 0;
   h.tables.length = 0;
@@ -90,12 +82,10 @@ beforeEach(() => {
   h.sendPostcare.mockResolvedValue({ ok: true });
   h.revalidate.mockReset();
 });
-
 describe("Finish appointment writes completion only (manual studio)", () => {
   it("completes through the one command and touches NOTHING else: no postcare, no payment, no charge", async () => {
     h.mode = "manual";
     const result = await markAppointmentCompleteAction(form());
-
     expect(result).toEqual({ ok: true });
     expect(h.rpcs).toEqual([
       { fn: "mark_appointment_complete", args: { p_appointment_id: APPT, p_studio_id: STUDIO, p_practitioner_id: PRACT } },
@@ -106,12 +96,10 @@ describe("Finish appointment writes completion only (manual studio)", () => {
     expect(h.tables.filter((t) => MONEY.test(t))).toEqual([]);
   });
 });
-
 describe("Finish appointment in an opted-in studio (auto_on_complete)", () => {
   it("completes, then sends postcare exactly once (claim, provider, settle), and still takes no payment", async () => {
     h.mode = "auto_on_complete";
     const result = await markAppointmentCompleteAction(form());
-
     expect(result).toEqual({ ok: true });
     expect(h.rpcs.map((c) => c.fn)).toEqual(["mark_appointment_complete", "claim_postcare_send", "settle_postcare_send"]);
     expect(h.sendPostcare).toHaveBeenCalledTimes(1);

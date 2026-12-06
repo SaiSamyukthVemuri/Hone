@@ -10,16 +10,12 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 const MOBILE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
-
 const SAFE_FAILURE =
   "This intake can only be reviewed after this client submits it. Refresh and check the current intake status.";
-
 const ALREADY_REVIEWED =
   "This intake was already reviewed. The current record is shown below.";
-
 async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   const o = await page.evaluate(() => ({
     scroll: document.documentElement.scrollWidth,
@@ -27,7 +23,6 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   }));
   expect(o.scroll).toBeLessThanOrEqual(o.client + 1);
 }
-
 async function assertTouchTargets(page: Page, testIds: string[]): Promise<void> {
   for (const id of testIds) {
     const box = await page.getByTestId(id).boundingBox();
@@ -35,45 +30,35 @@ async function assertTouchTargets(page: Page, testIds: string[]): Promise<void> 
     expect(box!.height, `${id} height`).toBeGreaterThanOrEqual(44);
   }
 }
-
 let seed: E2eSeed;
-
 test.beforeAll(async () => {
   seed = await seedE2eStudio();
 });
-
 test.describe("F-CLIN-004 intake review integrity", () => {
   test("A. in-progress: warning shown, no review CTA, notes still save, review fields stay NULL", async ({
     page,
   }) => {
     const { clientId } = await seedE2eClient(seed);
     const intakeId = await seedE2eIntake(seed.studioId, clientId, "in_progress");
-
     await loginAsOwner(page, seed);
-
     for (const viewport of [DESKTOP, MOBILE]) {
       await page.setViewportSize(viewport);
       await page.goto(`/clients/${clientId}/intake`);
-
       await expect(
         page.getByText(/The client has not submitted their intake yet/i),
       ).toBeVisible();
-
       await expect(page.getByTestId("intake-review-blocked-notice")).toContainText(
         "The client must submit this intake before it can be marked reviewed.",
       );
       await expect(page.getByTestId("intake-mark-reviewed")).toHaveCount(0);
       await expect(page.getByTestId("confirm-dialog")).toHaveCount(0);
-
       await assertNoHorizontalOverflow(page);
       await assertTouchTargets(page, ["intake-save-notes"]);
     }
-
     const noteText = `in-progress note ${seed.runId}`;
     await page.getByLabel("Practitioner notes").fill(noteText);
     await page.getByTestId("intake-save-notes").click();
     await expect(page.getByTestId("intake-review-hint")).toHaveText("Notes saved.");
-
     const row = await getIntakeRow(intakeId);
     expect(row?.practitioner_notes).toBe(noteText);
     expect(row?.status).toBe("in_progress");
@@ -81,28 +66,23 @@ test.describe("F-CLIN-004 intake review integrity", () => {
     expect(row?.reviewed_at).toBeNull();
     expect(row?.reviewed_by).toBeNull();
   });
-
   test("B. submitted: confirmation required, Cancel/Esc write nothing, Confirm transitions once and is reload-durable", async ({
     page,
   }) => {
     const { clientId } = await seedE2eClient(seed);
     const intakeId = await seedE2eIntake(seed.studioId, clientId, "submitted");
     const ownerPractitionerId = await getOwnerPractitionerId(seed.studioId);
-
     await loginAsOwner(page, seed);
     await page.setViewportSize(MOBILE);
     await page.goto(`/clients/${clientId}/intake`);
-
     await expect(page.getByTestId("intake-mark-reviewed")).toBeVisible();
     await assertNoHorizontalOverflow(page);
     await assertTouchTargets(page, ["intake-mark-reviewed", "intake-save-notes"]);
-
     let actionPosts = 0;
     const countActions = (req: import("@playwright/test").Request) => {
       if (req.method() === "POST" && req.headers()["next-action"]) actionPosts++;
     };
     page.on("request", countActions);
-
     await page.getByTestId("intake-mark-reviewed").click();
     const dialog = page.getByTestId("confirm-dialog");
     await expect(dialog).toBeVisible();
@@ -116,46 +96,36 @@ test.describe("F-CLIN-004 intake review integrity", () => {
       "confirm-dialog-cancel",
     ]);
     await assertNoHorizontalOverflow(page);
-
     await page.getByTestId("confirm-dialog-cancel").click();
     await expect(dialog).toHaveCount(0);
-
     await page.getByTestId("intake-mark-reviewed").click();
     await expect(dialog).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-
     page.off("request", countActions);
     expect(actionPosts).toBe(0);
-
     const afterCancel = await getIntakeRow(intakeId);
     expect(afterCancel?.status).toBe("submitted");
     expect(afterCancel?.reviewed_at).toBeNull();
     expect(afterCancel?.reviewed_by).toBeNull();
-
     await page.getByTestId("intake-mark-reviewed").click();
     await page.getByTestId("confirm-dialog-confirm").click();
-
     await expect(page.getByTestId("intake-reviewed-state")).toBeVisible();
     await expect(page.getByTestId("intake-mark-reviewed")).toHaveCount(0);
-
     const reviewed = await getIntakeRow(intakeId);
     expect(reviewed?.status).toBe("reviewed");
     expect(reviewed?.reviewed_by).toBe(ownerPractitionerId);
     expect(reviewed?.reviewed_at).not.toBeNull();
     expect(reviewed?.submitted_at).not.toBeNull();
-
     await page.reload();
     await expect(page.getByTestId("intake-reviewed-state")).toBeVisible();
     await expect(page.getByTestId("intake-mark-reviewed")).toHaveCount(0);
     await assertNoHorizontalOverflow(page);
-
     await page.setViewportSize(DESKTOP);
     await page.reload();
     await expect(page.getByTestId("intake-reviewed-state")).toBeVisible();
     await expect(page.getByTestId("intake-mark-reviewed")).toHaveCount(0);
     await assertNoHorizontalOverflow(page);
-
     await page.getByLabel("Practitioner notes").fill("post-review note");
     await page.getByTestId("intake-save-notes").click();
     await expect(page.getByTestId("intake-review-hint")).toHaveText("Notes saved.");
@@ -165,7 +135,6 @@ test.describe("F-CLIN-004 intake review integrity", () => {
     expect(afterNotes?.reviewed_by).toBe(reviewed?.reviewed_by);
     expect(afterNotes?.status).toBe("reviewed");
   });
-
   test("C. a forged same-studio cross-client review fails safely and changes neither intake", async ({
     page,
   }) => {
@@ -181,14 +150,11 @@ test.describe("F-CLIN-004 intake review integrity", () => {
       victim.clientId,
       "submitted",
     );
-
     await loginAsOwner(page, seed);
     await page.setViewportSize(MOBILE);
     await page.goto(`/clients/${displayed.clientId}/intake`);
     await expect(page.getByTestId("intake-mark-reviewed")).toBeVisible();
-
     const before = await countReviewedIntakes(seed.studioId);
-
     let forged = false;
     await page.route("**/*", async (route) => {
       const req = route.request();
@@ -207,55 +173,43 @@ test.describe("F-CLIN-004 intake review integrity", () => {
       }
       await route.continue();
     });
-
     await page.getByTestId("intake-mark-reviewed").click();
     await page.getByTestId("confirm-dialog-confirm").click();
-
     await expect(page.getByTestId("intake-review-error")).toHaveText(SAFE_FAILURE);
     await page.unroute("**/*");
     expect(forged, "the server-action body was actually rewritten").toBe(true);
-
     await expect(page.getByTestId("intake-reviewed-state")).toHaveCount(0);
     await expect(page.getByTestId("intake-review-hint")).toHaveCount(0);
-
     const victimRow = await getIntakeRow(victimIntake);
     expect(victimRow?.status).toBe("submitted");
     expect(victimRow?.reviewed_at).toBeNull();
     expect(victimRow?.reviewed_by).toBeNull();
-
     const displayedRow = await getIntakeRow(displayedIntake);
     expect(displayedRow?.status).toBe("submitted");
     expect(displayedRow?.reviewed_at).toBeNull();
     expect(displayedRow?.reviewed_by).toBeNull();
-
     expect(await countReviewedIntakes(seed.studioId)).toBe(before);
   });
-
   test("C2. a stale submitted page settles safely and never rewrites attribution", async ({
     page,
   }) => {
     const { clientId } = await seedE2eClient(seed);
     const intakeId = await seedE2eIntake(seed.studioId, clientId, "submitted");
     const ownerPractitionerId = await getOwnerPractitionerId(seed.studioId);
-
     await loginAsOwner(page, seed);
     await page.setViewportSize(MOBILE);
     await page.goto(`/clients/${clientId}/intake`);
     await expect(page.getByTestId("intake-mark-reviewed")).toBeVisible();
-
     await markReviewedOutOfBand(intakeId, ownerPractitionerId);
     const stamped = await getIntakeRow(intakeId);
     expect(stamped?.status).toBe("reviewed");
-
     await page.getByTestId("intake-mark-reviewed").click();
     await page.getByTestId("confirm-dialog-confirm").click();
     await expect(page.getByTestId("intake-review-error")).toBeVisible();
-
     const after = await getIntakeRow(intakeId);
     expect(after?.status).toBe("reviewed");
     expect(after?.reviewed_at).toBe(stamped?.reviewed_at);
     expect(after?.reviewed_by).toBe(stamped?.reviewed_by);
-
     await expect(page.getByTestId("intake-reviewed-state")).toBeVisible();
     await expect(page.getByTestId("intake-mark-reviewed")).toHaveCount(0);
     await expect(page.getByTestId("intake-review-error")).toHaveText(
@@ -263,16 +217,13 @@ test.describe("F-CLIN-004 intake review integrity", () => {
     );
     await assertNoHorizontalOverflow(page);
   });
-
   test("D. two concurrent confirms produce exactly one transition and one durable reviewed row", async ({
     page,
     context,
   }) => {
     const { clientId } = await seedE2eClient(seed);
     const intakeId = await seedE2eIntake(seed.studioId, clientId, "submitted");
-
     await loginAsOwner(page, seed);
-
     const tabA = page;
     const tabB = await context.newPage();
     await tabA.setViewportSize(MOBILE);
@@ -281,19 +232,15 @@ test.describe("F-CLIN-004 intake review integrity", () => {
     await tabB.goto(`/clients/${clientId}/intake`);
     await expect(tabA.getByTestId("intake-mark-reviewed")).toBeVisible();
     await expect(tabB.getByTestId("intake-mark-reviewed")).toBeVisible();
-
     const before = await countReviewedIntakes(seed.studioId);
-
     await tabA.getByTestId("intake-mark-reviewed").click();
     await tabB.getByTestId("intake-mark-reviewed").click();
     await expect(tabA.getByTestId("confirm-dialog")).toBeVisible();
     await expect(tabB.getByTestId("confirm-dialog")).toBeVisible();
-
     await Promise.all([
       tabA.getByTestId("confirm-dialog-confirm").click(),
       tabB.getByTestId("confirm-dialog-confirm").click(),
     ]);
-
     const outcomes = await Promise.all(
       [tabA, tabB].map(async (p) => {
         const ok = p.getByTestId("intake-reviewed-state");
@@ -304,21 +251,17 @@ test.describe("F-CLIN-004 intake review integrity", () => {
     );
     expect(outcomes.filter((o) => o === "success")).toHaveLength(1);
     expect(outcomes.filter((o) => o === "failure")).toHaveLength(1);
-
     const failing = (await tabA.getByTestId("intake-review-error").count())
       ? tabA
       : tabB;
     const failText = await failing.getByTestId("intake-review-error").innerText();
     expect([SAFE_FAILURE, ALREADY_REVIEWED]).toContain(failText.trim());
     expect(failText).not.toMatch(/duplicate key|constraint|relation|permission denied|PGRST|\b\d{5}\b/i);
-
     expect(await countReviewedIntakes(seed.studioId)).toBe(before + 1);
-
     const row = await getIntakeRow(intakeId);
     expect(row?.status).toBe("reviewed");
     expect(row?.reviewed_at).not.toBeNull();
     expect(row?.reviewed_by).not.toBeNull();
-
     const firstAt = row?.reviewed_at;
     const firstBy = row?.reviewed_by;
     await tabA.reload();
@@ -327,11 +270,9 @@ test.describe("F-CLIN-004 intake review integrity", () => {
     await expect(tabB.getByTestId("intake-reviewed-state")).toBeVisible();
     await expect(tabA.getByTestId("intake-mark-reviewed")).toHaveCount(0);
     await expect(tabB.getByTestId("intake-mark-reviewed")).toHaveCount(0);
-
     const again = await getIntakeRow(intakeId);
     expect(again?.reviewed_at).toBe(firstAt);
     expect(again?.reviewed_by).toBe(firstBy);
-
     await tabB.close();
   });
 });

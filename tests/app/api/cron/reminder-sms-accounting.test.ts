@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
   const state = {
@@ -35,7 +34,6 @@ const h = vi.hoisted(() => {
     },
     practitioner: null,
   };
-
   type Filter = [op: string, column: string, value: unknown];
   function query(table: string) {
     const filters: Filter[] = [];
@@ -57,7 +55,6 @@ const h = vi.hoisted(() => {
       Promise.resolve(answer()).then(resolve, reject);
     return b;
   }
-
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string) => {
@@ -84,7 +81,6 @@ const h = vi.hoisted(() => {
   };
   return { state, admin };
 });
-
 vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>();
   return { ...actual, createUpstashReminderScanCoordinator: () => ({
@@ -107,14 +103,11 @@ vi.mock("@/lib/ops/alerts", () => ({
   },
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
-
 import { GET } from "@/app/api/cron/appointment-reminders/route";
 import { LEDGER_STEP_BOUND_MS } from "@/lib/sms/send-appointment";
-
 const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-08T17:00:00.000Z"));
@@ -146,14 +139,12 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
 });
-
 async function run() {
   const res = await GET(new Request("https://hone.care/api/cron/appointment-reminders"));
   expect(res.status).toBe(200);
   const body = (await res.json()) as Record<string, Record<string, number>>;
   return { sms24: body.sms_reminder_24h!, heartbeat: h.state.heartbeat[0]! };
 }
-
 describe("the reminder cron counts provider requests, not database misses", () => {
   it("a reminder claim outage aborts without an attempt, provider call or healthy heartbeat", async () => {
     h.state.claim = "error";
@@ -164,7 +155,6 @@ describe("the reminder cron counts provider requests, not database misses", () =
     expect(h.state.heartbeat).toEqual([]);
     expect(h.state.alerts).toEqual([expect.objectContaining({ event: "cron_route_failed" })]);
   });
-
   it("control: a claimed reminder that Twilio accepts is one attempt that succeeded", async () => {
     h.state.claim = "claimed";
     const { sms24, heartbeat } = await run();
@@ -172,7 +162,6 @@ describe("the reminder cron counts provider requests, not database misses", () =
     expect(sms24).toEqual({ attempted: 1, succeeded: 1, failed: 0, skipped: 0, intakeCtaIncluded: 0 });
     expect(heartbeat).toMatchObject({ smsAttempted: 1, smsSucceeded: 1, smsFailed: 0 });
   });
-
   it("control: a real provider refusal is still an attempt that failed", async () => {
     h.state.claim = "claimed";
     fetchMock.mockImplementationOnce(() =>
@@ -184,7 +173,6 @@ describe("the reminder cron counts provider requests, not database misses", () =
     expect(heartbeat).toMatchObject({ smsAttempted: 1, smsFailed: 1 });
   });
 });
-
 describe("a stalled ledger settle cannot stall the reminder batch (Codex P2 4224110922)", () => {
   it("the first reminder's settle never answers; the second is still sent and the heartbeat written", async () => {
     vi.useFakeTimers();

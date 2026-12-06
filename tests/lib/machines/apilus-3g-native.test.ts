@@ -6,12 +6,10 @@ import { nativeFieldGroups } from "../../../lib/machines/charting";
 import { planContractPublication } from "../../../lib/machines/contract-publication";
 import { validateReading } from "../../../lib/machines/validate-reading";
 import { assembleGroupSubmissions, draftKey, firstGroup, groupReadiness, groupsFromRecorded } from "../../../lib/machines/setting-groups";
-
 const [senior, junior] = APILUS_3G_PROFILES;
 const sig = (p: MachineProfile, key: string) => modeFields(p.modes.find((m) => m.key === key)!).map(({ field: f, stageKey }) => [stageKey, f.key, f.unit, f.decimals, f.editable]);
 const hf = (d: number, stage: string | null = null) => [[stage, "hf_pulse_time", "s", d, true], [stage, "hf_intensity", "%", 0, true], [stage, "pulse_count", "count", 0, true]];
 const glv = () => [[null, "galvanic_time", "s", 0, true], [null, "galvanic_current", "mA", 2, true]];
-
 describe("separate manufacturer-documented 3G v2 native contracts", () => {
   it("retains the historical v1 contracts, units and source status", () => {
     const old = profileAtVersion(senior.profileId, 1)!;
@@ -80,7 +78,6 @@ describe("separate manufacturer-documented 3G v2 native contracts", () => {
     }
   });
 });
-
 describe.each(APILUS_3G_PROFILES)("$model form payload", (profile) => {
   it.each(profile.modes)("preserves $key native numbers/stages/provenance through JSON", (mode) => {
     const fields = nativeFieldGroups(profile, mode);

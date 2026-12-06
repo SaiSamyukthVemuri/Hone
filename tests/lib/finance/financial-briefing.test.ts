@@ -1,14 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
-
 import { loadFinancialsView } from "@/lib/finance/financial-briefing";
 import type { Studio } from "@/lib/types/database";
-
 type Filter = { op: string; args: unknown[] };
-
 const LONG_PAST = "2000-01-01T00:00:00.000Z";
 const FAR_FUTURE = "2099-01-01T00:00:00.000Z";
-
 function stubClient(stub: {
   rows?: Array<{ status: string; starts_at: string }>;
   count?: number | null;
@@ -45,24 +41,19 @@ function stubClient(stub: {
   };
   return { client: { from } as unknown as SupabaseClient, tables, filters };
 }
-
 const studio = (timezone: string): Studio =>
   ({ id: "studio-1", name: "Willow", timezone }) as unknown as Studio;
-
 const OWNER = { role: "owner" } as const;
-
 const argOf = (filters: Filter[], op: string, column: string): string | undefined => {
   const hit = filters.find((f) => f.op === op && f.args[0] === column);
   return hit ? (hit.args[1] as string) : undefined;
 };
-
 describe("the owner gate is authority, and it runs before anything is read", () => {
   it("an owner is granted the briefing", async () => {
     const { client } = stubClient({ rows: [{ status: "completed", starts_at: LONG_PAST }] });
     const view = await loadFinancialsView(OWNER, studio("America/Toronto"), "today", client);
     expect(view.access).toBe("granted");
   });
-
   it("a practitioner is REFUSED", async () => {
     const { client } = stubClient({ rows: [{ status: "completed", starts_at: LONG_PAST }] });
     const view = await loadFinancialsView(
@@ -73,7 +64,6 @@ describe("the owner gate is authority, and it runs before anything is read", () 
     );
     expect(view.access).toBe("refused");
   });
-
   it("A REFUSED PRACTITIONER CAUSES NO READ AT ALL — not a hidden aggregate", async () => {
     const { client, tables, filters } = stubClient({ rows: [{ status: "completed", starts_at: LONG_PAST }] });
     const view = await loadFinancialsView(
@@ -87,7 +77,6 @@ describe("the owner gate is authority, and it runs before anything is read", () 
     expect(filters).toEqual([]);
     expect(view).not.toHaveProperty("briefing");
   });
-
   it("refuses every role that is not exactly owner, including unknown ones", async () => {
     for (const role of ["practitioner", "admin", "Owner", "OWNER", "", "superuser"]) {
       const { client, tables } = stubClient({ rows: [] });
@@ -97,12 +86,10 @@ describe("the owner gate is authority, and it runs before anything is read", () 
     }
   });
 });
-
 describe("the read projects enough to answer 'still to happen' truthfully", () => {
   it("SELECTS starts_at ALONGSIDE status, and nothing financial", async () => {
     const { client, filters, tables } = stubClient({ rows: [] });
     await loadFinancialsView(OWNER, studio("America/Toronto"), "month", client);
-
     const select = filters.find((f) => f.op === "select");
     expect(select).toBeDefined();
     const projection = String(select!.args[0]);
@@ -122,7 +109,6 @@ describe("the read projects enough to answer 'still to happen' truthfully", () =
       expect(projection.toLowerCase(), projection).not.toContain(forbidden);
     }
   });
-
   it("a PAST confirmed appointment does not reach the owner as 'still to happen'", async () => {
     const { client } = stubClient({
       rows: [
@@ -133,7 +119,6 @@ describe("the read projects enough to answer 'still to happen' truthfully", () =
     const view = await loadFinancialsView(OWNER, studio("America/Toronto"), "month", client);
     if (view.access !== "granted") throw new Error("expected granted");
     const { calendar } = view.briefing;
-
     expect(calendar.stillToHappen).toEqual({ known: true, value: 1 });
     expect(calendar.pastConfirmed).toEqual({ known: true, value: 1 });
     expect(calendar.booked).toEqual({ known: true, value: 2 });
@@ -142,31 +127,26 @@ describe("the read projects enough to answer 'still to happen' truthfully", () =
     expect(calendar.partition.closed).toBe(true);
   });
 });
-
 describe("the period window is the STUDIO's, in the studio's timezone", () => {
   it("reads appointments scoped to the studio, on a half-open starts_at window", async () => {
     const { client, tables, filters } = stubClient({ rows: [] });
     await loadFinancialsView(OWNER, studio("America/Toronto"), "today", client);
-
     expect(tables).toEqual(["appointments"]);
     expect(argOf(filters, "eq", "studio_id")).toBe("studio-1");
     expect(argOf(filters, "gte", "starts_at")).toBeDefined();
     expect(argOf(filters, "lt", "starts_at")).toBeDefined();
     expect(filters.some((f) => f.op === "lte")).toBe(false);
   });
-
   it("THE BOUNDARY IS STUDIO-LOCAL MIDNIGHT, not UTC midnight", async () => {
     const toronto = stubClient({ rows: [] });
     await loadFinancialsView(OWNER, studio("America/Toronto"), "today", toronto.client);
     const start = argOf(toronto.filters, "gte", "starts_at")!;
     expect(new Date(start).getUTCHours()).toBeGreaterThanOrEqual(4);
     expect(new Date(start).getUTCHours()).toBeLessThanOrEqual(5);
-
     const utc = stubClient({ rows: [] });
     await loadFinancialsView(OWNER, studio("UTC"), "today", utc.client);
     expect(new Date(argOf(utc.filters, "gte", "starts_at")!).getUTCHours()).toBe(0);
   });
-
   it("a day window is exactly one day, and never 'start plus 24 hours'", async () => {
     const { client, filters } = stubClient({ rows: [] });
     const view = await loadFinancialsView(OWNER, studio("America/Toronto"), "today", client);
@@ -176,14 +156,12 @@ describe("the period window is the STUDIO's, in the studio's timezone", () => {
     expect(view.briefing.endLocalInclusive).toBe(view.briefing.startLocal);
     expect(argOf(filters, "gte", "starts_at")).not.toBe(argOf(filters, "lt", "starts_at"));
   });
-
   it("a week is anchored on Sunday, the same anchor the calendar uses", async () => {
     const { client } = stubClient({ rows: [] });
     const view = await loadFinancialsView(OWNER, studio("America/Toronto"), "week", client);
     if (view.access !== "granted") throw new Error("expected granted");
     expect(new Date(`${view.briefing.startLocal}T12:00:00Z`).getUTCDay()).toBe(0);
   });
-
   it("a month starts on the first, and the inclusive end is the day before the exclusive one", async () => {
     const { client } = stubClient({ rows: [] });
     const view = await loadFinancialsView(OWNER, studio("America/Toronto"), "month", client);
@@ -194,7 +172,6 @@ describe("the period window is the STUDIO's, in the studio's timezone", () => {
     expect(exclusive.getTime() - inclusive.getTime()).toBe(86_400_000);
   });
 });
-
 describe("a read that did not succeed never becomes a zero", () => {
   it("A FAILED READ RENDERS AS UNAVAILABLE, not as an empty studio", async () => {
     const { client } = stubClient({ error: { code: "57014" } });
@@ -206,7 +183,6 @@ describe("a read that did not succeed never becomes a zero", () => {
     expect(completed.known).toBe(false);
     if (!completed.known) expect(completed.cause).toBe("unavailable");
   });
-
   it("AN EMPTY PERIOD IS STILL A KNOWN ZERO, and is not confused with a failure", async () => {
     const { client } = stubClient({ rows: [], count: 0 });
     const view = await loadFinancialsView(OWNER, studio("UTC"), "today", client);
@@ -214,7 +190,6 @@ describe("a read that did not succeed never becomes a zero", () => {
     expect(view.briefing.calendar.booked).toEqual({ known: true, value: 0 });
     expect(view.briefing.calendar.completed).toEqual({ known: true, value: 0 });
   });
-
   it("A TRUNCATED READ IS NOT ENUMERABLE — the row ceiling never becomes a total", async () => {
     const { client } = stubClient({
       rows: Array.from({ length: 1_000 }, () => ({ status: "completed", starts_at: LONG_PAST })),
@@ -226,7 +201,6 @@ describe("a read that did not succeed never becomes a zero", () => {
     expect(booked.known).toBe(false);
     if (!booked.known) expect(booked.cause).toBe("not_enumerable");
   });
-
   it("NO COUNT IS NOT A MATCHING COUNT: a missing Content-Range is a short read", async () => {
     const { client } = stubClient({ rows: [{ status: "completed", starts_at: LONG_PAST }], count: null });
     const view = await loadFinancialsView(OWNER, studio("UTC"), "today", client);

@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const ROOT = path.resolve(__dirname, "../..");
 const DOWN = readFileSync(path.join(ROOT, "supabase/rollbacks/0338_one_manual_fee_per_appointment.down.sql"), "utf8");
 const code = (s: string) => s.replace(/--.*$/gm, "");
-
 describe("0338 rollback and application handling", () => {
   it("the down file drops the index and nothing else, inside its own transaction", () => {
     const d = code(DOWN);

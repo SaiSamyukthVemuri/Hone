@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { classifyRetentionFailure, runRetentionCleanup, type RetentionRpcClient } from "@/lib/waitlist/retention-cleanup";
-
 type Row = Partial<Record<string, unknown>>;
 const row = (o: Row = {}) => ({
   run_id: "r", outcome: "success", erased_answers: 0, failed_answers: 0, purge_failed: 0, purged_erase_records: 0, purged_outbox: 0, purged_runs: 0,
   remaining_answers: 0, remaining_erase_records: 0, remaining_outbox: 0, started_at: "t", finished_at: "t", ...o,
 });
-
 function fake(steps: Array<{ data?: unknown; error?: { code?: string } | null; throws?: unknown }>) {
   const calls: Array<{ fn: string; args?: Record<string, unknown> }> = [];
   let i = 0;
@@ -21,7 +19,6 @@ function fake(steps: Array<{ data?: unknown; error?: { code?: string } | null; t
   };
   return { client, calls };
 }
-
 describe("the cleanup loop", () => {
   it("calls the function with the batch size, and stops when nothing remains", async () => {
     const f = fake([{ data: [row({ erased_answers: 500, remaining_answers: 120 })] }, { data: [row({ erased_answers: 120 })] }]);
@@ -75,7 +72,6 @@ describe("the cleanup loop", () => {
     expect(out.ok && "counts" in out && out.counts).toMatchObject({ erasedAnswers: 499, failedAnswers: 1 });
   });
 });
-
 describe("a failure", () => {
   it("is recorded in the database by CLASS only, in a separate call, and returns no error text", async () => {
     const f = fake([{ error: { code: "XX000" } }]);

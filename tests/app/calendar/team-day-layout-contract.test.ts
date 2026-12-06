@@ -1,9 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-
 const page = readFileSync("app/(app)/calendar/page.tsx", "utf8");
 const team = page.slice(page.indexOf("async function renderTeamDayView"));
-
 describe("team day view layout contract", () => {
   it("sizes columns from the shared template, with no inline fixed or fractional track", () => {
     expect(team).toContain("teamDayGridTemplate(columns.length)");

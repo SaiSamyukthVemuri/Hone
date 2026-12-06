@@ -1,21 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 const LOCAL_ENV_PATH = path.resolve(__dirname, "../../e2e/helpers/local-env.ts");
 const SRC = readFileSync(LOCAL_ENV_PATH, "utf8");
-
 const CODE = SRC.split("\n")
   .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
   .join("\n");
-
 const GUARD_NAMES = [
   "NEXT_PUBLIC_SUPABASE_URL",
   "SUPABASE_DB_URL",
   "HONE_LOCAL_DB_URL",
   "E2E_SUPABASE_URL",
 ] as const;
-
 const LOCAL_GUARD_ENV: Record<string, string> = {
   NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
   SUPABASE_DB_URL: "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
@@ -24,7 +20,6 @@ const LOCAL_GUARD_ENV: Record<string, string> = {
   STRIPE_SECRET_KEY: "",
   STRIPE_ALLOW_LIVE_MODE: "",
 };
-
 async function envUnder(
   vars: Record<string, string | undefined>,
 ): Promise<Record<string, string>> {
@@ -37,16 +32,13 @@ async function envUnder(
   const mod = await import("@/e2e/helpers/local-env");
   return mod.E2E_WEB_SERVER_ENV;
 }
-
 beforeEach(() => {
   vi.resetModules();
 });
-
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetModules();
 });
-
 describe("the synthetic machine profile is forwarded only on request", () => {
   it("is ABSENT from the server env when the outer process does not ask", async () => {
     const env = await envUnder({ HONE_SYNTHETIC_MACHINE_PROFILE: undefined });
@@ -55,12 +47,10 @@ describe("the synthetic machine profile is forwarded only on request", () => {
       "the ordinary browser run must stay gate-closed",
     ).toBe(false);
   });
-
   it("is PRESENT when the outer process sets exactly '1'", async () => {
     const env = await envUnder({ HONE_SYNTHETIC_MACHINE_PROFILE: "1" });
     expect(env.HONE_SYNTHETIC_MACHINE_PROFILE).toBe("1");
   });
-
   it.each(["0", "true", "yes", " 1", "1 ", "01"])(
     "stays absent for a near-miss value: %s",
     async (value) => {
@@ -68,7 +58,6 @@ describe("the synthetic machine profile is forwarded only on request", () => {
       expect("HONE_SYNTHETIC_MACHINE_PROFILE" in env).toBe(false);
     },
   );
-
   it("forwards NOTHING else when asked for the synthetic profile", async () => {
     const off = await envUnder({ HONE_SYNTHETIC_MACHINE_PROFILE: undefined });
     const on = await envUnder({ HONE_SYNTHETIC_MACHINE_PROFILE: "1" });
@@ -76,7 +65,6 @@ describe("the synthetic machine profile is forwarded only on request", () => {
     expect(added).toEqual(["HONE_SYNTHETIC_MACHINE_PROFILE"]);
   });
 });
-
 describe("the module-scope guard still refuses a hostile environment", () => {
   it.each([
     ["NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co"],
@@ -91,7 +79,6 @@ describe("the module-scope guard still refuses a hostile environment", () => {
       /e2e refuses to run/,
     );
   });
-
   it("refuses a live Stripe key", async () => {
     vi.resetModules();
     for (const [k, v] of Object.entries(LOCAL_GUARD_ENV)) vi.stubEnv(k, v);
@@ -100,7 +87,6 @@ describe("the module-scope guard still refuses a hostile environment", () => {
       /live Stripe key/,
     );
   });
-
   it("refuses STRIPE_ALLOW_LIVE_MODE=true", async () => {
     vi.resetModules();
     for (const [k, v] of Object.entries(LOCAL_GUARD_ENV)) vi.stubEnv(k, v);
@@ -109,7 +95,6 @@ describe("the module-scope guard still refuses a hostile environment", () => {
       /STRIPE_ALLOW_LIVE_MODE/,
     );
   });
-
   it("covers every condition refuseHostedOverrides actually guards", () => {
     const guard = /function refuseHostedOverrides\([\s\S]*?\n}/.exec(SRC);
     expect(guard, "refuseHostedOverrides must exist to be censused").not.toBeNull();
@@ -132,7 +117,6 @@ describe("the module-scope guard still refuses a hostile environment", () => {
     ).toEqual([]);
   });
 });
-
 describe("the forwarded flag actually OPENS the gate in the e2e server", () => {
   async function gateUnderServerEnv(outerFlag: string | undefined) {
     vi.resetModules();
@@ -147,19 +131,15 @@ describe("the forwarded flag actually OPENS the gate in the e2e server", () => {
       NODE_ENV: "production",
     } as unknown as NodeJS.ProcessEnv);
   }
-
   it("OPENS when the outer process asks, despite next forcing NODE_ENV=production", async () => {
     expect(await gateUnderServerEnv("1")).toBe(true);
   });
-
   it("stays CLOSED in an ordinary run, which is the regression proof", async () => {
     expect(await gateUnderServerEnv(undefined)).toBe(false);
   });
-
   it("stays CLOSED for a near-miss flag value", async () => {
     expect(await gateUnderServerEnv("true")).toBe(false);
   });
-
   it("the e2e server env points at a LOCAL stack, which the gate requires", async () => {
     vi.resetModules();
     for (const [k, v] of Object.entries(LOCAL_GUARD_ENV)) vi.stubEnv(k, v);
@@ -169,14 +149,12 @@ describe("the forwarded flag actually OPENS the gate in the e2e server", () => {
     );
   });
 });
-
 describe("the source keeps the precedent and the unconditional markers", () => {
   it("matches the precedent it was modelled on", () => {
     expect(CODE).toMatch(
       /\.\.\.\(process\.env\.HONE_PERF_TIMING === "1" \? \{ HONE_PERF_TIMING: "1" \} : \{\}\),/,
     );
   });
-
   it("keeps the deliberately unconditional markers unconditional", () => {
     expect(CODE).toMatch(/^\s*HONE_E2E_FAKE_RESEND: "1",$/m);
     expect(CODE).toMatch(/^\s*HONE_E2E_ROUTE_FAULT: "1",$/m);

@@ -3,14 +3,12 @@ import {
   STALE_BLOCK_MESSAGE,
   readExpectedBlockVersion,
 } from "@/lib/booking/timed-block-version";
-
 type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({
   rows: [] as Row[],
   writes: [] as Array<{ op: string; payload?: Row; filters: Array<[string, unknown]> }>,
   interleave: null as null | (() => void),
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -49,32 +47,26 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 import { deleteTimedBlockAction, updateTimedBlockAction } from "@/app/(app)/settings/availability/actions";
-
 const V1 = "2099-01-01T10:00:00.123456+00:00";
 const V2 = "2099-01-01T10:05:00.654321+00:00";
-
 function block(over: Row = {}): Row {
   return {
     id: "blk-1", studio_id: "studio-A", practitioner_id: null, category: "lunch", private_note: null,
     starts_at: "2099-01-02T18:00:00.000Z", ends_at: "2099-01-02T19:00:00.000Z", updated_at: V1, ...over,
   };
 }
-
 function form(fields: Record<string, string>) {
   const f = new FormData();
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
 }
 const EDIT = { id: "blk-1", date: "2099-01-02", start_local: "10:00", end_local: "11:00", category: "meeting", private_note: "" };
-
 beforeEach(() => {
   db.rows = [block()];
   db.writes = [];
   db.interleave = null;
 });
-
 describe("readExpectedBlockVersion", () => {
   it.each([[null], [undefined], [""], ["   "]])("%j is absent (a legacy form keeps last-write-wins)", (raw) => {
     expect(readExpectedBlockVersion(raw)).toEqual({ kind: "absent" });
@@ -87,7 +79,6 @@ describe("readExpectedBlockVersion", () => {
     expect(readExpectedBlockVersion(raw)).toEqual({ kind: "invalid" });
   });
 });
-
 describe("edit", () => {
   it("applies when the version still matches, and moves the version forward", async () => {
     const res = await updateTimedBlockAction(form({ ...EDIT, expected_updated_at: V1 }));
@@ -95,7 +86,6 @@ describe("edit", () => {
     expect(db.rows[0].category).toBe("meeting");
     expect(db.rows[0].updated_at).not.toBe(V1);
   });
-
   it("refuses a stale version: nothing is written and the person is told to look at the latest", async () => {
     db.rows[0].updated_at = V2;
     const res = await updateTimedBlockAction(form({ ...EDIT, expected_updated_at: V1 }));
@@ -103,7 +93,6 @@ describe("edit", () => {
     expect(db.rows[0].category).toBe("lunch");
     expect(db.writes.filter((w) => w.op === "update")).toHaveLength(0);
   });
-
   it("a save that lands BETWEEN this action's read and its write still cannot be overwritten (the write is conditional)", async () => {
     db.interleave = () => { db.rows[0].category = "personal"; db.rows[0].updated_at = V2; };
     const res = await updateTimedBlockAction(form({ ...EDIT, expected_updated_at: V1 }));
@@ -112,19 +101,16 @@ describe("edit", () => {
     const write = db.writes.find((w) => w.op === "update");
     expect(write?.filters).toContainEqual(["updated_at", V1]);
   });
-
   it("a block deleted since the form loaded is reported as changed, not as 'not found'", async () => {
     db.rows = [];
     expect(await updateTimedBlockAction(form({ ...EDIT, expected_updated_at: V1 }))).toMatchObject({ ok: false, stale: true });
   });
-
   it("an older form with no version behaves exactly as before (last write wins)", async () => {
     db.rows[0].updated_at = V2;
     expect(await updateTimedBlockAction(form(EDIT))).toEqual({ ok: true });
     expect(db.rows[0].category).toBe("meeting");
     expect(db.writes.find((w) => w.op === "update")?.filters.map(([c]) => c)).not.toContain("updated_at");
   });
-
   it("a malformed version is refused before anything is read or written", async () => {
     const res = await updateTimedBlockAction(form({ ...EDIT, expected_updated_at: "later" }));
     expect(res.ok).toBe(false);
@@ -132,31 +118,26 @@ describe("edit", () => {
     expect(db.rows[0].category).toBe("lunch");
   });
 });
-
 describe("delete", () => {
   it("deletes the block the person was looking at", async () => {
     expect(await deleteTimedBlockAction(form({ id: "blk-1", expected_updated_at: V1 }))).toEqual({ ok: true });
     expect(db.rows).toHaveLength(0);
   });
-
   it("does NOT delete a block someone edited since: they may not have meant that version", async () => {
     db.rows[0].updated_at = V2;
     const res = await deleteTimedBlockAction(form({ id: "blk-1", expected_updated_at: V1 }));
     expect(res).toEqual({ ok: false, error: STALE_BLOCK_MESSAGE, stale: true });
     expect(db.rows).toHaveLength(1);
   });
-
   it("a block already deleted by someone else is simply done (idempotent), not an error", async () => {
     db.rows = [];
     expect(await deleteTimedBlockAction(form({ id: "blk-1", expected_updated_at: V1 }))).toEqual({ ok: true });
   });
-
   it("an older form with no version deletes by id exactly as before", async () => {
     db.rows[0].updated_at = V2;
     expect(await deleteTimedBlockAction(form({ id: "blk-1" }))).toEqual({ ok: true });
     expect(db.rows).toHaveLength(0);
   });
-
   it("is studio-scoped: another studio's block is untouched", async () => {
     db.rows = [block({ studio_id: "studio-B" })];
     await deleteTimedBlockAction(form({ id: "blk-1", expected_updated_at: V1 }));

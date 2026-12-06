@@ -1,13 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const PRACTITIONER = {
   practitioner: { id: "00000000-0000-4000-8000-0000000000p1", role: "practitioner", active: true, user_id: "00000000-0000-4000-8000-0000000000u1" },
   studio: { id: "00000000-0000-4000-8000-0000000000s1", name: "Synthetic Studio", slug: "synthetic", timezone: "UTC" },
   user: { id: "00000000-0000-4000-8000-0000000000u1" },
 };
-
 const h = vi.hoisted(() => ({ writes: [] as string[], clients: [] as string[] }));
-
 function recordingClient(kind: string) {
   h.clients.push(kind);
   const WRITES = new Set(["insert", "update", "upsert", "delete"]);
@@ -33,7 +30,6 @@ function recordingClient(kind: string) {
     storage: { from: () => chain("storage") },
   };
 }
-
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_noStore: vi.fn() }));
 vi.mock("next/navigation", async (orig) => ({
@@ -50,15 +46,12 @@ vi.mock("@/lib/supabase/queries", async (orig) => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => recordingClient("session")) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn(() => recordingClient("admin")) }));
-
 function fd(fields: Record<string, string>): FormData {
   const f = new FormData();
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
 }
-
 type Call = () => Promise<unknown>;
-
 const ACTIONS: Record<string, Record<string, Call>> = {
   "Client forms & care": {
     updateStudioPostcareAction: async () =>
@@ -184,9 +177,7 @@ const ACTIONS: Record<string, Record<string, Call>> = {
       (await import("@/app/(app)/settings/tracking/actions")).clearTrackingTokenAction(fd({ provider: "meta" })),
   },
 };
-
 const OWNER_REFUSAL = /owner|do not have permission/i;
-
 async function outcome(call: Call): Promise<string> {
   try {
     return JSON.stringify((await call()) ?? null);
@@ -194,13 +185,11 @@ async function outcome(call: Call): Promise<string> {
     return `THREW:${e instanceof Error ? e.message : String(e)}`;
   }
 }
-
 describe("HON-44: owner-managed Settings actions refuse a practitioner on the server", () => {
   beforeEach(() => {
     h.writes.length = 0;
     h.clients.length = 0;
   });
-
   for (const [section, actions] of Object.entries(ACTIONS)) {
     describe(section, () => {
       it.each(Object.keys(actions))("%s refuses with an owner message and writes nothing", async (name) => {
@@ -212,19 +201,16 @@ describe("HON-44: owner-managed Settings actions refuse a practitioner on the se
     });
   }
 });
-
 describe("HON-44: Analytics and statement exports refuse a practitioner", () => {
   const ROUTES = {
     "/financials/analytics/export.csv": () => import("@/app/(app)/financials/analytics/export.csv/route"),
     "/financials/analytics/clients/export.csv": () => import("@/app/(app)/financials/analytics/clients/export.csv/route"),
     "/financials/statements/[clientId]/export.csv": () => import("@/app/(app)/financials/statements/[clientId]/export.csv/route"),
   } as const;
-
   beforeEach(() => {
     h.writes.length = 0;
     h.clients.length = 0;
   });
-
   it.each(Object.keys(ROUTES))("GET %s is refused before any database client exists", async (route) => {
     const mod = (await ROUTES[route as keyof typeof ROUTES]()) as { GET: (...a: unknown[]) => Promise<Response> };
     const res = await mod.GET(new Request(`http://localhost${route.replace("[clientId]", "c1")}`), {

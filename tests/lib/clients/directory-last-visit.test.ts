@@ -15,10 +15,8 @@ import {
   type DirectoryAggregates,
 } from "@/lib/clients/directory-query";
 import { projectStaffRow } from "@/lib/clients/directory-rules";
-
 const NOW = "2026-11-18T12:00:00Z";
 const TZ = "America/New_York";
-
 describe("not seen in N months: calendar months in the studio's timezone", () => {
   it("cutoff is today's studio date minus N calendar months", () => {
     expect(notSeenCutoffDate(NOW, 3, TZ)).toBe("2026-08-18");
@@ -59,7 +57,6 @@ describe("not seen in N months: calendar months in the studio's timezone", () =>
     expect(LAST_VISIT_FILTER_LABEL.none).not.toMatch(/overdue|not seen|never/i);
   });
 });
-
 describe("one matcher per request gives the same answer as the per-client function, and builds one formatter", () => {
   const nows = ["2026-11-18T12:00:00Z", "2026-08-31T12:00:00Z", "2028-08-31T12:00:00Z", "2026-03-31T12:00:00Z", "2026-02-10T04:30:00Z", "2026-01-01T00:30:00Z"];
   const zones = ["America/New_York", "UTC", "Pacific/Auckland", "Not/AZone"];
@@ -100,7 +97,6 @@ describe("one matcher per request gives the same answer as the per-client functi
     }
   });
 });
-
 const src = (id: string, name: string) =>
   projectStaffRow({ id, name, preferred_name: null, pronouns: null, email: null, phone: null, archived_at: null });
 const rows = [src("a", "Ada"), src("b", "Bea"), src("c", "Cy"), src("d", "Di"), src("e", "Eli")];
@@ -119,7 +115,6 @@ const agg = (lastVisits: ReadonlyMap<string, string> | null | undefined): Direct
 const P = (over: Partial<ReturnType<typeof parseDirectoryParams>> = {}) => ({ ...parseDirectoryParams({}), ...over });
 const clock = { nowIso: NOW, timeZone: TZ };
 const ids = (p: { rows: { id: string }[] }) => p.rows.map((r) => r.id);
-
 describe("the last-visit filter and sort over the directory", () => {
   it("N months lists only clients WITH a recorded visit that long ago; the no-evidence client is never in it", () => {
     expect(ids(queryDirectory(rows, agg(visits), P({ lastVisit: "3" }), clock)).sort()).toEqual(["b", "c", "d"]);
@@ -189,7 +184,6 @@ describe("the last-visit filter and sort over the directory", () => {
     expect(directoryHref({ view: "active", lastVisit: "any" })).toBe("/clients");
   });
 });
-
 type Row = Record<string, string | null>;
 function store(tables: Record<string, Row[]>, opts: { failTable?: string } = {}): LastVisitSupabase {
   return {
@@ -217,13 +211,11 @@ function store(tables: Record<string, Row[]>, opts: { failTable?: string } = {})
     }),
   };
 }
-
 describe("what counts as a visit (readAllLastVisits, synthetic rows)", () => {
   const S = "studio-1";
   const sess = (client_id: string, started_at: string, record_status = "complete", deleted_at: string | null = null): Row =>
     ({ studio_id: S, client_id, started_at, record_status, deleted_at });
   const appt = (client_id: string, starts_at: string, status: string): Row => ({ studio_id: S, client_id, starts_at, status });
-
   it("a COMPLETED past appointment counts; a past appointment left 'confirmed' does not", async () => {
     const r = await readAllLastVisits(
       store({ sessions: [], appointments: [appt("done", "2026-06-01T10:00:00Z", "completed"), appt("left-confirmed", "2026-06-01T10:00:00Z", "confirmed")] }),

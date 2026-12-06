@@ -2,13 +2,11 @@ import { describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const root = join(__dirname, "..", "..");
 const NAME = "0339_owner_only_services_and_consent_template_writes";
 const exec = (sql: string) => sql.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");
 const DOWN = exec(readFileSync(join(root, `supabase/rollbacks/${NAME}.down.sql`), "utf8"));
 const creates = (sql: string) => sql.match(/create policy[^;]+;/g) ?? [];
-
 const TABLES = [
   ["services", "services_member_insert", "services_member_update", "services_owner_insert", "services_owner_update"],
   [
@@ -19,7 +17,6 @@ const TABLES = [
     "consent_form_templates_studio_owner_update",
   ],
 ] as const;
-
 describe("0339: rollback", () => {
   it.each(TABLES)("%s: the down restores the two original member policies", (table, mIns, mUpd, oIns, oUpd) => {
     const mine = creates(DOWN).filter((p) => p.includes(` on public.${table} `));
@@ -31,13 +28,11 @@ describe("0339: rollback", () => {
     expect(DOWN).toContain(`drop policy if exists "${oIns}" on public.${table};`);
     expect(DOWN).toContain(`drop policy if exists "${oUpd}" on public.${table};`);
   });
-
   it("the down creates exactly four policies and touches nothing else", () => {
     expect(creates(DOWN).length).toBe(4);
     expect(DOWN).not.toMatch(/\b(grant|revoke)\b|create (or replace )?function|alter table|\b(insert into|update public|delete from)\b/);
   });
 });
-
 describe("0339: every application writer of the two tables is already owner-gated", () => {
   const writersOf = (table: string) => {
     const out = execSync(`grep -rlE 'from\\("${table}"\\)' app lib || true`, { cwd: root, encoding: "utf8" });
@@ -47,7 +42,6 @@ describe("0339: every application writer of the two tables is already owner-gate
     });
   };
   const exported = (file: string) => readFileSync(join(root, file), "utf8").split(/\nexport async function /).slice(1);
-
   it("services: one writer file, and every exported action calls assertOwner before it opens a Supabase client", () => {
     expect(writersOf("services")).toEqual(["app/(app)/settings/services/actions.ts"]);
     const bodies = exported("app/(app)/settings/services/actions.ts");
@@ -62,7 +56,6 @@ describe("0339: every application writer of the two tables is already owner-gate
       expect(b.indexOf("createClient("), name).toBeGreaterThan(refusal);
     }
   });
-
   it("consent_form_templates: one writer file, and every exported action checks role and active before the service-role client", () => {
     expect(writersOf("consent_form_templates")).toEqual(["app/(app)/settings/consent/actions.ts"]);
     const bodies = exported("app/(app)/settings/consent/actions.ts");

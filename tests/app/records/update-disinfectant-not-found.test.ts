@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const state = vi.hoisted(() => ({
   matched: [] as Array<{ id: string }>,
   error: null as unknown,
   calls: [] as Array<[string, ...unknown[]]>,
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
@@ -36,9 +34,7 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 import { updateDisinfectantRecordAction } from "@/app/(app)/records/actions";
-
 function form(recordId: string): FormData {
   const fd = new FormData();
   fd.set("record_id", recordId);
@@ -47,13 +43,11 @@ function form(recordId: string): FormData {
   fd.set("date_discarded", "2026-10-20");
   return fd;
 }
-
 beforeEach(() => {
   state.matched = [];
   state.error = null;
   state.calls = [];
 });
-
 describe("updateDisinfectantRecordAction: a save that matched nothing", () => {
   it("reports failure when no row matched (another studio's id, or an unknown id)", async () => {
     const res = await updateDisinfectantRecordAction(form("record-of-another-studio"));

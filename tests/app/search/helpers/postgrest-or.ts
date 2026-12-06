@@ -1,5 +1,4 @@
 export type OrClause = { col: string; op: string; value: string };
-
 export function parseOrFilter(expr: string): OrClause[] {
   const clauses: OrClause[] = [];
   let i = 0;

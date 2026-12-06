@@ -4,13 +4,10 @@ import { listableProfiles } from "../../lib/machines/listable-profiles";
 import { planContractPublication } from "../../lib/machines/contract-publication";
 import { activeModes, modeFields } from "../../lib/machines/profile-contract";
 import { asRole, closePool, RECORD_GROUP_SQL, seedSession, seedStudio } from "./helpers/harness";
-
 afterAll(closePool);
-
 const senior = APILUS_3G_TEXT_PROFILES.find((p) => p.profileId === "dectro-apilus:senior-3g")!;
 const plan = planContractPublication();
 const row = (mode: string) => plan.publish.find((c) => c.p_machine_profile_id === senior.profileId && c.p_mode_key === mode)!;
-
 function readingsFor(modeKey: string) {
   const mode = senior.modes.find((m) => m.key === modeKey)!;
   return modeFields(mode)
@@ -24,7 +21,6 @@ function readingsFor(modeKey: string) {
       observation_source: f.expectedSource,
     }));
 }
-
 describe("partial publication of dectro-apilus:senior-3g v3 (Privacy F5)", () => {
   it("an unpublished mode is unavailable and nothing else is: the published mode works, the other fails closed and leaves no row, and publishing it later fixes only it", async () => {
     expect(activeModes(senior).length, "the premise: several active modes").toBeGreaterThan(2);
@@ -44,14 +40,11 @@ describe("partial publication of dectro-apilus:senior-3g v3 (Privacy F5)", () =>
       await publish("flash");
       const published = async () => (await q("select mode_key from public.machine_profile_mode_contract where machine_profile_id=$1 and machine_profile_version=$2 order by mode_key", [senior.profileId, senior.version])).rows.map((r) => r.mode_key as string);
       expect(await published()).toEqual(["flash"]);
-
       await q("reset role"); await q("set local role authenticated");
       await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: studio.userId, role: "authenticated" })]);
       const device = (await q("select public.register_studio_machine($1,$2,$3,'F5 partial unit','{}') as id", [studio.studioId, senior.profileId, senior.version])).rows[0].id;
-
       const flash = readingsFor("flash");
       expect(Number((await q(RECORD_GROUP_SQL, [visit.blockId, device, "flash", "main", [], JSON.stringify(flash), visit.sessionId, studio.clientId])).rows[0].n)).toBe(flash.length);
-
       await q("savepoint blend_try");
       const blend = readingsFor("blend");
       const refusal = await q(RECORD_GROUP_SQL, [visit.blockId, device, "blend", "main", [], JSON.stringify(blend), visit.sessionId, studio.clientId]).then(() => null, (e: Error) => e);
@@ -61,18 +54,15 @@ describe("partial publication of dectro-apilus:senior-3g v3 (Privacy F5)", () =>
             const stored = async (mode: string) => Number((await q("select count(*)::int as n from public.treatment_setup_readings where session_block_id=$1 and mode_key=$2", [visit.blockId, mode])).rows[0].n);
       expect(await stored("blend"), "the refused mode left no reading").toBe(0);
       expect(await stored("flash"), "the published mode is untouched by the refusal").toBe(flash.length);
-
       const history = (await q("select public.setup_capture_history_for_block($1) as data", [visit.blockId])).rows[0].data;
       expect(history, "one capture so far (history is per capture, not per reading)").toHaveLength(1);
       expect(history[0].mode_key).toBe("flash");
-
       const modesOf = async () => ({ [`${senior.profileId}@${senior.version}`]: await published() });
       const listed = async () => {
         const map = await modesOf();
         return listableProfiles([senior], (p) => map[`${p.profileId}@${p.version}`] ?? null).map((p) => p.profileId);
       };
       expect(await listed(), "partly published: not offered to an owner").toEqual([]);
-
       await q("reset role"); await q("set local role service_role");
       await publish("blend");
       await q("reset role"); await q("set local role authenticated");

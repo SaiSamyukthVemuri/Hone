@@ -7,10 +7,8 @@ import { createPgRefreshCoordinator } from "@/lib/google-calendar/sync/pg-refres
 import { createTokenManager, type ConnectionStore, type TokenCrypto } from "@/lib/google-calendar/sync/token-manager";
 import type { GoogleFailure, GoogleRestClient, RefreshTokenSuccess } from "@/lib/google-calendar/sync/google-rest-client";
 import { decryptGoogleSecret, encryptGoogleSecret } from "@/lib/google-calendar/token-crypto";
-
 const EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 let pool: Pool;
-
 beforeAll(() => {
   process.env.GOOGLE_TOKEN_ENCRYPTION_KEY = "0".repeat(64);
   process.env.GOOGLE_TOKEN_ENCRYPTION_KEY_VERSION = "1";
@@ -20,12 +18,10 @@ afterAll(async () => {
   await pool.end();
   await closePool();
 });
-
 const realCrypto: TokenCrypto = {
   encrypt: (raw) => encryptGoogleSecret(raw),
   decrypt: (blob) => decryptGoogleSecret(blob),
 };
-
 function pgStore(): ConnectionStore {
   return {
     async loadConnection(id, studioId) {
@@ -71,7 +67,6 @@ function pgStore(): ConnectionStore {
     },
   };
 }
-
 async function seedConnection(studio: SeededStudio, refreshPlain: string): Promise<string> {
   const connId = randomUUID();
   await adminQuery(
@@ -86,9 +81,7 @@ async function seedConnection(studio: SeededStudio, refreshPlain: string): Promi
   );
   return connId;
 }
-
 type RefreshFn = (rt: string) => Promise<RefreshTokenSuccess | GoogleFailure>;
-
 function trackingClient(delayMs: number) {
   const state = { current: 0, max: 0, calls: [] as string[] };
   const refreshToken: RefreshFn = async (rt) => {
@@ -101,7 +94,6 @@ function trackingClient(delayMs: number) {
   };
   return { client: { refreshToken } as Pick<GoogleRestClient, "refreshToken">, state };
 }
-
 function managerWith(client: Pick<GoogleRestClient, "refreshToken">) {
   return createTokenManager({
     store: pgStore(),
@@ -111,7 +103,6 @@ function managerWith(client: Pick<GoogleRestClient, "refreshToken">) {
     coordinator: createPgRefreshCoordinator(pool),
   });
 }
-
 describe("advisory-lock single-flight", () => {
   it("serializes concurrent refreshes for the SAME connection (max concurrency 1)", async () => {
     const studio = await seedStudio("gcalTokA");
@@ -124,7 +115,6 @@ describe("advisory-lock single-flight", () => {
     expect(state.calls.length).toBe(2);
     expect(state.max).toBe(1);
   });
-
   it("does NOT serialize DIFFERENT connections (they refresh in parallel)", async () => {
     const studioA = await seedStudio("gcalTokB1");
     const studioB = await seedStudio("gcalTokB2");
@@ -137,7 +127,6 @@ describe("advisory-lock single-flight", () => {
     expect(state.max).toBe(2);
   });
 });
-
 describe("rotation persistence through the DB", () => {
   it("persists a rotated refresh token (encrypted) and the next refresh uses it", async () => {
     const studio = await seedStudio("gcalTokRot");
@@ -154,19 +143,16 @@ describe("rotation persistence through the DB", () => {
     const cache = createAccessTokenCache();
     let clock = 2_000_000_000_000;
     const tm = createTokenManager({ store: pgStore(), crypto: realCrypto, client, cache, coordinator: createPgRefreshCoordinator(pool), now: () => clock });
-
     await tm.ensureAccessToken(conn, studio.studioId);
     const row = await adminQuery("select encrypted_refresh_token from public.calendar_connection_secrets where connection_id=$1", [conn]);
     const dec = decryptGoogleSecret(row.rows[0].encrypted_refresh_token);
     expect(dec.ok && dec.secret).toBe("rt-new");
-
     clock += 4_000_000;
     cache.clear(conn);
     await tm.ensureAccessToken(conn, studio.studioId);
     expect(calls[1]).toBe("rt-new");
   });
 });
-
 describe("isolation + reconnect transition", () => {
   it("a browser (authenticated) role cannot read the ciphertext", async () => {
     const studio = await seedStudio("gcalTokSec");
@@ -175,7 +161,6 @@ describe("isolation + reconnect transition", () => {
       userQuery(studio.userId, "select encrypted_refresh_token from public.calendar_connection_secrets"),
     ).rejects.toThrow();
   });
-
   it("a cross-studio refresh cannot touch the connection", async () => {
     const studio = await seedStudio("gcalTokX1");
     const other = await seedStudio("gcalTokX2");
@@ -186,7 +171,6 @@ describe("isolation + reconnect transition", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("connection_missing");
   });
-
   it("invalid_grant transitions the connection to reconnect_required (member-readable)", async () => {
     const studio = await seedStudio("gcalTokRR");
     const conn = await seedConnection(studio, "rt-rr");

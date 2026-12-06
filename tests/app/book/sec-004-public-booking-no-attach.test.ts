@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
@@ -10,7 +9,6 @@ const SLUG = "sec-004-studio";
 const OTHER_STUDIO_ID = "99999999-9999-4999-8999-999999999999";
 const START = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 const START_ISO = START.toISOString();
-
 const dbWrites: Array<{ table: string; op: string }> = [];
 const rpcCalls: string[] = [];
 const intakeCalls: unknown[] = [];
@@ -20,7 +18,6 @@ const smsCalls: unknown[] = [];
 const conversions: unknown[] = [];
 const analyticsEvents: unknown[] = [];
 const practitionerNotifications: unknown[] = [];
-
 function resetTripwires() {
   eqCalls.length = 0;
   for (const a of [
@@ -28,7 +25,6 @@ function resetTripwires() {
     smsCalls, conversions, analyticsEvents, practitionerNotifications,
   ]) a.length = 0;
 }
-
 const scenario = {
   existingClientOnFile: false,
   clientStudioId: STUDIO_ID,
@@ -36,7 +32,6 @@ const scenario = {
   rpcResult: "created" as string,
 };
 const eqCalls: Array<[string, unknown]> = [];
-
 function makeChain(table: string) {
   const chain: Record<string, unknown> = {};
   const self = () => chain as never;
@@ -102,7 +97,6 @@ function makeChain(table: string) {
   });
   return chain;
 }
-
 const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string) => {
@@ -113,11 +107,9 @@ const admin = {
     };
   },
 };
-
 let admissionOverride:
   | import("@/lib/booking/new-client-admission").NewClientAdmission
   | null = null;
-
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/new-client-admission")>();
@@ -135,10 +127,8 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
     ),
   };
 });
-
 const authorizeCalls: unknown[] = [];
 let authorizeResult: "authorized" | "scope_refused" = "authorized";
-
 vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/waitlist-invitation")>();
@@ -162,7 +152,6 @@ vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
     })),
   };
 });
-
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -230,9 +219,7 @@ vi.mock("@/lib/analytics/server", () => ({
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: (p: unknown) => { practitionerNotifications.push(p); },
 }));
-
 const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
-
 function form(overrides: Record<string, string> = {}): FormData {
   const fd = new FormData();
   fd.set("slug", SLUG);
@@ -245,7 +232,6 @@ function form(overrides: Record<string, string> = {}): FormData {
   for (const [k, v] of Object.entries(overrides)) fd.set(k, v);
   return fd;
 }
-
 const logged: string[] = [];
 let errSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -261,7 +247,6 @@ beforeEach(() => {
   errSpy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logged.push(a.map(String).join(" ")); });
 });
 afterEach(() => errSpy.mockRestore());
-
 function expectNothingMutated() {
   expect(dbWrites, "no client/consent/appointment row may be written").toEqual([]);
   expect(rpcCalls, "no booking command may be issued").toEqual([]);
@@ -273,9 +258,7 @@ function expectNothingMutated() {
   expect(practitionerNotifications).toEqual([]);
   expect(analyticsEvents).toEqual([]);
 }
-
 const ARCHIVED_COPY = "We couldn't complete this booking with those details. Please contact Waitlisted Studio or use a different email.";
-
 describe("SEC-004: knowing an email does not attach a public booking to a client", () => {
   it("client_type=new + an ACTIVE client's email: refused, nothing written, nothing sent", async () => {
     scenario.existingClientOnFile = true;
@@ -283,14 +266,12 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(r).toEqual({ ok: false, error: ARCHIVED_COPY });
     expectNothingMutated();
   });
-
   it("client_type=existing + a matched email: refused the same way (the legacy attach path is closed)", async () => {
     scenario.existingClientOnFile = true;
     const r = await publicBookAppointmentAction(form({ client_type: "existing" }));
     expect(r).toEqual({ ok: false, error: ARCHIVED_COPY });
     expectNothingMutated();
   });
-
   it("PRIVACY: matched, unmatched and ARCHIVED answers for client_type=existing are byte-identical", async () => {
     scenario.existingClientOnFile = true;
     const matched = await publicBookAppointmentAction(form({ client_type: "existing" }));
@@ -301,7 +282,6 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(archived).toEqual(matched);
     expectNothingMutated();
   });
-
   it("PRIVACY: a matched new-client refusal is the archived-collision copy, so active and archived are not told apart", async () => {
     scenario.existingClientOnFile = true;
     const active = await publicBookAppointmentAction(form());
@@ -312,7 +292,6 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(active).toEqual({ ok: false, error: ARCHIVED_COPY });
     expect(archived).toEqual({ ok: false, error: ARCHIVED_COPY });
   });
-
   it("the refusal logs a salted fingerprint, never the submitted email", async () => {
     scenario.existingClientOnFile = true;
     await publicBookAppointmentAction(form());
@@ -320,7 +299,6 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(line).toContain("public_booking_identity_unconfirmed");
     expect(line).not.toContain("returning@example.test");
   });
-
   it("CONSENT: a matching phone + SMS consent no longer stamps the stored client", async () => {
     scenario.existingClientOnFile = true;
     const r = await publicBookAppointmentAction(form({ sms_consent: "on", phone: "+15550100" }));
@@ -328,7 +306,6 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(dbWrites.filter((w) => w.table === "clients")).toEqual([]);
     expect(rpcCalls).toEqual([]);
   });
-
   it("DOUBLE SUBMIT: repeating a refused submission is refused identically, with no side effect", async () => {
     scenario.existingClientOnFile = true;
     const a = await publicBookAppointmentAction(form());
@@ -336,7 +313,6 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(b).toEqual(a);
     expectNothingMutated();
   });
-
   it("RACE, ARCHIVED WINNER: the client is archived between the lookup and the commit -> the command's own refusal, same copy, nothing booked", async () => {
     scenario.existingClientOnFile = false;
     scenario.rpcResult = "archived_client_collision";
@@ -347,7 +323,6 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(smsCalls).toEqual([]);
     expect(conversions).toEqual([]);
   });
-
   it("CROSS-STUDIO: the lookup is scoped to the booked studio, so another studio's client never matches", async () => {
     scenario.existingClientOnFile = true;
     scenario.clientStudioId = OTHER_STUDIO_ID;
@@ -358,14 +333,12 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(r.ok).toBe(true);
     expect(rpcCalls).toEqual(["create_public_appointment_for_new_client"]);
   });
-
   it("POSITIVE CONTROL: an unmatched new client still books", async () => {
     admissionOverride = { ok: true, mode: "open", source: "persisted" };
     const r = await publicBookAppointmentAction(form({ email: "fresh@example.test" }));
     expect(r.ok).toBe(true);
     expect(rpcCalls).toEqual(["create_public_appointment_for_new_client"]);
   });
-
   it("EXCEPTION: an AUTHORIZED invitation proves the address, so it is not refused as unconfirmed", async () => {
     scenario.existingClientOnFile = true;
     admissionOverride = { ok: true, mode: "open", source: "persisted" };
@@ -375,7 +348,6 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(r.ok === false && r.error).not.toBe(ARCHIVED_COPY);
     expect(rpcCalls.length).toBeGreaterThan(0);
   });
-
   it("KNOWN RESIDUAL: an ACTIVE client created between the lookup and the commit is adopted by the command (booked, not refused)", async () => {
     scenario.existingClientOnFile = false;
     admissionOverride = { ok: true, mode: "open", source: "persisted" };
@@ -383,7 +355,6 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(r.ok, "documents the residual: this is an attach, closed only by 0256").toBe(true);
     expect(rpcCalls).toEqual(["create_public_appointment_for_new_client"]);
   });
-
   it("KNOWN RESIDUAL (database side): 0204's command refuses only an ARCHIVED winner and adopts an active one", () => {
     const sql = readFileSync(join(process.cwd(), "supabase/migrations/0204_new_client_admission_mode.sql"), "utf8");
     const start = sql.indexOf("function public.create_public_appointment_for_new_client");

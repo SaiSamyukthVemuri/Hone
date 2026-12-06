@@ -2,13 +2,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parsePaymentCurrency, formatMoney, checkDisplayedCurrency, currencyLabel, currencyName } from "@/lib/billing/payment-jurisdiction";
-
 describe("parsePaymentCurrency", () => {
   it.each([["cad", "cad"], ["usd", "usd"]])("%s is %s", (v, out) => expect(parsePaymentCurrency(v)).toBe(out));
   it.each([["CAD"], ["USD"], ["eur"], [""], [null], [undefined], [0], [{}], [" cad"]])("%j is unknown (null), never a default", (v) =>
     expect(parsePaymentCurrency(v)).toBeNull());
 });
-
 describe("formatMoney prints the code of the currency it is given", () => {
   it("usd / cad / unknown", () => {
     expect(formatMoney(12_000, "usd")).toBe("$120.00 USD");
@@ -22,7 +20,6 @@ describe("formatMoney prints the code of the currency it is given", () => {
     expect(currencyName("cad")).toBe("Canadian dollars");
   });
 });
-
 describe("checkDisplayedCurrency: the server's value decides, the posted value can only refuse", () => {
   it.each([
     ["usd", "usd", "ok"], ["cad", "cad", "ok"],
@@ -33,7 +30,6 @@ describe("checkDisplayedCurrency: the server's value decides, the posted value c
     expect(checkDisplayedCurrency(server, posted)).toBe(verdict);
   });
 });
-
 describe("eligibility maps the persisted currency (source contract)", () => {
   const src = readFileSync(join(__dirname, "../../../lib/billing/session-payment-eligibility.ts"), "utf8");
   it("selects currency and parses it; no constant", () => {

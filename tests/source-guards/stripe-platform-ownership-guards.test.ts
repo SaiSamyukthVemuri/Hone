@@ -1,7 +1,6 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
 const walk = (dir: string, out: string[] = []): string[] => {
   for (const n of readdirSync(dir)) {
     const p = join(dir, n);
@@ -12,7 +11,6 @@ const walk = (dir: string, out: string[] = []): string[] => {
 };
 const SRC = ["app", "lib", "components"].flatMap((d) => walk(d));
 const lines = (f: string) => readFileSync(f, "utf8").split("\n");
-
 describe("rule 1: a read of stripe_platform is scoped to ONE mode (no exceptions, no mode-less read)", () => {
   it("every select that names stripe_platform has a stripe_livemode filter in the same query chain", () => {
     const offenders: string[] = [];
@@ -52,7 +50,6 @@ describe("rule 1: a read of stripe_platform is scoped to ONE mode (no exceptions
     expect(src).not.toMatch(/readAccountBinding\(studioId\)/);
   });
 });
-
 describe("rule 2: servicing an existing payment names the payment's own account and mode", () => {
   const BILLING = [
     "lib/billing/session-payment-charge.ts",

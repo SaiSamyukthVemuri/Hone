@@ -1,22 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { getAvailableSlots } from "@/lib/booking/slots";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
-
 const STUDIO = "studio-1";
-
 const MONDAY = "2026-01-05";
 const MONDAY_NZST = "2026-07-06";
-
 const MON = 1;
 const TUE = 2;
-
 const HOURS: Record<number, { open: string; close: string }> = {
   [MON]: { open: "09:00:00", close: "10:00:00" },
   [TUE]: { open: "14:00:00", close: "15:00:00" },
 };
-
 type Probe = { daysQueried: number[] };
-
 function mock(probe: Probe) {
   function builder(table: string) {
     const f: Record<string, unknown> = {};
@@ -56,7 +50,6 @@ function mock(probe: Probe) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return { from: (t: string) => builder(t) } as any;
 }
-
 const studio = (tz: string) => ({
   id: STUDIO,
   timezone: tz,
@@ -64,7 +57,6 @@ const studio = (tz: string) => ({
   buffer_minutes: 0,
   practitioner_capacity_enabled: false,
 });
-
 describe("BOOK-TZ-01 — the requested local date owns its own weekday", () => {
   it.each([
     ["UTC", "UTC", MONDAY],
@@ -75,19 +67,16 @@ describe("BOOK-TZ-01 — the requested local date owns its own weekday", () => {
   ])("%s: a Monday queries MONDAY's weekly hours", async (_label, tz, date) => {
     const probe: Probe = { daysQueried: [] };
     const slots = await getAvailableSlots(mock(probe), studio(tz), date);
-
     expect(
       probe.daysQueried,
       `${tz} on ${date}: the engine consulted weekday(s) ${probe.daysQueried.join(", ")} ` +
         `for a date whose intrinsic weekday is ${MON} (Monday)`,
     ).not.toHaveLength(0);
     for (const d of probe.daysQueried) expect(d).toBe(MON);
-
     expect(slots.map((s) => s.start)).toEqual([
       utcInstantFromLocal(date, "09:00", tz).toISOString(),
     ]);
   });
-
   it("the same date string yields the same weekday in every zone", async () => {
     const seen = new Set<number>();
     for (const tz of ["UTC", "America/Toronto", "Pacific/Auckland", "Pacific/Kiritimati"]) {
@@ -97,7 +86,6 @@ describe("BOOK-TZ-01 — the requested local date owns its own weekday", () => {
     }
     expect([...seen]).toEqual([MON]);
   });
-
   it("NON-VACUITY: the mock really can tell the two weekdays apart", async () => {
     const probe: Probe = { daysQueried: [] };
     const tuesday = "2026-01-06";
@@ -107,7 +95,6 @@ describe("BOOK-TZ-01 — the requested local date owns its own weekday", () => {
       utcInstantFromLocal(tuesday, "14:00", "UTC").toISOString(),
     ]);
   });
-
   it("TIMEZONE STILL GOVERNS THE INSTANT, which this repair must not touch", async () => {
     const instants = new Set<string>();
     for (const tz of ["UTC", "America/Toronto", "Pacific/Auckland", "Pacific/Kiritimati"]) {

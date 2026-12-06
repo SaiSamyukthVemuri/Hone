@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-
 const yaml = createRequire(path.resolve("package.json"))("js-yaml") as { load(src: string): unknown };
-
 const ROOT = path.resolve(__dirname, "../..");
 type Step = { name?: string; if?: string; run?: string; env?: Record<string, string> };
 type Job = { name?: string; needs?: string | string[]; if?: string; steps: Step[] };
@@ -12,7 +10,6 @@ const jobs = (yaml.load(readFileSync(path.join(ROOT, ".github/workflows/ci.yml")
 const pre = jobs["records-preflight"];
 const SUITES = ["tests/docs/canonical-production-facts.test.ts", "tests/ci/pr-release-receipt.test.ts"];
 const HEAVY = ["db-integration", "browser-e2e-shard", "payment-browser-e2e", "mobile-completion-e2e", "google-browser-e2e", "storage-photos", "webkit-hon-62"];
-
 describe("CI-COST-02 records pre-flight", () => {
   it("runs exactly the two record suites, with validate's freshness mode and docs-only skip", () => {
     const run = pre.steps.find((s) => s.run?.includes("vitest"))!;
@@ -23,19 +20,16 @@ describe("CI-COST-02 records pre-flight", () => {
     expect(pre.needs).toBe("changes");
     expect(pre.if).toBe(jobs.validate.if);
   });
-
   it("validate still runs both suites, so the gate adds no assertion of its own", () => {
     const cfg = readFileSync(path.join(ROOT, "vitest.config.ts"), "utf8");
     expect(cfg).toContain('include: ["tests/**/*.test.ts"]');
     expect(cfg).toContain('exclude: ["node_modules/**", ".next/**", "tests/db/**"]');
     for (const f of SUITES) expect(readFileSync(path.join(ROOT, f), "utf8").length, f).toBeGreaterThan(0);
   });
-
   it("is a no-op on push: every step is pull_request-only, so the heavy lanes still run on production", () => {
     expect(pre.steps.length).toBeGreaterThan(0);
     for (const s of pre.steps) expect(s.if, s.name).toBe("${{ github.event_name == 'pull_request' }}");
   });
-
   it("every heavy lane needs it, and no required job's needs changed", () => {
     for (const j of HEAVY) expect(jobs[j].needs, j).toEqual(["changes", "records-preflight", "validate"]);
     expect(jobs.validate.needs).toBe("changes");
@@ -47,10 +41,8 @@ describe("CI-COST-02 records pre-flight", () => {
     }
   });
 });
-
 export const VALIDATE_GATE =
   "!cancelled() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success')";
-
 type GateInput = { cancelled?: boolean; event: string; changes: string; preflight: string; validate: string };
 function gate(i: GateInput): boolean {
   const js = VALIDATE_GATE
@@ -62,7 +54,6 @@ function gate(i: GateInput): boolean {
   expect(js, "only booleans and operators remain").toMatch(/^[\s()|&!truefals]*$/);
   return Function(`return (${js})`)() as boolean;
 }
-
 describe("CI-COST-03 heavy lanes wait for validate", () => {
   const ok = { changes: "success", preflight: "success", validate: "success" };
   it("validate itself is unchanged: it needs `changes` alone and no heavy lane", () => {

@@ -6,13 +6,11 @@ import {
   toDisclosureSummary,
 } from "@/lib/dashboard/dashboard-prep-summary";
 import { resolveDayNextAction } from "@/lib/dashboard/day-next-action";
-
 const PAGE = readFileSync(
   join(process.cwd(), "app/(app)/dashboard/page.tsx"),
   "utf8",
 );
 const CODE = PAGE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-
 describe("the disclosure projection cannot carry the plan note", () => {
   it("drops `remember` AT RUNTIME, not merely in the type", () => {
     const full = toDashboardPrepSummary({
@@ -21,7 +19,6 @@ describe("the disclosure projection cannot carry the plan note", () => {
       planNote: "SENTINEL-PLAN-NOTE",
     });
     expect(full.remember).toBe("SENTINEL-PLAN-NOTE");
-
     const narrow = toDisclosureSummary(full);
     expect(Object.keys(narrow).sort()).toEqual([
       "compactSummary",
@@ -31,12 +28,10 @@ describe("the disclosure projection cannot carry the plan note", () => {
     expect(JSON.stringify(narrow)).not.toContain("SENTINEL-PLAN-NOTE");
     expect("remember" in narrow).toBe(false);
   });
-
   it("the page passes the NARROW projection to the client component", () => {
     expect(CODE).toMatch(/summary=\{toDisclosureSummary\(prepSummary\)\}/);
     expect(CODE).not.toMatch(/summary=\{prepSummary\}/);
   });
-
   it("the client component's prop type is the narrow one", () => {
     const COMPONENT = readFileSync(
       join(process.cwd(), "app/(app)/dashboard/dashboard-treatment-memory.tsx"),
@@ -46,32 +41,26 @@ describe("the disclosure projection cannot carry the plan note", () => {
     expect(COMPONENT).not.toMatch(/summary\.remember/);
   });
 });
-
 describe("Today never contradicts itself about the relationship", () => {
   const safety = readFileSync(join(process.cwd(), "app/(app)/dashboard/row-safety-lines.tsx"), "utf8");
-
   it("reports failure independently of whether a caution or prior treatment was found", () => {
     expect(CODE).toMatch(/<RowSafetyLines\b[^>]*unavailable=\{workflow \? workflow\.unavailable : prepSummary\.unavailable\}/);
     expect(safety).toMatch(/\{unavailable && \(\s*<span[^>]*data-testid="today-row-unavailable"[^>]*>\s*\{CLINICAL_UNAVAILABLE_HEADLINE\}/);
   });
-
   it("requires affirmative absence from BOTH reads before calling someone a new client", () => {
     expect(CODE.match(/New client · No charted history yet/g) ?? []).toHaveLength(1);
     expect(CODE).toMatch(/\{workflow && !workflow\.unavailable && !workflow\.hasHistory && !prepSummary\.hasTreatment && !prepSummary\.unavailable && \(\s*<p[^>]*>New client · No charted history yet<\/p>/);
   });
-
   it("withholds an unreadable caution and never fills a failed read with a negative clinical finding", () => {
     for (const [prop, field] of [["caution", "caution"], ["cautionSource", "notesSourceLabel"]]) {
       expect(CODE).toContain(prop + "={workflow && !workflow.unavailable && workflow.hasHistory ? workflow." + field + " : null}");
     }
     expect(CODE).not.toMatch(/No watch\/plan note\.|Latest setup: \{workflow\.setup \?\?/);
   });
-
   it("preserves the independent treatment read even when the workflow cannot answer", () => {
     expect(CODE).toMatch(/\{\(prepSummary\.hasTreatment \|\| prepSummary\.unavailable\) && \(\s*<DashboardTreatmentMemory\b/);
   });
 });
-
 describe("the TODAY ACTION MATRIX — four cases, no false claim", () => {
   const base = {
     clientId: "c1",
@@ -87,7 +76,6 @@ describe("the TODAY ACTION MATRIX — four cases, no false claim", () => {
     remember: null,
     ...over,
   });
-
   function historyFor(
     historyAsked: boolean,
     workflowHasHistory: boolean | null,
@@ -98,20 +86,17 @@ describe("the TODAY ACTION MATRIX — four cases, no false claim", () => {
     if (prep.unavailable && !wf) return { asked: false as const };
     return { asked: true as const, hasHistory: wf || prep.hasTreatment };
   }
-
   it("1. workflow true + prep treatment -> returning affordance", () => {
     const h = historyFor(true, true, summary({ hasTreatment: true }));
     expect(resolveDayNextAction({ ...base, history: h }).label).toBe(
       "Review Before Today",
     );
   });
-
   it("2. workflow false + prep proved none -> the new-client affordance is allowed", () => {
     const h = historyFor(true, false, summary({}));
     expect(h).toEqual({ asked: true, hasHistory: false });
     expect(resolveDayNextAction({ ...base, history: h }).label).toBe("Open client");
   });
-
   it("3. workflow false + prep PROVED a treatment -> NOT routed as new", () => {
     const h = historyFor(true, false, summary({ hasTreatment: true }));
     expect(h).toEqual({ asked: true, hasHistory: true });
@@ -119,18 +104,15 @@ describe("the TODAY ACTION MATRIX — four cases, no false claim", () => {
       "Review Before Today",
     );
   });
-
   it("4. workflow false + prep UNAVAILABLE -> not asked, neutral action", () => {
     const h = historyFor(true, false, summary({ unavailable: true }));
     expect(h).toEqual({ asked: false });
     expect(resolveDayNextAction({ ...base, history: h }).label).toBe("Open client");
   });
-
   it("workflow TRUE survives an unavailable prep read", () => {
     const h = historyFor(true, true, summary({ unavailable: true }));
     expect(h).toEqual({ asked: true, hasHistory: true });
   });
-
   it("off Today the question is never posed, whatever prep says", () => {
     for (const prep of [
       summary({}),
@@ -140,7 +122,6 @@ describe("the TODAY ACTION MATRIX — four cases, no false claim", () => {
       expect(historyFor(false, null, prep)).toEqual({ asked: false });
     }
   });
-
   it("the page implements exactly this expression", () => {
     expect(CODE).toMatch(/history: !historyAsked\s*\?\s*\{ asked: false \}/);
     expect(CODE).toMatch(

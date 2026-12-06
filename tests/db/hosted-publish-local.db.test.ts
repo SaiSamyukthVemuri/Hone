@@ -2,21 +2,16 @@
 import { describe, expect, it } from "vitest";
 import { planContractPublication } from "../../lib/machines/contract-publication";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "../../e2e/helpers/local-env";
-
 const lib = await import("../../scripts/lib/hosted-publish.mjs");
 const { makeHostedClient, projectPlanRow, sha256, plannedSet, runHosted, RPC } = lib;
-
 const plan = planContractPublication();
 const same = (a: unknown, b: unknown) => sha256(JSON.stringify(a)) === sha256(JSON.stringify(b));
-
 describe.skipIf(!process.env.HONE_HOSTED_LOCAL_PROOF)("the hosted client against a real local stack", () => {
   const client = makeHostedClient({ url: E2E_SUPABASE_URL, key: E2E_SERVICE_ROLE_KEY, checkUrl: () => undefined });
-
   it("plans ten modes, and the fingerprint sees the sync function without reading any migrations schema", async () => {
     expect(plan.publish).toHaveLength(10);
     expect(await client.fingerprint()).toEqual({ rpcExists: true });
   });
-
   it("after the REAL sync RPC every planned row reads back equal to projectPlanRow, for all ten modes", async () => {
     for (const row of plan.publish) {
       const existing = await client.readContract(row);
@@ -30,7 +25,6 @@ describe.skipIf(!process.env.HONE_HOSTED_LOCAL_PROOF)("the hosted client against
       expect(same(back, projectPlanRow(row)), `${row.p_mode_key} reads back equal to projectPlanRow`).toBe(true);
     }
   });
-
   it("the existing-row comparison treats an already published row as identical, and the RPC itself is idempotent for it", async () => {
     for (const row of plan.publish) {
       const out = await client.rpc(RPC, row);
@@ -38,7 +32,6 @@ describe.skipIf(!process.env.HONE_HOSTED_LOCAL_PROOF)("the hosted client against
       expect(same(await client.readContract(row), projectPlanRow(row))).toBe(true);
     }
   });
-
   it("an end-to-end runHosted over the real client finds all ten rows unchanged and publishes nothing", async () => {
     const REF = "abcdefghijklmnopqrst";
     const HEAD = "a".repeat(40);

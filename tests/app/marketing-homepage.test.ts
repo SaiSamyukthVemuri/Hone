@@ -6,11 +6,9 @@ import {
   WALKTHROUGH,
   PRICING_PLANS,
 } from "@/lib/marketing/content";
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const PAGE = read("app/page.tsx");
 const VISUAL = read("app/_components/marketing/visuals/TreatmentMemoryPanel.tsx");
 const FILM_PLAYER = read("app/_components/marketing/ProductFilm.tsx");
@@ -19,16 +17,13 @@ const FOOTER = read("app/_components/marketing/SiteFooter.tsx");
 const MOBILE = read("app/_components/marketing/MobileNav.tsx");
 const LAYOUT = read("app/layout.tsx");
 const CSS = read("app/globals.css");
-
 function stripComments(s: string): string {
   return s.replace(/^\s*\/\/.*$/gm, " ").replace(/\/\*[\s\S]*?\*\//g, " ");
 }
-
 const SURFACE = [PAGE, VISUAL, FILM_PLAYER, HEADER, FOOTER, MOBILE]
   .map(stripComments)
   .join("\n")
   .replace(/\s+/g, " ");
-
 describe("positioning: category + treatment-memory differentiator", () => {
   it("hero is not the eyebrow==H1 duplication of the old site", () => {
     expect(POSITIONING.heroEyebrow).toBe("Electrolysis practice software");
@@ -37,7 +32,6 @@ describe("positioning: category + treatment-memory differentiator", () => {
     );
     expect(POSITIONING.heroEyebrow).not.toBe(POSITIONING.heroH1);
   });
-
   it("the homepage consumes the shared positioning + CTA constants", () => {
     expect(PAGE).toMatch(/POSITIONING\.heroEyebrow/);
     expect(PAGE).toMatch(/POSITIONING\.heroH1/);
@@ -45,19 +39,16 @@ describe("positioning: category + treatment-memory differentiator", () => {
     expect(PAGE).toMatch(/WALKTHROUGH\.primaryLabel/);
     expect(WALKTHROUGH.primaryLabel).toMatch(/^Request /);
   });
-
   it("keeps the category phrase in the footer, not repeated in the homepage body", () => {
     expect(PAGE).not.toMatch(/POSITIONING\.keepPhrase/);
     expect(FOOTER).toMatch(/POSITIONING\.keepPhrase/);
     expect(POSITIONING.keepPhrase).toBe("Treatment memory for electrologists");
   });
-
   it("metadata is wired through the shared per-page helper", () => {
     expect(PAGE).toMatch(/marketingMetadata\("\/"\)/);
     expect(PAGE).toMatch(/export const metadata/);
   });
 });
-
 describe("required homepage sections (copy deck v2.2 §3)", () => {
   const BLOCKS: { name: string; anchor: RegExp }[] = [
     { name: "1 film", anchor: /Before the client sits down/ },
@@ -69,13 +60,11 @@ describe("required homepage sections (copy deck v2.2 §3)", () => {
     { name: "7 pricing", anchor: /PRICING_PLANS\.map/ },
     { name: "8 walkthrough CTA", anchor: /POSITIONING\.walkthroughHeading/ },
   ];
-
   it("renders all eight blocks", () => {
     for (const b of BLOCKS) {
       expect(PAGE, `missing block: ${b.name}`).toMatch(b.anchor);
     }
   });
-
   it("renders them in the deck's order", () => {
     const positions = BLOCKS.map((b) => ({ name: b.name, at: PAGE.search(b.anchor) }));
     for (const p of positions) expect(p.at, `${p.name} not found`).toBeGreaterThan(-1);
@@ -92,7 +81,6 @@ describe("required homepage sections (copy deck v2.2 §3)", () => {
       sorted.map((at) => positions.find((p) => p.at === at)!.name),
     );
   });
-
   it("the film is the homepage's primary section-1 asset, not an illustration", () => {
     expect(PAGE).toMatch(/<ProductFilm\b/);
     const film = PAGE.search(/<ProductFilm\b/);
@@ -106,7 +94,6 @@ describe("required homepage sections (copy deck v2.2 §3)", () => {
       expect(film, `${preview} renders before the film`).toBeLessThan(at);
     }
   });
-
   it("the trust strip is gone, and what it said is still said once", () => {
     expect("trustStrip" in POSITIONING).toBe(false);
     expect(PAGE).not.toMatch(/trustStrip/);
@@ -120,7 +107,6 @@ describe("required homepage sections (copy deck v2.2 §3)", () => {
       expect(rendered, `the homepage no longer makes this claim: ${claim}`).toMatch(claim);
     }
   });
-
   it("keeps the editorial pacing: three tones, and the band used as a spine", () => {
     const tones = [...PAGE.matchAll(/tone="(paper|warm|band)"/g)].map((m) => m[1]);
     expect(new Set(tones)).toEqual(new Set(["paper", "warm", "band"]));
@@ -129,14 +115,12 @@ describe("required homepage sections (copy deck v2.2 §3)", () => {
       "the dark band is the pacing spine — at least the film, the records band and the close",
     ).toBeGreaterThanOrEqual(3);
   });
-
   it("has a USD pricing block driven by the shared plans (no $19 pilot)", () => {
     expect(PAGE).toMatch(/PRICING_PLANS/);
     expect(PAGE).toMatch(/href="\/pricing"/);
     expect(PRICING_PLANS.some((p) => p.priceLabel?.startsWith("US$"))).toBe(true);
     expect(SURFACE).not.toMatch(/\$19\b/);
   });
-
   it("no exit claim exceeds what the export actually carries", () => {
     const rendered = stripComments(PAGE);
     for (const overclaim of [
@@ -151,7 +135,6 @@ describe("required homepage sections (copy deck v2.2 §3)", () => {
     }
     expect(PAGE).toMatch(/does and does not yet include/);
   });
-
   it("makes no personal support promise", () => {
     const rendered = stripComments(PAGE);
     const scanned = `${rendered}\n${POSITIONING.assuranceLine}`;
@@ -167,7 +150,6 @@ describe("required homepage sections (copy deck v2.2 §3)", () => {
         .not.toMatch(promise);
     }
   });
-
   it("describes the real multi-area model, not one treatment per area", () => {
     const rendered = stripComments(PAGE);
     for (const wrong of [
@@ -182,7 +164,6 @@ describe("required homepage sections (copy deck v2.2 §3)", () => {
     expect(rendered).toMatch(/findable in its own history/i);
     expect(rendered).toMatch(/one settings block/i);
   });
-
   it("keeps the append-only claim narrow to what is actually append-only", () => {
     const rendered = stripComments(PAGE);
     for (const overbroad of [
@@ -196,7 +177,6 @@ describe("required homepage sections (copy deck v2.2 §3)", () => {
     }
     expect(rendered).toMatch(/a corrected clinical note is saved as a new revision, and the original stays readable/i);
   });
-
   it("makes no contract or minimum-term claim", () => {
     const rendered = stripComments(PAGE);
     for (const claim of [/no contract/i, /minimum term/i, /\block.?in\b/i]) {
@@ -206,12 +186,10 @@ describe("required homepage sections (copy deck v2.2 §3)", () => {
     expect(rendered).toMatch(/no setup fee/i);
     expect(rendered).toMatch(/cancel anytime/i);
   });
-
   it("keeps the payment qualifier and the policy link", () => {
     expect(PAGE).toMatch(/PAYMENT_QUALIFIER/);
     expect(PAGE).toMatch(/href="\/privacy"/);
   });
-
   it("closes on the walkthrough conversion, with no slogan above it", () => {
     expect("filmClosingLine" in POSITIONING).toBe(false);
     expect(PAGE).toMatch(/POSITIONING\.walkthroughHeading/);
@@ -219,7 +197,6 @@ describe("required homepage sections (copy deck v2.2 §3)", () => {
     expect(close.slice(0, close.indexOf("</Section>"))).not.toMatch(/<Eyebrow\b/);
   });
 });
-
 describe("the opening row and the film's band (MKT-03 revision 3)", () => {
   it("the band starts behind the film, at half its height, from the shell's own width", () => {
     const at = CSS.indexOf(".marketing-surface .mk-film-rise::before");
@@ -237,7 +214,6 @@ describe("the opening row and the film's band (MKT-03 revision 3)", () => {
     expect(CSS).toMatch(/\.mk-shell\s*\{\s*width:\s*min\(100%\s*-\s*clamp\(3rem,\s*14vw,\s*15rem\),\s*87\.5rem\)/);
     expect(PAGE).toMatch(/<Section tone="band" className="mk-film-rise !pt-0">\s*<Container>\s*<ProductFilm autoplay bleed framed \/>/);
   });
-
   it("only a film on paper draws its own edge", () => {
     const player = stripComments(FILM_PLAYER);
     expect(player).toMatch(/framed \? "ring-1 ring-\[color:var\(--color-hairline-strong\)\]/);
@@ -245,14 +221,12 @@ describe("the opening row and the film's band (MKT-03 revision 3)", () => {
     expect(read("app/demo/page.tsx")).not.toMatch(/<ProductFilm[^>]*framed/);
   });
 });
-
 describe("CTA truthfulness: request, never book", () => {
   it("uses no 'Book … walkthrough' CTA anywhere on the surface", () => {
     expect(SURFACE).not.toMatch(/Book (a|the|your|a 15-minute)[^.]*walkthrough/i);
     expect(SURFACE).not.toMatch(/Book a 15-minute/i);
   });
 });
-
 describe("static rendering + no horizontal overflow", () => {
   it("main no longer hides horizontal overflow, because nothing overflows", () => {
     expect(PAGE).not.toMatch(/overflow-x-hidden/);
@@ -267,7 +241,6 @@ describe("static rendering + no horizontal overflow", () => {
     expect(CSS).not.toMatch(/\[data-thread\]/);
   });
 });
-
 describe("demo-data discipline", () => {
   it("uses only anonymized demo data in the product visual", () => {
     expect(VISUAL).toMatch(/Maya R\./);
@@ -280,7 +253,6 @@ describe("demo-data discipline", () => {
   });
   it("renders product imagery only from the sanctioned capture directory", () => {
     expect(SURFACE, "use next/image, never a raw <img>").not.toMatch(/<img\b/i);
-
     const refs = [
       ...SURFACE.matchAll(/from\s+"(@\/app\/_media\/[^"]+|[^"]*\.(?:png|jpe?g|webp|avif|gif|svg))"/g),
     ].map((m) => m[1]);
@@ -289,11 +261,9 @@ describe("demo-data discipline", () => {
         /^@\/app\/_media\//,
       );
     }
-
     expect(SURFACE).not.toMatch(/logo wall|as seen (in|on)|customer logos?/i);
     expect(SURFACE).not.toMatch(/unsplash|pexels|shutterstock|getty/i);
   });
-
   it("every product asset carries the film's own demo-data label, verbatim", () => {
     expect(POSITIONING.demoDataLabel).toBe("Demo data. Actual Hone application.");
     const player = stripComments(FILM_PLAYER);
@@ -306,7 +276,6 @@ describe("demo-data discipline", () => {
     );
   });
 });
-
 describe("no forbidden language / overclaims", () => {
   it("drops SaaS / startup filler (prompt §4)", () => {
     for (const banned of [
@@ -326,7 +295,6 @@ describe("no forbidden language / overclaims", () => {
       expect(SURFACE).not.toMatch(banned);
     }
   });
-
   it("makes no autonomous / AI-treatment / diagnosis claim", () => {
     for (const banned of [
       /agentic/i,
@@ -340,7 +308,6 @@ describe("no forbidden language / overclaims", () => {
       expect(SURFACE).not.toMatch(banned);
     }
   });
-
   it("makes no compliance / medical-grade claim", () => {
     for (const banned of [
       /HIPAA/i,
@@ -353,24 +320,20 @@ describe("no forbidden language / overclaims", () => {
       expect(SURFACE).not.toMatch(banned);
     }
   });
-
   it("makes no live-payment-active or self-service-activation claim", () => {
     expect(SURFACE).not.toMatch(/payments are (live|active)/i);
     expect(SURFACE).not.toMatch(/turn on (live )?payments yourself/i);
   });
-
   it("never markets Google Calendar (DORMANT)", () => {
     expect(SURFACE).not.toMatch(/google calendar/i);
     expect(SURFACE).not.toMatch(/calendar sync/i);
   });
-
   it("makes no fake social proof or fabricated counts", () => {
     expect(SURFACE).not.toMatch(/trusted by (thousands|hundreds|millions|\d)/i);
     expect(SURFACE).not.toMatch(/\btestimonial/i);
     expect(SURFACE).not.toMatch(/customers? love/i);
     expect(SURFACE).not.toMatch(/\d+\s?(\+|k)?\s?(studios|users|customers|practitioners) (use|trust|love)/i);
   });
-
   it("layout metadata carries no AI overclaim", () => {
     expect(LAYOUT).not.toMatch(/AI.powered|autonomous|diagnos/i);
   });

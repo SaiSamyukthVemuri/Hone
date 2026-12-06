@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
 type Studio = Record<string, unknown> | null;
 const state = {
   studio: { id: "s1", name: "Synthetic Studio" } as Studio,
@@ -10,7 +9,6 @@ const state = {
   consumed: 0,
   link: null as Record<string, unknown> | null,
 };
-
 function admin() {
   return {
     from(table: string) {
@@ -64,7 +62,6 @@ function admin() {
     },
   };
 }
-
 const sent: unknown[] = [];
 const createSession = vi.fn(async () => undefined);
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin() }));
@@ -82,12 +79,9 @@ vi.mock("next/navigation", () => ({
     throw new Error(`REDIRECT:${to}`);
   },
 }));
-
 import { issuePortalMagicLink } from "@/lib/portal/magic-link";
 import { verifyPortalMagicLinkAction } from "@/app/portal/verify/[token]/actions";
-
 const INPUT = { studioId: "s1", clientId: "c1", email: "a@example.test", studioName: "Synthetic Studio" };
-
 beforeEach(() => {
   state.studio = { id: "s1", name: "Synthetic Studio" };
   state.studioError = null;
@@ -104,7 +98,6 @@ beforeEach(() => {
     consumed_at: null,
   };
 });
-
 describe("practitioner send link (issuePortalMagicLink)", () => {
   it("DEFAULT: the flag column absent (today's schema) sends the link", async () => {
     const r = await issuePortalMagicLink(admin() as never, INPUT);
@@ -143,14 +136,12 @@ describe("practitioner send link (issuePortalMagicLink)", () => {
     expect(sent).toHaveLength(0);
   });
 });
-
 describe("verify action", () => {
   const run = () => {
     const fd = new FormData();
     fd.set("token", "tok-synthetic");
     return verifyPortalMagicLinkAction(fd).catch((e: Error) => e.message);
   };
-
   it("DEFAULT: consumes the link, creates the session, goes to /portal", async () => {
     expect(await run()).toBe("REDIRECT:/portal");
     expect(state.consumed).toBe(1);
@@ -175,7 +166,6 @@ describe("verify action", () => {
     expect(createSession).not.toHaveBeenCalled();
   });
 });
-
 describe("public login action (source contract)", () => {
   const src = readFileSync(
     path.resolve(__dirname, "../../../app/portal/login/actions.ts"),

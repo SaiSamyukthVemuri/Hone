@@ -13,14 +13,11 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { bookAppointment, loginAsOwner } from "./helpers/flows";
-
 test.describe.configure({ mode: "serial" });
-
 let seed: E2eSeed;
 let clientId: string;
 let firstAppointmentId: string;
 let sessionId: string;
-
 test("SAFE-WILLOW: treatment-memory activation loop (synthetic Studio A)", async ({
   page,
 }) => {
@@ -29,7 +26,6 @@ test("SAFE-WILLOW: treatment-memory activation loop (synthetic Studio A)", async
     expect(seed.studioId).toBeTruthy();
     expect(seed.clientEmail).toMatch(/@harness\.local$/);
   });
-
   await test.step("book first visit — browser + DB (tenant scoping, linkage)", async () => {
     await bookAppointment(page, seed);
     clientId = (await getClientIdByEmail(seed.studioId, seed.clientEmail))!;
@@ -40,7 +36,6 @@ test("SAFE-WILLOW: treatment-memory activation loop (synthetic Studio A)", async
     firstAppointmentId = appts[0].id;
     expect(appts.every((a) => a.id)).toBe(true);
   });
-
   await test.step("complete intake + consent via token — browser", async () => {
     const token = await getIntakeTokenForClient(seed.studioId, seed.clientEmail);
     expect(token).toBeTruthy();
@@ -76,11 +71,9 @@ test("SAFE-WILLOW: treatment-memory activation loop (synthetic Studio A)", async
     }
     await expect(page).toHaveURL(/thank-you/, { timeout: 20_000 });
   });
-
   await test.step("practitioner logs in via REAL magic link", async () => {
     await loginAsOwner(page, seed);
   });
-
   await test.step("record a session: chips + narrative — browser then DB", async () => {
     await page.goto(
       `/clients/${clientId}/sessions/new?appointment_id=${firstAppointmentId}`,
@@ -91,7 +84,6 @@ test("SAFE-WILLOW: treatment-memory activation loop (synthetic Studio A)", async
     });
     sessionId = page.url().match(/\/sessions\/([0-9a-f-]{36})/)?.[1] ?? "";
     expect(sessionId).toMatch(/^[0-9a-f-]{36}$/);
-
     await page.getByTestId("add-settings-block-cta").click({ timeout: 20_000 });
     await expect(
       page.getByRole("heading", { name: /add settings block/i }),
@@ -107,7 +99,6 @@ test("SAFE-WILLOW: treatment-memory activation loop (synthetic Studio A)", async
     await expect(page.getByText(`SW-LOT-${seed.runId}`).first()).toBeVisible({
       timeout: 20_000,
     });
-
     await page
       .getByPlaceholder(/start lower and check sensitivity/i)
       .fill("SAFE-WILLOW watch: shorter intervals next visit");
@@ -115,7 +106,6 @@ test("SAFE-WILLOW: treatment-memory activation loop (synthetic Studio A)", async
     await expect(
       page.getByText("SAFE-WILLOW watch: shorter intervals next visit").first(),
     ).toBeVisible({ timeout: 20_000 });
-
     const lots = await getSessionBlockProbeLots(sessionId);
     expect(lots).toContain(`SW-LOT-${seed.runId}`);
     const areas = await getSessionBlockAreas(sessionId);
@@ -124,7 +114,6 @@ test("SAFE-WILLOW: treatment-memory activation loop (synthetic Studio A)", async
     expect(typeof state.record_version).toBe("number");
     expect(state.current_snapshot_id).toBeNull();
   });
-
   await test.step("reload — persistence holds at DB + browser", async () => {
     expect(await getSessionBlockProbeLots(sessionId)).toContain(`SW-LOT-${seed.runId}`);
     await page.reload();
@@ -132,7 +121,6 @@ test("SAFE-WILLOW: treatment-memory activation loop (synthetic Studio A)", async
       timeout: 20_000,
     });
   });
-
   await test.step("book a second visit — DB confirms returning client", async () => {
     await seedFutureAppointmentAt(
       seed.studioId,
@@ -144,7 +132,6 @@ test("SAFE-WILLOW: treatment-memory activation loop (synthetic Studio A)", async
     const appointments = await getAppointmentsForClient(seed.studioId, clientId);
     expect(appointments.length).toBeGreaterThanOrEqual(2);
   });
-
   await test.step("activation: Before Today surfaces the prior memory — browser", async () => {
     await page.goto(`/clients/${clientId}`);
     await expect(page.getByText("Remember today").first()).toBeVisible({

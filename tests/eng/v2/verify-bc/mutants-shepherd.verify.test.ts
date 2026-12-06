@@ -23,13 +23,10 @@ import { PROD_TIP } from "./support/worlds.mjs";
 import { HOOK_TIMEOUT, cleanupTmp, inScope, redirectTmpdir } from "./support/tmp";
 import { timed } from "./support/timing";
 import { headlessRoot, headlessRunShepherdCli } from "./support/headless";
-
 redirectTmpdir();
 afterAll(timed("mutants-shepherd afterAll cleanupTmp", cleanupTmp), HOOK_TIMEOUT);
-
 const V2 = path.resolve(__dirname, "../../../../scripts/eng/v2");
 type RunCli = (args: any) => any;
-
 function rewriteOut(real: RunCli, f: (report: any, code: number) => { report?: any; text?: string; code?: number }): RunCli {
   return (args) => {
     let buf = "";
@@ -47,7 +44,6 @@ function rewriteOut(real: RunCli, f: (report: any, code: number) => { report?: a
     return r.code ?? code;
   };
 }
-
 function mutants(real: RunCli): Record<string, RunCli> {
   return {
     "C-M01 exit 0 for any decided read": (a) => {
@@ -147,11 +143,9 @@ function mutants(real: RunCli): Record<string, RunCli> {
     })(),
   };
 }
-
 function allRows(run: RunCli, scen: any[], headlessRun: RunCli) {
   return [...checkShepherd(run, scen), checkText(run, scen), checkUsage(run), checkUsageExit(run), checkNoToken(run), checkTokenEcho(run), checkReceiptModes(run), checkInternal(run), checkToolVersionNull(headlessRun, headlessRoot()), checkTextEscape(run), checkTimer(run), checkClaudeTable(), checkLeftover(run)];
 }
-
 const caught: Record<string, string[]> = {};
 const MUTANT_WORLDS = [
   "recorded #800 (draft)",
@@ -187,7 +181,6 @@ beforeAll(timed("mutants-shepherd beforeAll (21 mutants)", async () => {
   }
   console.log("05C mutants → catching rows:\n" + Object.entries(caught).map(([n, rs]) => `${rs.length ? "CAUGHT" : "MISSED"} ${n}: ${rs.join(", ") || "-"}`).join("\n"));
 }), 1_200_000);
-
 describe("05C mutants", () => {
   test("every 05C mutant is caught by at least one row", () => {
     expect(Object.entries(caught).filter(([, rs]) => rs.length === 0).map(([n]) => n)).toEqual([]);

@@ -6,7 +6,6 @@ import {
   isCanonicalTreatmentArea,
 } from "@/lib/sessions/area-validation";
 import { AREAS } from "@/lib/constants";
-
 describe("validateTreatmentArea — canonical / Full face / Other / custom", () => {
   it("accepts a canonical area", () => {
     const r = validateTreatmentArea("Chin", false);
@@ -54,7 +53,6 @@ describe("validateTreatmentArea — canonical / Full face / Other / custom", () 
     }
   });
 });
-
 describe("write paths use the shared validator (source pins)", () => {
   function read(rel: string): string {
     return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
@@ -62,7 +60,6 @@ describe("write paths use the shared validator (source pins)", () => {
   const BLOCK = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts");
   const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
   const PICKER = read("components/area-picker.tsx");
-
   it("normalizeStructuredArea validates canonical-or-explicit-custom", () => {
     expect(BLOCK).toMatch(/validateTreatmentArea\(\s*input\.primaryArea,\s*input\.areaIsCustom/);
   });

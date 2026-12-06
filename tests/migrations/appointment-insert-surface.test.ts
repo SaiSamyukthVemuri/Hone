@@ -1,8 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 import { appointmentCreationSurface, buildCensus, insertsAppointment, sameArityGroups, scan, unknownInserters, type Census } from "./helpers/function-census";
-
 const DIR = "supabase/migrations";
 const files = readdirSync(DIR)
   .filter((f) => f.endsWith(".sql"))
@@ -10,26 +8,21 @@ const files = readdirSync(DIR)
   .map((name) => ({ name, sql: readFileSync(`${DIR}/${name}`, "utf8") }));
 const census = buildCensus(files);
 const surface = appointmentCreationSurface(census);
-
 describe("the real migrations", () => {
   it("the census read the whole chain (so an empty result cannot pass on a missing directory)", () => {
     expect(files.length).toBeGreaterThan(200);
     expect(census.functions.size).toBeGreaterThan(300);
     expect(files[0].name < files[files.length - 1].name).toBe(true);
   });
-
   it("nothing is unreadable, unmatched, renamed or dynamic: there is no UNKNOWN inserter", () => {
     expect(unknownInserters(census)).toEqual([]);
   });
-
   it("no two live definitions share a name and arity (a real overload must be named here; today there is none)", () => {
     expect(sameArityGroups(census)).toEqual([]);
   });
-
   it("the functions that INSERT an appointment themselves are exactly these", () => {
     expect(surface.direct).toEqual(["create_appointment_core/11", "create_public_appointment/7", "create_public_appointment_v2/8", "reschedule_appointment_v3/6"]);
   });
-
   it("the functions that reach an insert only by calling another command are exactly these (the booking request key has to be threaded through each)", () => {
     expect(surface.viaCalls).toEqual([
       "create_internal_appointment_v2/10",
@@ -42,7 +35,6 @@ describe("the real migrations", () => {
       "reschedule_appointment_v2/6",
     ]);
   });
-
   it("the legacy commands stay gone: no un-versioned reschedule, no un-versioned internal create, and no other reschedule-named function appears", () => {
     const names = [...census.functions.values()].map((f) => f.name);
     expect(names).not.toContain("reschedule_appointment");
@@ -50,7 +42,6 @@ describe("the real migrations", () => {
     expect(names.filter((n) => /reschedule_appointment/.test(n)).sort()).toEqual(["reschedule_appointment_v2", "reschedule_appointment_v3"]);
     expect(names.filter((n) => /^create_internal_appointment/.test(n)).sort()).toEqual(["create_internal_appointment_v2"]);
   });
-
   it("the one command that inserts a replacement appointment sets the lineage column in its insert", () => {
     const v3 = [...census.functions.values()].find((f) => f.name === "reschedule_appointment_v3");
     expect(v3 && insertsAppointment(v3)).toBe(true);
@@ -59,11 +50,9 @@ describe("the real migrations", () => {
     expect(insert?.[1]).toMatch(/rescheduled_from_appointment_id/);
   });
 });
-
 const run = (...sqls: string[]) => buildCensus(sqls.map((sql, i) => ({ name: `${String(i + 1).padStart(4, "0")}_t.sql`, sql })));
 const fn = (name: string, body: string, args = "p uuid") => `create or replace function public.${name}(${args}) returns void language plpgsql as $$ begin ${body} end; $$;`;
 const direct = (c: Census) => appointmentCreationSurface(c).direct;
-
 describe("what counts as an insert", () => {
   it("a plain insert, an unqualified one, a quoted one and an `only` one all count", () => {
     for (const stmt of ["insert into public.appointments (id) values (1);", "insert into appointments(id) values (1);", 'insert into "public"."appointments" (id) values (1);', "insert into only public.appointments select 1;", "INSERT\n INTO\n public.appointments select 1;", "merge into public.appointments a using t on true when not matched then insert default values;"]) {
@@ -87,7 +76,6 @@ describe("what counts as an insert", () => {
     expect(direct(run(sql))).toEqual(["g/1"]);
   });
 });
-
 describe("the LATEST definition wins", () => {
   it("a later create-or-replace that no longer inserts removes the function from the inserters", () => {
     expect(direct(run(fn("f", "insert into public.appointments (id) values (1);"), fn("f", "perform 1;")))).toEqual([]);
@@ -124,7 +112,6 @@ describe("the LATEST definition wins", () => {
     expect(direct(run(a, b))).toEqual([]);
   });
 });
-
 describe("drops", () => {
   it("drop function removes it, with or without if exists, schema or cascade", () => {
     const ins = fn("f", "insert into public.appointments (id) values (1);");
@@ -139,7 +126,6 @@ describe("drops", () => {
     expect(sameArityGroups(c)).toEqual(["f/1"]);
   });
 });
-
 describe("a drop names a SIGNATURE: a different one drops nothing", () => {
   const ins = fn("f", "insert into public.appointments (id) values (1);", "p uuid");
   it("a drop of another signature with the same arity keeps the function and is reported, never deleted", () => {
@@ -168,7 +154,6 @@ describe("a drop names a SIGNATURE: a different one drops nothing", () => {
     expect(c.ambiguousDrops).toEqual([]);
   });
 });
-
 describe("a SQL-standard begin atomic body is kept whole", () => {
   const atomic = (body: string, name = "f") => `create or replace function public.${name}(p uuid) returns void language sql begin atomic ${body} end;`;
   it("an insert AFTER an inner semicolon is seen", () => {
@@ -201,7 +186,6 @@ describe("a SQL-standard begin atomic body is kept whole", () => {
     expect(unknownInserters(c)).not.toEqual([]);
   });
 });
-
 describe("a quoted, schema-qualified PERFORM reaches the insert", () => {
   it('PERFORM public."create_appointment_core"(...) reaches the insert', () => {
     const core = fn("create_appointment_core", "insert into public.appointments (id) values (1);");
@@ -209,7 +193,6 @@ describe("a quoted, schema-qualified PERFORM reaches the insert", () => {
     expect(appointmentCreationSurface(run(core, caller))).toEqual({ direct: ["create_appointment_core/1"], viaCalls: ["wrapper/1"] });
   });
 });
-
 describe("FAIL CLOSED: what the scanner cannot read is an unknown inserter, never absent", () => {
   it("a create function with no readable body", () => {
     const c = run("create function public.f(p uuid) returns void language plpgsql;");
@@ -272,7 +255,6 @@ describe("FAIL CLOSED: what the scanner cannot read is an unknown inserter, neve
     expect(unknownInserters(run(fn("f", "perform 1;"), fn("g", "insert into public.appointments (id) values (1);")))).toEqual([]);
   });
 });
-
 describe("callers: reaching an insert by calling a command counts", () => {
   const core = fn("core", "insert into public.appointments (id) values (1);");
   it("a direct caller and a caller of that caller are both on the surface", () => {

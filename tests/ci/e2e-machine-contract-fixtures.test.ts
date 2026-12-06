@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-
 import {
   SYNTHETIC_DEMO_PROFILE,
   SYNTHETIC_SINGLE_PROBE,
 } from "@/lib/machines/synthetic-profile";
-
 const E2E_DIR = path.resolve(__dirname, "../../e2e");
-
 function catalogueOptionality(): Map<string, Set<boolean>> {
   const m = new Map<string, Set<boolean>>();
   for (const profile of [SYNTHETIC_DEMO_PROFILE, SYNTHETIC_SINGLE_PROBE]) {
@@ -22,9 +19,7 @@ function catalogueOptionality(): Map<string, Set<boolean>> {
   }
   return m;
 }
-
 type FixtureField = { file: string; fieldKey: string; optional: boolean };
-
 function fixtureFields(): FixtureField[] {
   const out: FixtureField[] = [];
   for (const name of readdirSync(E2E_DIR)) {
@@ -41,11 +36,9 @@ function fixtureFields(): FixtureField[] {
   }
   return out;
 }
-
 describe("e2e machine contract fixtures agree with the catalogue", () => {
   const catalogue = catalogueOptionality();
   const fields = fixtureFields();
-
   it("the scan found fixtures at all", () => {
     expect(fields.length, "no e2e contract fixture fields were found").toBeGreaterThan(5);
     expect(
@@ -54,7 +47,6 @@ describe("e2e machine contract fixtures agree with the catalogue", () => {
     ).toBeGreaterThan(1);
     expect(catalogue.size).toBeGreaterThan(0);
   });
-
   it("no fixture publishes a field as REQUIRED that the catalogue calls optional", () => {
     const wrong = fields
       .filter((f) => {
@@ -68,7 +60,6 @@ describe("e2e machine contract fixtures agree with the catalogue", () => {
       "these fixtures omit `optional: true`, so the publish defaults the field to REQUIRED — the fixture then stands in for a stricter machine than the product, and collides with any other spec publishing the same contract identity",
     ).toEqual([]);
   });
-
   it("and no fixture publishes a field as optional that the catalogue requires", () => {
     const wrong = fields
       .filter((f) => {
@@ -82,7 +73,6 @@ describe("e2e machine contract fixtures agree with the catalogue", () => {
       "these fixtures declare a required field optional, so a capture missing it would be accepted here and refused by the product",
     ).toEqual([]);
   });
-
   it("every field_key published by two specs is published the SAME way", () => {
     const byKey = new Map<string, Map<boolean, string[]>>();
     for (const f of fields) {

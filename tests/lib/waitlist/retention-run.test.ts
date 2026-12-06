@@ -1,12 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({ raise: vi.fn(async () => "alerted"), unavailable: vi.fn(async () => "quiet"), check: vi.fn(async () => ({ status: "unavailable" })) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/waitlist/retention-health", () => ({ raiseRetentionAlert: h.raise, alertRetentionUnavailable: h.unavailable, checkRetentionHealthAndAlert: h.check }));
 import { runRetentionForCron } from "@/lib/waitlist/retention-run";
 import type { RetentionRpcClient } from "@/lib/waitlist/retention-cleanup";
-
 const row = (o: Record<string, unknown> = {}) => ({
   run_id: "r", outcome: "success", erased_answers: 0, failed_answers: 0, purge_failed: 0, purged_erase_records: 0, purged_outbox: 0, purged_runs: 0,
   remaining_answers: 0, remaining_erase_records: 0, remaining_outbox: 0, ...o,
@@ -26,9 +24,7 @@ const client = (steps: Array<{ data?: unknown; error?: { code?: string } | null 
     },
   };
 };
-
 beforeEach(() => vi.clearAllMocks());
-
 describe("the cron's erase", () => {
   it("calls the erase and raises nothing on a clean run", async () => {
     const k = client([{ data: [row({ erased_answers: 3 })] }]);

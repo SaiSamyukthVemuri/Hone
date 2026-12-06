@@ -8,13 +8,10 @@ import {
   getSavedBlockSetup,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-
 const T = 20_000;
 const F4_KEY = "sterex-gold-two-piece-f4-short";
 const F2_KEY = "sterex-stainless-steel-two-piece-f2-short";
-
 async function pickProbe(
   page: import("@playwright/test").Page,
   material: "Gold" | "Stainless steel",
@@ -27,7 +24,6 @@ async function pickProbe(
   await page.getByRole("button", { name: material, exact: true }).click();
   await page.getByRole("button", { name: size, exact: true }).click();
 }
-
 async function openAddForm(
   page: import("@playwright/test").Page,
   clientId: string,
@@ -39,7 +35,6 @@ async function openAddForm(
     timeout: T,
   });
 }
-
 test("a manual lot is bound to its probe: it survives re-renders, and a probe switch replaces it", async ({
   page,
 }) => {
@@ -51,9 +46,7 @@ test("a manual lot is bound to its probe: it survives re-renders, and a probe sw
   });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
-
   const lot = page.getByTestId("probe-lot-input");
-
   await test.step("type a lot for the F4 probe", async () => {
     await openAddForm(page, clientId, sessionId);
     await page.getByRole("button", { name: "Chin", exact: true }).click();
@@ -61,14 +54,12 @@ test("a manual lot is bound to its probe: it survives re-renders, and a probe sw
     await lot.fill("TYPED-F4");
     await expect(lot).toHaveValue("TYPED-F4");
   });
-
   await test.step("it survives unrelated re-renders while F4 stays selected", async () => {
     await page.getByRole("spinbutton", { name: /minutes performed/i }).fill("14");
     await page.getByRole("button", { name: "Upper lip", exact: true }).click();
     await expect(page.getByTestId("area-row-Upper lip")).toBeVisible();
     await expect(lot).toHaveValue("TYPED-F4");
   });
-
   await test.step("switching F4 → F2 removes the F4 lot and resolves F2's own", async () => {
     await pickProbe(page, "Stainless steel", "F2 Short");
     await expect(lot).toHaveValue("HIST-F2", { timeout: T });
@@ -77,13 +68,11 @@ test("a manual lot is bound to its probe: it survives re-renders, and a probe sw
       /last charted lot for this probe/i,
     );
   });
-
   await test.step("switching back to F4 resolves F4 again (not the stale typed value)", async () => {
     await pickProbe(page, "Gold", "F4 Short");
     await expect(lot).toHaveValue("", { timeout: T });
     await expect(lot).not.toHaveValue("HIST-F2");
   });
-
   await test.step("saving stores the lot for the probe actually selected", async () => {
     await pickProbe(page, "Stainless steel", "F2 Short");
     await expect(lot).toHaveValue("HIST-F2", { timeout: T });
@@ -98,7 +87,6 @@ test("a manual lot is bound to its probe: it survives re-renders, and a probe sw
     expect(saved?.probe_lot_confirmed).toBe(false);
   });
 });
-
 test("adding another pass preserves the block's exact lot AND its inventory linkage", async ({
   page,
 }) => {
@@ -110,7 +98,6 @@ test("adding another pass preserves the block's exact lot AND its inventory link
   });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
-
   await openAddForm(page, clientId, sessionId);
   await page.getByRole("button", { name: "Chin", exact: true }).click();
   await pickProbe(page, "Gold", "F4 Short");
@@ -124,7 +111,6 @@ test("adding another pass preserves the block's exact lot AND its inventory link
       timeout: T,
     })
     .toBe(JSON.stringify([{ lot: "INV-F4", itemId }]));
-
   await test.step("add a second pass under the same block → lot, link and confirmation are unchanged", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByRole("button", { name: /Add another pass/i }).click({ timeout: T });
@@ -141,7 +127,6 @@ test("adding another pass preserves the block's exact lot AND its inventory link
     expect(saved?.probe_lot_confirmed).toBe(true);
   });
 });
-
 test("copy settings carries the EXACT lot + link, and never lets history overwrite it", async ({
   page,
 }) => {
@@ -158,7 +143,6 @@ test("copy settings carries the EXACT lot + link, and never lets history overwri
   });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
-
   await test.step("save a first area on the F4 probe, linked to inventory", async () => {
     await openAddForm(page, clientId, sessionId);
     await page.getByRole("button", { name: "Chin", exact: true }).click();
@@ -173,7 +157,6 @@ test("copy settings carries the EXACT lot + link, and never lets history overwri
       })
       .toBe(1);
   });
-
   await test.step("copy into a new area → the copied lot arrives exactly, link intact, unconfirmed", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
@@ -191,13 +174,11 @@ test("copy settings carries the EXACT lot + link, and never lets history overwri
       /Copied with these settings/i,
     );
   });
-
   await test.step("choosing a DIFFERENT probe after the copy runs the normal resolver", async () => {
     await pickProbe(page, "Stainless steel", "F2 Short");
     await expect(page.getByTestId("probe-lot-input")).toHaveValue("", { timeout: T });
     await expect(page.getByTestId("probe-lot-linked")).toHaveCount(0);
   });
-
   await test.step("re-copy, then save → the copied lot and link persist to the DB", async () => {
     await page.getByRole("button", { name: /Copy settings from another area/i }).click();
     await expect(page.getByTestId("probe-lot-input")).toHaveValue("INV-F4", {
@@ -211,7 +192,6 @@ test("copy settings carries the EXACT lot + link, and never lets history overwri
       .toBe(JSON.stringify([{ lot: "INV-F4", itemId }, { lot: "INV-F4", itemId }]));
   });
 });
-
 test("copy settings preserves the lot text but DROPS the link when the source lot is no longer active", async ({
   page,
 }) => {
@@ -223,7 +203,6 @@ test("copy settings preserves the lot text but DROPS the link when the source lo
   });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
-
   await openAddForm(page, clientId, sessionId);
   await page.getByRole("button", { name: "Chin", exact: true }).click();
   await pickProbe(page, "Gold", "F4 Short");
@@ -237,7 +216,6 @@ test("copy settings preserves the lot text but DROPS the link when the source lo
       timeout: T,
     })
     .toBe(JSON.stringify([{ lot: "SOON-EXPIRED", itemId }]));
-
   await test.step("the lot expires, then a copy carries the TEXT but not the link", async () => {
     const { expireProbeInventoryItem } = await import("./helpers/seed");
     await expireProbeInventoryItem(itemId);
@@ -263,14 +241,12 @@ test("copy settings preserves the lot text but DROPS the link when the source lo
       );
   });
 });
-
 test("copy settings in a studio with ZERO inventory carries the manual lot text, unlinked", async ({
   page,
 }) => {
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
-
   await openAddForm(page, clientId, sessionId);
   await page.getByRole("button", { name: "Chin", exact: true }).click();
   await pickProbe(page, "Gold", "F4 Short");
@@ -281,7 +257,6 @@ test("copy settings in a studio with ZERO inventory carries the manual lot text,
       timeout: T,
     })
     .toBe(JSON.stringify([{ lot: "HANDWRITTEN-99", itemId: null }]));
-
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await page.getByRole("button", { name: "Upper lip", exact: true }).click();

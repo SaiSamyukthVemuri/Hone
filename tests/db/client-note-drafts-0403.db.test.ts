@@ -1,14 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
-
 let a: SeededStudio;
 const SAVE = `select * from public.save_client_note_draft($1, $2, $3, $4, $5::jsonb, $6, $7, $8)`;
 const save = (fields: object, rev: number, writer: string, generation: string, kind = "consultation", target = "new") =>
   asUser(a.userId, async (q) => (await q(SAVE, [a.studioId, a.clientId, kind, target, JSON.stringify(fields), rev, writer, generation])).rows[0]);
 const liveCount = async () =>
   (await adminQuery(`select count(*)::int n from public.client_note_drafts where practitioner_id = $1 and cleared_at is null`, [a.practitionerId])).rows[0].n as number;
-
 beforeAll(async () => {
   a = await seedStudio("nd0403-a");
   await adminQuery(`insert into public.client_note_draft_enabled_studios (studio_id) values ($1) on conflict do nothing`, [a.studioId]);
@@ -16,7 +14,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 async function fillTo(n: number): Promise<string[]> {
   const ids = (await adminQuery(
     `insert into public.clients (id, studio_id, name, email) select gen_random_uuid(), $1, 'cap0403 ' || g, 'cap0403-' || g || '@harness.local' from generate_series(1, $2::int) g returning id`,
@@ -33,7 +30,6 @@ async function reset(ids: string[]) {
   await adminQuery(`delete from public.client_note_drafts where studio_id = $1`, [a.studioId]);
   if (ids.length) await adminQuery(`delete from public.clients where id = any($1::uuid[])`, [ids]);
 }
-
 describe("0403: the 200-live-draft cap and a retry of a draft that already exists", () => {
   it("the 200th draft's first autosave commits, its response is lost, and the retry (expected revision 0, same writer, same fields) is ACKNOWLEDGED", async () => {
     const ids = await fillTo(199);
@@ -54,7 +50,6 @@ describe("0403: the 200-live-draft cap and a retry of a draft that already exist
       await reset(ids);
     }
   });
-
   it("a retry by ANOTHER writer at the cap is not acknowledged and does not raise: it is a plain conflict", async () => {
     const ids = await fillTo(199);
     try {
@@ -67,7 +62,6 @@ describe("0403: the 200-live-draft cap and a retry of a draft that already exist
       await reset(ids);
     }
   });
-
   it("a genuinely NEW draft key at exactly 200 is still refused, and creates nothing", async () => {
     const ids = await fillTo(200);
     try {
@@ -79,7 +73,6 @@ describe("0403: the 200-live-draft cap and a retry of a draft that already exist
       await reset(ids);
     }
   });
-
   it("reviving a tombstone of another lifecycle at the cap is still refused (the save command counts a revival itself)", async () => {
     const ids = await fillTo(199);
     try {
@@ -101,7 +94,6 @@ describe("0403: the 200-live-draft cap and a retry of a draft that already exist
       await reset(ids);
     }
   });
-
   it("the cap function keeps its pinned search_path and no privilege for public, anon, authenticated or service_role", async () => {
     const r = (await adminQuery(
       `select p.prosecdef, p.proconfig, p.proacl::text acl from pg_proc p join pg_namespace n on n.oid = p.pronamespace

@@ -3,7 +3,6 @@ import {
   safeReturnPath,
   DEFAULT_RETURN_PATH,
 } from "@/lib/google-calendar/config";
-
 describe("safeReturnPath — open-redirect allowlist", () => {
   it("honors the allow-listed settings paths", () => {
     expect(safeReturnPath("/settings/profile")).toBe("/settings/profile");
@@ -12,7 +11,6 @@ describe("safeReturnPath — open-redirect allowlist", () => {
       "/settings/integrations/google-calendar",
     );
   });
-
   it("falls back to the default for anything else", () => {
     for (const bad of [
       undefined,
@@ -32,7 +30,6 @@ describe("safeReturnPath — open-redirect allowlist", () => {
       expect(safeReturnPath(bad as string | null | undefined)).toBe(DEFAULT_RETURN_PATH);
     }
   });
-
   it("the default is a settings path (never an external URL)", () => {
     expect(DEFAULT_RETURN_PATH.startsWith("/settings/")).toBe(true);
   });

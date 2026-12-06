@@ -7,23 +7,18 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 const CHECK_VIOLATION = "23514";
 const COALESCE_MINUTES = 90;
-
 const START_EXPLICIT = `select * from public.start_session($1,$2,$3,$4,$5)`;
 const START_LEGACY = `select * from public.start_session($1,$2,$3,$4)`;
-
 let A: SeededStudio;
 let B: SeededStudio;
 let C: SeededStudio;
-
 let sharedUser: string;
 let practInA: string;
 let practInB: string;
 let clientInA: string;
 let clientInB: string;
-
 async function sessionRow(id: string) {
   const r = await adminQuery(
     `select studio_id, client_id, practitioner_id, performed_by_practitioner_id,
@@ -41,7 +36,6 @@ async function sessionRow(id: string) {
     treatment_plan_id: string | null;
   };
 }
-
 async function sessionCountFor(clientId: string): Promise<number> {
   const r = await adminQuery(
     `select count(*)::int n from public.sessions where client_id = $1 and deleted_at is null`,
@@ -49,21 +43,17 @@ async function sessionCountFor(clientId: string): Promise<number> {
   );
   return (r.rows[0] as { n: number }).n;
 }
-
 async function purgeSessions(clientId: string): Promise<void> {
   await adminQuery(`delete from public.sessions where client_id = $1`, [clientId]);
 }
-
 beforeAll(async () => {
   A = await seedStudio("msa-a");
   B = await seedStudio("msa-b");
   C = await seedStudio("msa-c");
-
   sharedUser = A.userId;
   practInA = A.practitionerId;
   clientInA = A.clientId;
   clientInB = B.clientId;
-
   practInB = randomUUID();
   await adminQuery(
     `insert into public.practitioners
@@ -72,11 +62,9 @@ beforeAll(async () => {
     [practInB, B.studioId, sharedUser, `shared-${practInB.slice(0, 8)}@harness.local`],
   );
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("0181 · start_session binds to the SELECTED studio", () => {
   it("DB1 — explicit Studio A starts in A and attributes A's practitioner row", async () => {
     await purgeSessions(clientInA);
@@ -89,14 +77,12 @@ describe("0181 · start_session binds to the SELECTED studio", () => {
     };
     expect(session_id).toBeTruthy();
     expect(reused).toBe(false);
-
     const s = await sessionRow(session_id);
     expect(s.studio_id).toBe(A.studioId);
     expect(s.client_id).toBe(clientInA);
     expect(s.practitioner_id).toBe(practInA);
     expect(s.performed_by_practitioner_id).toBe(practInA);
   });
-
   it("DB2 — explicit Studio B starts in B and attributes B's practitioner row (THE INCIDENT)", async () => {
     await purgeSessions(clientInB);
     const rows = await asUser(sharedUser, (q) =>
@@ -108,7 +94,6 @@ describe("0181 · start_session binds to the SELECTED studio", () => {
     };
     expect(session_id).toBeTruthy();
     expect(reused).toBe(false);
-
     const s = await sessionRow(session_id);
     expect(s.studio_id).toBe(B.studioId);
     expect(s.client_id).toBe(clientInB);
@@ -117,7 +102,6 @@ describe("0181 · start_session binds to the SELECTED studio", () => {
     // The 0167 command raised "Client not found in this studio." here whenever
     // its unordered pick landed on A. It cannot any more: A is never consulted.
   });
-
   it("DB3 — selected studio A + client B is REFUSED and inserts nothing", async () => {
     await purgeSessions(clientInB);
     const before = await sessionCountFor(clientInB);
@@ -128,7 +112,6 @@ describe("0181 · start_session binds to the SELECTED studio", () => {
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect(await sessionCountFor(clientInB)).toBe(before);
   });
-
   it("DB4 — a studio the caller has NO active membership in is REFUSED", async () => {
     await purgeSessions(C.clientId);
     const before = await sessionCountFor(C.clientId);
@@ -138,7 +121,6 @@ describe("0181 · start_session binds to the SELECTED studio", () => {
       ),
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect(await sessionCountFor(C.clientId)).toBe(before);
-
     await purgeSessions(clientInB);
     await expect(
       asUser(sharedUser, (q) =>
@@ -147,7 +129,6 @@ describe("0181 · start_session binds to the SELECTED studio", () => {
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect(await sessionCountFor(clientInB)).toBe(0);
   });
-
   it("DB4b — an INACTIVE membership in the named studio is REFUSED", async () => {
     await purgeSessions(clientInB);
     await adminQuery(`update public.practitioners set active = false where id = $1`, [
@@ -167,7 +148,6 @@ describe("0181 · start_session binds to the SELECTED studio", () => {
     }
   });
 });
-
 describe("0181 · appointment lineage is preserved (DB5)", () => {
   async function makeAppointment(opts: {
     studioId: string;
@@ -188,7 +168,6 @@ describe("0181 · appointment lineage is preserved (DB5)", () => {
     );
     return id;
   }
-
   it("DB5a — an appointment in ANOTHER studio is refused", async () => {
     await purgeSessions(clientInB);
     const apptInA = await makeAppointment({
@@ -204,7 +183,6 @@ describe("0181 · appointment lineage is preserved (DB5)", () => {
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect(await sessionCountFor(clientInB)).toBe(0);
   });
-
   it("DB5b — an appointment for a DIFFERENT client in the same studio is refused", async () => {
     await purgeSessions(clientInB);
     const otherClient = randomUUID();
@@ -225,7 +203,6 @@ describe("0181 · appointment lineage is preserved (DB5)", () => {
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect(await sessionCountFor(clientInB)).toBe(0);
   });
-
   it("DB5c — an appointment assigned to ANOTHER practitioner is refused", async () => {
     await purgeSessions(clientInB);
     const otherPract = randomUUID();
@@ -253,7 +230,6 @@ describe("0181 · appointment lineage is preserved (DB5)", () => {
     ).rejects.toMatchObject({ code: CHECK_VIOLATION });
     expect(await sessionCountFor(clientInB)).toBe(0);
   });
-
   it("DB5d — an UNASSIGNED appointment in the selected studio links and attributes correctly", async () => {
     await purgeSessions(clientInB);
     const appt = await makeAppointment({
@@ -272,7 +248,6 @@ describe("0181 · appointment lineage is preserved (DB5)", () => {
     expect(s.practitioner_id).toBe(practInB);
   });
 });
-
 describe("0181 · coalescing is preserved and never crosses studios (DB6)", () => {
   it("DB6a — two starts in the SAME selected studio reuse one session", async () => {
     await purgeSessions(clientInB);
@@ -289,7 +264,6 @@ describe("0181 · coalescing is preserved and never crosses studios (DB6)", () =
     expect(b.session_id).toBe(a.session_id);
     expect(await sessionCountFor(clientInB)).toBe(1);
   });
-
   it("DB6b — a start in A never reuses a session that belongs to B", async () => {
     await purgeSessions(clientInA);
     await purgeSessions(clientInB);
@@ -306,7 +280,6 @@ describe("0181 · coalescing is preserved and never crosses studios (DB6)", () =
     expect((await sessionRow(aRow.session_id)).studio_id).toBe(A.studioId);
     expect((await sessionRow(bRow.session_id)).studio_id).toBe(B.studioId);
   });
-
   it("DB6c — a different modality does not coalesce", async () => {
     await purgeSessions(clientInB);
     const e = await asUser(sharedUser, (q) =>
@@ -322,7 +295,6 @@ describe("0181 · coalescing is preserved and never crosses studios (DB6)", () =
     expect(await sessionCountFor(clientInB)).toBe(2);
   });
 });
-
 describe("0181 · legacy four-argument compatibility (DB7)", () => {
   it("DB7a — legacy call for a client in A succeeds in A", async () => {
     await purgeSessions(clientInA);
@@ -334,7 +306,6 @@ describe("0181 · legacy four-argument compatibility (DB7)", () => {
     expect(s.studio_id).toBe(A.studioId);
     expect(s.practitioner_id).toBe(practInA);
   });
-
   it("DB7b — legacy call for a client in B succeeds in B (was the 500)", async () => {
     await purgeSessions(clientInB);
     const rows = await asUser(sharedUser, (q) =>
@@ -345,7 +316,6 @@ describe("0181 · legacy four-argument compatibility (DB7)", () => {
     expect(s.studio_id).toBe(B.studioId);
     expect(s.practitioner_id).toBe(practInB);
   });
-
   it("DB7c — legacy call is independent of physical membership row order", async () => {
     await adminQuery(
       `update public.practitioners set display_name = display_name || '.' where user_id = $1`,
@@ -364,7 +334,6 @@ describe("0181 · legacy four-argument compatibility (DB7)", () => {
       expect(s.practitioner_id).toBe(pract);
     }
   });
-
   it("DB7d — legacy call for a client the caller cannot reach is refused", async () => {
     await purgeSessions(C.clientId);
     await expect(
@@ -375,7 +344,6 @@ describe("0181 · legacy four-argument compatibility (DB7)", () => {
     expect(await sessionCountFor(C.clientId)).toBe(0);
   });
 });
-
 describe("0181 · single-studio control is unchanged", () => {
   it("a single-membership practitioner still starts sessions in their one studio", async () => {
     const solo = await seedStudio("msa-solo");
@@ -385,7 +353,6 @@ describe("0181 · single-studio control is unchanged", () => {
     const s = await sessionRow((rows.rows[0] as { session_id: string }).session_id);
     expect(s.studio_id).toBe(solo.studioId);
     expect(s.practitioner_id).toBe(solo.practitionerId);
-
     await purgeSessions(solo.clientId);
     const legacy = await asUser(solo.userId, (q) =>
       q(START_LEGACY, [solo.clientId, "laser", null, COALESCE_MINUTES]),

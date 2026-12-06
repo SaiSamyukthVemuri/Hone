@@ -2,15 +2,12 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-
 const ROOT = path.resolve(__dirname, "../..");
 const QUERIES = "lib/supabase/queries";
 const BACKSTOP = "getCurrentPractitionerWithStudio";
 const GUARD = "requirePractitionerWithStudio";
 const RESOLVERS = new Set([BACKSTOP, GUARD]);
-
 const SEGMENT_FILE = /^(page|layout|template|default|not-found|forbidden|unauthorized)\.(tsx|ts|jsx|js)$/;
-
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
@@ -20,7 +17,6 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-
 function directive(sf: ts.SourceFile): string | null {
   for (const statement of sf.statements) {
     if (
@@ -33,24 +29,19 @@ function directive(sf: ts.SourceFile): string | null {
   }
   return null;
 }
-
 function parse(fileName: string, source: string): ts.SourceFile {
   const kind = /\.(tsx|jsx)$/.test(fileName) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   return ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind);
 }
-
 const lineOf = (sf: ts.SourceFile, node: ts.Node) =>
   sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-
 function isQueriesModule(rel: string, specifier: string): boolean {
   if (specifier === `@/${QUERIES}`) return true;
   if (!specifier.startsWith(".")) return false;
   const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(rel), specifier));
   return resolved === QUERIES || resolved === `${QUERIES}.ts`;
 }
-
 type Bindings = { named: Map<string, string>; namespaces: Set<string> };
-
 function queriesBindings(rel: string, sf: ts.SourceFile): Bindings {
   const named = new Map<string, string>();
   const namespaces = new Set<string>();
@@ -69,9 +60,7 @@ function queriesBindings(rel: string, sf: ts.SourceFile): Bindings {
   }
   return { named, namespaces };
 }
-
 type ResolvedCall = { exportName: string; line: number };
-
 function resolvedQueriesCalls(rel: string, sf: ts.SourceFile): ResolvedCall[] {
   const { named, namespaces } = queriesBindings(rel, sf);
   const calls: ResolvedCall[] = [];
@@ -102,12 +91,10 @@ function resolvedQueriesCalls(rel: string, sf: ts.SourceFile): ResolvedCall[] {
   visit(sf);
   return calls;
 }
-
 const callsTo = (rel: string, sf: ts.SourceFile, exportName: string) =>
   resolvedQueriesCalls(rel, sf)
     .filter((c) => c.exportName === exportName)
     .map((c) => c.line);
-
 function unresolvableShapes(rel: string, sf: ts.SourceFile): string[] {
   const { named, namespaces } = queriesBindings(rel, sf);
   const watched = new Set([...named.keys(), ...namespaces, ...RESOLVERS]);
@@ -134,7 +121,6 @@ function unresolvableShapes(rel: string, sf: ts.SourceFile): string[] {
   visit(sf);
   return found;
 }
-
 function resolverReExports(rel: string, sf: ts.SourceFile): string[] {
   const found: string[] = [];
   for (const s of sf.statements) {
@@ -153,9 +139,7 @@ function resolverReExports(rel: string, sf: ts.SourceFile): string[] {
   }
   return found;
 }
-
 type Module = { rel: string; sf: ts.SourceFile };
-
 function loadModules(dirs: string[]): Module[] {
   return dirs.flatMap((dir) =>
     walk(path.join(ROOT, dir)).map((full) => {
@@ -164,9 +148,7 @@ function loadModules(dirs: string[]): Module[] {
     }),
   );
 }
-
 const ALL = loadModules(["app", "lib", "components"]);
-
 const MODULES = ALL.filter(({ rel, sf }) => {
   if (rel.startsWith("lib/")) return false;
   const d = directive(sf);
@@ -175,17 +157,14 @@ const MODULES = ALL.filter(({ rel, sf }) => {
   return isSegment || /\.(tsx|jsx)$/.test(rel);
 });
 const byRel = new Map(MODULES.map((m) => [m.rel, m]));
-
 const isAuthenticatedPage = (rel: string) =>
   rel.startsWith("app/(app)/") && /\/page\.(tsx|ts|jsx|js)$/.test(rel);
-
 function pagesMissingGuard(modules: Module[]): string[] {
   return modules
     .filter(({ rel }) => isAuthenticatedPage(rel))
     .filter(({ rel, sf }) => directive(sf) !== null || callsTo(rel, sf, GUARD).length === 0)
     .map(({ rel }) => rel);
 }
-
 describe("server-rendered modules resolve identity through the redirecting guard", () => {
   it("no page, layout or server component calls the throwing backstop", () => {
     const offenders = MODULES.flatMap(({ rel, sf }) =>
@@ -193,29 +172,24 @@ describe("server-rendered modules resolve identity through the redirecting guard
     );
     expect(offenders).toEqual([]);
   });
-
   it("every authenticated page resolves identity ITSELF with the guard — no exemptions", () => {
     expect(pagesMissingGuard(ALL)).toEqual([]);
   });
-
   it("no server-rendered module hides a binding the scan cannot resolve", () => {
     expect(MODULES.flatMap(({ rel, sf }) => unresolvableShapes(rel, sf))).toEqual([]);
   });
-
   it("no module re-exports a resolver with `export … from`", () => {
     const offenders = ALL.filter(({ rel }) => rel !== `${QUERIES}.ts`).flatMap(({ rel, sf }) =>
       resolverReExports(rel, sf),
     );
     expect(offenders).toEqual([]);
   });
-
   it("the page behind the production Sentry group resolves identity with the guard", () => {
     const rel = "app/(app)/calendar/[id]/page.tsx";
     const page = byRel.get(rel);
     expect(page, "the scan must reach the incident page").toBeDefined();
     expect(callsTo(rel, page!.sf, GUARD)).toHaveLength(1);
   });
-
   it("the shell layout and the settings layout both use the guard", () => {
     for (const rel of ["app/(app)/layout.tsx", "app/(app)/settings/layout.tsx"]) {
       const layout = byRel.get(rel);
@@ -224,17 +198,14 @@ describe("server-rendered modules resolve identity through the redirecting guard
     }
   });
 });
-
 describe("anti-vacuity: the scan sees what it claims to rule out", () => {
   const page = (source: string) => parse("page.tsx", source);
   const Q = `"@/${QUERIES}"`;
-
   it("covers the authenticated app's pages, not an empty set", () => {
     const appPages = ALL.filter(({ rel }) => isAuthenticatedPage(rel));
     expect(appPages.length).toBeGreaterThan(30);
     expect(MODULES.filter(({ rel, sf }) => callsTo(rel, sf, GUARD).length > 0).length).toBeGreaterThan(30);
   });
-
   it("the detector RESOLVES the backstop where it is legitimately called (a server action)", () => {
     const rel = "app/(app)/calendar/[id]/manual-fee-actions.ts";
     const action = ALL.find((m) => m.rel === rel);
@@ -243,7 +214,6 @@ describe("anti-vacuity: the scan sees what it claims to rule out", () => {
     expect(callsTo(rel, action!.sf, BACKSTOP).length).toBeGreaterThan(0);
     expect(byRel.has(rel)).toBe(false);
   });
-
   it("aliased and namespaced calls resolve to the export; prose, strings and look-alikes do not", () => {
     const aliased = page(
       `import { ${BACKSTOP} as resolveIdentity } from ${Q};\n` +
@@ -252,7 +222,6 @@ describe("anti-vacuity: the scan sees what it claims to rule out", () => {
     expect(resolvedQueriesCalls("app/(app)/x/page.tsx", aliased)).toEqual([
       { exportName: BACKSTOP, line: 2 },
     ]);
-
     const namespaced = page(
       `import * as q from ${Q};\n` +
         `export default async function P() { await q.${BACKSTOP}(); await q["${GUARD}"](); return null; }`,
@@ -261,10 +230,8 @@ describe("anti-vacuity: the scan sees what it claims to rule out", () => {
       { exportName: BACKSTOP, line: 2 },
       { exportName: GUARD, line: 2 },
     ]);
-
     const prose = page(`// ${BACKSTOP}() would throw here.\nconst s = "${GUARD}()";\nexport default function P() { return <p>{s}</p>; }`);
     expect(resolvedQueriesCalls("app/(app)/x/page.tsx", prose)).toEqual([]);
-
     const lookAlike = page(
       `async function ${GUARD}() { return null; }\n` +
         `export default async function P() { await ${GUARD}(); return <p />; }`,
@@ -274,7 +241,6 @@ describe("anti-vacuity: the scan sees what it claims to rule out", () => {
       `app/(app)/x/page.tsx:1 declares a local "${GUARD}"`,
     ]);
   });
-
   it("the guard rule flags a bare page, a look-alike guard and a client page; an aliased guard counts", () => {
     const at = (rel: string, source: string): Module => ({ rel, sf: page(source) });
     expect(
@@ -296,7 +262,6 @@ describe("anti-vacuity: the scan sees what it claims to rule out", () => {
       ]),
     ).toEqual(["app/(app)/bare/page.tsx", "app/(app)/look-alike/page.tsx", "app/(app)/client/page.tsx"]);
   });
-
   it("shadowing and dynamic imports are reported, never guessed at", () => {
     const shadowed = page(
       `import { ${GUARD} } from ${Q};\n` +
@@ -305,7 +270,6 @@ describe("anti-vacuity: the scan sees what it claims to rule out", () => {
     expect(unresolvableShapes("app/(app)/x/page.tsx", shadowed)).toEqual([
       `app/(app)/x/page.tsx:3 declares a local "${GUARD}"`,
     ]);
-
     const dynamic = page(
       `export default async function P() {\n  const q = await import(${Q});\n  await q.${BACKSTOP}();\n  return null;\n}`,
     );
@@ -313,7 +277,6 @@ describe("anti-vacuity: the scan sees what it claims to rule out", () => {
       `app/(app)/x/page.tsx:2 imports ${QUERIES} dynamically`,
     ]);
   });
-
   it("a re-export of either resolver, or of the whole module, is reported; other re-exports are not", () => {
     const mod = (source: string) => parse("helper.ts", source);
     expect(resolverReExports("lib/x/helper.ts", mod(`export { ${BACKSTOP} } from ${Q};`))).toEqual([
@@ -324,14 +287,12 @@ describe("anti-vacuity: the scan sees what it claims to rule out", () => {
     ]);
     expect(resolverReExports("lib/x/helper.ts", mod(`export { getClientById } from ${Q};`))).toEqual([]);
   });
-
   it("relative specifiers resolve to the same module; look-alike module names do not", () => {
     expect(isQueriesModule("lib/supabase/middleware.ts", "./queries")).toBe(true);
     expect(isQueriesModule("app/(app)/x/page.tsx", "../../../lib/supabase/queries")).toBe(true);
     expect(isQueriesModule("app/(app)/x/page.tsx", `@/${QUERIES}-extra`)).toBe(false);
     expect(isQueriesModule("app/(app)/x/page.tsx", "./queries")).toBe(false);
   });
-
   it("client components and server-action modules are excluded by their directive", () => {
     const client = parse("x.tsx", '"use client";\nexport function X() { return null; }');
     const action = parse("y.ts", '"use server";\nexport async function y() {}');

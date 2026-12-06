@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-
 const ALLOWED = new Set([
   "lib/charting/view-preference.ts",
   "app/(app)/charting-view-actions.ts",
@@ -13,7 +12,6 @@ const ALLOWED = new Set([
   "tests/lib/machines/xcell-registration-gate.test.ts",
   "tests/app/machines/machine-setup-actions.test.ts",
 ]);
-
 const IMPORTERS = new Set([
   "app/(app)/charting-view-actions.ts",
   "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx",
@@ -34,7 +32,6 @@ const READER_USERS = new Set([
   "tests/lib/charting/view-preference-display-only.test.ts",
   "tests/app/sessions/charting-view-page-wiring.test.ts",
 ]);
-
 const TESTS_MAY_NAME_IT = new Set([
   "e2e/charting-new-view.spec.ts",
   "e2e-payment/charting-new-view-payment.spec.ts",
@@ -45,7 +42,6 @@ const TESTS_MAY_NAME_IT = new Set([
 function namedOutsideTheAllowedFiles(files: string[]): string[] {
   return files.filter((f) => !ALLOWED.has(f) && !TESTS_MAY_NAME_IT.has(f));
 }
-
 describe("the charting view preference is display only", () => {
   it("is named in no other source file", () => {
     const out = execFileSync("git", ["grep", "-l", "-E", "charting_view|CHARTING_VIEW_KEY|HONE_CHARTING_NEW_VIEW", "--", "app", "lib", "components", "tests", "middleware.ts", "e2e", "e2e-payment", "playwright.charting.config.ts", "playwright.charting-payment.config.ts"], {

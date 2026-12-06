@@ -1,11 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- primitives are untyped objects from an .mjs module */
-
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
 export const HOME_PREFIX = "hone-eng-gh-";
-
 export function primitiveHomes() {
   let root = "";
   let saved: string | undefined;

@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import Stripe from "stripe";
-
 const h = vi.hoisted(() => ({
   createError: null as unknown,
   clientThrows: false,
@@ -20,7 +19,6 @@ const h = vi.hoisted(() => ({
   claimResult: "claimed" as string,
   legacyRule: false,
 }));
-
 const fakeStripe = {
   paymentIntents: {
     create: async (_params: unknown, opts: { idempotencyKey: string }) => {
@@ -38,7 +36,6 @@ const fakeStripe = {
     },
   },
 };
-
 vi.mock("@/lib/billing/stripe-error-outcome", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/billing/stripe-error-outcome")>();
   const { default: S } = await import("stripe");
@@ -81,7 +78,6 @@ vi.mock("@/lib/consent/current-card-authorization", () => {
     getCardAuthorizationStatus: signed,
   };
 });
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const CLIENT = "22222222-2222-4222-8222-222222222222";
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
@@ -89,7 +85,6 @@ const PRACTITIONER = "44444444-4444-4444-8444-444444444444";
 const SESSION = "55555555-5555-4555-8555-555555555555";
 const APPOINTMENT = "66666666-6666-4666-8666-666666666666";
 const AMOUNT = 12000;
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -152,9 +147,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { runSessionPaymentCharge } = await import("@/lib/billing/session-payment-charge");
-
 const ATTEMPT_ROW = {
   id: ATTEMPT,
   studio_id: STUDIO,
@@ -175,7 +168,6 @@ const ATTEMPT_ROW = {
   stripe_idempotency_key: null,
   updated_at: "2026-08-01T00:00:00.000Z",
 };
-
 beforeEach(() => {
   h.createError = null;
   h.clientThrows = false;
@@ -209,16 +201,12 @@ beforeEach(() => {
     client_stripe_customers: { stripe_customer_id: "cus_test" },
   };
 });
-
 const run = () =>
   runSessionPaymentCharge({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: PRACTITIONER } as never);
-
 const wroteFailed = () => h.updates.some((u) => u.status === "failed");
 const raisedManualReview = () =>
   h.alerts.some((a) => a.severity === "critical" && a.event === "session_payment_needs_manual_review");
-
 const raw = (over: Record<string, unknown> = {}) => ({ message: "synthetic", ...over });
-
 const AMBIGUOUS: Array<[string, () => unknown]> = [
   ["StripeConnectionError (response lost after Stripe accepted)", () => new Stripe.errors.StripeConnectionError(raw())],
   ["StripeAPIError (5xx)", () => new Stripe.errors.StripeAPIError(raw({ statusCode: 500, type: "api_error" }))],
@@ -227,14 +215,12 @@ const AMBIGUOUS: Array<[string, () => unknown]> = [
   ["StripeRateLimitError (429: transient, retrying may succeed, an intent may exist)", () => new Stripe.errors.StripeRateLimitError(raw({ statusCode: 429 }))],
   ["StripeIdempotencyError (key reused; the earlier request may have succeeded)", () => new Stripe.errors.StripeIdempotencyError(raw({ type: "idempotency_error", statusCode: 400 }))],
 ];
-
 const DEFINITIVE: Array<[string, () => unknown]> = [
   ["StripeCardError (declined)", () => new Stripe.errors.StripeCardError(raw({ code: "card_declined", type: "card_error", statusCode: 402 }))],
   ["StripeInvalidRequestError", () => new Stripe.errors.StripeInvalidRequestError(raw({ type: "invalid_request_error", statusCode: 400 }))],
   ["StripeAuthenticationError", () => new Stripe.errors.StripeAuthenticationError(raw({ statusCode: 401 }))],
   ["StripePermissionError", () => new Stripe.errors.StripePermissionError(raw({ statusCode: 403 }))],
 ];
-
 describe("HON-11 #1 charge: an UNKNOWN outcome stays pending for manual review", () => {
   for (const [name, make] of AMBIGUOUS) {
     it(`${name}: needs_manual_review, row NOT written failed, critical alert`, async () => {
@@ -246,7 +232,6 @@ describe("HON-11 #1 charge: an UNKNOWN outcome stays pending for manual review",
     });
   }
 });
-
 describe("HON-11 #1 charge: a DEFINITIVE refusal is still terminal (unchanged)", () => {
   for (const [name, make] of DEFINITIVE) {
     it(`${name}: failed, row written failed`, async () => {
@@ -257,7 +242,6 @@ describe("HON-11 #1 charge: a DEFINITIVE refusal is still terminal (unchanged)",
       expect(raisedManualReview()).toBe(false);
     });
   }
-
   describe("E2: the stored 'no PaymentIntent was created' fact", () => {
     const failedWrite = () => h.updates.find((u) => u.status === "failed") as Record<string, unknown> | undefined;
     for (const [name, make] of DEFINITIVE.filter(([n]) => !n.includes("CardError"))) {
@@ -280,7 +264,6 @@ describe("HON-11 #1 charge: a DEFINITIVE refusal is still terminal (unchanged)",
       });
     }
   });
-
   it("authentication_required still shows its own message", async () => {
     h.createError = new Stripe.errors.StripeCardError(
       raw({ code: "authentication_required", type: "card_error", statusCode: 402 }),
@@ -289,7 +272,6 @@ describe("HON-11 #1 charge: a DEFINITIVE refusal is still terminal (unchanged)",
     expect(r).toMatchObject({ outcome: "failed", failureCode: "authentication_required" });
   });
 });
-
 describe("HON-11 #1 charge: an unknown outcome can never become a second charge", () => {
   it("a retry of the pending attempt reuses the SAME idempotency key, so Stripe cannot create a second charge", async () => {
     h.createError = new Stripe.errors.StripeConnectionError(raw());
@@ -300,10 +282,8 @@ describe("HON-11 #1 charge: an unknown outcome can never become a second charge"
     expect(new Set(h.createKeys).size).toBe(1);
     expect(h.createKeys[0]).toBe(`hone:session_payment:${ATTEMPT}:v1`);
   });
-
   const root = join(__dirname, "../../..");
   const read = (p: string) => readFileSync(join(root, p), "utf8");
-
   it("the card offers Prepare again only after failed / cancelled / blocked, never pending_stripe", () => {
     const card = read("components/session-payment-prepare-card.tsx");
     const m = card.match(/const TERMINAL_RETRY_STATUSES = new Set\(\[([\s\S]*?)\]\)/);
@@ -311,12 +291,10 @@ describe("HON-11 #1 charge: an unknown outcome can never become a second charge"
     expect(m![1]).not.toMatch(/pending_stripe/);
     expect(m![1]).toMatch(/"failed"/);
   });
-
   it("eligibility refuses a new attempt while one is pending_stripe", () => {
     const elig = read("lib/billing/session-payment-eligibility.ts");
     expect(elig).toMatch(/const blockingStatuses = new Set\(\[\s*"ready",\s*"pending_stripe",\s*"succeeded",?\s*\]\)/);
   });
-
   it("the database refuses a second active attempt while one is pending_stripe (0105 partial unique index)", () => {
     const sql = read("supabase/migrations/0105_mode_scoped_active_attempt_uniqueness.sql");
     expect(sql).toMatch(
@@ -324,7 +302,6 @@ describe("HON-11 #1 charge: an unknown outcome can never become a second charge"
     );
   });
 });
-
 describe("NEGATIVE CONTROL: the retired rule fails these tests", () => {
   for (const [name, make] of AMBIGUOUS.slice(0, 2)) {
     it(`with every StripeError terminal again, ${name} is written FAILED (the double-charge setup)`, async () => {
@@ -336,7 +313,6 @@ describe("NEGATIVE CONTROL: the retired rule fails these tests", () => {
     });
   }
 });
-
 describe("source shape: the runner consults the classifier in its terminal branch", () => {
   const src = readFileSync(join(__dirname, "../../../lib/billing/session-payment-charge.ts"), "utf8");
   it("the terminal branch is gated on isDefinitiveChargeRefusal (a 429 is not a refusal)", () => {
@@ -346,7 +322,6 @@ describe("source shape: the runner consults the classifier in its terminal branc
     expect(src.match(/instanceof Stripe\.errors\.StripeError/g)).toHaveLength(1);
   });
 });
-
 describe("provider message privacy on the legacy charge producer", () => {
   for (const code of ["card_declined", "authentication_required"]) {
     it(`${code}: excludes provider prose from result, ledger, alerts and diagnostics`, async () => {
@@ -371,7 +346,6 @@ describe("provider message privacy on the legacy charge producer", () => {
       }
     });
   }
-
   it("unknown outcome keeps pending and one SDK call without logging provider prose", async () => {
     const privateText = "synthetic-private@example.invalid token=synthetic-secret";
     const diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -389,7 +363,6 @@ describe("provider message privacy on the legacy charge producer", () => {
     }
   });
 });
-
 it("known-original retrieve failure excludes provider prose and never creates another intent", async () => {
   const privateText = "synthetic-private@example.invalid token=synthetic-secret";
   const diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -413,7 +386,6 @@ it("known-original retrieve failure excludes provider prose and never creates an
     diagnostic.mockRestore();
   }
 });
-
 for (const path of ["create reply", "known-original reconciliation"]) {
   it(`${path}: canceled intent excludes last_payment_error prose without changing failed state`, async () => {
     const privateText = "synthetic-private@example.invalid token=synthetic-secret";
@@ -449,7 +421,6 @@ for (const path of ["create reply", "known-original reconciliation"]) {
     }
   });
 }
-
 describe("a thrown decline that carries a live PaymentIntent binds the intent id and writes nothing terminal", () => {
   const declineWith = (pi: Record<string, unknown>) =>
     new Stripe.errors.StripeCardError(
@@ -457,7 +428,6 @@ describe("a thrown decline that carries a live PaymentIntent binds the intent id
     );
   const PI = { id: "pi_thrown_decline", status: "requires_payment_method", amount: AMOUNT, currency: "cad" };
   const bindWrites = () => h.updates.filter((u) => "stripe_payment_intent_id" in u && u.status === undefined);
-
   it("binds the id and the status on the pending claim, keeps the critical alert, writes no failure, and cancels nothing", async () => {
     h.createError = declineWith(PI);
     const r = await run();
@@ -523,7 +493,6 @@ describe("a thrown decline that carries a live PaymentIntent binds the intent id
     expect(wroteFailed()).toBe(false);
   });
 });
-
 describe("HON-90: the charge executor refuses a studio whose account is not ready, before any Stripe request", () => {
   const NOT_READY: Array<[string, Record<string, unknown>]> = [
     ["restricted", { stripe_account_status: "restricted", stripe_charges_enabled: false }],
@@ -547,10 +516,8 @@ describe("HON-90: the charge executor refuses a studio whose account is not read
     expect(h.createKeys.length).toBe(1);
   });
 });
-
 describe("HON-90: the readiness guard applies to unclaimed attempts only", () => {
   const NOT_ENABLED = { stripe_account_id: "acct_test", stripe_livemode: false, stripe_account_status: "restricted", stripe_charges_enabled: false };
-
   it("a claimed pending_stripe attempt with a not-enabled snapshot still reaches reconciliation (the PaymentIntent is retrieved)", async () => {
     h.rows.studio_payment_settings = NOT_ENABLED;
     h.claimResult = "already_pending";
@@ -562,7 +529,6 @@ describe("HON-90: the readiness guard applies to unclaimed attempts only", () =>
     expect(r).not.toMatchObject({ outcome: "lineage_mismatch" });
     expect(h.createKeys).toEqual([]);
   });
-
   it("a 'ready' attempt with the same not-enabled snapshot is refused before any Stripe request", async () => {
     h.rows.studio_payment_settings = NOT_ENABLED;
     const r = await run();
@@ -571,7 +537,6 @@ describe("HON-90: the readiness guard applies to unclaimed attempts only", () =>
     expect(h.createKeys).toEqual([]);
   });
 });
-
 describe("HON-90 (Codex P1) charge: the Stripe client is resolved BEFORE the claim", () => {
   it("a failed client/jurisdiction read refuses the charge with the attempt still 'ready' (nothing claimed, nothing sent), and a retry then proceeds", async () => {
     h.clientThrows = true;

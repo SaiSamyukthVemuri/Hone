@@ -1,14 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => (globalThis as { __fakeAdmin?: unknown }).__fakeAdmin }));
 import { billedPaymentState, readBilledVisits } from "@/lib/billing/billed-visits";
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const A = "22222222-2222-4222-8222-222222222222";
 const ATT = "33333333-3333-4333-8333-333333333333";
 const OTHER_ATT = "44444444-4444-4444-8444-444444444444";
-
 function fake(tables: Record<string, unknown[]>) {
   const client = {
     from(table: string) {
@@ -29,7 +26,6 @@ const base = {
   payment_charge_attempts: [{ id: ATT, appointment_id: A, stripe_livemode: true }],
 };
 const card = [{ status: "succeeded", amount_cents: 10000, currency: "cad" }];
-
 describe("a billed visit's roster read counts a legacy full-refund mirror of a billed card payment", () => {
   it("$100 billed, the card fully refunded through the attempt: still paid, nothing is owed (product rule: a refund never reopens a balance)", async () => {
     const r = await readBilledVisits(fake({ ...base, payment_refunds: [{ appointment_id: A, attempt_id: ATT, amount_cents: 10000, status: "succeeded", legacy: true }] }), STUDIO, [A]);
@@ -52,7 +48,6 @@ describe("a billed visit's roster read counts a legacy full-refund mirror of a b
     expect(r.ok && r.billed.get(A)?.refunds).toEqual([{ amountCents: 4000, status: "succeeded" }]);
   });
 });
-
 describe("a billed visit's roster read: the dashboard refund of the rest, and an unconfirmed review", () => {
   const withAttempt = (extra: Record<string, unknown>) => ({ ...base, payment_charge_attempts: [{ id: ATT, appointment_id: A, stripe_livemode: true, status: "succeeded", amount_cents: 10000, refund_status: null, refund_amount_cents: null, ...extra }] });
   it("$40 refunded here, then the owner refunds the rest in the dashboard (attempt succeeded/100): returned is $100 (the greater, never the sum), the visit is still paid (a refund never reopens a balance)", async () => {
@@ -80,7 +75,6 @@ describe("a billed visit's roster read: the dashboard refund of the rest, and an
     expect((await readBilledVisits(failing, STUDIO, [A])).ok).toBe(false);
   });
 });
-
 describe("the roster mirror of studio_has_gone_live (0394)", () => {
   const bill = { totalCents: 22500, currency: "cad", externals: [], refunds: [{ amountCents: 3000, status: "succeeded", kind: "price_reduction", uncounted: true }] };
   it("a price reduction on a non-live card in a live studio adds nothing back; a counted one still does", async () => {

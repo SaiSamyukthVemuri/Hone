@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
-
 import {
   auditEmissionContract,
   auditEmissionParity,
@@ -13,7 +12,6 @@ import {
   expectedCsvFiles,
   pendingResources,
 } from "@/lib/export/resource-registry";
-
 const BASE_CSV_HEADERS: Readonly<Record<string, readonly string[]>> = {
   "waitlist-decline-answers.csv": ["answer_id", "followup_id", "entry_id", "invitation_id", "client_id", "kind", "why_not_work", "better_times", "submitted_at", "answers_erased_at"],
   "client_consent_signatures.csv": ["id", "client_id", "template_id", "template_title_snapshot", "template_body_snapshot", "template_version", "template_hash", "signature_name", "signed_at", "response", "response_label_snapshot", "created_at"],
@@ -38,9 +36,7 @@ const BASE_CSV_HEADERS: Readonly<Record<string, readonly string[]>> = {
   "treatment_plan_stages.csv": ["id", "plan_id", "plan_name", "client_id", "client_name", "sort_order", "name", "how_often_unit", "visit_length_minutes", "stage_length_value", "stage_length_unit", "notes", "created_at", "updated_at"],
   "treatment_plans.csv": ["id", "client_id", "client_name", "name", "primary_area", "treatment_areas", "estimated_timeline_months_min", "estimated_timeline_months_max", "status", "suggested_visit_count", "treatment_goal_minutes_override", "budget_notes", "practitioner_notes", "created_by_practitioner_id", "closed_by_practitioner_id", "created_at", "closed_at"],
 };
-
 type StubResult = { data: unknown[] | null; error: unknown; count?: number | null };
-
 let auditInsert: Record<string, unknown> | null = null;
 let auditFailure: "error" | "throw" | null = null;
 let freshOwnerActive = true;
@@ -53,7 +49,6 @@ let declineHandler: (args: Record<string, unknown>) => { data: unknown; error: u
 let completedExportReads = 0;
 let failingTables = new Set<string>();
 let mutateSelect: ((table: string, columns: string) => string) | null = null;
-
 function builder(
   result: StubResult,
   table: string,
@@ -85,7 +80,6 @@ function builder(
     },
   });
 }
-
 function makeClient() {
   return {
     auth: { getUser: async () => ({ data: { user: { id: "user-1" } }, error: null }) },
@@ -125,20 +119,16 @@ function makeClient() {
     },
   };
 }
-
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { adminConstructed++; return makeClient(); } }));
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => makeClient(),
 }));
-
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => (ownerChecks++, {
     practitioner: { id: "prac-1", user_id: "user-1", role: actorRole, active: true },
     studio: { id: "studio-1", name: "Willow Electrolysis" },
   }),
 }));
-
 async function buildArchive(): Promise<JSZip> {
   const { exportStudioDataAction } = await import(
     "@/app/(app)/settings/data/actions"
@@ -147,20 +137,17 @@ async function buildArchive(): Promise<JSZip> {
   if (!result.ok) throw new Error(`export refused: ${result.error}`);
   return JSZip.loadAsync(Buffer.from(result.base64, "base64"));
 }
-
 function csvNames(zip: JSZip): string[] {
   return Object.entries(zip.files)
     .filter(([name, entry]) => name.endsWith(".csv") && !entry.dir)
     .map(([name]) => name)
     .sort();
 }
-
 describe("guard 3: the archive and the registry agree, both ways", () => {
   beforeEach(() => {
     auditInsert = null;
     failingTables = new Set();
   });
-
   it("every file the registry declares exported is in the archive", async () => {
     const zip = await buildArchive();
     const emitted = new Set(csvNames(zip));
@@ -168,14 +155,12 @@ describe("guard 3: the archive and the registry agree, both ways", () => {
       expect(emitted.has(file), `${file} declared exported but absent`).toBe(true);
     }
   });
-
   it("the archive contains no CSV the registry does not declare", async () => {
     const zip = await buildArchive();
     for (const name of csvNames(zip)) {
       expect(expectedCsvFiles().has(name), `${name} emitted but undeclared`).toBe(true);
     }
   });
-
   it("the two sets are equal, and the archive also carries the manifest and README", async () => {
     const zip = await buildArchive();
     expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
@@ -183,24 +168,20 @@ describe("guard 3: the archive and the registry agree, both ways", () => {
     expect(zip.files["README.txt"]).toBeDefined();
   });
 });
-
 describe("the chain: the query that ran must ask for what its file carries", () => {
   beforeEach(() => {
     auditInsert = null;
     failingTables = new Set();
     mutateSelect = null;
   });
-
   it("the emission contract holds: included means emitted", () => {
     const audit = auditEmissionContract();
     expect(audit.problems, JSON.stringify(audit.problems, null, 2)).toEqual([]);
   });
-
   it("CONTROL E — the real export, unmutated, succeeds", async () => {
     const zip = await buildArchive();
     expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
   });
-
   it("no table-level union or static declaration survives, here or in the exporter", () => {
     const needle = ["selects", "By", "Table"].join("");
     const self = readFileSync(__filename, "utf8");
@@ -216,7 +197,6 @@ describe("the chain: the query that ran must ask for what its file carries", () 
     expect(action).not.toMatch(/EXPORT_SELECTS/);
     expect(action).not.toMatch(/exportSelect/);
   });
-
   const dropColumn = (table: string, column: string, onlyIfHas?: string) =>
     (t: string, columns: string): string => {
       if (t !== table) return columns;
@@ -227,28 +207,23 @@ describe("the chain: the query that ran must ask for what its file carries", () 
         .filter((c) => c !== column)
         .join(", ");
     };
-
   it("CONTROL A — a narrower second .select() on the audited query is caught", async () => {
     mutateSelect = (table, columns) => (table === "clients" ? "id" : columns);
     await expect(buildArchive()).rejects.toThrow(/clients\./);
   });
-
   it("CONTROL B — a later inline .select() dropping ONE included column is caught", async () => {
     mutateSelect = dropColumn("clients", "email");
     await expect(buildArchive()).rejects.toThrow(/clients\.email/);
   });
-
   it("CONTROL C — practitioners EXPORT drops display_name while the LOOKUP still selects it", async () => {
     mutateSelect = dropColumn("practitioners", "display_name", "role");
     await expect(buildArchive()).rejects.toThrow(/practitioners\.display_name/);
   });
-
   it("CONTROL D — the correct final query still succeeds", async () => {
     mutateSelect = null;
     const zip = await buildArchive();
     expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
   });
-
   it("CONTROL F — an unreadable request FAILS CLOSED rather than auditing nothing", async () => {
     const { fetchExportRows } = await import("@/lib/export/provenance");
     const opaque = await fetchExportRows("clients", () =>
@@ -258,7 +233,6 @@ describe("the chain: the query that ran must ask for what its file carries", () 
     expect(opaque.data).toBeNull();
   });
 });
-
 describe("no payload change: the header row of every file is what it was", () => {
   it("matches the base commit column-for-column, in order", async () => {
     const zip = await buildArchive();
@@ -270,11 +244,9 @@ describe("no payload change: the header row of every file is what it was", () =>
       expect(header, `${name} header changed`).toBe(expected.join(","));
     }
   });
-
   it("pins one header per exported resource, so a new file cannot slip in unpinned", () => {
     expect(Object.keys(BASE_CSV_HEADERS).sort()).toEqual([...expectedCsvFiles()].sort());
   });
-
   it("the registry's declared headers ARE the emitted headers", async () => {
     const zip = await buildArchive();
     for (const { disposition } of exportedResources()) {
@@ -284,7 +256,6 @@ describe("no payload change: the header row of every file is what it was", () =>
     }
   });
 });
-
 describe("R2: the audit row describes the archive that was actually built", () => {
   it("names every CSV in the archive, plus the manifest and the README", async () => {
     const zip = await buildArchive();
@@ -293,7 +264,6 @@ describe("R2: the audit row describes the archive that was actually built", () =
       [...csvNames(zip), "README.txt", "manifest.json"].sort(),
     );
   });
-
   it("no longer omits the record-keeping files, which the hard-coded list did", async () => {
     await buildArchive();
     const files = (auditInsert?.metadata as { files: string[] }).files;
@@ -307,7 +277,6 @@ describe("R2: the audit row describes the archive that was actually built", () =
       expect(files, `${name} missing from the audit trail`).toContain(name);
     }
   });
-
   it("carries a row count for every exported resource and for nothing else", async () => {
     await buildArchive();
     const counts = (auditInsert?.metadata as { row_counts: Record<string, number> })
@@ -316,7 +285,6 @@ describe("R2: the audit row describes the archive that was actually built", () =
       exportedResources().map((e) => e.resource).sort(),
     );
   });
-
   it("the audit counts equal the manifest counts, file for file", async () => {
     const zip = await buildArchive();
     const manifest = JSON.parse(await zip.files["manifest.json"].async("string"));
@@ -326,7 +294,6 @@ describe("R2: the audit row describes the archive that was actually built", () =
       expect(counts[resource]).toBe(manifest.files[disposition.file]);
     }
   });
-
   it("still carries no client data: metadata is filenames and counts only", async () => {
     await buildArchive();
     expect(Object.keys(auditInsert?.metadata as object).sort()).toEqual([
@@ -336,7 +303,6 @@ describe("R2: the audit row describes the archive that was actually built", () =
     ]);
   });
 });
-
 describe("the manifest describes itself honestly", () => {
   it("covers every exported file in source_count_checks, not only the counted ones", async () => {
     const zip = await buildArchive();
@@ -345,7 +311,6 @@ describe("the manifest describes itself honestly", () => {
       manifest.source_count_checks.map((c: { table: string }) => c.table).sort(),
     ).toEqual(exportedResources().map((e) => e.resource).sort());
   });
-
   it("marks an unverified file not_checked with a reason, never silently", async () => {
     const zip = await buildArchive();
     const manifest = JSON.parse(await zip.files["manifest.json"].async("string"));
@@ -357,7 +322,6 @@ describe("the manifest describes itself honestly", () => {
       expect(String(check.not_checked_reason ?? "").length).toBeGreaterThan(0);
     }
   });
-
   it("lists what the archive does NOT contain, from the same registry", async () => {
     const zip = await buildArchive();
     const manifest = JSON.parse(await zip.files["manifest.json"].async("string"));
@@ -370,7 +334,6 @@ describe("the manifest describes itself honestly", () => {
     }
     for (const e of pendingResources()) expect(e.disposition.ticket).toMatch(/^TRUTH-01/);
   });
-
   it("names the real remaining omissions, and no longer the service menu", async () => {
     const zip = await buildArchive();
     const manifest = JSON.parse(await zip.files["manifest.json"].async("string"));
@@ -380,14 +343,12 @@ describe("the manifest describes itself honestly", () => {
     expect(named).toContain("session_blocks");
     expect(named).not.toContain("services");
   });
-
   it("the export format version is unchanged by this slice", async () => {
     const zip = await buildArchive();
     const manifest = JSON.parse(await zip.files["manifest.json"].async("string"));
     expect(manifest.export_format_version).toBe(1);
   });
 });
-
 describe("the README states its own incompleteness", () => {
   it("lists every omitted resource by name", async () => {
     const zip = await buildArchive();
@@ -396,7 +357,6 @@ describe("the README states its own incompleteness", () => {
       expect(readme, `${resource} missing from the README omissions`).toContain(resource);
     }
   });
-
   it("no longer promises that leaving Hone takes every record with you", async () => {
     const zip = await buildArchive();
     const readme = await zip.files["README.txt"].async("string");
@@ -404,26 +364,21 @@ describe("the README states its own incompleteness", () => {
     expect(readme).toContain("IT IS NOT EVERYTHING HONE HOLDS FOR YOUR STUDIO");
   });
 });
-
 describe("negative controls: emission parity", () => {
   const real = [...expectedCsvFiles()];
-
   it("GREEN on the real set", () => {
     expect(auditEmissionParity(real).ok).toBe(true);
   });
-
   it("RED when a declared file is missing from the archive", () => {
     const parity = auditEmissionParity(real.filter((f) => f !== "clients.csv"));
     expect(parity.ok).toBe(false);
     expect(parity.missing).toEqual(["clients.csv"]);
   });
-
   it("RED when the archive holds a file nothing declares", () => {
     const parity = auditEmissionParity([...real, "surprise_table.csv"]);
     expect(parity.ok).toBe(false);
     expect(parity.unregistered).toEqual(["surprise_table.csv"]);
   });
-
   it("GREEN only for the ONE tolerated omission, and only when it is passed", () => {
     const withoutBudget = real.filter((f) => f !== "client_budget_context.csv");
     expect(auditEmissionParity(withoutBudget).ok).toBe(false);
@@ -431,7 +386,6 @@ describe("negative controls: emission parity", () => {
       auditEmissionParity(withoutBudget, ["client_budget_context.csv"]).ok,
     ).toBe(true);
   });
-
   it("a tolerated omission does not excuse a DIFFERENT missing file", () => {
     const parity = auditEmissionParity(
       real.filter((f) => f !== "client_budget_context.csv" && f !== "sessions.csv"),
@@ -441,56 +395,46 @@ describe("negative controls: emission parity", () => {
     expect(parity.missing).toEqual(["sessions.csv"]);
   });
 });
-
 describe("negative controls: source-count coverage", () => {
   const declared = exportedResources()
     .filter((e) => e.disposition.sourceCountCheck.kind === "studio_scoped")
     .map((e) => e.resource);
-
   it("GREEN when the checks performed are exactly the ones declared", () => {
     expect(auditSourceCountCoverage(declared).ok).toBe(true);
   });
-
   it("RED when a declared resource is absent from count-check coverage", () => {
     const audit = auditSourceCountCoverage(declared.filter((r) => r !== "clients"));
     expect(audit.ok).toBe(false);
     expect(audit.uncovered).toEqual(["clients"]);
   });
-
   it("RED when a check runs that no registry entry declares", () => {
     const audit = auditSourceCountCoverage([...declared, "practitioners"]);
     expect(audit.ok).toBe(false);
     expect(audit.undeclared).toEqual(["practitioners"]);
   });
 });
-
 describe("the registry cannot read the database", () => {
   const source = readFileSync(
     path.resolve(__dirname, "../../../../lib/export/resource-registry.ts"),
     "utf8",
   );
-
   const code = source
     .split("\n")
     .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
     .join("\n");
-
   it("imports no Supabase client, admin or otherwise", () => {
     expect(code).not.toMatch(/@\/lib\/supabase/);
     expect(code).not.toMatch(/createAdminClient|createClient|service_role/);
   });
-
   it("issues no query and calls no RPC", () => {
     expect(code).not.toMatch(/\.from\(|\.rpc\(|\.select\(/);
   });
-
   it("depends only on the clinical-notes CSV constants it re-declares", () => {
     const imports = [...source.matchAll(/^import[\s\S]*?from "([^"]+)";/gm)].map(
       (m) => m[1],
     );
     expect(imports).toEqual(["@/lib/export/clinical-notes"]);
   });
-
   it("the exporter still uses the RLS-scoped client, never the admin one", () => {
     const actions = readFileSync(
       path.resolve(__dirname, "../../../../app/(app)/settings/data/actions.ts"),
@@ -500,13 +444,11 @@ describe("the registry cannot read the database", () => {
     expect(actions).toMatch(/from "@\/lib\/supabase\/server"/);
   });
 });
-
 describe("a failed session_block_areas read fails closed", () => {
   beforeEach(() => {
     auditInsert = null;
     failingTables = new Set();
   });
-
   it("refuses, and says nothing partial was written", async () => {
     failingTables = new Set(["session_block_areas"]);
     const { exportStudioDataAction } = await import(
@@ -518,7 +460,6 @@ describe("a failed session_block_areas read fails closed", () => {
     expect(result.error).toMatch(/treatment areas recorded against your session blocks/i);
     expect(result.error).toMatch(/Nothing partial was written/i);
   });
-
   it("emits no archive and no audit claim for that run", async () => {
     failingTables = new Set(["session_block_areas"]);
     const { exportStudioDataAction } = await import(
@@ -529,14 +470,12 @@ describe("a failed session_block_areas read fails closed", () => {
     expect((result as { base64?: string }).base64).toBeUndefined();
     expect(auditInsert).toBeNull();
   });
-
   it("and the SUCCESS path is unchanged: the same archive is still produced", async () => {
     const zip = await buildArchive();
     expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
     expect(auditInsert).not.toBeNull();
   });
 });
-
 describe("SEC-003 actual export withholds bytes on trusted audit failure", () => {
   beforeEach(() => { auditInsert = null; failingTables = new Set(); auditFailure = null; });
   it.each(["error", "throw"] as const)("%s never returns a downloadable archive", async (mode) => {
@@ -551,7 +490,6 @@ describe("SEC-003 actual export withholds bytes on trusted audit failure", () =>
     } finally { auditFailure = null; }
   });
 });
-
 describe("SEC-003 cached owner revocation after export reads", () => {
   it("withholds real archive bytes when the cached owner is revoked before the uncached audit check", async () => {
     auditInsert = null; failingTables = new Set(); auditFailure = null;
@@ -579,7 +517,6 @@ describe("SEC-003 cached owner revocation after export reads", () => {
     } finally { revoke.mockRestore(); freshOwnerActive = true; }
   });
 });
-
 describe("SEC-003 atomic write-time owner check", () => {
   it("withholds ZIP when membership is revoked AFTER the fresh app check", async () => {
     auditInsert = null; failingTables = new Set(); auditFailure = null;
@@ -596,7 +533,6 @@ describe("SEC-003 atomic write-time owner check", () => {
     } finally { revokeAtAtomicCommand = false; freshOwnerActive = true; }
   });
 });
-
 describe("the decline answers export", () => {
   const aid = (n: number, studio = "studio-1") => `${studio === "studio-1" ? "a" : "b"}0000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const answer = (n: number, studio = "studio-1", o: Record<string, unknown> = {}) => ({
@@ -621,7 +557,6 @@ describe("the decline answers export", () => {
     process.env.WAITLIST_DECLINE_ANSWERS = "1";
     try { await fn(); } finally { if (was === undefined) delete process.env.WAITLIST_DECLINE_ANSWERS; else process.env.WAITLIST_DECLINE_ANSWERS = was; reset(); }
   };
-
   it("calls the function only after the owner check, with the studio and the SESSION user, and never reads the table", async () => {
     reset();
     await withFlag(async () => {
@@ -636,7 +571,6 @@ describe("the decline answers export", () => {
       expect(meta.row_counts).toHaveProperty("waitlist_decline_answers", 1);
     });
   });
-
   it("a non-owner session never reaches the function", async () => {
     reset();
     await withFlag(async () => {
@@ -647,7 +581,6 @@ describe("the decline answers export", () => {
       expect(adminConstructed).toBe(0);
     });
   });
-
   it("an owner whose function returns nothing (a non-owner per the database) gets a header-only file", async () => {
     reset();
     await withFlag(async () => {
@@ -655,7 +588,6 @@ describe("the decline answers export", () => {
       expect(out.trim()).toBe("answer_id,followup_id,entry_id,invitation_id,client_id,kind,why_not_work,better_times,submitted_at,answers_erased_at");
     });
   });
-
   it("an erased answer exports as a marker with no text", async () => {
     reset();
     await withFlag(async () => {
@@ -665,7 +597,6 @@ describe("the decline answers export", () => {
       expect(out).not.toContain("SYNTHETIC");
     });
   });
-
   it("covers every page: follows p_after_id until a short page", async () => {
     reset();
     await withFlag(async () => {
@@ -679,7 +610,6 @@ describe("the decline answers export", () => {
       expect(out.trim().split("\n")).toHaveLength(2002);
     });
   });
-
   it("contains this studio's answers only", async () => {
     reset();
     await withFlag(async () => {
@@ -690,7 +620,6 @@ describe("the decline answers export", () => {
       expect(out).not.toContain("studio-2");
     });
   });
-
   it("a failed page fails the whole export; no partial archive", async () => {
     reset();
     await withFlag(async () => {
@@ -701,7 +630,6 @@ describe("the decline answers export", () => {
       expect(r).not.toHaveProperty("base64");
     });
   });
-
   it("is called with the answers flag OFF too: answers saved while it was on still export", async () => {
     reset();
     delete process.env.WAITLIST_DECLINE_ANSWERS;
@@ -712,7 +640,6 @@ describe("the decline answers export", () => {
     expect(declineCalls).toHaveLength(1);
     expect(out).toContain("SYNTHETIC-WHY-studio-1-1");
   });
-
   it.each(["PGRST202", "42883"])("the function not existing (%s) leaves the file out of the archive, says so in the manifest and README, and logs a code", async (code) => {
     reset();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -732,7 +659,6 @@ describe("the decline answers export", () => {
       expect(JSON.stringify(auditInsert)).not.toContain("waitlist-decline-answers");
     } finally { warn.mockRestore(); }
   });
-
   it.each(["42501", "XX000", "22023", undefined])("any other error (%s) fails the whole export: no archive", async (code) => {
     reset();
     declineHandler = () => ({ data: null, error: { code, message: "SYNTHETIC-PRIVATE-ERROR" } });

@@ -11,9 +11,7 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { bookAppointment, loginAsOwner } from "./helpers/flows";
-
 test.describe.configure({ mode: "serial" });
-
 test.use({
   viewport: { width: 390, height: 844 },
   hasTouch: true,
@@ -22,11 +20,9 @@ test.use({
   userAgent:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
 });
-
 let seed: E2eSeed;
 let clientId: string;
 let sessionPath: string;
-
 async function expectInsideViewport(
   page: Page,
   locator: ReturnType<Page["locator"]>,
@@ -40,7 +36,6 @@ async function expectInsideViewport(
     `${label}: right edge on-screen`,
   ).toBeLessThanOrEqual(viewport.width + 0.5);
 }
-
 async function expectScrolledIntoView(
   page: Page,
   locator: ReturnType<Page["locator"]>,
@@ -58,7 +53,6 @@ async function expectScrolledIntoView(
     `${label}: bottom is above the fold (y+h=${box!.y + box!.height}) — scrolled past`,
   ).toBeGreaterThan(0);
 }
-
 async function expectNoPageOverflow(page: Page, label: string) {
   const widths = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -69,7 +63,6 @@ async function expectNoPageOverflow(page: Page, label: string) {
     `${label}: page must not scroll horizontally (scrollWidth ${widths.scrollWidth} vs clientWidth ${widths.clientWidth})`,
   ).toBeLessThanOrEqual(widths.clientWidth);
 }
-
 async function syntheticDrag(page: Page, pointerType: "touch" | "mouse") {
   const grid = page
     .getByRole("button", { name: /open quick-book draft/i })
@@ -101,14 +94,12 @@ async function syntheticDrag(page: Page, pointerType: "touch" | "mouse") {
     await page.waitForTimeout(80);
   }
 }
-
 const DRAWER = (page: Page) =>
   page.getByRole("dialog", { name: "New appointment" });
 const CHOOSER = (page: Page) =>
   page.getByRole("dialog", { name: "Choose action for selected time" });
 const BLOCK_DRAWER = (page: Page) =>
   page.getByRole("dialog", { name: "Block time" });
-
 test("mobile: shell, core pages, calendar touch safety", async ({
   page,
   browser,
@@ -119,14 +110,11 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     clientId = (await getClientIdByEmail(seed.studioId, seed.clientEmail))!;
     expect(clientId).toBeTruthy();
   });
-
   await test.step("public client surfaces fit a phone (PR #234 sanity pass)", async () => {
     await expectNoPageOverflow(page, "booking confirmation");
-
     const appointments = await getAppointmentsForClient(seed.studioId, clientId);
     const token = await getCancellationToken(seed.studioId, appointments[0].id);
     expect(token).toBeTruthy();
-
     const publicPages: Array<[string, string]> = [
       [`/book/${seed.slug}`, "public booking"],
       [`/manage/${token}`, "manage appointment"],
@@ -159,11 +147,9 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       ).toHaveCount(0);
     }
   });
-
   await test.step("login at phone width", async () => {
     await loginAsOwner(page, seed);
   });
-
   await test.step("dashboard: no horizontal overflow + Today next action", async () => {
     await page.goto("/dashboard");
     await expect(page.getByText("Charted within 24h").first()).toBeVisible();
@@ -193,20 +179,17 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await action.click();
     await page.waitForURL(new RegExp(`/clients/${clientId}`));
   });
-
   await test.step("header bell opens Notifications (with badge slot)", async () => {
     const bell = page.getByRole("link", { name: /^Notifications/ });
     await expect(bell).toBeVisible();
     await bell.click();
     await page.waitForURL(/notifications/);
   });
-
   await test.step("mobile global search finds the client and navigates", async () => {
     await page.goto("/dashboard");
     await page.getByRole("button", { name: "Search Hone" }).click();
     const searchInput = page.getByRole("searchbox", { name: "Search Hone" });
     await expect(searchInput).toBeVisible();
-
     await expectInsideViewport(page, searchInput, "search input");
     expect(
       await searchInput.evaluate((el) => getComputedStyle(el).fontSize),
@@ -215,14 +198,12 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(closeButton).toBeVisible();
     await expectInsideViewport(page, closeButton, "search close");
     await expectNoPageOverflow(page, "mobile search sheet");
-
     await closeButton.click();
     await expect(searchInput).toHaveCount(0);
     await page.getByRole("button", { name: "Search Hone" }).click();
     await page.keyboard.press("Escape");
     await expect(searchInput).toHaveCount(0);
     await page.getByRole("button", { name: "Search Hone" }).click();
-
     await searchInput.fill(seed.clientName);
     const clientResult = page.getByRole("link", {
       name: new RegExp(seed.clientEmail),
@@ -233,26 +214,21 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await page.waitForURL(new RegExp(`/clients/${clientId}`));
     await expect(searchInput).toHaveCount(0);
   });
-
   await test.step("notifications: fits the viewport", async () => {
     await expectNoPageOverflow(page, "notifications");
   });
-
   await test.step("mobile menu: outside tap dismisses without navigating", async () => {
     await page.goto("/dashboard");
     const menuButton = page.getByRole("button", {
       name: "Open navigation menu",
     });
     const nav = page.getByRole("navigation", { name: "Mobile navigation" });
-
     const outside = page.getByText("Charted within 24h").first();
-
     await menuButton.click();
     await expect(nav).toBeVisible();
     await outside.tap();
     await expect(nav).toHaveCount(0);
     await expect(page).toHaveURL(/dashboard/);
-
     await menuButton.click();
     await expect(nav).toBeVisible();
     await outside.tap();
@@ -262,14 +238,12 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await page.keyboard.press("Escape");
     await expect(nav).toHaveCount(0);
   });
-
   await test.step("mobile menu: contents + auto-close on link tap", async () => {
     await page.goto("/dashboard");
     const menuButton = page.getByRole("button", {
       name: "Open navigation menu",
     });
     const nav = page.getByRole("navigation", { name: "Mobile navigation" });
-
     await menuButton.click();
     await expect(menuButton).toHaveAttribute("aria-expanded", "true");
     await expectInsideViewport(page, nav, "menu sheet");
@@ -289,22 +263,18 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(nav.getByRole("link", { name: "Notifications" })).toHaveCount(
       0,
     );
-
     await nav.getByRole("link", { name: "Records" }).click();
     await page.waitForURL(/records/);
     await expect(nav).toHaveCount(0);
-
     await menuButton.click();
     await nav.getByRole("link", { name: "Calendar" }).click();
     await page.waitForURL(/calendar/);
     await expect(nav).toHaveCount(0);
-
     await menuButton.click();
     await nav.getByRole("link", { name: "Calendar" }).click();
     await expect(nav).toHaveCount(0);
     await expect(page).toHaveURL(/calendar/);
   });
-
   await test.step("records: fits the viewport", async () => {
     await page.goto("/records");
     await expect(
@@ -314,14 +284,12 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await page.goto("/records?section=procedures");
     await expectNoPageOverflow(page, "records procedures");
   });
-
   await test.step("clients + client detail: fit the viewport with usable actions", async () => {
     await page.goto("/clients");
     await expectNoPageOverflow(page, "clients");
     await page.goto(`/clients/${clientId}`);
     await expect(page.getByText(seed.clientName).first()).toBeVisible();
     await expectNoPageOverflow(page, "client detail");
-
     await expect(page.getByRole("link", { name: "Edit" }).first()).toBeVisible();
     await expect(
       page.getByRole("link", { name: "+ Log session" }),
@@ -329,7 +297,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(
       page.getByRole("button", { name: "+ Book appointment" }),
     ).toBeVisible();
-
     const sectionSelect = page
       .getByRole("navigation", { name: "Client profile sections" })
       .locator("select");
@@ -359,11 +326,9 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(sectionSelect).toHaveValue("notes");
     await expectNoPageOverflow(page, "client detail notes tab");
     await page.goto(`/clients/${clientId}`);
-
     await expect(page.getByText(/Pinned notes/i).first()).toBeVisible();
     await expectNoPageOverflow(page, "client detail pinned notes");
   });
-
   await test.step("wordmark navigates home from anywhere", async () => {
     const home = page.getByRole("link", { name: "Go to Dashboard" });
     await page.goto("/calendar");
@@ -375,7 +340,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await page.waitForURL(/dashboard/);
     await expectNoPageOverflow(page, "dashboard via wordmark");
   });
-
   await test.step("mobile charting: comfortable and complete at 390px (PR #235)", async () => {
     await page.goto(`/clients/${clientId}`);
     await page.getByRole("link", { name: "+ Log session" }).click();
@@ -383,9 +347,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await page.waitForURL(/\/sessions\/[0-9a-f-]{36}/, { timeout: 20_000 });
     sessionPath = new URL(page.url()).pathname;
     await expectNoPageOverflow(page, "charting page");
-
     await page.getByTestId("add-settings-block-cta").click({ timeout: 20_000 });
-
     const controls: Array<[ReturnType<typeof page.locator>, string]> = [
       [page.getByRole("button", { name: "Chin", exact: true }), "treatment area"],
       [page.getByRole("button", { name: "13.56 MHz" }), "machine frequency"],
@@ -408,7 +370,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       await expect(locator, `${label} reachable at 390px`).toBeVisible();
       await expectInsideViewport(page, locator, label);
     }
-
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await page.getByRole("button", { name: "13.56 MHz" }).click();
     await page.getByPlaceholder("e.g. 460941").fill(`E2E-M-${seed.runId}`);
@@ -421,7 +382,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(page.getByText(`E2E-M-${seed.runId}`).first()).toBeVisible({
       timeout: 20_000,
     });
-
     await page
       .getByPlaceholder(/start lower and check sensitivity/i)
       .fill("E2E mobile caution: check chin sensitivity");
@@ -436,7 +396,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       page.getByText(/✓ Risks explained and aftercare provided/).first(),
     ).toBeVisible({ timeout: 20_000 });
     await expectNoPageOverflow(page, "charting page after save");
-
     const finishHeading = page.getByRole("heading", { name: "Finish appointment" });
     await finishHeading.scrollIntoViewIfNeeded();
     await expect(finishHeading).toBeVisible();
@@ -455,7 +414,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await doneCharting.tap();
     await page.waitForURL(/tab=sessions/);
     await expectNoPageOverflow(page, "client sessions after done charting");
-
     await page.goto(`/clients/${clientId}`);
     await expect(
       page.getByText("E2E mobile caution: check chin sensitivity").first(),
@@ -465,14 +423,12 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       page.getByText("Client response (last recorded)").first(),
     ).toBeVisible();
     await expectNoPageOverflow(page, "client page Before Today");
-
     await page.goto("/dashboard");
     await expect(
       page.getByRole("link", { name: "Review Before Today" }).first(),
     ).toBeVisible();
     await expectNoPageOverflow(page, "dashboard after charting");
   });
-
   await test.step("calendar: mobile day view loads as ONE day, no page-wide overflow", async () => {
     await page.goto("/calendar");
     await expect(
@@ -489,7 +445,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     ).toBeAttached();
     await expectNoPageOverflow(page, "calendar mobile day view");
   });
-
   await test.step("calendar: floating + opens the Book/Block chooser; Book still creates nothing until submit", async () => {
     const before = (await getAppointmentsForClient(seed.studioId, clientId))
       .length;
@@ -511,7 +466,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await DRAWER(page).getByRole("button", { name: "Close", exact: true }).click();
     await expect(DRAWER(page)).toHaveCount(0);
   });
-
   await test.step("calendar: + -> Block time opens the reused block drawer prefilled with the selected day", async () => {
     await page
       .getByRole("button", { name: "Add appointment or block time" })
@@ -531,7 +485,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       .click();
     await expect(BLOCK_DRAWER(page)).toHaveCount(0);
   });
-
   await test.step("calendar: day navigation stays on one day with no page-wide overflow", async () => {
     await page.getByRole("button", { name: "Next day" }).click();
     await expectNoPageOverflow(page, "calendar next day");
@@ -539,7 +492,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await page.getByRole("button", { name: "Today" }).first().click();
     await expectNoPageOverflow(page, "calendar back to today");
   });
-
   await test.step("iPad: calendar fits and touch drag stays inert", async () => {
     const ipad = await browser.newContext({
       viewport: { width: 810, height: 1080 },
@@ -574,14 +526,12 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(CHOOSER(ipadPage)).toHaveCount(0);
     await ipad.close();
   });
-
   await test.step("desktop: header nav, account dropdown, wordmark, drag-create", async () => {
     const desktop = await browser.newContext({
       viewport: { width: 1280, height: 800 },
     });
     const desktopPage = await desktop.newPage();
     await loginAsOwner(desktopPage, seed);
-
     const header = desktopPage.locator("header");
     for (const label of ["Dashboard", "Clients", "Calendar", "Records"]) {
       await expect(
@@ -598,7 +548,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(
       desktopPage.getByRole("link", { name: /^Notifications/ }),
     ).toBeVisible();
-
     const search = desktopPage.getByRole("searchbox", { name: "Search Hone" });
     await expect(search).toBeVisible();
     await search.fill(seed.clientName);
@@ -615,7 +564,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(gettingStarted).toBeVisible({ timeout: 15_000 });
     await desktopPage.getByText("Charted within 24h").first().click();
     await expect(gettingStarted).toHaveCount(0);
-
     await search.fill("hours");
     const availability = desktopPage.getByRole("link", {
       name: /^Availability Weekly hours/,
@@ -624,26 +572,21 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await availability.click();
     await desktopPage.waitForURL(/\/settings\/availability/);
     await desktopPage.goto("/dashboard");
-
     await search.fill("booking horizon");
     const horizonResult = desktopPage.getByRole("link", {
       name: "Booking horizon Choose how far ahead clients can book online",
     });
     await expect(horizonResult).toBeVisible({ timeout: 15_000 });
-
     await expect(
       desktopPage.getByRole("link", {
         name: /^Booking Public booking page/,
       }),
     ).toHaveCount(0);
-
     await horizonResult.click();
-
     await desktopPage.waitForURL(
       (url) =>
         url.pathname === "/settings/booking/window",
     );
-
     const horizonControl = desktopPage.locator("#booking-horizon");
     await expect(horizonControl).toBeVisible();
     await expect(horizonControl).toContainText("Booking horizon");
@@ -655,9 +598,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(
       horizonControl.locator("select[name='public_booking_horizon_months']"),
     ).toBeVisible();
-
     await expect(horizonResult).toHaveCount(0);
-
     await desktopPage.goto("/dashboard");
     await search.fill("buffer");
     const bufferResult = desktopPage.getByRole("link", {
@@ -673,14 +614,12 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(bufferControl).toContainText("Time between appointments");
     await expectScrolledIntoView(desktopPage, bufferControl, "buffer control");
     expect(new URL(desktopPage.url()).hash).toBe("");
-
     await desktopPage.goto("/dashboard");
     await search.fill(seed.clientName);
     await expect(clientResult.first()).toBeVisible({ timeout: 15_000 });
     await clientResult.first().click();
     await desktopPage.waitForURL(new RegExp(`/clients/${clientId}`));
     await desktopPage.goto("/dashboard");
-
     const trigger = desktopPage.getByRole("button", {
       name: "Open account menu",
     });
@@ -702,24 +641,19 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await trigger.click();
     await desktopPage.keyboard.press("Escape");
     await expect(accountNav).toHaveCount(0);
-
     await desktopPage.goto("/records");
     await desktopPage.getByRole("link", { name: "Go to Dashboard" }).click();
     await desktopPage.waitForURL(/dashboard/);
-
     await desktopPage.goto("/calendar");
     await syntheticDrag(desktopPage, "mouse");
     await expect(CHOOSER(desktopPage)).toBeVisible({ timeout: 10_000 });
     await desktop.close();
   });
 });
-
 const CARD_WIDTHS = [375, 390, 430] as const;
-
 for (const width of CARD_WIDTHS) {
   test.describe(`MOBILE-UI-01 appointment card @ ${width}px`, () => {
     test.use({ viewport: { width, height: 900 }, hasTouch: true, isMobile: true });
-
     test("the compact actions align with their groups and fit inside the appointment", async ({
       page,
     }) => {
@@ -736,7 +670,6 @@ for (const width of CARD_WIDTHS) {
       await expect(
         page.getByRole("heading", { level: 2, name: "Today", exact: true }),
       ).toBeVisible({ timeout: 30_000 });
-
       const m = await page.evaluate(() => {
         const rowBody = document.querySelector('[data-testid="today-row-body"]');
         if (!rowBody) return { error: "no today-row-body" } as const;
@@ -784,24 +717,19 @@ for (const width of CARD_WIDTHS) {
       });
       expect("error" in m ? m.error : null).toBeNull();
       if ("error" in m) return;
-
       expect(m.scrollW).toBeLessThanOrEqual(m.clientW);
-
       expect(m.timeLineBoxes).toBe(1);
-
       expect(m.footerX).toBeCloseTo(m.bodyX, 0);
       expect(m.actions.map(a => a.id)).toEqual(expect.arrayContaining(["today-rebook", "today-chart", "today-consultation-notes"]));
       for (const a of m.actions) {
         expect(a.x, `${a.id} left edge`).toBeGreaterThanOrEqual(m.footerX - 1);
       }
       expect(m.consultationInGroup).toBe(true);
-
       for (const a of m.actions) {
         expect(a.x, `${a.id} inside card left`).toBeGreaterThanOrEqual(m.card.x - 0.5);
         expect(a.right, `${a.id} inside card right`).toBeLessThanOrEqual(m.card.right + 0.5);
         expect(a.bottom, `${a.id} inside card bottom`).toBeLessThanOrEqual(m.card.bottom + 0.5);
       }
-
       for (let i = 0; i < m.actions.length; i++) {
         for (let j = i + 1; j < m.actions.length; j++) {
           const a = m.actions[i];
@@ -811,18 +739,14 @@ for (const width of CARD_WIDTHS) {
           expect(overlapX > 1 && overlapY > 1, `${a.id} overlaps ${b.id}`).toBe(false);
         }
       }
-
       for (const a of m.actions) {
         expect(a.h, `${a.id} height`).toBeGreaterThanOrEqual(44);
       }
-
       expect(m.serviceClipped).toBe(false);
     });
   });
 }
-
 const HOSTILE_WIDTHS = [375, 390, 430] as const;
-
 async function provesNothingEscapes(page: Page, label: string) {
   const m = await page.evaluate(() => {
     const doc = document.documentElement;
@@ -846,11 +770,9 @@ async function provesNothingEscapes(page: Page, label: string) {
   expect(m.escapees, `${label}: text painting past the viewport`).toEqual([]);
   expect(m.s, `${label}: document scrollWidth`).toBeLessThanOrEqual(m.c);
 }
-
 for (const width of HOSTILE_WIDTHS) {
   test.describe(`MOBILE-UI-01 hostile text @ ${width}px`, () => {
     test.use({ viewport: { width, height: 900 }, hasTouch: true, isMobile: true });
-
     test("a 200-char unbroken service name wraps inside the card", async ({ page }) => {
       const seed = await seedE2eStudio();
       const client = await seedE2eDashboardClient(seed, { label: `Svc ${width}` });
@@ -867,7 +789,6 @@ for (const width of HOSTILE_WIDTHS) {
         page.getByRole("heading", { level: 2, name: "Today", exact: true }),
       ).toBeVisible({ timeout: 30_000 });
       await provesNothingEscapes(page, "service name");
-
       const geo = await page.evaluate(() => {
         const rowBody = document.querySelector('[data-testid="today-row-body"]');
         if (!rowBody) return null;
@@ -900,7 +821,6 @@ for (const width of HOSTILE_WIDTHS) {
         expect(a.right, "action still inside card").toBeLessThanOrEqual(geo!.cardRight + 0.5);
       }
     });
-
     test("a 500-char unbroken caution, and the To-do detail it drives, both wrap", async ({
       page,
     }) => {
@@ -914,7 +834,6 @@ for (const width of HOSTILE_WIDTHS) {
         page.getByRole("heading", { level: 2, name: "Today", exact: true }),
       ).toBeVisible({ timeout: 30_000 });
       await provesNothingEscapes(page, "caution + to-do detail");
-
       const caution = page.locator("span.whitespace-pre-wrap").filter({ hasText: "CCC" }).first();
       await expect(caution).toBeVisible({ timeout: 30_000 });
       expect(

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { createCheckoutFeeDraft, splitBillFeeFields } from "@/components/checkout-fee-fields";
-
 describe("splitBillFeeFields", () => {
   const draft = (over: Partial<ReturnType<typeof createCheckoutFeeDraft>> = {}) => ({ ...createCheckoutFeeDraft(10000), ...over });
   it("adjusts $100 to $80 with a reason: sends 80.00 and the reason", () => {

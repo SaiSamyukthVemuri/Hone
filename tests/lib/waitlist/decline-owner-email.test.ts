@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
-
 vi.mock("server-only", () => ({}));
 const status = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/waitlist/followups-owner", () => ({ readFollowUpStatuses: status }));
@@ -11,23 +10,19 @@ import { dispatchDeclineOwnerEmail, getDeclineEmailStatus } from "@/lib/waitlist
 import { declineOwnerEmailRowEligible } from "@/lib/waitlist/decline-owner-email-gate";
 import { DECLINE_OWNER_EMAIL_FAILED_NOTICE_CAP, DECLINE_OWNER_EMAIL_FAILED_NOTICE_DAYS, DECLINE_OWNER_EMAIL_FAILED_NOTICE_MAX_PAGES, DECLINE_OWNER_EMAIL_FAILED_NOTICE_PAGE_ROWS, DECLINE_OWNER_EMAIL_MAX_ATTEMPTS, DECLINE_OWNER_EMAIL_RETRY_WINDOW_HOURS } from "@/lib/waitlist/decline-owner-email-gate";
 import { buildWaitlistDeclineOwnerEmail, WAITLIST_DECLINE_OWNER_BODY, WAITLIST_DECLINE_OWNER_SUBJECT } from "@/lib/email/templates/waitlist-decline-owner";
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const INV = "22222222-2222-4222-8222-222222222222";
 const NOW = new Date("2026-11-09T12:00:00.000Z");
 const SINCE = "2026-11-09T00:00:00.000Z";
-
 type Out = { id: string; studio_id: string; invitation_id: string; recipient_practitioner_id: string; status: string; attempt_count: number; claimed_at: string | null; created_at: string; last_error_code?: string | null; provider_message_id?: string | null; sent_at?: string | null };
 type Prac = { id: string; studio_id: string; role: string; active: boolean; user_id: string | null };
 type AuthUser = { email: string | null; email_confirmed_at: string | null };
-
 function world() {
   const outbox: Out[] = [];
   const pracs = new Map<string, Prac>();
   const users = new Map<string, AuthUser>();
   const writes: Array<Record<string, unknown>> = [];
   const sends: Array<{ to: string; subject: string; text: string; html: string; key: string }> = [];
-
   function table(name: string) {
     const f: Array<(r: Record<string, unknown>) => boolean> = [];
     let patch: Record<string, unknown> | null = null;
@@ -81,7 +76,6 @@ function world() {
       },
     },
   } as unknown as SupabaseClient;
-
   let mode: "accept" | "reject" | "ambiguous" | "conflict" = "accept";
   const transport: IdempotentEmailTransport = {
     emails: {
@@ -94,7 +88,6 @@ function world() {
       },
     },
   };
-
   let n = 0;
   function owner(opts: { confirmed?: boolean; role?: string; active?: boolean; studio?: string; status?: string; created?: string } = {}) {
     n += 1;
@@ -109,11 +102,9 @@ function world() {
     dispatchDeclineOwnerEmail({ admin, transport, now: () => NOW, appOrigin: () => "https://hone.example.test" }, scope);
   return { admin, transport, outbox, pracs, users, sends, writes, owner, run, setMode: (m: typeof mode) => { mode = m; } };
 }
-
 const ON = () => { process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_ENABLED = "true"; process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_SINCE = SINCE; };
 beforeEach(ON);
 afterEach(() => { delete process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_ENABLED; delete process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_SINCE; vi.restoreAllMocks(); });
-
 describe("activation", () => {
   it.each([[undefined], ["TRUE"], ["1"], ["yes"], [" true"], [""]])("flag value %j sends nothing", async (v) => {
     if (v === undefined) delete process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_ENABLED; else process.env.HONE_WAITLIST_DECLINE_OWNER_EMAIL_ENABLED = v;
@@ -136,7 +127,6 @@ describe("activation", () => {
     expect(w.outbox[0].attempt_count).toBe(0);
   });
 });
-
 describe("one email to each current verified owner", () => {
   it("sends once per owner row, to that owner's confirmed address, and records it", async () => {
     const w = world(); const a = w.owner(); const b = w.owner();
@@ -245,7 +235,6 @@ describe("one email to each current verified owner", () => {
     expect(b.text).toBe(buildWaitlistDeclineOwnerEmail({ appOrigin: "https://hone.example.test" }).text);
   });
 });
-
 describe("the recipient is re-checked at send time", () => {
   it.each([
     ["no longer an owner", { role: "practitioner" }, "not_owner"],
@@ -269,7 +258,6 @@ describe("the recipient is re-checked at send time", () => {
     expect(ok.row.status).toBe("sent");
   });
 });
-
 describe("failure, retry, and no duplicates", () => {
   it("a provider rejection is recorded with a closed code and no provider text", async () => {
     const w = world(); const o = w.owner(); w.setMode("reject");
@@ -360,7 +348,6 @@ describe("failure, retry, and no duplicates", () => {
     expect(spy).toHaveBeenCalled();
   });
 });
-
 describe("what is written and logged", () => {
   it("log lines carry only a fixed event and a code or count", async () => {
     const w = world(); w.owner(); w.setMode("reject");
@@ -377,7 +364,6 @@ describe("what is written and logged", () => {
     expect(s).not.toMatch(/@example\.test|Someone responded|Review response/);
   });
 });
-
 describe("status shown in Hone, answers flag ON (tied to the OPEN follow-up, via ONE status-only read)", () => {
   const ACTOR = "dddddddd-0000-4000-8000-000000000001";
   const setStatus = (m: Record<string, "open" | "handled" | "booked" | "removed" | "unknown">) =>
@@ -397,7 +383,6 @@ describe("status shown in Hone, answers flag ON (tied to the OPEN follow-up, via
   afterEach(() => {
     delete process.env.WAITLIST_DECLINE_ANSWERS;
   });
-
   it("counts failed rows for responses that are still OPEN, once per response", async () => {
     const w = world();
     failedRow(w, "inv-open"); failedRow(w, "inv-open"); failedRow(w, "inv-handled");
@@ -479,7 +464,6 @@ describe("status shown in Hone, answers flag ON (tied to the OPEN follow-up, via
     expect(await getDeclineEmailStatus(bad, STUDIO, ACTOR)).toEqual({ kind: "unknown" });
   });
 });
-
 describe("status shown in Hone, answers flag OFF (exactly as shipped in #1407; 0325 may be absent)", () => {
   const ACTOR = "dddddddd-0000-4000-8000-000000000001";
   beforeEach(() => {
@@ -510,7 +494,6 @@ describe("status shown in Hone, answers flag OFF (exactly as shipped in #1407; 0
     expect(await getDeclineEmailStatus(bad, STUDIO, null, NOW)).toEqual({ kind: "unknown" });
   });
 });
-
 describe("the sweep and the card share one eligibility rule", () => {
   beforeEach(() => ON());
   it.each([
