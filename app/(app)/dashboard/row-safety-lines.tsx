@@ -9,20 +9,23 @@ export function RowPinnedNotes<Pin extends RowPin>({ pinnedNotes, renderNote, ad
   renderNote?: (note: Pin) => ReactNode;
   addNote?: ReactNode;
 }) {
-  if (!pinnedNotes?.length) return addNote ?? null;
+  const hasNotes = !!pinnedNotes?.length;
+  if (!hasNotes && !addNote) return null;
+  // The same section > div > addNote path with or without notes, so an open Add editor keeps its draft when the
+  // count crosses 0 <-> 1 (a note arrives, or the owner deletes the last one). Only the styling and the list change.
   return (
-    <section aria-label="Pinned notes" className="mt-2 min-w-0 rounded-md border border-amber-200 border-l-2 border-l-amber-300 bg-amber-50 px-2.5 dark:border-amber-800 dark:bg-amber-950/30">
-      <div className="flex flex-wrap items-center justify-between gap-2 py-1">
-        <span className="text-xs font-semibold text-amber-900 dark:text-amber-200">Pinned notes</span>
+    <section aria-label={hasNotes ? "Pinned notes" : undefined} className={hasNotes ? "mt-2 min-w-0 rounded-md border border-amber-200 border-l-2 border-l-amber-300 bg-amber-50 px-2.5 dark:border-amber-800 dark:bg-amber-950/30" : undefined}>
+      <div className={hasNotes ? "flex flex-wrap items-center justify-between gap-2 py-1" : undefined}>
+        {hasNotes && <span className="text-xs font-semibold text-amber-900 dark:text-amber-200">Pinned notes</span>}
         {addNote}
       </div>
-      <ul className="divide-y divide-amber-200/70 dark:divide-amber-800">
+      {pinnedNotes && hasNotes && <ul className="divide-y divide-amber-200/70 dark:divide-amber-800">
         {pinnedNotes.map(note => (
           <li key={note.id} className="min-w-0 whitespace-pre-wrap break-words py-2 text-sm text-amber-950 dark:text-amber-100">
             {renderNote ? renderNote(note) : note.text}
           </li>
         ))}
-      </ul>
+      </ul>}
     </section>
   );
 }

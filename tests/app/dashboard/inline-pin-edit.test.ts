@@ -79,6 +79,31 @@ describe("inline dashboard pinned notes", () => {
     expect(host.textContent).toContain("Morning visits");
   });
 
+  // The Add editor must stay the SAME component instance when the list crosses empty <-> non-empty, or a typed draft is lost.
+  it("keeps a new note's draft when the pinned list goes from empty to one note and back", () => {
+    render(true, []);
+    act(() => button("Add pinned note for Morgan").click());
+    const draft = type("Prefers mornings");
+    render(true, [notes[0]]);
+    expect(host.querySelector("textarea")).toBe(draft);
+    expect(draft.value).toBe("Prefers mornings");
+    render(true, []);
+    expect(host.querySelector("textarea")).toBe(draft);
+    expect(draft.value).toBe("Prefers mornings");
+  });
+
+  it("keeps a new note's draft when the owner deletes the last existing note", async () => {
+    render(true, [notes[0]]);
+    remove.mockResolvedValue({ ok: true });
+    act(() => button("Add pinned note for Morgan").click());
+    const draft = type("Prefers mornings");
+    act(() => button("Delete pinned note for Morgan: Winter travel").click());
+    await act(async () => button("Delete note").click());
+    expect(host.textContent).not.toContain("Winter travel");
+    expect(host.querySelector('textarea[aria-label="Pinned note for Morgan"]')).toBe(draft);
+    expect(draft.value).toBe("Prefers mornings");
+  });
+
   it("uses the original text seen when opened even if another practitioner edits it while open", async () => {
     render(false);
     act(() => button("Edit pinned note for Morgan: Winter travel").click());
