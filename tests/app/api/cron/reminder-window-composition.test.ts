@@ -295,7 +295,8 @@ describe("intake SMS reuses the existing SMS channel and its authority", () => {
     for (const gate of [
       "if (!appt.client.phone) return;",
       "if (!appt.client.sms_consent_at) return;",
-      "if (appt.client.sms_opted_out_at) return;",
+      // 0410: a practitioner's withdrawal ends here; a Twilio STOP is decided by the keyword ledger inside the send helper.
+      'if (appt.client.sms_opted_out_at && appt.client.sms_opt_out_source !== "twilio_stop") return;',
     ]) {
       const at = SMS_PASS.indexOf(gate);
       expect(at, `missing gate: ${gate}`).toBeGreaterThan(-1);

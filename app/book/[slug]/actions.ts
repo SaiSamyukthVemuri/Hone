@@ -57,7 +57,14 @@ import {
 } from "@/lib/email/send-appointment";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
-import { normalizePhoneForMatch } from "@/lib/sms/twilio";
+import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
+import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
+import {
+  APPOINTMENT_SMS_CONSENT_VERSION,
+  APPOINTMENT_SMS_CONSENT_VERSION_FIELD,
+  appointmentSmsConsentWording,
+} from "@/lib/sms/appointment-sms-copy";
+import { normalizePhoneForMatch, normalizePhoneForSms } from "@/lib/sms/twilio";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
 import {
   getNewClientAdmissionMode,
@@ -455,6 +462,10 @@ export type PublicBookResult =
       // portal online, so the card never links into a refusal.
       manageUrl: string | null;
       confirmationEmailStatus: ConfirmationEmailStatus;
+      // 0409 (Sam, 4 Dec 2026). True when the client ticked the SMS box but their consent could not be saved (a stale page that rendered
+      // another wording version, no version, a consent that could not be bound to their number, or a write failure). The booking still
+      // completes; the confirmation then says texts couldn't be turned on and reminders come by email. Never claims texts are on.
+      smsConsentNotSaved: boolean;
       // HON-47. Which email links and card actions the studio offers, so the
       // confirmation copy never promises one it withdrew. Required: no caller
       // may leave the studio's policy to a permissive default.
@@ -884,7 +895,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const { data: existingClientRaw, error: lookupErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at`)
+      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source`)
       .eq("studio_id", studio.id)
       .eq("normalized_email", normalizedEmail)
       .is("archived_at", null)
@@ -898,6 +909,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     phone: string | null;
     sms_consent_at: string | null;
     sms_opted_out_at: string | null;
+    sms_opt_out_source?: string | null;
   } | null;
   if (lookupErr) {
     // PR #261: sqlstate code + studioId + salted email fingerprint;
@@ -1102,6 +1114,8 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   // only consent_at can be stamped from this public surface.
   let clientSmsConsentAt: string | null = null;
   let clientSmsOptedOutAt: string | null = null;
+  // 0410: who recorded the opt-out (only a Twilio STOP is handed to the keyword ledger); null = unknown, which keeps it terminal.
+  let clientSmsOptOutSource: string | null = null;
   // Set only on the 0313 command path; run strictly after a committed booking.
   let deferredConsentStamp: (() => Promise<void>) | null = null;
 
@@ -1148,6 +1162,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     clientPhone = existingClient.phone;
     clientSmsConsentAt = existingClient.sms_consent_at ?? null;
     clientSmsOptedOutAt = existingClient.sms_opted_out_at ?? null;
+    clientSmsOptOutSource = existingClient.sms_opt_out_source ?? null;
 
     // 0313. WITH THE FLAG ON, THIS WRITE MUST NOT PRECEDE PROOF. The invitation is
     // `authorized` here only by the recipient's email hash; the CAPABILITY is
@@ -1501,6 +1516,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   }
   if (commandRow?.client_sms_opted_out_at !== undefined) {
     clientSmsOptedOutAt = (commandRow.client_sms_opted_out_at as string | null) ?? null;
+    // The command reports no source. Keep the one read for THIS client; for any other row it is unknown, and an unknown source keeps an
+    // opt-out terminal (fail closed).
+    if (committedClientId !== existingClient?.id) clientSmsOptOutSource = null;
   }
   // 0195 speaks a superset: `created_and_converted` for success, and the nested
   // command's own refusal re-emitted under an `appointment:` prefix. Unwrapping
@@ -2083,6 +2101,46 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   // itself. It is NOT total: the consent/toggle gate and the `claim_sms_send`
   // race guard run BEFORE that try. Contained at the boundary rather than by
   // editing the helper, so SMS product behaviour is unchanged by this PR.
+  // 0409: a ticked box is recorded in the consent ledger, one row per appointment purpose, with the exact wording the client saw and its
+  // version, BEFORE the confirmation SMS asks for it. Only when the committed client's consent is on record and the submitted number is
+  // the client's own stored number (the same rule as the consent stamp above; the database binds the row to the stored number). An
+  // unticked box records nothing and the booking is unaffected. Soft-fail: a ledger error never undoes the booking (the SMS then skips).
+  // The version the form rendered must be the version whose text this server stores; a stale page (an earlier release) records nothing.
+  const renderedVersion = formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD);
+  let smsConsentSaved = false;
+  if (smsConsent && renderedVersion !== APPOINTMENT_SMS_CONSENT_VERSION) {
+    logInternalBookingError("public_booking_sms_consent_version_mismatch", { studioId: studio.id });
+  }
+  if (
+    smsConsent &&
+    renderedVersion === APPOINTMENT_SMS_CONSENT_VERSION &&
+    committedClientId &&
+    clientSmsConsentAt &&
+    normalizePhoneForMatch(phone).length > 0 &&
+    normalizePhoneForMatch(phone) === normalizePhoneForMatch(clientPhone)
+  ) {
+    const consentClientId = committedClientId;
+    smsConsentSaved = await postCommit("public_booking_sms_consent_ledger_threw", false, async () => {
+      const recorded = await recordSmsConsent(admin, {
+        studioId: studio.id,
+        clientId: consentClientId,
+        // Codex 4794836179: bound to the number submitted WITH the agreement; a phone changed meanwhile records nothing.
+        agreedPhone: normalizePhoneForSms(phone) ?? "",
+        purposes: SMS_CONSENT_PURPOSES,
+        wordingText: appointmentSmsConsentWording(studio.name),
+        wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
+      });
+      if (!recorded.ok) {
+        logInternalBookingError("public_booking_sms_consent_ledger_failed", {
+          code: recorded.code,
+          studioId: studio.id,
+          emailFingerprint: hashFingerprint(normalizedEmail),
+        });
+        return false;
+      }
+      return recorded.rows > 0;
+    });
+  }
   await postCommit("public_booking_confirmation_sms_threw", undefined, () =>
     sendBookingConfirmationSmsToClient({
       admin,
@@ -2094,6 +2152,8 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         phone: clientPhone,
         sms_consent_at: clientSmsConsentAt,
         sms_opted_out_at: clientSmsOptedOutAt,
+        // Codex 4794836190: a Twilio-STOP stamp is handed to the keyword ledger, where a START to the same number may have lifted it.
+        sms_opt_out_source: clientSmsOptOutSource,
       },
       intakeUrl: intake?.url ?? null,
       manageUrl,
@@ -2164,6 +2224,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     appointmentId: createdId,
     manageUrl: clientManagePageAllowed(clientSelfService) ? manageUrl : null,
     confirmationEmailStatus,
+    smsConsentNotSaved: smsConsent && !smsConsentSaved,
     selfService: {
       cancellation: clientSelfService.cancellation,
       reschedule: clientSelfService.reschedule,

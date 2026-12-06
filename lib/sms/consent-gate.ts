@@ -18,7 +18,14 @@ export type ConsentGateInput = {
     | "send_24h_sms_reminders"
     | "send_2h_sms_reminders"
   >;
-  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at">;
+  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & {
+    /**
+     * Who recorded the row's opt-out. Only an opt-out the caller PROVES came from a Twilio STOP ('twilio_stop') is handed on to the
+     * keyword ledger (0410), where a START can lift it; every other opt-out (a practitioner's, or one whose source the caller did not
+     * read) stays terminal here.
+     */
+    sms_opt_out_source?: string | null;
+  };
   smsType: SmsType;
 };
 
@@ -43,7 +50,10 @@ export function passesConsentGate(input: ConsentGateInput): ConsentGateResult {
   // Only a real boolean true sends. A string, number or object in a switch column (a bad write, a malformed row) fails closed.
   if (toggleOn !== true) return { ok: false, reason: "studio_toggle_off" };
 
-  if (client.sms_opted_out_at) {
+  // A practitioner-recorded withdrawal is the studio's own decision and is never lifted. A Twilio STOP's row stamp is not the authority on
+  // the appointment send path: the keyword ledger is (sendOne / sendReminder ask it next, and it holds every such STOP, 0410 backfill
+  // included), so a START to the same sender can restore texting there.
+  if (client.sms_opted_out_at && client.sms_opt_out_source !== "twilio_stop") {
     return { ok: false, reason: "client_opted_out" };
   }
   if (!client.sms_consent_at) {

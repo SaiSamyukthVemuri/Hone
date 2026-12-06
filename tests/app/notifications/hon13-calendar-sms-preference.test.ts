@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 
 // HON-13 (NOTIF-PREFS-01), matrix cell: internal (calendar) booking x
 // send_confirmation_sms.
@@ -30,7 +31,9 @@ vi.mock("@/lib/supabase/queries", () => ({
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
-    rpc: async () => ({ data: [{ result: "created", appointment_id: "appointment" }], error: null }),
+    // 0409 / 0410: the intake preflight now asks the send-time verdict (sendable consent, no STOP), as the send itself does.
+    rpc: async (fn: string, args?: Record<string, unknown>) =>
+      permissionRpc(fn, args) ?? { data: [{ result: "created", appointment_id: "appointment" }], error: null },
   }),
 }));
 vi.mock("@/lib/supabase/server", () => ({

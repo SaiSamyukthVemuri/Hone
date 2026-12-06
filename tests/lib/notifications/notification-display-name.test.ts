@@ -145,7 +145,7 @@ describe("the public-flow writers take the preferred name from the client row th
 
   it("reschedule: the existing client select carries preferred_name and the text uses it; no loader call", () => {
     const src = read("app/reschedule/[token]/actions.ts");
-    expect(src).toMatch(/readWithPreferredName\(\(includePreferred\) =>\s*admin\s*\.from\("clients"\)\s*\.select\(`\$\{preferredNameColumn\(includePreferred\)\}name, email, phone, sms_consent_at, sms_opted_out_at`\)\s*\.eq\("id", asserted\.original\.client_id\)\s*\.eq\("studio_id", asserted\.original\.studio_id\)/);
+    expect(src).toMatch(/readWithPreferredName\(\(includePreferred\) =>\s*admin\s*\.from\("clients"\)\s*\.select\(`\$\{preferredNameColumn\(includePreferred\)\}name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source`\)\s*\.eq\("id", asserted\.original\.client_id\)\s*\.eq\("studio_id", asserted\.original\.studio_id\)/);
     expect(src).toContain("notificationClientName(clientRow)");
     expect(src).toMatch(/buildRescheduledText\(\{\s*clientName: notificationName,/);
     expect(src).not.toContain("loadCommunicationName");
@@ -153,7 +153,7 @@ describe("the public-flow writers take the preferred name from the client row th
 
   it("rebook: the session client select carries preferred_name, it rides in the context, and the text uses it; no loader call", () => {
     const src = read("app/portal/rebook-actions.ts");
-    expect(src).toMatch(/\.select\(`\$\{preferredNameColumn\(includePreferred\)\}id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at`\)/);
+    expect(src).toMatch(/\.select\(`\$\{preferredNameColumn\(includePreferred\)\}id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source, archived_at`\)/);
     expect(src).toContain("clientPreferredName: clientRow.preferred_name ?? null");
     expect(src).toContain("notificationClientName({ name: clientName, preferred_name: clientPreferredName })");
     expect(src).toMatch(/buildBookedText\(\{\s*clientName: notificationName,/);
@@ -169,7 +169,7 @@ describe("the public-flow writers take the preferred name from the client row th
 
   it("book: an existing client's preferred name comes from the lookup row; the bounded loader runs ONLY when the row was not read here", () => {
     const src = read("app/book/[slug]/actions.ts");
-    expect(src).toMatch(/\.select\(`\$\{preferredNameColumn\(includePreferred\)\}id, name, email, phone, sms_consent_at, sms_opted_out_at`\)\s*\.eq\("studio_id", studio\.id\)\s*\.eq\("normalized_email", normalizedEmail\)/);
+    expect(src).toMatch(/\.select\(`\$\{preferredNameColumn\(includePreferred\)\}id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source`\)\s*\.eq\("studio_id", studio\.id\)\s*\.eq\("normalized_email", normalizedEmail\)/);
     expect(src).toContain("clientPreferredName = existingClient.preferred_name ?? null;");
     expect(src).toMatch(/clientPreferredName === undefined\s*\?\s*await loadCommunicationName\(admin, studio\.id, clientId, clientName\)\s*:\s*notificationClientName\(\{ name: clientName, preferred_name: clientPreferredName \}\)/);
     expect(src.match(/loadCommunicationName\(/g)?.length).toBe(1); // exactly one call site: the unknown-row fallback

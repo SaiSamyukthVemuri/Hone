@@ -12,6 +12,7 @@ import {
   send2hReminderSmsToClient,
   type SendReminderInput,
 } from "@/lib/sms/send-appointment";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 
 // ===========================================================================
 // SMS-02 — the appointment reminder SMS, end to end through the send helper.
@@ -66,6 +67,8 @@ const h: {
 function admin(): SupabaseClient {
   return {
     rpc(fn: string, args: Record<string, unknown>) {
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       h.rpcs.push({ fn, args });
       if (fn === "claim_reminder_sms_send") {
         return Promise.resolve(

@@ -28,6 +28,7 @@ import {
   passesConsentGate,
   type ConsentGateInput,
 } from "./consent-gate";
+import { checkAppointmentSmsPermission, noteProviderOptOut } from "./consent-ledger-store";
 
 // SMS send helpers used by the booking, reschedule, and reminder cron
 // paths. Each top-level function follows the strict claim-then-send-
@@ -310,7 +311,7 @@ type SendConfirmationInput = {
     // HON-47. Required on Studio since 0234, but absent on a hand-built input and
     // then meaning today's behaviour: only clientSelfServicePolicyFromStudio reads them.
     ClientSelfServiceStudioFlags;
-  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at">;
+  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
   intakeUrl: string | null;
   // Single neutral manage-appointment link the SMS carries. Resolves
   // to /manage/<token>, which surfaces both reschedule and cancel as
@@ -387,7 +388,7 @@ export type SendReminderInput = {
     // HON-47. Required on Studio since 0234, but absent on a hand-built input and
     // then meaning today's behaviour: only clientSelfServicePolicyFromStudio reads them.
     ClientSelfServiceStudioFlags;
-  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at">;
+  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
   /**
    * The neutral /manage/<token> link for a start, or null. A BUILDER rather
    * than a URL: the token expires at the appointment's start, so it is minted
@@ -529,6 +530,18 @@ async function sendReminder(
   const fence = outboundSmsFence();
   if (!fence.allowed) {
     return { ok: false, skipped: true, reason: fence.reason };
+  }
+
+  // 0409 / 0410: consent for THIS purpose at this studio and phone, and no standing STOP, read at send time. A scheduled reminder for a
+  // phone that said STOP after it was queued stops here. A read failure is a skip (no SMS); the email pass is separate and unaffected.
+  const permission = await checkAppointmentSmsPermission(args.admin, {
+    studioId: args.studio.id,
+    phone: gate.normalizedPhone,
+    rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
+    smsType,
+  });
+  if (!permission.ok) {
+    return { ok: false, skipped: true, reason: permission.reason };
   }
 
   // (1) Validate and claim in ONE transaction. A refusal spends no attempt;
@@ -761,6 +774,8 @@ async function sendWithLedgerRow(args: {
     body: args.body,
     statusCallbackUrl: messageId ? smsStatusCallbackUrl(messageId) : null,
   });
+  // 21610: the provider already blocks this pair; Hone records it as a STOP on this sender.
+  await noteProviderOptOut(args.admin, args.to, result);
   return { result, messageId };
 }
 
@@ -795,7 +810,7 @@ type SendOneArgs = {
   appointmentId: string;
   smsType: SmsType;
   studio: ConsentGateInput["studio"];
-  client: ConsentGateInput["client"];
+  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
   buildBody: (normalizedPhone: string) => string;
   to: (normalizedPhone: string) => string;
 };
@@ -830,6 +845,17 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   const fence = outboundSmsFence();
   if (!fence.allowed) {
     return { ok: false, skipped: true, reason: fence.reason };
+  }
+
+  // 0409 / 0410: the same send-time permission as sendReminder (consent for the purpose, no standing STOP), before any claim.
+  const permission = await checkAppointmentSmsPermission(args.admin, {
+    studioId: args.studio.id,
+    phone: gate.normalizedPhone,
+    rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
+    smsType: args.smsType,
+  });
+  if (!permission.ok) {
+    return { ok: false, skipped: true, reason: permission.reason };
   }
 
   const claimed = await claimSmsSend(args.admin, args.appointmentId, args.smsType);

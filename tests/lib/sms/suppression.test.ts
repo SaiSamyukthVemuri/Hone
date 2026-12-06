@@ -7,6 +7,8 @@ import {
   selectHoneSuppressionTargets,
   type SuppressionCandidate,
 } from "@/lib/sms/suppression";
+import { stopBlocks } from "@/lib/sms/consent-ledger";
+import { passesConsentGate } from "@/lib/sms/consent-gate";
 
 // COMMS-01B — STOP must not narrow when studios stop sharing a number.
 //
@@ -19,10 +21,15 @@ import {
 //     numbers. Studio B has a different number, so the carrier's block does not
 //     cover it -- and Studio B resumes texting a person who opted out.
 //
-// Hone's internal rule is deliberately broader than the carrier's: opting out
-// is a statement by a PERSON about their PHONE. These tests pin that breadth so
-// a future "resolve the inbound To-number to one studio and scope the opt-out
-// to it" -- which will look like a tidy improvement in review -- goes red.
+// SUPERSEDED FOR SENDING (Sam, 4 Dec 2026; 0410). Whether a text may be SENT is
+// now number-scoped: a STOP to studio A's number blocks every text from A's
+// number to that phone and has no effect on studio B's separate number; only a
+// START to A lifts it (lib/sms/consent-ledger.ts, tests/lib/sms/consent-ledger.test.ts).
+// What stays phone-wide is the ROW RECORD: an inbound STOP still stamps every
+// client and prospect row carrying the number (an audit fact, and still the
+// waitlist senders' suppression today, when every text shares one sender). The
+// tests below pin that record; the two that pinned phone-wide SENDING are
+// replaced by number-scoped ones.
 
 const OPTED_OUT = "2026-09-01T10:00:00.000Z";
 
@@ -46,24 +53,19 @@ describe("the two suppression scopes are named and different", () => {
   });
 });
 
-describe("PHONE_WIDE_HONE_SUPPRESSION across two studio senders", () => {
-  it("STOP on studio A's number opts the same person out of studio B", () => {
-    // One person, two studios, and -- after COMMS-01B -- two different Twilio
-    // numbers. The STOP arrives on A's.
-    const candidates = [
-      client({ id: "a-client", studio_id: "studio-a" }),
-      client({ id: "b-client", studio_id: "studio-b" }),
-    ];
+describe("STOP across two studio senders (number-scoped sending; phone-wide row record)", () => {
+  const A = "+16045550100";
+  const B = "+16045550200";
 
+  it("STOP on studio A's number blocks A's number and has no effect on studio B's", () => {
+    const keywords = [{ sender: A, lastStopAt: OPTED_OUT, lastStartAt: null }];
+    expect(stopBlocks(keywords, A)).toBe(true);
+    expect(stopBlocks(keywords, B)).toBe(false);
+    // The row RECORD is still phone-wide: both rows carrying the number are stamped.
     const { targets } = selectHoneSuppressionTargets({
-      candidates,
+      candidates: [client({ id: "a-client", studio_id: "studio-a" }), client({ id: "b-client", studio_id: "studio-b" })],
       fromPhone: "+14165550100",
     });
-
-    expect(targets.map((t) => t.studio_id).sort()).toEqual([
-      "studio-a",
-      "studio-b",
-    ]);
     expect(targets.map((t) => t.id).sort()).toEqual(["a-client", "b-client"]);
   });
 
@@ -80,14 +82,20 @@ describe("PHONE_WIDE_HONE_SUPPRESSION across two studio senders", () => {
     expect(Object.keys(shape)).not.toContain("messagingServiceSid");
   });
 
-  it("opting out through one studio blocks sending from the other", () => {
-    // The consent gate consults the person, never the sender.
-    const optedOut = { sms_consent_at: "2026-01-01T00:00:00Z", sms_opted_out_at: OPTED_OUT };
-    expect(honeSuppressionAllowsSend(optedOut)).toBe(false);
-
-    // And a studio having a brand new number changes nothing: there is no
-    // sender parameter for it to change.
-    expect(honeSuppressionAllowsSend.length).toBe(1);
+  it("a Twilio STOP's row stamp is handed to the number-scoped ledger; a practitioner's withdrawal stays terminal", () => {
+    const studio = { id: "studio-b", send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true };
+    const stamped = { phone: "+14165550100", sms_consent_at: "2026-01-01T00:00:00Z", sms_opted_out_at: OPTED_OUT };
+    expect(passesConsentGate({ studio, client: { ...stamped, sms_opt_out_source: "twilio_stop" }, smsType: "reminder_24h" }).ok).toBe(true);
+    expect(passesConsentGate({ studio, client: { ...stamped, sms_opt_out_source: "practitioner" }, smsType: "reminder_24h" })).toEqual({
+      ok: false,
+      reason: "client_opted_out",
+    });
+    // A caller that did not read the source fails closed.
+    expect(passesConsentGate({ studio, client: stamped, smsType: "reminder_24h" })).toEqual({ ok: false, reason: "client_opted_out" });
+    // honeSuppressionAllowsSend (the row-level summary) is unchanged.
+    expect(honeSuppressionAllowsSend({ sms_consent_at: "2026-01-01T00:00:00Z", sms_opted_out_at: OPTED_OUT })).toBe(false);
+    // And B's own sender is not blocked by A's STOP in the ledger.
+    expect(stopBlocks([{ sender: A, lastStopAt: OPTED_OUT, lastStartAt: null }], B)).toBe(false);
   });
 
   it("matches across stored formats, so a real STOP cannot miss", () => {
@@ -144,8 +152,8 @@ describe("PHONE_WIDE_HONE_SUPPRESSION across two studio senders", () => {
   });
 });
 
-describe("MUTATION CONTROL (suppression rule)", () => {
-  it("scoping the opt-out to the receiving studio leaves studio B sending", () => {
+describe("MUTATION CONTROL (the phone-wide row record)", () => {
+  it("scoping the row stamps to the receiving studio leaves studio B's row unrecorded", () => {
     // Perform the mutation for real: the plausible per-studio version, which
     // resolves the inbound To-number to one studio and filters to it.
     function mutatedSelect(input: {

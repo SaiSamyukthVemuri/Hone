@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 
 // ===========================================================================
 // SMS-02 — ONE LEDGER BUDGET PER REMINDER-CRON RUN (Codex P1 4232680578),
@@ -100,6 +101,8 @@ const h = vi.hoisted(() => {
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args: Record<string, unknown>) => {
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       state.rpcs.push({ fn, args });
       if (fn === "claim_reminder_sms_send") {
         return Promise.resolve({ data: [{ result: "claimed", starts_at: args.p_kind === "2h" ? "2026-10-08T19:00:00.000Z" : START }], error: null });

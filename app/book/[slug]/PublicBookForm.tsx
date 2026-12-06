@@ -22,9 +22,11 @@ import {
 } from "@/lib/booking/availability-history";
 import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
+import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
 import { REFERRAL_SOURCE_OPTIONS } from "@/lib/booking/referral-source";
 import {
   buildBookingConfirmationCopy,
+  smsConsentConfirmationLine,
   type ConfirmationEmailStatus,
 } from "@/lib/booking/confirmation-presentation";
 import {
@@ -104,6 +106,8 @@ type Confirmation = {
   emailStatus: ConfirmationEmailStatus;
   // HON-47. What the studio offers online; the copy never promises more.
   selfService: { cancellation: boolean; reschedule: boolean };
+  // 0409: the SMS box was ticked but the consent could not be saved; the card says reminders come by email.
+  smsConsentNotSaved: boolean;
 };
 
 // Render a local YYYY-MM-DD as "Tuesday, May 26" (or, with year, "Tuesday, May 26, 2026"
@@ -484,6 +488,9 @@ export function PublicBookForm({
         : combineAreasAndNotes(areasWanted, notes),
     );
     fd.set("sms_consent", smsConsent ? "true" : "false");
+    // 0409: the version of the wording this form rendered (AppointmentSmsConsent prints the same constant's text). The server records
+    // consent only when it is the version whose text it stores.
+    fd.set(APPOINTMENT_SMS_CONSENT_VERSION_FIELD, APPOINTMENT_SMS_CONSENT_VERSION);
     fd.set(MARKETING_CONSENT_FIELD, marketingConsent ? "true" : "false");
     // PR #163. Optional "How did you hear about us?" answer. Empty
     // string means the visitor did not answer; the action layer
@@ -527,6 +534,7 @@ export function PublicBookForm({
         manageUrl: r.manageUrl,
         emailStatus: r.confirmationEmailStatus,
         selfService: r.selfService,
+        smsConsentNotSaved: r.smsConsentNotSaved,
       });
     });
   }
@@ -1433,6 +1441,9 @@ function ConfirmationView({
           {copy.steps.map((step) => (
             <li key={step}>{emphasiseEmail(step, confirmation.email)}</li>
           ))}
+          {smsConsentConfirmationLine(confirmation.smsConsentNotSaved) && (
+            <li data-testid="sms-consent-not-saved">{smsConsentConfirmationLine(confirmation.smsConsentNotSaved)}</li>
+          )}
         </ul>
       </div>
 

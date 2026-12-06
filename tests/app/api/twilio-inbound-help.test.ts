@@ -8,9 +8,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // must answer HELP. The reply is a TwiML <Message> to the person who wrote in:
 // it sends nothing proactive, it is sent from the same number STOP is answered
 // from, and it must touch NO data: no client lookup, no consent write, no
-// opt-out, no audit. START / UNSTOP are deliberately NOT handled: re-subscribing
-// changes consent, which is a separate decision, so they keep the existing
-// behaviour (an empty TwiML, nothing stored).
+// opt-out, no audit. START / UNSTOP lift a STOP in the keyword ledger (0410) and are
+// tested in twilio-inbound-stop-start.test.ts; YES is not honoured (open ruling).
 //
 // WHAT IS REAL: the keyword matcher and the reply text. WHAT IS SUBSTITUTED: the
 // signature validator and the admin client, which throws if it is ever created,
@@ -26,7 +25,7 @@ vi.mock("@/lib/sms/twilio", async (importOriginal) => {
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     h.adminCreated += 1;
-    throw new Error("the admin client must not be created for HELP, INFO, START or UNSTOP");
+    throw new Error("the admin client must not be created for HELP, INFO or a non-keyword");
   },
 }));
 
@@ -90,7 +89,8 @@ describe("HELP and INFO are answered with the program description", () => {
 });
 
 describe("nothing else changes", () => {
-  for (const word of ["START", "UNSTOP", "YES", "help me", "thanks", ""]) {
+  // START / UNSTOP now reach the keyword ledger (0410): tests/app/api/twilio-inbound-stop-start.test.ts. YES is not honoured (open ruling).
+  for (const word of ["YES", "help me", "thanks", ""]) {
     it(`"${word}" still gets an EMPTY response and touches no data`, async () => {
       const res = await say(word);
       expect(res.status).toBe(200);

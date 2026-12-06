@@ -105,6 +105,7 @@ type RescheduleClientRow = {
   phone: string | null;
   sms_consent_at: string | null;
   sms_opted_out_at: string | null;
+  sms_opt_out_source?: string | null;
 };
 
 // Public reschedule collapse string. Returned for every user-facing
@@ -858,7 +859,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}name, email, phone, sms_consent_at, sms_opted_out_at`)
+      .select(`${preferredNameColumn(includePreferred)}name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source`)
       .eq("id", asserted.original.client_id)
       .eq("studio_id", asserted.original.studio_id)
       .maybeSingle(),
@@ -1253,6 +1254,8 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
         phone: clientRow.phone,
         sms_consent_at: clientRow.sms_consent_at ?? null,
         sms_opted_out_at: clientRow.sms_opted_out_at ?? null,
+        // 0410: a Twilio STOP's stamp is handed to the keyword ledger, where a START to the same number may have lifted it.
+        sms_opt_out_source: clientRow.sms_opt_out_source ?? null,
       },
       intakeUrl: intake?.url ?? null,
       manageUrl,

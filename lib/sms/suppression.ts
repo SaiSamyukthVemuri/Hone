@@ -11,6 +11,13 @@ import { normalizePhoneForMatch } from "./twilio";
 //     number, so the carrier's block does not cover it. Studio B resumes
 //     texting a person who has opted out.
 //
+// SUPERSEDED FOR SENDING (Sam, 4 Dec 2026; 0410). Whether an appointment text
+// may be sent is now decided per (sender number, phone) by the keyword ledger
+// (lib/sms/consent-ledger.ts): a STOP to studio A's number does not block studio
+// B's separate number. What remains phone-wide here is the ROW RECORD the STOP
+// route stamps, which today (one shared sender) is also the waitlist senders'
+// suppression.
+//
 // Nothing in this file is new behaviour. The phone-wide rule below is exactly
 // what app/api/twilio/inbound-sms/route.ts has always done -- it stamps every
 // client row whose phone matches, in every studio. What changes is that the

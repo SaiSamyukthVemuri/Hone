@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { ledgerStopStands } from "./consent-ledger-store";
 import { isPhoneSuppressedPhoneWide } from "./suppression";
 import {
   readClientSuppressionCandidates,
@@ -36,16 +37,21 @@ export async function lookupPhoneWideSuppression(
   admin: SupabaseClient,
   phone: string,
 ): Promise<PhoneSuppressionAnswer> {
-  const [clients, prospects] = await Promise.all([
+  const [clients, prospects, ledger] = await Promise.all([
     readClientSuppressionCandidates(admin, { optedOutOnly: true }),
     readProspectSuppressionCandidates(admin, { optedOutOnly: true }),
+    ledgerStopStands(admin, phone),
   ]);
-  if (!clients.ok || !prospects.ok) return { ok: false };
+  if (!clients.ok || !prospects.ok || !ledger.ok) return { ok: false };
   return {
     ok: true,
-    suppressed: isPhoneSuppressedPhoneWide({
-      candidates: [...clients.candidates, ...prospects.candidates],
-      phone,
-    }),
+    // 0410: a STOP the keyword ledger holds (including one from a phone no row carried yet) also suppresses. The row stamps stay
+    // terminal on this path: START does not restore waitlist texts.
+    suppressed:
+      ledger.stopped ||
+      isPhoneSuppressedPhoneWide({
+        candidates: [...clients.candidates, ...prospects.candidates],
+        phone,
+      }),
   };
 }
