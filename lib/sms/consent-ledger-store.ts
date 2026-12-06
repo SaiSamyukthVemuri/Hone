@@ -12,7 +12,6 @@ import {
   parseSmsPermissionFacts,
   purposeForSmsType,
   smsSendVerdict,
-  stopBlocks,
   type SmsConsentPurpose,
   type SmsPermissionFacts,
   type SmsVerdictReason,
