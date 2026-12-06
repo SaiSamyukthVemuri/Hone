@@ -52,6 +52,7 @@ export function PracticeSnapshot({
   livemode = false,
   selectedDay,
   todayLocal,
+  who = null,
   staffManaged = false,
   children,
 }: {
@@ -62,6 +63,8 @@ export function PracticeSnapshot({
   /** Studio-local selected day, so period links preserve it. */
   selectedDay: string;
   todayLocal: string;
+  /** HON-48 B1: the Mine / Everyone choice, kept on the period links. */
+  who?: string | null;
   /** HON-65: both HON-47 client self-service settings are off. Hides "Late cancellations" (nothing sets that reason on a staff cancel). */
   staffManaged?: boolean;
   /** The owner's last row inside the card (the capacity link). */
@@ -96,7 +99,7 @@ export function PracticeSnapshot({
                would snap the appointment briefing back to today every time a
                period pill was clicked — silently, because the day simply
                vanishes rather than erroring. The two controls must not fight. */
-            href={dashboardDayHref({ day: selectedDay, todayLocal, period: p.key })}
+            href={dashboardDayHref({ day: selectedDay, todayLocal, period: p.key, who })}
             /* The snapshot is the LAST section on the Dashboard, so a
                practitioner re-cutting these numbers is always scrolled down.
                Next's App Router applies a forward-navigation scroll to every
