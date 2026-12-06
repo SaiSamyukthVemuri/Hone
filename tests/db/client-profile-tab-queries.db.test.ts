@@ -170,18 +170,19 @@ const EXPECTED: Record<string, Record<string, number>> = {
     session_blocks: 1, // last treatment only
     session_block_areas: 1,
   },
-  // Treatment: plans + consultation / skin-hair notes + budget (one tab).
-  treatment: {
+  photos: { ...ALWAYS },
+  // Notes: personal notes and the (shared) pinned notes, plus what the Treatment tab held (Chloe,
+  // 6 Dec 2026: one "Notes" tab): plans + consultation / skin-hair notes + budget.
+  notes: {
     ...ALWAYS,
+    client_personal_notes: 1,
+    client_pinned_notes: 1,
     // 2 base + 2 for the note loaders attributing the seeded notes.
     practitioners: 4,
     treatment_plans: 1,
     client_clinical_notes: 4,
     client_budget_context: 1,
   },
-  photos: { ...ALWAYS },
-  // Notes: personal notes and the (shared) pinned notes.
-  notes: { ...ALWAYS, client_personal_notes: 1, client_pinned_notes: 1 },
   // Messages: portal access, pending tasks (intake + consent + messages), activity.
   messages: {
     ...ALWAYS,
@@ -218,8 +219,8 @@ const EXPECTED: Record<string, Record<string, number>> = {
 // in EXPECTED, so every other tab is still held to zero by its exact-tally expectation.)
 const TAB_EXCLUSIVE: Record<string, string> = {
   treatment_goals: "sessions",
-  treatment_plans: "treatment",
-  client_budget_context: "treatment",
+  treatment_plans: "notes",
+  client_budget_context: "notes",
   client_personal_notes: "notes",
   client_portal_message_replies: "messages",
   client_portal_magic_links: "messages",

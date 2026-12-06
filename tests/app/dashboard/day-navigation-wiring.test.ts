@@ -286,14 +286,14 @@ describe("#598 survives on every day", () => {
     const row = CODE.slice(CODE.indexOf("function AppointmentRow("));
     // The indicator is role-gated; the consultation link goes directly to the client's treatment tab.
     expect(row).toMatch(/\{isOwner && <CardOnFilePill status=\{cardOnFile\} \/>\}/);
-    expect(row).toContain("href: `/clients/${appt.client_id}?tab=treatment`");
+    expect(row).toContain("href: `/clients/${appt.client_id}?tab=notes`");
     expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8")).toMatch(/<PendingLink href=\{consultation\.href\} data-testid="today-consultation-notes"/);
     const historyStart = row.indexOf("{workflow && !workflow.unavailable && !workflow.hasHistory");
     const historyEnd = row.indexOf("</p>", historyStart);
     expect(row.indexOf("<CardOnFilePill")).toBeLessThan(historyStart);
     // practitioner feedback (26 Nov): it now sits in the ONE action row, which comes before the details block (and so the history line).
-    expect(row.indexOf("tab=treatment")).toBeLessThan(historyStart);
-    expect(row.indexOf("tab=treatment")).toBeGreaterThan(row.indexOf("<VisitActionRow"));
+    expect(row.indexOf("tab=notes")).toBeLessThan(historyStart);
+    expect(row.indexOf("tab=notes")).toBeGreaterThan(row.indexOf("<VisitActionRow"));
     expect(historyEnd).toBeGreaterThan(historyStart);
   });
 
