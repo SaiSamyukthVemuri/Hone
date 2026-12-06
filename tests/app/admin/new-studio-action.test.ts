@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   failInsert: null as string | null,
   user: { id: "operator-1", email: "operator@example.test" } as { id: string; email: string } | null,
   admin: true,
+  welcome: vi.fn(async (..._args: unknown[]) => "sent"),
 }));
 
 function matches(row: Row, f: Filter): boolean {
@@ -100,7 +101,7 @@ vi.mock("@/lib/admin", () => ({ isAdmin: () => h.admin }));
 vi.mock("@/lib/audit/admin-actions", () => ({ logAdminAction: (e: Record<string, unknown>) => h.log(e) }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: vi.fn() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
-vi.mock("@/lib/email/send-welcome", () => ({ deliverWelcomeEmail: vi.fn(async () => undefined) }));
+vi.mock("@/lib/email/send-welcome", () => ({ welcomeNewAdminStudio: h.welcome }));
 
 const OWNER = "new.owner@example.test";
 
@@ -144,6 +145,7 @@ beforeEach(() => {
   h.log.mockClear();
   h.ownerState = { owned_studios: 0, open_attempt: false, paid_attempt: false };
   h.ownerStateError = null;
+  h.welcome.mockClear();
   h.rpc.mockReset();
   h.rpc.mockResolvedValue({
     data: { out_result: "initialized", out_payment_country: "US", out_payment_currency: "usd" },
@@ -165,6 +167,25 @@ describe("admin new studio: what one submission writes", () => {
     );
     expect(inserts("pending_invitations")).toHaveLength(1);
     expect(inserts("pending_invitations")[0].value).toMatchObject({ studio_id: "studios-1", email: OWNER, role: "owner" });
+  });
+
+  // Sam (6 Dec, #1878): every operator-made studio owes its owner ONE Welcome to Hone email, whatever its onboarding mode,
+  // with the plan agreed and the acceptance link (the owner is invited, not yet joined). Sent after the invitation exists.
+  it.each([[false], [true]])("the Welcome to Hone email is owed once, after the invitation (guided onboarding: %s)", async (v2) => {
+    await run(form(v2 ? { enable_onboarding_v2: "on" } : {}));
+    expect(h.welcome).toHaveBeenCalledTimes(1);
+    expect(h.welcome.mock.calls[0][1]).toEqual({
+      studioId: "studios-1", ownerDisplayName: "Test Owner", ownerEmail: OWNER, studioName: "Test Studio",
+      plan: "studio", invited: true, origin: "https://app.example.test", onboarding: v2,
+    });
+  });
+
+  it("no studio, no welcome email: a refused or failed setup owes nothing", async () => {
+    h.failInsert = "pending_invitations";
+    await run(form());
+    h.admin = false;
+    await run(form());
+    expect(h.welcome).not.toHaveBeenCalled();
   });
 
   it("a currency the server did not confirm deletes the studio and invites no one", async () => {

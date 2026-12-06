@@ -23,6 +23,7 @@ describe("one place builds the From header", () => {
     // transport correctly adopted it.
     const modules = [
       "lib/email/send-welcome.ts",
+      "lib/email/send-studio-welcome.ts",
       "lib/email/new-client-waitlist-send.ts",
       "lib/email/send-appointment.ts",
       "lib/ops/alert-email.ts",

@@ -12,8 +12,10 @@ function Confirm({ cancel, disabled, label }: { cancel: boolean; disabled: boole
   return <Button variant={cancel ? "danger" : "primary"} type="submit" pending={pending} disabled={disabled}>{label}</Button>;
 }
 
-export function SubscriptionControls({ kind, studioId, studioName, current, version, soloImpact, proposed }: {
+export function SubscriptionControls({ kind, studioId, studioName, current, version, soloImpact, proposed, periodEnd }: {
   kind: "tier" | "cancel"; studioId: string; studioName: string; current: PlanKey; version: string | null; soloImpact: SoloImpact | null;
+  // The current period's end, already formatted in the studio's time zone: the date a cancellation takes effect.
+  periodEnd?: string | null;
   // A plan the owner chose before signing in (/signup's "Change its plan"): opens the tier change with it selected, for review.
   proposed?: PlanKey | null;
 }) {
@@ -30,17 +32,17 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
   const cancel = kind === "cancel";
   const downgrading = !cancel && current === "studio" && selected === "solo";
   const affectsTeam = downgrading && soloImpact && (soloImpact.members.length > 0 || soloImpact.invitations.length > 0);
-  const confirmLabel = cancel ? "Cancel subscription now" : affectsTeam ? "Remove team access and switch to Solo" : "Switch to " + PLANS[selected].label;
+  const confirmLabel = cancel ? "Cancel at end of billing period" : affectsTeam ? "Remove team access and switch to Solo" : "Switch to " + PLANS[selected].label;
   return <div>
-    <Button size="sm" onClick={() => { setSelected(current); dialog.current?.showModal(); }}>{cancel ? "Cancel subscription" : "Change tier"}</Button>
+    <Button size="sm" variant={cancel ? "danger" : undefined} onClick={() => { setSelected(current); dialog.current?.showModal(); }}>{cancel ? "Cancel subscription" : "Change tier"}</Button>
     <dialog ref={dialog} aria-labelledby={title}
       className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-md overflow-auto rounded-xl border border-line bg-surface p-5 text-fg shadow-xl backdrop:bg-black/40 sm:p-6">
       <form onSubmit={() => dialog.current?.close()} action={changeSubscription.bind(null, studioId, version)} className="space-y-5">
-        <div className="space-y-2"><h3 id={title} className="text-lg font-semibold">{cancel ? "Cancel your subscription now?" : "Change tier"}</h3>
+        <div className="space-y-2"><h3 id={title} className="text-lg font-semibold">{cancel ? "Cancel at the end of this billing period?" : "Change tier"}</h3>
           <p className="text-sm text-fg-muted">{cancel
-            ? "Studio access for " + studioName + " will pause immediately for your whole team. Your records are kept and you can still open Billing and download invoices."
+            ? studioName + " keeps full access for your whole team until " + (periodEnd ?? "the end of the current billing period") + ". No further renewals are charged, and you can undo the cancellation until then."
             : "Choose a monthly tier for " + studioName + ". Your owner account uses one practitioner seat."}</p></div>
-        {cancel ? <><input type="hidden" name="target" value="cancel"/><input type="hidden" name="confirm" value="cancel-now"/></> :
+        {cancel ? <><input type="hidden" name="target" value="cancel"/><input type="hidden" name="confirm" value="cancel-at-period-end"/></> :
           <fieldset className="space-y-2"><legend className="sr-only">Monthly tiers</legend>
             {PLAN_KEYS.map(key => {
               return <label key={key} className={'flex items-start gap-3 rounded-lg border p-3 ' + (selected === key ? 'border-fg bg-surface-sunken' : 'border-line')}>
@@ -64,7 +66,7 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
             {!soloImpact.can_confirm && <p>Only the subscription owner can confirm this change.</p>}
           </> : <p>Refresh this page to load the team affected by this change.</p>}
         </div>}
-        <p className="text-sm text-fg-muted">{cancel ? "Future monthly renewals stop." : "Seat limits change when the tier switch succeeds. The new monthly price starts at your next renewal. There is no charge or credit today."}</p>
+        <p className="text-sm text-fg-muted">{cancel ? "Your records stay in Hone, and you can still download invoices after the subscription ends." : "Seat limits change when the tier switch succeeds. The new monthly price starts at your next renewal. There is no charge or credit today."}</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={() => dialog.current?.close()}>{cancel ? "Keep subscription" : "Back"}</Button>
           <Confirm cancel={cancel} disabled={(!cancel && selected === current) || (downgrading && !soloImpact?.can_confirm)} label={confirmLabel}/>

@@ -173,13 +173,13 @@ it("shows the renewal, masked card, editable tax ID and real invoice links for a
   h.invoices.mockResolvedValue({ rows: [{ id: "in_paid", date: 1795600000, total: 9900, currency: "usd",
     status: "paid", pdf: "https://pay.stripe.com/invoice/example/pdf", hosted: null, payable: false }], next: "in_paid" });
   const html = await page();
-  for (const label of ["Renews December", "4242", "12/2030", "Add tax ID", "US$99.00", "Download PDF", "Load more", "Change tier", "Cancel subscription now", "Test staff", "pending@example.test", "Invitations Hone will revoke"]) expect(html).toContain(label);
+  for (const label of ["Renews December", "4242", "12/2030", "Add tax ID", "US$99.00", "Download PDF", "Load more", "Change tier", "Cancel at end of billing period", "Test staff", "pending@example.test", "Invitations Hone will revoke"]) expect(html).toContain(label);
   h.profile.mockResolvedValue({ hasMethod: false, taxIds: [], renews: null, ends: 1798200000 });
   h.taxEdit.mockResolvedValue(false);
   const ending = await page();
   expect(ending).toContain("Scheduled to end");
   expect(ending).toContain("Add card");
-  expect(ending).toContain("Cancel subscription now");
+  expect(ending).toContain("Cancel at end of billing period");
   expect(ending).not.toContain("Change tier");
   expect(ending).not.toContain("Add tax ID");
 });
@@ -207,7 +207,7 @@ it("scopes each page of older invoices to the current studio owner and billing s
   expect(h.invoices).not.toHaveBeenCalled();
 });
 
-it("replaces the single Stripe item at renewal pricing and cancels immediately, scoped to its owner and customer", async () => {
+it("replaces the single Stripe item at renewal pricing, scoped to its owner and customer", async () => {
   const { createBillingStripeClient } = await vi.importActual<typeof import("@/lib/subscriptions/billing-client")>("@/lib/subscriptions/billing-client");
   const key = "sk_test_local";
   const sdk = new Stripe(key);
@@ -216,20 +216,65 @@ it("replaces the single Stripe item at renewal pricing and cancels immediately, 
   const metadata = {hone_user_id:"owner",hone_attempt_id:"purchase",hone_plan:"solo"};
   const sub = {id:"sub_1",customer:"cus_1",livemode:false,status:"active",metadata,items:{data:[{id:"si_1",quantity:1,price:{id:"price_solo",livemode:false}}]}};
   const retrieve = vi.spyOn(Object.getPrototypeOf(sdk.subscriptions),"retrieve").mockResolvedValue(sub);
-  const cancelNow = vi.spyOn(Object.getPrototypeOf(sdk.subscriptions),"cancel").mockResolvedValue({...sub,status:"canceled"});
+  const cancelNow = vi.spyOn(Object.getPrototypeOf(sdk.subscriptions),"cancel");
   const update = vi.spyOn(Object.getPrototypeOf(sdk.subscriptions),"update").mockResolvedValue({...sub,metadata:{...metadata,hone_plan:"studio"},items:{data:[{price:{id:"price_studio"}}]}});
   const price = vi.spyOn(Object.getPrototypeOf(sdk.prices),"retrieve").mockResolvedValue({id:"price_studio",livemode:false,active:true,currency:"usd",type:"recurring",unit_amount:9900,recurring:{interval:"month",interval_count:1}});
   try {
     expect(await client.applyOwnerChange(change)).toBe("applied");
     expect(update).toHaveBeenCalledWith("sub_1",{items:[{id:"si_1",quantity:1,price:"price_studio"}],metadata:{hone_plan:"studio"},proration_behavior:"none",payment_behavior:"error_if_incomplete"},{idempotencyKey:"hone-tier-op_1"});
-    expect(await client.applyOwnerChange({...change,target:"cancel"})).toBe("canceled");
-    expect(cancelNow).toHaveBeenCalledWith("sub_1",{invoice_now:false,prorate:false});
-    retrieve.mockResolvedValue({...sub,status:"canceled"});
-    expect(await client.applyOwnerChange({...change,target:"cancel"})).toBe("canceled");
     retrieve.mockResolvedValue({...sub,customer:"cus_other"});
-    await expect(client.applyOwnerChange({...change,target:"cancel"})).rejects.toThrow("Unexpected billing subscription");
-    expect(cancelNow).toHaveBeenCalledTimes(1);
+    await expect(client.applyOwnerChange(change)).rejects.toThrow("Unexpected billing subscription");
+    // Sam (6 Dec): nothing in Hone cancels a subscription immediately any more.
+    expect(cancelNow).not.toHaveBeenCalled();
   } finally { retrieve.mockRestore(); cancelNow.mockRestore(); update.mockRestore(); price.mockRestore(); }
+});
+
+// Sam (6 Dec, #1878): cancel takes effect at the END of the paid period (Stripe cancel_at_period_end) and can be undone before it.
+// Idempotent per request (the change id keys the Stripe call), scoped to the owner's own subscription, never an immediate cancel.
+it("schedules a cancellation for the period end and undoes it, idempotently, never canceling immediately", async () => {
+  const { createBillingStripeClient } = await vi.importActual<typeof import("@/lib/subscriptions/billing-client")>("@/lib/subscriptions/billing-client");
+  const key = "sk_test_local";
+  const sdk = new Stripe(key);
+  const client = createBillingStripeClient({HONE_BILLING_STRIPE_SECRET_KEY:key, HONE_STRIPE_PRICE_SOLO:"price_solo", HONE_STRIPE_PRICE_STUDIO:"price_studio"});
+  const change = {id:"op_2", user:"owner", attempt:"purchase", plan:"solo", target:"cancel", subscription:"sub_1", customer:"cus_1"} as const;
+  const metadata = {hone_user_id:"owner",hone_attempt_id:"purchase",hone_plan:"solo"};
+  const end = 1798200000;
+  const sub = {id:"sub_1",customer:"cus_1",livemode:false,status:"active",metadata,cancel_at:null,cancel_at_period_end:false,
+    items:{data:[{id:"si_1",quantity:1,current_period_end:end,price:{id:"price_solo",livemode:false}}]}};
+  const retrieve = vi.spyOn(Object.getPrototypeOf(sdk.subscriptions),"retrieve").mockResolvedValue(sub);
+  const cancelNow = vi.spyOn(Object.getPrototypeOf(sdk.subscriptions),"cancel");
+  const update = vi.spyOn(Object.getPrototypeOf(sdk.subscriptions),"update").mockResolvedValue({...sub,cancel_at:end,cancel_at_period_end:true});
+  try {
+    expect(await client.applyCancelSchedule(change)).toEqual({ outcome: "scheduled", cancelAt: end });
+    expect(update).toHaveBeenCalledWith("sub_1",{cancel_at_period_end:true},{idempotencyKey:"hone-cancel-op_2"});
+    // Already scheduled at Stripe (a retry after a lost reply): nothing is sent again.
+    retrieve.mockResolvedValue({...sub,cancel_at:end,cancel_at_period_end:true});
+    expect(await client.applyCancelSchedule(change)).toEqual({ outcome: "scheduled", cancelAt: end });
+    expect(update).toHaveBeenCalledTimes(1);
+    // Undo.
+    update.mockResolvedValue({...sub,cancel_at:null,cancel_at_period_end:false});
+    expect(await client.applyCancelSchedule({...change,id:"op_3",target:"resume"})).toEqual({ outcome: "resumed", cancelAt: null });
+    expect(update).toHaveBeenLastCalledWith("sub_1",{cancel_at_period_end:false},{idempotencyKey:"hone-resume-op_3"});
+    // A specific end date set in Stripe itself is cleared the same way.
+    retrieve.mockResolvedValue({...sub,cancel_at:end,cancel_at_period_end:false});
+    expect(await client.applyCancelSchedule({...change,id:"op_4",target:"resume"})).toEqual({ outcome: "resumed", cancelAt: null });
+    expect(update).toHaveBeenLastCalledWith("sub_1",{cancel_at:""},{idempotencyKey:"hone-resume-op_4"});
+    // Nothing scheduled: undo has nothing to send.
+    retrieve.mockResolvedValue(sub);
+    update.mockClear();
+    expect(await client.applyCancelSchedule({...change,id:"op_5",target:"resume"})).toEqual({ outcome: "resumed", cancelAt: null });
+    expect(update).not.toHaveBeenCalled();
+    // An unconfirmed schedule is never reported as done.
+    update.mockResolvedValue({...sub,cancel_at:null,cancel_at_period_end:false});
+    await expect(client.applyCancelSchedule({...change,id:"op_6"})).rejects.toThrow("Cancellation unconfirmed");
+    // The subscription already ended.
+    retrieve.mockResolvedValue({...sub,status:"canceled"});
+    expect(await client.applyCancelSchedule(change)).toEqual({ outcome: "canceled", cancelAt: null });
+    // Someone else's subscription.
+    retrieve.mockResolvedValue({...sub,customer:"cus_other"});
+    await expect(client.applyCancelSchedule(change)).rejects.toThrow("Unexpected billing subscription");
+    expect(cancelNow).not.toHaveBeenCalled();
+  } finally { retrieve.mockRestore(); cancelNow.mockRestore(); update.mockRestore(); }
 });
 
 // Codex P2 (0389 record_hone_subscription_canceled, raised on #1820): Stripe accepted a tier change, Hone's settlement failed, then the
@@ -255,7 +300,7 @@ it("settles a pending tier change on a canceled subscription from what Stripe ac
     retrieve.mockResolvedValue(canceled("solo","price_studio"));
     expect(await client.applyOwnerChange(change)).toBe("refused");
     // A cancellation request on a canceled subscription is still simply canceled.
-    expect(await client.applyOwnerChange({...change,target:"cancel"})).toBe("canceled");
+    expect(await client.applyCancelSchedule({...change,target:"cancel"})).toEqual({ outcome: "canceled", cancelAt: null });
     expect(update).not.toHaveBeenCalled();
     expect(cancelNow).not.toHaveBeenCalled();
   } finally { retrieve.mockRestore(); update.mockRestore(); cancelNow.mockRestore(); }
@@ -266,5 +311,5 @@ it("retains billing and invoice history after voluntary cancellation", async () 
   const html = await page();
   expect(html).toContain("Studio access is paused");
   expect(html).toContain("View invoices and receipts");
-  for (const text of ["Renews December", "Change tier", "Cancel subscription now"]) expect(html).not.toContain(text);
+  for (const text of ["Renews December", "Change tier", "Cancel at end of billing period"]) expect(html).not.toContain(text);
 });

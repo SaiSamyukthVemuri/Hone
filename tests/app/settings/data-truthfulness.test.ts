@@ -225,6 +225,11 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
       "app/signup/actions.ts",
       "app/signup/existing-actions.ts",
       "app/signup/page.tsx",
+      // Sam (6 Dec, #1878): the Welcome to Hone email names the studio's plan (labels and allowance only, no payment writes).
+      "lib/email/send-studio-welcome.ts",
+      // The operator's resend and the admin create action send the same email (the plan type only).
+      "lib/email/send-welcome.ts",
+      "lib/email/templates/studio-welcome.ts",
       // The neutral staff text for the billing lock (the database refuses only NEW bookings and sessions).
       // HON-84 one-email contract: the signup alert reads the paid wording for a paid studio (read-only, no payment writes).
       "lib/platform-alerts/signup-alert-server.ts",

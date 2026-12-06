@@ -9,7 +9,7 @@ import { SUPPORTED_JURISDICTIONS } from "@/lib/billing/jurisdiction-setup";
 import { logAdminAction } from "@/lib/audit/admin-actions";
 import { captureServerEvent } from "@/lib/analytics/server";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { deliverWelcomeEmail } from "@/lib/email/send-welcome";
+import { welcomeNewAdminStudio } from "@/lib/email/send-welcome";
 
 const BASE = "/admin/studios/new";
 
@@ -274,20 +274,20 @@ export async function createStudioWithOwnerInvite(
     properties: { studio_id: studio.id },
   });
 
-  // Onboarding v2 only: send the ONE truthful invitation email + seed
-  // studio_onboarding. Best-effort, the studio + invite already succeeded, and
-  // deliverWelcomeEmail never throws (studio creation must not depend on email).
-  // No account-variant is inferred: at this point the owner has been INVITED,
-  // not added; membership + acceptance happen when they sign in and consent.
-  if (enableOnboardingV2) {
-    await deliverWelcomeEmail(admin, {
-      studioId: studio.id,
-      ownerDisplayName: input.ownerDisplayName,
-      ownerEmail: input.ownerEmail,
-      studioName: input.name,
-      bookingUrl: `${getRequiredAppOrigin()}/book/${input.slug}`,
-    });
-  }
+  // The owner's ONE "Welcome to Hone" email (Sam, 6 Dec, #1878, 0430), for every operator-made studio: its link is the
+  // owner invitation's acceptance page, where they still sign in and confirm the current policies. Owed durably first, so a
+  // failed send is retried by the cron and a second one is never sent. Onboarding v2 studios also get studio_onboarding
+  // stamped, as before. Best-effort: the studio and the invitation already succeeded, and this never throws.
+  await welcomeNewAdminStudio(admin, {
+    studioId: studio.id,
+    ownerDisplayName: input.ownerDisplayName,
+    ownerEmail: input.ownerEmail,
+    studioName: input.name,
+    plan,
+    invited: true,
+    origin: getRequiredAppOrigin(),
+    onboarding: enableOnboardingV2,
+  });
 
   redirect(`${BASE}?created=${studio.id}`);
 }

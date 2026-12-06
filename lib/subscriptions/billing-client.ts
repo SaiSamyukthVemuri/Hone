@@ -15,7 +15,7 @@
 //   * Secret values are never logged or placed in an error message.
 
 import Stripe from "stripe";
-import type { SubscriptionChange } from "./subscription-change";
+import type { CancelChange, TierChange } from "./subscription-change";
 import { parsePlanKey, PLANS, resolvePlanPriceId } from "./plans";
 import { priceRefusal } from "./checkout-session";
 import { readBillingInvoices, readBillingProfile } from "./billing-overview";
@@ -48,6 +48,8 @@ export interface BillingSubscription {
   customer: string;
   livemode: boolean;
   cancel_at_period_end: boolean;
+  /** Unix seconds: when a scheduled cancellation takes effect, or null. */
+  cancel_at: number | null;
   metadata: Record<string, string>;
   items: BillingSubscriptionItem[];
 }
@@ -179,29 +181,29 @@ export function createBillingStripeClient(
     maxNetworkRetries: BILLING_STRIPE_MAX_NETWORK_RETRIES,
   });
 
+  // The owner's own Hone subscription, or an error: the id, test mode, customer, attempt and user must all match the request.
+  async function ownedSubscription(change: TierChange | CancelChange) {
+    const sub = await stripe.subscriptions.retrieve(change.subscription);
+    if (sub.id !== change.subscription || sub.livemode || idOf(sub.customer) !== change.customer ||
+        sub.metadata.hone_attempt_id !== change.attempt || sub.metadata.hone_user_id !== change.user) {
+      throw new Error("Unexpected billing subscription");
+    }
+    return sub;
+  }
+
   return {
     billingProfile: (customer: string, subscription: string) => readBillingProfile(stripe, customer, subscription),
     billingInvoices: (customer: string, subscription: string, after?: string) => readBillingInvoices(stripe, customer, subscription, after),
 
-    async applyOwnerChange(change: SubscriptionChange): Promise<"applied" | "canceled" | "refused"> {
-      const sub = await stripe.subscriptions.retrieve(change.subscription);
-      if (sub.id !== change.subscription || sub.livemode || idOf(sub.customer) !== change.customer ||
-          sub.metadata.hone_attempt_id !== change.attempt || sub.metadata.hone_user_id !== change.user) {
-        throw new Error("Unexpected billing subscription");
-      }
+    async applyOwnerChange(change: TierChange): Promise<"applied" | "refused"> {
+      const sub = await ownedSubscription(change);
       if (sub.status === "canceled") {
-        if (change.target === "cancel") return "canceled";
         // A tier change still pending when the subscription was cancelled (Stripe accepted it, Hone's settlement was lost): settle
         // it from what Stripe holds. Applied only when both the tier label and the item's price are the target's; never re-sent.
         const held = sub.items.data[0]?.price.id;
         const targetPrice = resolvePlanPriceId(change.target, env);
         return parsePlanKey(sub.metadata.hone_plan) === change.target && !!targetPrice && held === targetPrice
           && !sub.items.has_more && sub.items.data.length === 1 ? "applied" : "refused";
-      }
-      if (change.target === "cancel") {
-        const canceled = await stripe.subscriptions.cancel(sub.id, { invoice_now: false, prorate: false });
-        if (canceled.id !== sub.id || canceled.status !== "canceled") throw new Error("Cancellation unconfirmed");
-        return "canceled";
       }
       const target = change.target;
       const priceId = resolvePlanPriceId(target, env);
@@ -224,6 +226,30 @@ export function createBillingStripeClient(
         throw new Error("Tier change unconfirmed");
       }
       return "applied";
+    },
+
+    // Sam (6 Dec, #1878): a cancellation takes effect at the END of the paid period, and the owner can undo it until then.
+    // Stripe holds the schedule (cancel_at_period_end); the change id keys each request, so a retry never sends a second one.
+    // Returns what Stripe now holds: the end date (Unix seconds) while scheduled, null after an undo.
+    async applyCancelSchedule(change: CancelChange): Promise<{ outcome: "scheduled" | "resumed" | "canceled"; cancelAt: number | null }> {
+      const sub = await ownedSubscription(change);
+      if (sub.status === "canceled") return { outcome: "canceled", cancelAt: null };
+      const periodEnd = (s: { cancel_at: number | null; cancel_at_period_end: boolean; items: { data: Array<{ current_period_end?: number | null }> } }) =>
+        s.cancel_at ?? (s.cancel_at_period_end ? s.items.data[0]?.current_period_end ?? null : null);
+      if (change.target === "cancel") {
+        const held = periodEnd(sub);
+        if (held !== null) return { outcome: "scheduled", cancelAt: held };
+        const updated = await stripe.subscriptions.update(sub.id, { cancel_at_period_end: true }, { idempotencyKey: "hone-cancel-" + change.id });
+        const end = updated.id === sub.id ? periodEnd(updated) : null;
+        if (end === null) throw new Error("Cancellation unconfirmed");
+        return { outcome: "scheduled", cancelAt: end };
+      }
+      if (periodEnd(sub) === null) return { outcome: "resumed", cancelAt: null };
+      // A period-end schedule is undone by its own flag; a specific date set in Stripe is cleared (Stripe takes one or the other).
+      const updated = await stripe.subscriptions.update(sub.id, sub.cancel_at_period_end ? { cancel_at_period_end: false } : { cancel_at: "" },
+        { idempotencyKey: "hone-resume-" + change.id });
+      if (updated.id !== sub.id || periodEnd(updated) !== null) throw new Error("Undo unconfirmed");
+      return { outcome: "resumed", cancelAt: null };
     },
 
     async canEditTaxId(configuration: string) {
@@ -364,6 +390,7 @@ export function createBillingStripeClient(
         customer: idOf(s.customer) ?? "",
         livemode: s.livemode,
         cancel_at_period_end: s.cancel_at_period_end,
+        cancel_at: s.cancel_at ?? null,
         metadata: stringMap(s.metadata),
         items: s.items.data.map((item) => ({
           price: {

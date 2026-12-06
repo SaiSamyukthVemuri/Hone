@@ -134,7 +134,7 @@ const RULES: Record<string, Rule> = {
   "waitlist-decline-owner.ts": { kind: "no-name", mentions: 0, note: "" },
   "waitlist-invitation.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },
   "waitlist-recipient-proof.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },
-  "welcome.ts": { kind: "staff-or-prospect", mentions: 2, note: "the studio owner, not a client" },
+  "studio-welcome.ts": { kind: "staff-or-prospect", mentions: 3, note: "the studio owner, not a client (Welcome to Hone, #1878)" },
 };
 const DIR = "lib/email/templates";
 const code = (p: string) => readFileSync(p, "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");

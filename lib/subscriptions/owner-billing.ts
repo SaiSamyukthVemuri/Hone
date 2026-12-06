@@ -8,8 +8,10 @@ export type OwnerBilling = {
   plan: PlanKey;
   status: "active" | "past_due" | "paused" | "canceled" | "canceling";
   change_id: string | null;
-  pending: PlanKey | "cancel" | null;
+  pending: PlanKey | "cancel" | "resume" | null;
   canceled_at: string | null;
+  /** 0430: the paid-through date while a cancellation is scheduled for the end of the period. */
+  cancel_at?: string | null;
   deadline: string | null;
   overdue: boolean;
 };

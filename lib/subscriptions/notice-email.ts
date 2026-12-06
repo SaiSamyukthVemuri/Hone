@@ -2,18 +2,22 @@ import { createHash } from "node:crypto";
 import { escapeHtml } from "@/lib/email/markdown-lite";
 import type { createBillingStripeClient } from "./billing-client";
 import { hostedInvoiceUrl } from "./hosted-invoice-url";
-import { planForPriceId, PLANS, type SubscriptionEnv } from "./plans";
+import { parsePlanKey, planForPriceId, PLANS, type SubscriptionEnv } from "./plans";
 
 export type Notice = {
   id: string;
   lease: string;
-  kind: "receipt" | "warning" | "paused";
+  // cancel_scheduled (0430): its invoice_id is the cancellation schedule's id and its deadline the paid-through date.
+  kind: "receipt" | "warning" | "paused" | "cancel_scheduled";
   invoice_id: string;
   customer_id: string;
   subscription_id: string;
   recipient: string;
   timezone: string | null;
   deadline: string | null;
+  /** 0430: the paid-through date while a cancellation is scheduled. */
+  cancel_at?: string | null;
+  plan?: string | null;
 };
 type Invoice = Awaited<
   ReturnType<ReturnType<typeof createBillingStripeClient>["readNoticeInvoice"]>
@@ -40,12 +44,14 @@ function date(value: Date, zone: string, clock = false) {
 
 export function subscriptionEmail(
   notice: Notice,
-  invoice: Invoice,
+  invoice: Invoice | null,
   env: SubscriptionEnv,
   billingUrl: string,
   from: string,
 ): Mail | null {
+  if (notice.kind === "cancel_scheduled") return cancellationEmail(notice, billingUrl, from);
   if (
+    !invoice ||
     invoice.live ||
     notice.invoice_id !== invoice.id ||
     invoice.customer !== notice.customer_id ||
@@ -123,9 +129,34 @@ export function subscriptionEmail(
     details.push(
       "Outstanding on this invoice: " + money(invoice.amountRemaining),
     );
+    // 0430: a scheduled cancellation does not stop this invoice's seven-day rule; say both, so neither reads as the other.
+    if (notice.cancel_at)
+      details.push("Your subscription is still scheduled to end on " + date(new Date(notice.cancel_at), zone) + ".");
     action = hosted ? "Pay invoice" : "Manage billing and invoices";
   }
-  const target = hosted ?? billingUrl;
+  return render(notice.recipient, subject, intro, details, action, hosted ?? billingUrl, billingUrl, from);
+}
+
+// 0430 (Sam, 6 Dec): the confirmation of a cancellation scheduled for the end of the paid period. Its date is the notice's
+// deadline, which authorize_hone_subscription_notice binds to the CURRENT schedule, so a changed or undone schedule is never sent.
+function cancellationEmail(notice: Notice, billingUrl: string, from: string): Mail {
+  if (!notice.deadline) throw new Error("Cancellation date unavailable");
+  const zone = notice.timezone || "UTC";
+  const ends = date(new Date(notice.deadline), zone);
+  const plan = parsePlanKey(notice.plan);
+  const subject = "Your Hone subscription ends on " + ends;
+  const intro = "You canceled your Hone " + (plan ? PLANS[plan].label + " " : "") + "subscription. It stays active until " + ends +
+    ", and your whole team keeps access until then.";
+  const details = [
+    "No further renewals will be charged.",
+    "Changed your mind? You can undo the cancellation in Settings → Subscription before " + ends + ".",
+    "Your records stay in Hone after the subscription ends, and you can still download your invoices.",
+  ];
+  return render(notice.recipient, subject, intro, details, "Manage subscription", billingUrl, billingUrl, from);
+}
+
+function render(to: string, subject: string, intro: string, details: string[], action: string, target: string,
+  billingUrl: string, from: string): Mail {
   const lines = [intro, ...details];
   const text = [
     subject,
@@ -151,7 +182,7 @@ ${details.map((line) => '<p style="margin:8px 0;line-height:1.5">' + escapeHtml(
 </td></tr></table></td></tr></table></body></html>`;
   return {
     from,
-    to: notice.recipient,
+    to,
     subject: "[Test] " + subject,
     html,
     text: text + "\n\nSandbox billing email. No real payment was taken.",
@@ -175,7 +206,7 @@ export async function deliverSubscriptionNotice(
 ) {
   const mail = subscriptionEmail(
     notice,
-    await input.readInvoice(notice.invoice_id),
+    notice.kind === "cancel_scheduled" ? null : await input.readInvoice(notice.invoice_id),
     input.env,
     input.billingUrl,
     input.from,

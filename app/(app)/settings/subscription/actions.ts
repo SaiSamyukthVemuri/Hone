@@ -85,22 +85,25 @@ export async function loadOlderInvoices(studioId: string, cursor: string) {
 export async function changeSubscription(studioId: string, version: string | null, form: FormData) {
   await requireOwnerBilling(studioId);
   const target = form.get("target");
-  if ((target !== "cancel" && !parsePlanKey(target)) ||
-      (target === "cancel" && form.get("confirm") !== "cancel-now")) redirect(billingPath + "?error=change");
+  // Sam (6 Dec, #1878): a cancellation takes effect at the END of the paid period (0430) and needs its explicit confirmation;
+  // "resume" undoes it before that date. Nothing here cancels immediately.
+  const cancel = target === "cancel";
+  if (cancel ? form.get("confirm") !== "cancel-at-period-end" : target !== "resume" && !parsePlanKey(target))
+    redirect(billingPath + "?error=change");
   const db = await createClient();
   const { data, error } = await db.rpc("request_hone_subscription_change", {
-    p_studio: studioId, p_target: target, p_version: version, p_team_version: form.get("teamVersion"),
+    p_studio: studioId, p_target: target, p_version: version, p_team_version: form.get("teamVersion") ?? null,
   });
   if (error || !data) redirect(billingPath + "?error=change");
   const { result, id } = data;
-  if (["billing_owner", "team_changed", "stale", "overdue"].includes(result)) redirect(billingPath + "?error=" + result);
+  if (["billing_owner", "team_changed", "stale", "overdue", "cancel_scheduled"].includes(result)) redirect(billingPath + "?error=" + result);
   let outcome = result;
   if (result === "pending") {
-    // The database already paused a confirmed cancellation, even if Stripe is temporarily offline.
+    // The request is recorded; the worker retries it if Stripe is temporarily offline. Access is unchanged either way.
     try { outcome = await processSubscriptionChange(id); } catch { outcome = "pending"; }
   }
   revalidatePath("/", "layout");
-  redirect(billingPath + (outcome === "refused" ? "?error=change" : "?notice=change"));
+  redirect(billingPath + (outcome === "refused" ? "?error=change" : "?notice=" + (cancel ? "cancel" : target === "resume" ? "resume" : "change")));
 }
 
 export async function restartSubscription(studioId: string) {

@@ -30,6 +30,9 @@ export async function acceptBillingInvoice(
   env: SubscriptionEnv,
   apply: (command: PaidInvoiceCommand) => Promise<string>,
   recordCancellation?: (command: { p_subscription: string; p_customer: string; p_attempt: string; p_user: string }) => Promise<void>,
+  recordSchedule?: (command: {
+    p_subscription: string; p_customer: string; p_attempt: string; p_user: string; p_cancel_at: string | null; p_event_at: string;
+  }) => Promise<void>,
 ): Promise<number> {
   let event;
   try {
@@ -47,6 +50,22 @@ export async function acceptBillingInvoice(
     const { hone_attempt_id: attempt, hone_user_id: user } = sub.metadata;
     if (sub.id === event.object.id && !sub.livemode && sub.status === "canceled" && isUserId(attempt) && isUserId(user)) {
       await recordCancellation({ p_subscription: sub.id, p_customer: sub.customer, p_attempt: attempt, p_user: user });
+    }
+    return 200;
+  }
+  // 0430 (Sam, 6 Dec): a cancellation scheduled for the period end, or undone, in Stripe or by Hone's own request. The
+  // subscription is refetched, so what is recorded is Stripe's CURRENT schedule, stamped with this event's time; the database
+  // keeps only the newest state and never treats it as the end itself (customer.subscription.deleted does that).
+  if (event.type === "customer.subscription.updated" && event.object.id && recordSchedule) {
+    const sub = await client.retrieveSubscription(event.object.id);
+    const { hone_attempt_id: attempt, hone_user_id: user } = sub.metadata;
+    if (sub.id === event.object.id && !sub.livemode && sub.status !== "canceled" && isUserId(attempt) && isUserId(user)) {
+      const end = sub.cancel_at ?? (sub.cancel_at_period_end ? sub.items[0]?.current_period_end ?? null : null);
+      await recordSchedule({
+        p_subscription: sub.id, p_customer: sub.customer, p_attempt: attempt, p_user: user,
+        p_cancel_at: end === null ? null : new Date(end * 1000).toISOString(),
+        p_event_at: new Date(event.created * 1000).toISOString(),
+      });
     }
     return 200;
   }

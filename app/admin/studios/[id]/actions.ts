@@ -52,15 +52,29 @@ export async function resendWelcomeEmailAction(
     return { ok: false, error: "Studio not found." };
   }
 
-  // One truthful invitation email (no account-variant inference).
+  // The same "Welcome to Hone" email, resent on the operator's explicit request. While the owner has not joined, its
+  // link is the invitation's acceptance page; once they have, it opens the studio. The plan is not stored on the studio,
+  // so a resend names none.
+  const { data: owner, error: ownerErr } = await admin
+    .from("practitioners")
+    .select("id")
+    .eq("studio_id", studio.id)
+    .eq("role", "owner")
+    .eq("active", true)
+    .not("user_id", "is", null)
+    .limit(1)
+    .maybeSingle();
+  if (ownerErr) {
+    return { ok: false, error: "Could not check the studio owner." };
+  }
   const status = await deliverWelcomeEmail(admin, {
     studioId: studio.id,
     ownerDisplayName: null,
     ownerEmail: studio.owner_email,
     studioName: studio.name,
-    bookingUrl: studio.slug
-      ? `${getRequiredAppOrigin()}/book/${studio.slug}`
-      : "",
+    plan: null,
+    invited: !owner,
+    origin: getRequiredAppOrigin(),
   });
 
   await logAdminAction({

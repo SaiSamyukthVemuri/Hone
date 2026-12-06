@@ -2,12 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/cron/subscription-emails/route";
 import { ENV_ON, SOLO_PRICE } from "./helpers/fake-billing-client";
 
-const { rpc, readInvoice, send, sendSignup } = vi.hoisted(() => ({
+const { rpc, readInvoice, send, sendSignup, welcome } = vi.hoisted(() => ({
   rpc: vi.fn(),
   readInvoice: vi.fn(),
   send: vi.fn(),
   sendSignup: vi.fn(),
+  welcome: vi.fn(),
 }));
+// The Welcome to Hone drain (0430) has its own tests (tests/lib/email/studio-welcome-email.test.ts); here only its place.
+vi.mock("@/lib/email/send-studio-welcome", () => ({ drainStudioWelcomes: welcome, studioWelcomeDeps: () => ({}) }));
 // HON-84: the one-per-studio signup email (0413) is #1955's; this worker only asks it again for paid studios still owed.
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ sendStudioSignupAlert: sendSignup }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -27,6 +30,7 @@ const request = () =>
     headers: { authorization: "Bearer sandbox-cron" },
   });
 function setup() {
+  welcome.mockResolvedValue(0);
   vi.stubEnv("CRON_SECRET", "sandbox-cron");
   vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
   vi.stubEnv("HONE_BILLING_TEST_RECIPIENT", owner);
@@ -42,13 +46,16 @@ describe("subscription mail worker", () => {
     setup();
     expect((await GET(new Request("http://localhost/"))).status).toBe(401);
     vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false");
-    expect(await (await GET(request())).json()).toEqual({ enabled: false });
+    // Owed Welcome to Hone emails are retried for operator-made studios too, so before the self-serve flag.
+    welcome.mockResolvedValueOnce(1);
+    expect(await (await GET(request())).json()).toEqual({ enabled: false, welcomes: 1 });
+    expect(welcome).toHaveBeenCalledTimes(1);
     vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
     expect(rpc).not.toHaveBeenCalled();
     // Without the owner test inbox, owner mail stays off; the operator's paid-studio alerts are still drained (none due here).
     vi.stubEnv("HONE_BILLING_TEST_RECIPIENT", "");
     rpc.mockResolvedValueOnce({ data: null });
-    expect(await (await GET(request())).json()).toEqual({ enabled: false, alerts: 0 });
+    expect(await (await GET(request())).json()).toEqual({ enabled: false, alerts: 0, welcomes: 0 });
     expect(rpc.mock.calls.map((call) => call[0])).toEqual(["claim_hone_paid_signup_alert"]);
   });
   it("sends the verified owner's receipt, then acknowledges the provider acceptance", async () => {
@@ -91,7 +98,7 @@ describe("subscription mail worker", () => {
     send.mockResolvedValue({ data: { id: "mail-1" }, error: null });
     const result = await GET(request());
     expect(result.status).toBe(200);
-    expect(await result.json()).toEqual({ accepted: 1, failures: 0, alerts: 0 });
+    expect(await result.json()).toEqual({ accepted: 1, failures: 0, alerts: 0, welcomes: 0 });
     expect(rpc.mock.calls.map((call) => call[0])).toEqual([
       "claim_hone_paid_signup_alert",
       "claim_hone_subscription_notice",
@@ -130,7 +137,7 @@ describe("subscription mail worker", () => {
       render();
       return { claimed: 1, sent: 1 };
     });
-    expect(await (await GET(request())).json()).toEqual({ enabled: false, alerts: 1 });
+    expect(await (await GET(request())).json()).toEqual({ enabled: false, alerts: 1, welcomes: 0 });
     expect(rpc.mock.calls.map((call) => call[0])).toEqual([
       "claim_hone_paid_signup_alert",
       "finish_hone_paid_signup_alert",

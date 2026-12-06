@@ -161,3 +161,48 @@ describe("acceptBillingInvoice: which first invoice may provision a studio", () 
     expect(s.apply).not.toHaveBeenCalled();
   });
 });
+
+// Sam (6 Dec, #1878, 0430): a cancellation scheduled or undone in Stripe itself (or confirmed by Stripe after Hone asked) is
+// mirrored from customer.subscription.updated. The subscription is REFETCHED, so the state recorded is Stripe's current one,
+// stamped with the event's own time; the database keeps only the newest.
+describe("acceptBillingInvoice: customer.subscription.updated mirrors the cancellation schedule", () => {
+  function updated(over: Partial<ReturnType<typeof subscription>> = {}) {
+    const s = setup("studio");
+    Object.assign(s.sub, { cancel_at: 1_801_000_000, cancel_at_period_end: true }, over);
+    s.event.type = "customer.subscription.updated";
+    s.event.object.id = "sub_a";
+    const record = vi.fn(async () => undefined);
+    const run = () => acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
+      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, undefined, record);
+    return { ...s, record, run };
+  }
+
+  it("records the scheduled end date with the event's time, and provisions nothing", async () => {
+    const u = updated();
+    expect(await u.run()).toBe(200);
+    expect(u.record).toHaveBeenCalledWith({
+      p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER,
+      p_cancel_at: new Date(1_801_000_000 * 1000).toISOString(),
+      p_event_at: new Date(1_800_000_000 * 1000).toISOString(),
+    });
+    expect(u.apply).not.toHaveBeenCalled();
+  });
+
+  it("a period-end flag without a date uses the item's period end; an undo records no date", async () => {
+    const flag = updated({ cancel_at: null, cancel_at_period_end: true });
+    await flag.run();
+    expect(flag.record).toHaveBeenCalledWith(expect.objectContaining({ p_cancel_at: new Date(2_000_000_000 * 1000).toISOString() }));
+    const undone = updated({ cancel_at: null, cancel_at_period_end: false });
+    await undone.run();
+    expect(undone.record).toHaveBeenCalledWith(expect.objectContaining({ p_cancel_at: null }));
+  });
+
+  it("records nothing for a live, ended, foreign or unbound subscription", async () => {
+    for (const over of [{ livemode: true }, { status: "canceled" }, { id: "sub_other" },
+      { metadata: { hone_plan: "studio" } as Record<string, string> }]) {
+      const u = updated(over);
+      expect(await u.run()).toBe(200);
+      expect(u.record).not.toHaveBeenCalled();
+    }
+  });
+});

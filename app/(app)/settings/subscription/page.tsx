@@ -7,7 +7,7 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { readOwnerBilling, readOwnerProviderIds, readSoloImpact } from "@/lib/subscriptions/owner-billing";
 import { isSelfServeCheckoutEnabled, parsePlanKey, PLANS, teamAllowance } from "@/lib/subscriptions/plans";
-import { openOwnerBilling, payOutstandingInvoice, restartSubscription, updateBillingCard } from "./actions";
+import { changeSubscription, openOwnerBilling, payOutstandingInvoice, restartSubscription, updateBillingCard } from "./actions";
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { InvoiceHistory } from "./invoice-history";
 
@@ -17,7 +17,7 @@ import { InvoiceHistory } from "./invoice-history";
 export const maxDuration = 45;
 
 const states = {
-  canceling: { label: "Cancellation pending", tone: "warning" },
+  canceling: { label: "Cancellation scheduled", tone: "warning" },
   canceled: { label: "Canceled", tone: "neutral" },
   active: { label: "Active", tone: "success" },
   past_due: { label: "Payment overdue", tone: "warning" },
@@ -62,7 +62,9 @@ export default async function SubscriptionPage({ searchParams }: {
   const [{ profile, invoices, editTax }, soloImpact] = await Promise.all([
     ownerOverview(studio.id), billing.plan === "studio" && billing.status === "active" ? readSoloImpact(studio.id).catch(() => null) : null,
   ]);
-  const terminal = billing.status === "canceled" || billing.status === "canceling";
+  // Sam (6 Dec, #1878, 0430): only a subscription that has actually ended is terminal. A scheduled cancellation keeps the
+  // plan, and the whole team's access, until its end date, and can be undone before then.
+  const terminal = billing.status === "canceled";
   const controls = { studioId: studio.id, studioName: studio.name, current: billing.plan, version: billing.change_id ?? null,
     soloImpact };
   const plan = PLANS[billing.plan];
@@ -70,6 +72,10 @@ export default async function SubscriptionPage({ searchParams }: {
   const query = await searchParams;
   const tz = studio.timezone || "UTC";
   const formatDate = (seconds: number) => new Date(seconds * 1000).toLocaleDateString("en-US", { timeZone: tz, dateStyle: "long" });
+  const cancelAt = !terminal && billing.cancel_at ? new Date(billing.cancel_at) : null;
+  const endsOn = cancelAt ? formatDate(cancelAt.getTime() / 1000) : null;
+  const canUndo = cancelAt !== null && !billing.pending && cancelAt.getTime() > Date.now();
+  const undo = changeSubscription.bind(null, studio.id, billing.change_id ?? null);
   const portal = openOwnerBilling.bind(null, studio.id);
   return <section className="mx-auto w-full max-w-4xl">
     <div>{heading}</div>
@@ -80,6 +86,7 @@ export default async function SubscriptionPage({ searchParams }: {
       : query.error === "billing_owner" ? "Only the subscription owner can switch this studio to Solo."
       : query.error === "stale" ? "Your subscription changed. Review the current details before trying again."
       : query.error === "overdue" ? "Pay outstanding invoices before changing tiers."
+      : query.error === "cancel_scheduled" ? "Undo the scheduled cancellation before changing tiers."
       : query.error === "change" ? "We couldn’t complete that change. Review your billing details and try again."
       : "We couldn’t open billing. Please try again."}</p>}
     {query.notice === "restarting" && billing.status === "active" && <p role="status" className="my-4">Your studio is open. <a href="/dashboard" className="underline">Open dashboard</a></p>}
@@ -91,18 +98,21 @@ export default async function SubscriptionPage({ searchParams }: {
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2"><h3 className="text-xl font-semibold tracking-tight">{terminal ? "Former " : ""}{plan.label} plan</h3><StatusPill tone={state.tone}>{state.label}</StatusPill></div>
             <p className="text-sm font-medium">{terminal && "Previous rate · "}US${plan.unitAmount / 100} per month</p>
-            {!terminal && profile?.ends ? <p className={secondary}>Scheduled to end {formatDate(profile.ends)}.</p>
+            {endsOn ? null : !terminal && profile?.ends ? <p className={secondary}>Scheduled to end {formatDate(profile.ends)}.</p>
               : billing.status === "active" && profile?.renews ? <p className={secondary}>Renews {formatDate(profile.renews)}.</p> : null}
           </div>
         </div>
         {billing.status === "active" && !billing.pending && !profile?.ends && <SubscriptionControls kind="tier" {...controls} proposed={parsePlanKey(query.plan)} />}
       </div>
-      {billing.pending && !terminal && <p role="status" className="mt-4 text-sm">Your tier change is processing. Refresh this page to check its status.</p>}
+      {billing.pending && !terminal && <p role="status" className="mt-4 text-sm">{billing.pending === "cancel"
+        ? "We’re scheduling your cancellation with Stripe. Refresh this page to check its status."
+        : billing.pending === "resume" ? "We’re undoing your cancellation with Stripe. Refresh this page to check its status."
+        : "Your tier change is processing. Refresh this page to check its status."}</p>}
       {!terminal && <p className="mt-5 text-sm text-fg-muted">{teamAllowance(billing.plan)}. The owner uses one practitioner seat.</p>}
       {(billing.status !== "active" || billing.overdue) && <div className="mt-4 space-y-3 rounded-lg border border-line bg-surface-sunken p-4 text-sm">
-        {terminal && <p role="status">{billing.status === "canceled"
-          ? "Your subscription is canceled. Studio access is paused. You can still manage billing and download invoices."
-          : "Studio access is paused. We’re confirming the cancellation with Stripe."}</p>}
+        {terminal && <p role="status">Your subscription is canceled. Studio access is paused. You can still manage billing and download invoices.</p>}
+        {endsOn && <p role="status">Your subscription ends on {endsOn}. Your whole team keeps access until then.</p>}
+        {canUndo && <form action={undo}><input type="hidden" name="target" value="resume"/><Button type="submit">Undo cancellation</Button></form>}
         {billing.status === "canceled" && (query.notice === "restarting"
           ? <div><p>Waiting for payment confirmation to reopen {studio.name}.</p><PaymentConfirmation /></div>
           : <form action={restartSubscription.bind(null, studio.id)}><Button type="submit">Restart {plan.label} · US${plan.unitAmount / 100}/month</Button></form>)}
@@ -141,10 +151,10 @@ export default async function SubscriptionPage({ searchParams }: {
       {invoices ? <InvoiceHistory key={studio.id + ":" + (invoices.next ?? "")} initial={invoices} studioId={studio.id} timezone={tz}/>
         : <p className={secondary}>Invoice history is temporarily unavailable here. You can still open it in Stripe.</p>}
     </section>
-    {!terminal && <section aria-labelledby="billing-cancel" className={section}>
+    {!terminal && !cancelAt && billing.pending !== "cancel" && <section aria-labelledby="billing-cancel" className={section}>
       <div className={split}><div className="space-y-1"><h3 id="billing-cancel" className={sectionTitle}>Cancellation</h3>
-        <p className={secondary}>Cancel now to end future renewals and pause studio access immediately.</p></div>
-        <SubscriptionControls kind="cancel" {...controls}/></div>
+        <p className={secondary}>Cancel to stop future renewals. Your whole team keeps access until the end of the current billing period, and you can undo it until then.</p></div>
+        <SubscriptionControls kind="cancel" {...controls} periodEnd={profile?.renews ? formatDate(profile.renews) : null}/></div>
     </section>}
   </section>;
 }

@@ -315,6 +315,14 @@ describe("0430 D: cancel at the end of the paid period, with undo", () => {
     expect(new Date(notice[0].deadline).toISOString()).toBe(end);
     expect(new Date(notice[0].cancel_at).toISOString()).toBe(end);
     expect(notice[0].invoice_id).toBe(r.cancel_schedule_id);
+    // The worker reads the notice through 0387's claim (to_jsonb of the view row), so the date and the plan reach the email.
+    // The initial receipt is due too; settle it so the claim is this notice's.
+    await adminQuery("update public.hone_subscription_notices set sent_at=now() where attempt_id=$1 and kind='receipt'", [o.attempt]);
+    const claimed = (await adminQuery("select public.claim_hone_subscription_notice($1) as n", [o.email])).rows[0].n;
+    expect(claimed).toMatchObject({ kind: "cancel_scheduled", plan: "studio", invoice_id: r.cancel_schedule_id });
+    expect(new Date(claimed.cancel_at).toISOString()).toBe(end);
+    expect(new Date(claimed.deadline).toISOString()).toBe(end);
+    await adminQuery("update public.hone_subscription_notices set lease=null, retry_at=now() where id=$1", [claimed.id]);
 
     // Undo before the end date.
     const undo = await request(o, "resume", ask.id);

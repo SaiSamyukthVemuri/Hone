@@ -19,9 +19,12 @@ const admin = {} as any;
 const PARAMS = {
   studioId: "studio-1",
   ownerDisplayName: "Alex",
-  ownerEmail: "alex@example.com",
+  ownerEmail: "alex@harness.local",
   studioName: "Rivera Electrolysis",
-  bookingUrl: "",
+  plan: null,
+  invited: true,
+  // Local origin: the fake transport may address an exact harness recipient only (send-studio-welcome.ts guard).
+  origin: "http://localhost:3000",
 };
 
 function setFake(mode: "success" | "reject" | "throw"): void {
@@ -58,7 +61,7 @@ describe("deliverWelcomeEmail — truthful send outcomes", () => {
     expect(record).toHaveBeenCalledWith(admin, "studio-1", "att-1", "failed");
     expect(err).toHaveBeenCalledWith("welcome_email_error:send:provider_rejected");
     const logged = err.mock.calls.flat().join(" ");
-    expect(logged).not.toContain("alex@example.com");
+    expect(logged).not.toContain("alex@harness.local");
     expect(logged).not.toContain("fake resend");
   });
 

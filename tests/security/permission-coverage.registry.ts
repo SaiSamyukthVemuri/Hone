@@ -874,6 +874,12 @@ export const RPC_NAMES: readonly string[] = [
   "waive_appointment_fee",
   "whole_session_copy_source_descriptor",
   "write_intake_revision",
+  // 0430 (#1878): the Welcome to Hone email (service-role only) and the period-end cancellation (service-role only).
+  "claim_studio_welcome_email",
+  "finish_hone_cancel_change",
+  "finish_studio_welcome_email",
+  "owe_studio_welcome_email",
+  "record_hone_cancel_schedule",
 ];
 
 // The real EXECUTE privileges of every database command above, read from a migrated database by
@@ -1126,6 +1132,12 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   waive_appointment_fee: "-u-D",
   whole_session_copy_source_descriptor: "-usD",
   write_intake_revision: "--sD",
+  // 0430 (#1878): revoked from every role, then granted to service_role only.
+  claim_studio_welcome_email: "--sD",
+  finish_hone_cancel_change: "--sD",
+  finish_studio_welcome_email: "--sD",
+  owe_studio_welcome_email: "--sD",
+  record_hone_cancel_schedule: "--sD",
 };
 
 // Call sites whose command name is not a literal, so the census cannot name the command. Each file is listed and must
@@ -1134,6 +1146,9 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   "app/(app)/settings/payments/cancellation-fee-actions.ts",
   "app/(app)/settings/waitlist/actions.ts",
   "lib/email/send-appointment.ts",
+  // The Welcome to Hone sender's injected rpc port (studioWelcomeDeps): it forwards claim_studio_welcome_email and
+  // finish_studio_welcome_email, both named literally in deliverStudioWelcome and listed above.
+  "lib/email/send-studio-welcome.ts",
   "lib/platform-leads/alert-delivery.ts",
   "lib/rollouts/admin-commands.ts",
   "lib/rollouts/charting-rollout.ts",

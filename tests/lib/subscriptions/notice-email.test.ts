@@ -168,3 +168,40 @@ describe("owner subscription email", () => {
     );
   });
 });
+
+// Sam (6 Dec, #1878, 0430): the cancellation confirmation shows the paid-through date, and the payment-failed and paused emails
+// stay consistent with an end-of-period cancellation (the seven-day unpaid rule still applies until the subscription ends).
+describe("end-of-period cancellation emails", () => {
+  const scheduled: Notice = {
+    ...notice,
+    kind: "cancel_scheduled",
+    invoice_id: "5f2b0c1e-8a5d-4c1b-9d3e-2a7f6b1c0d9e",
+    deadline: "2026-12-25T17:00:00.000Z",
+    cancel_at: "2026-12-25T17:00:00.000Z",
+    plan: "studio",
+  };
+
+  it("confirms the cancellation with the paid-through date and the undo, without reading any invoice", async () => {
+    const mail = subscriptionEmail(scheduled, null, ENV_ON, billingUrl, from)!;
+    expect(mail.subject).toBe("[Test] Your Hone subscription ends on Dec 25, 2026");
+    expect(mail.text).toContain("You canceled your Hone Studio subscription. It stays active until Dec 25, 2026, and your whole team keeps access until then.");
+    expect(mail.text).toContain("No further renewals will be charged.");
+    expect(mail.text).toContain("undo the cancellation in Settings → Subscription before Dec 25, 2026");
+    expect(mail.text).toContain("Manage subscription: " + billingUrl);
+    expect(mail.text).not.toMatch(/paused|immediately/i);
+    const ports = inputs();
+    expect(await deliverSubscriptionNotice(scheduled, ports)).toBe("accepted");
+    expect(ports.readInvoice).not.toHaveBeenCalled();
+    expect(ports.send).toHaveBeenCalledWith(expect.objectContaining({ subject: mail.subject }), "hone-subscription/" + scheduled.id);
+  });
+
+  it("a payment-failed or paused email during a scheduled cancellation also states the end date", () => {
+    for (const kind of ["warning", "paused"] as const) {
+      const mail = subscriptionEmail({ ...notice, kind, cancel_at: "2026-12-25T17:00:00.000Z" }, unpaid, ENV_ON, billingUrl, from)!;
+      expect(mail.text).toContain("Your subscription is still scheduled to end on Dec 25, 2026.");
+      expect(mail.text).toContain("Pay invoice");
+    }
+    const plain = subscriptionEmail({ ...notice, kind: "warning" }, unpaid, ENV_ON, billingUrl, from)!;
+    expect(plain.text).not.toContain("scheduled to end");
+  });
+});
