@@ -184,7 +184,14 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
       page
         .getByRole("navigation", { name: "Client profile sections" })
         .locator("select"),
-    ).toContainText("Treatment");
+    ).toContainText("Notes");
+    // Treatment merged into Notes (6 Dec 2026): no separate Treatment section.
+    await expect(
+      page
+        .getByRole("navigation", { name: "Client profile sections" })
+        .locator("select")
+        .locator("option", { hasText: /^Treatment$/ }),
+    ).toHaveCount(0);
   });
 });
 

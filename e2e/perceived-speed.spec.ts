@@ -344,7 +344,7 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
     expect(landed.pathname).toBe(`/clients/${client.clientId}`);
     // The requested tab is preserved — the acknowledgement changed no semantics.
     // The consultation CTA links straight to ?tab=notes.
-    expect(landed.searchParams.get("tab")).toBe("treatment");
+    expect(landed.searchParams.get("tab")).toBe("notes");
     await expect(page.locator("[data-link-pending]")).toHaveCount(0);
     await expect(liveRegion).toHaveCount(0);
   });

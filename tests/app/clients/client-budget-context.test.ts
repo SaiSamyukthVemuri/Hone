@@ -508,7 +508,7 @@ describe("treatment plan: no longer a budget authority", () => {
 });
 
 describe("consultation surface", () => {
-  it("L. consultation now lives under the Treatment tab; ?tab=consultation still resolves (redirect)", () => {
+  it("L. consultation now lives under the Notes tab; ?tab=consultation still resolves (redirect)", () => {
     expect(CLIENT_PAGE).toContain('activeTab === "notes" && clinicalNoteSections');
     expect(CLIENT_PAGE).toContain("isLegacyProfileTab(sp.tab)");
   });
