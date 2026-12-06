@@ -231,46 +231,9 @@ test.describe("UX-01 QW2 · the shell answers 'where am I'", () => {
     );
   });
 
-  test("NO REGRESSION: the primary nav still acknowledges the press", async ({
-    page,
-  }) => {
-    // #736's contract. QW2 moved these anchors into a client leaf; the
-    // acknowledgement must survive that move, not merely still compile.
-    const seed = await seedE2eStudio();
-    await loginAsOwner(page, seed);
-
-    let open!: () => void;
-    const gate = new Promise<void>((r) => (open = r));
-    let held = 0;
-    // INSTALLED BEFORE THE PAGE LOADS, deliberately. Next prefetches a <Link>
-    // as it enters the viewport, and for a segment change that speculative
-    // fetch can satisfy the whole navigation — so a gate installed after the
-    // page settled intercepted nothing, the tap made no request, and `held`
-    // came back 0. Holding the prefetch keeps the router cache empty while
-    // leaving every request successful.
-    await page.route(
-      (u) => u.pathname === "/clients",
-      async (route) => {
-        const h = route.request().headers();
-        if (h["rsc"] === "1" || h["next-router-prefetch"] === "1") {
-          held += 1;
-          await gate;
-        }
-        await route.continue();
-      },
-    );
-    await page.goto("/dashboard");
-
-    const clients = page.getByTestId("nav-clients");
-    await expect(clients).toBeVisible({ timeout: T });
-    await clients.click();
-    await expect(clients.locator("[data-link-pending]")).toBeVisible({
-      timeout: 10_000,
-    });
-    expect(held, "the gate never held a request").toBeGreaterThan(0);
-    open();
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-  });
+  // #736's primary-nav acknowledgement: e2e/perceived-speed.spec.ts NAV-ACK-02 ("the Records tab acknowledges
+  // before the destination exists, and navigates once") presses the same PrimaryNavLink under a held navigation
+  // and asserts the same `[data-link-pending]` cue; swapping PrimaryNavLink to a plain `Link` reds it (TEST AUDIT batch 1).
 });
 
 test.describe("UX-01 QW3 · the flagship actions reach the touch floor", () => {
@@ -517,47 +480,9 @@ test.describe("UX-01 QW3 · the row shares one baseline", () => {
   });
 });
 
-// NON-VACUITY: swapping this control back to a plain `Link` reds the test on
-// the missing `[data-link-pending]`, so it observes the acknowledgement rather
-// than the anchor.
-test.describe("UX-01 · #739 acknowledgement is intact", () => {
-  test("the client-profile Log session control still acknowledges", async ({
-    page,
-  }) => {
-    // #739 adopted the shipped primitive on eleven clinical navigation
-    // controls. UX-01 touched the shell and the dashboard, not those — but
-    // "did not touch" is a claim about a diff, and this is the behaviour.
-    const seed = await seedE2eStudio();
-    const { clientId } = await seedE2eClient(seed);
-    await loginAsOwner(page, seed);
-
-    let open!: () => void;
-    const gate = new Promise<void>((r) => (open = r));
-    let held = 0;
-    await page.route(
-      (u) => u.pathname === `/clients/${clientId}/sessions/new`,
-      async (route) => {
-        const h = route.request().headers();
-        if (h["rsc"] === "1" || h["next-router-prefetch"] === "1") {
-          held += 1;
-          await gate;
-        }
-        await route.continue();
-      },
-    );
-    await page.goto(`/clients/${clientId}`);
-
-    const log = page.getByRole("link", { name: "+ Log session" });
-    await expect(log).toBeVisible({ timeout: T });
-    await log.click();
-    await expect(log.locator("[data-link-pending]")).toBeVisible({
-      timeout: 10_000,
-    });
-    expect(held, "the gate never held a request").toBeGreaterThan(0);
-    open();
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-  });
-});
+// #739's Log session acknowledgement: e2e/resp-client-intake-01-nav-ack.spec.ts "Client Profile → Log session
+// acknowledges before the session page exists" holds the same request and asserts the same `[data-link-pending]`
+// cue plus the order around it; swapping the control back to a plain `Link` reds it (TEST AUDIT batch 1).
 
 test.describe("UX-01 QW5 · the off-system radius is gone", () => {
   test("the calendar view toggle paints a system radius", async ({ page }) => {

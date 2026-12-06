@@ -13,6 +13,9 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
+// Declares nothing: no test entry, no skipped row and no fixture setup (TEST AUDIT batch 1, see `narrowOnly`).
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
+
 // CLN-006 "focus outside re-enters": put focus on a real, visible control
 // OUTSIDE the dialog (the state a stray click or script leaves behind), and
 // prove it left the dialog before the next key is pressed.
@@ -59,6 +62,10 @@ async function expectNoHorizontalScroll(page: Page) {
 function suite(label: string, viewport: { width: number; height: number }, isMobile: boolean) {
   test.describe(label, () => {
     test.use({ viewport, isMobile, hasTouch: isMobile });
+    // TEST AUDIT batch 1 (Dec 2026): a test declared with `narrowOnly` runs at 390 only. For each one, a planted
+    // regression failed this copy and the wider copy at the same assertion, so the wider copy only repeated it.
+    // Every test still declared with `test` runs at every width. The proof table is in the PR that added this.
+    const narrowOnly: typeof test = isMobile ? test : DECLARE_NOTHING;
 
     test("ended confirmed appointment: all four states, complete through confirmation", async ({
       page,
@@ -134,7 +141,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await expectNoHorizontalScroll(page);
     });
 
-    test("pre-start: the button is MOUNTED and disabled, then enables itself when starts_at passes — no reload", async ({
+    narrowOnly("pre-start: the button is MOUNTED and disabled, then enables itself when starts_at passes — no reload", async ({
       page,
     }) => {
       const seed = await seedE2eStudio();
@@ -182,7 +189,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await expectNoHorizontalScroll(page);
     });
 
-    test("terminal states show no completion action", async ({ page }) => {
+    narrowOnly("terminal states show no completion action", async ({ page }) => {
       const seed = await seedE2eStudio();
       const cases = [
         ["completed", "Completed", 2],
@@ -203,7 +210,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       }
     });
 
-    test("unlinked session: no appointment actions, charting + exit remain", async ({
+    narrowOnly("unlinked session: no appointment actions, charting + exit remain", async ({
       page,
     }) => {
       const seed = await seedE2eStudio();
@@ -444,7 +451,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await expectNoHorizontalScroll(page);
     });
 
-    test("a LASER session with a live entry reads as charted", async ({ page }) => {
+    narrowOnly("a LASER session with a live entry reads as charted", async ({ page }) => {
       const seed = await seedE2eStudio();
       const s = await seedE2eLaserSessionWithEntry(seed, { deleted: false });
       await loginAsOwner(page, seed);
@@ -466,7 +473,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       );
     });
 
-    test("an appointment belonging to ANOTHER client yields no Finish actions", async ({
+    narrowOnly("an appointment belonging to ANOTHER client yields no Finish actions", async ({
       page,
     }) => {
       const seed = await seedE2eStudio();

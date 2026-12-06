@@ -3,6 +3,9 @@ import { seedE2eStudio, seedE2eMember, sql, type E2eSeed } from "./helpers/seed"
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
 
+// Declares nothing: no test entry, no skipped row and no fixture setup (TEST AUDIT batch 1, see `narrowOnly`).
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
+
 // ===========================================================================
 // INVITE BEYOND THE ESTIMATE, THROUGH NORMAL NAVIGATION
 // ===========================================================================
@@ -171,8 +174,12 @@ test.describe("invite beyond the estimate", () => {
 for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
   test.describe(`invite beyond the estimate, every weekday closed (${label})`, () => {
     test.use({ viewport });
+    // TEST AUDIT batch 1 (Dec 2026): a test declared with `narrowOnly` runs at 390 only. For each one, a planted
+    // regression failed this copy and the wider copy at the same assertion, so the wider copy only repeated it.
+    // Every test still declared with `test` runs at every width. The proof table is in the PR that added this.
+    const narrowOnly: typeof test = label === "phone" ? test : DECLARE_NOTHING;
 
-    test("reads zero, shows the scope, refuses without the acknowledgement, and sends each person once with it", async ({ page }) => {
+    narrowOnly("reads zero, shows the scope, refuses without the acknowledgement, and sends each person once with it", async ({ page }) => {
       test.setTimeout(240_000);
       const seed = await seedE2eStudio();
       const people = await seedWaiting(seed, 2);
