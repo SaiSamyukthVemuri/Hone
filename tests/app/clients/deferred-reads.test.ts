@@ -42,7 +42,7 @@ describe("requireLoadedForTab", () => {
     expect(() =>
       requireLoadedForTab("notes", {
         notes: { personalNotes: true },
-        treatment: { treatmentPlans: false },
+        sessions: { sessionsData: false },
       }),
     ).not.toThrow();
   });

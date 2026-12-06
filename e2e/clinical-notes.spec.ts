@@ -27,8 +27,8 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
   await test.step("owner logs in via a real magic link", async () => {
     await loginAsOwner(page, seed);
   });
-  await test.step("open the client's Consultation tab", async () => {
-    await page.goto(`/clients/${clientId}?tab=treatment`);
+  await test.step("open the client's Notes tab", async () => {
+    await page.goto(`/clients/${clientId}?tab=notes`);
     await expect(
       page.getByRole("heading", { name: /consultation notes/i }),
     ).toBeVisible({ timeout: 20_000 });
@@ -36,10 +36,12 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
       page.getByRole("heading", { name: /skin & hair analysis/i }),
     ).toBeVisible();
   });
+  const consultCard = page.locator("section").filter({ has: page.getByRole("heading", { name: /consultation notes/i }) });
+  const skinCard = page.locator("section").filter({ has: page.getByRole("heading", { name: /skin & hair analysis/i }) });
   await test.step("add a consultation note and see it appear with a success path", async () => {
-    await page.getByRole("button", { name: /add note/i }).first().click();
-    await page.getByPlaceholder(/goals set|plan discussed|next steps/i).fill(consultBody);
-    await page.getByRole("button", { name: /save note/i }).click();
+    await consultCard.getByRole("button", { name: /add note/i }).click();
+    await consultCard.getByPlaceholder(/goals set|plan discussed|next steps/i).fill(consultBody);
+    await consultCard.getByRole("button", { name: /save note/i }).click();
     await expect(page.getByText(consultBody)).toBeVisible({ timeout: 20_000 });
   });
   await test.step("DB ground truth: exactly one consultation note", async () => {
@@ -47,10 +49,10 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
     expect(await getLatestClinicalNoteBody(clientId, "consultation")).toBe(consultBody);
   });
   await test.step("add a skin/hair analysis note with area tags", async () => {
-    await page.getByRole("button", { name: /add note/i }).nth(1).click();
-    await page.getByPlaceholder(/hair type|growth pattern|area-specific/i).fill(skinBody);
-    await page.getByPlaceholder(/chin, upper lip/i).fill("chin, upper lip");
-    await page.getByRole("button", { name: /save note/i }).click();
+    await skinCard.getByRole("button", { name: /add note/i }).click();
+    await skinCard.getByPlaceholder(/hair type|growth pattern|area-specific/i).fill(skinBody);
+    await skinCard.getByPlaceholder(/chin, upper lip/i).fill("chin, upper lip");
+    await skinCard.getByRole("button", { name: /save note/i }).click();
     await expect(page.getByText(skinBody)).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("chin", { exact: true })).toBeVisible();
   });
@@ -59,15 +61,18 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
     expect(await getLatestClinicalNoteBody(clientId, "skin_hair_analysis")).toBe(skinBody);
   });
   await test.step("revise the consultation note (append-only correction)", async () => {
-    await page.getByRole("button", { name: /revise current/i }).first().click();
-    const editor = page.getByRole("textbox").first();
+    await consultCard.getByRole("button", { name: /revise current/i }).click();
+    const editor = consultCard.getByRole("textbox", { name: "Revised note", exact: true });
+    await expect(editor).toHaveValue(consultBody);
     await editor.fill(revisedBody);
-    await page.getByRole("button", { name: /save revision/i }).click();
-    await expect(page.getByText(revisedBody)).toBeVisible({ timeout: 20_000 });
+    await consultCard.getByRole("button", { name: /save revision/i }).click();
+    await expect(editor).toHaveCount(0, { timeout: 20_000 });
+    await expect(consultCard.getByText(revisedBody)).toBeVisible();
   });
   await test.step("the original consultation text is preserved in history, not overwritten", async () => {
-    await expect(page.getByText(consultBody)).toBeVisible();
-    await expect(page.getByText(revisedBody)).toBeVisible();
+    await expect(consultCard.getByText(consultBody)).toHaveCount(1);
+    await expect(consultCard.getByText(consultBody)).toBeVisible();
+    await expect(consultCard.getByText(revisedBody)).toHaveCount(1);
   });
   await test.step("DB ground truth: two consultation rows; current = revision; original intact", async () => {
     expect(await getClinicalNoteCount(clientId, "consultation")).toBe(2);
@@ -122,12 +127,18 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
     const box = await cta.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(44);
     await cta.click();
-    await expect(page).toHaveURL(new RegExp(`/clients/${clientId}\\?tab=treatment`));
+    await expect(page).toHaveURL(new RegExp(`/clients/${clientId}\\?tab=notes`));
     await expect(
       page
         .getByRole("navigation", { name: "Client profile sections" })
         .locator("select"),
-    ).toContainText("Treatment");
+    ).toContainText("Notes");
+    await expect(
+      page
+        .getByRole("navigation", { name: "Client profile sections" })
+        .locator("select")
+        .locator("option", { hasText: /^Treatment$/ }),
+    ).toHaveCount(0);
   });
 });
 test("legacy skin notes are read-only and the canonical record outranks them", async ({
@@ -158,13 +169,14 @@ test("legacy skin notes are read-only and the canonical record outranks them", a
   const canonical = page.getByRole("link", { name: /add skin & hair analysis/i });
   await expect(canonical).toBeVisible();
   await canonical.click();
-  await expect(page).toHaveURL(/tab=treatment/);
+  await expect(page).toHaveURL(/tab=notes/);
   const before = await getClinicalNoteCount(clientId, "skin_hair_analysis");
-  await page.getByRole("button", { name: /add note/i }).nth(1).click();
-  await page
+  const skinCard = page.locator("section").filter({ has: page.getByRole("heading", { name: /skin & hair analysis/i }) });
+  await skinCard.getByRole("button", { name: /add note/i }).click();
+  await skinCard
     .getByPlaceholder(/hair type|growth pattern|area-specific/i)
     .fill(canonicalBody);
-  await page.getByRole("button", { name: /save note/i }).click();
+  await skinCard.getByRole("button", { name: /save note/i }).click();
   await expect(page.getByText(canonicalBody)).toBeVisible({ timeout: 20_000 });
   await page.reload();
   await expect(page.getByText(canonicalBody)).toBeVisible();

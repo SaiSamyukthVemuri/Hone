@@ -41,7 +41,6 @@ describe("2. client sections: stable select on phones", () => {
     for (const label of [
       "Overview",
       "Sessions",
-      "Treatment",
       "Photos",
       "Health & Forms",
       "Messages",

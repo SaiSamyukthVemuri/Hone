@@ -24,7 +24,7 @@ function actionRow(checkout: ReturnType<typeof createElement> | null, over: Reco
       rebookHref: "/calendar?rebook=1",
       chartHref: "/clients/c1/sessions/s1",
       nextAction: { href: "/clients/c1", label: "Open client" },
-      consultation: { href: "/clients/c1?tab=treatment", label: "Consultation notes" },
+      consultation: { href: "/clients/c1?tab=notes", label: "Consultation notes" },
       intake: { href: "/clients/c1/intake/i1", label: "Review intake" },
       ...over,
     }),

@@ -27,7 +27,7 @@ test("appointment CTA opens the create form (focused, no auto-create) on iPhone"
     await expect(cta).toBeVisible({ timeout: 20_000 });
     await noOverflow(page, "appointment @390");
     await cta.click();
-    await expect(page).toHaveURL(/\/clients\/[0-9a-f-]+\?tab=treatment&create_plan=1&returnTo=/i);
+    await expect(page).toHaveURL(/\/clients\/[0-9a-f-]+\?tab=notes&create_plan=1&returnTo=/i);
     const nameInput = page.getByPlaceholder("e.g. Chin treatment plan");
     await expect(nameInput).toBeVisible({ timeout: 20_000 });
     await expect(nameInput).toBeFocused();
@@ -35,7 +35,7 @@ test("appointment CTA opens the create form (focused, no auto-create) on iPhone"
     await noOverflow(page, "treatment tab @390 (form open)");
     expect(await getTreatmentPlanCount(clientId)).toBe(0);
     await page.getByRole("button", { name: /^Cancel$/ }).click();
-    await expect(page).toHaveURL(new RegExp("/clients/" + clientId + "\\?tab=treatment$"));
+    await expect(page).toHaveURL(new RegExp("/clients/" + clientId + "\\?tab=notes$"));
     await expect(nameInput).toHaveCount(0);
     await page.reload();
     await expect(page.getByPlaceholder("e.g. Chin treatment plan")).toHaveCount(0);

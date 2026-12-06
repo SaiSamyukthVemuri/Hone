@@ -62,8 +62,8 @@ describe("A — Current", () => {
   });
 });
 describe("B — Consultation notes", () => {
-  it("the row links to the Treatment tab, where the consultation writer lives since #1300", () => {
-    expect(ROW).toMatch(/href: `\/clients\/\$\{appt\.client_id\}\?tab=treatment`/);
+  it("the row links to the Notes tab, where the consultation writer lives (Treatment merged into Notes)", () => {
+    expect(ROW).toMatch(/href: `\/clients\/\$\{appt\.client_id\}\?tab=notes`/);
     expect(read("app/(app)/dashboard/visit-actions.tsx")).toMatch(/data-testid="today-consultation-notes"/);
     expect(ROW).not.toMatch(/\/consultation\/new|\/notes\/new/);
   });

@@ -163,13 +163,13 @@ describe("#598 survives on every day", () => {
   it("card status and the consultation action are outside the history block", () => {
     const row = CODE.slice(CODE.indexOf("function AppointmentRow("));
     expect(row).toMatch(/\{isOwner && <CardOnFilePill status=\{cardOnFile\} \/>\}/);
-    expect(row).toContain("href: `/clients/${appt.client_id}?tab=treatment`");
+    expect(row).toContain("href: `/clients/${appt.client_id}?tab=notes`");
     expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8")).toMatch(/<PendingLink href=\{consultation\.href\} data-testid="today-consultation-notes"/);
     const historyStart = row.indexOf("{workflow && !workflow.unavailable && !workflow.hasHistory");
     const historyEnd = row.indexOf("</p>", historyStart);
     expect(row.indexOf("<CardOnFilePill")).toBeLessThan(historyStart);
-    expect(row.indexOf("tab=treatment")).toBeLessThan(historyStart);
-    expect(row.indexOf("tab=treatment")).toBeGreaterThan(row.indexOf("<VisitActionRow"));
+    expect(row.indexOf("tab=notes")).toBeLessThan(historyStart);
+    expect(row.indexOf("tab=notes")).toBeGreaterThan(row.indexOf("<VisitActionRow"));
     expect(historyEnd).toBeGreaterThan(historyStart);
   });
   it("the card load is still ONE bounded, studio-scoped batch for the day's clients", () => {

@@ -307,7 +307,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     expect(optionLabels).toEqual([
       "Overview",
       "Sessions",
-      "Treatment",
       "Photos",
       "Health & Forms",
       "Messages",

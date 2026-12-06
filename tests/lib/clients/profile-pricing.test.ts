@@ -128,6 +128,6 @@ describe("pinned notes: Overview AND the notes tab, one source, no second write 
   it("one read serves both, and the deferred-read contract covers the notes tab", () => {
     expect((PAGE.match(/getPinnedNotesForClient\(/g) ?? []).length).toBe(1);
     expect(PAGE).toMatch(/const needsPinnedNotes = isOverview \|\| activeTab === "notes";/);
-    expect(PAGE).toMatch(/notes: \{ personalNotes: needsPersonalNotes, pinnedNotes: needsPinnedNotes \}/);
+    expect(PAGE).toMatch(/notes: \{\s*personalNotes: needsPersonalNotes,\s*pinnedNotes: needsPinnedNotes,/);
   });
 });

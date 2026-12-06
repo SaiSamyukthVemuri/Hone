@@ -7,7 +7,7 @@
 // production build against the drill's project, signs in as the seeded
 // synthetic practitioner and makes three reads through the real app:
 //   1. /clients lists the seeded client;
-//   2. /clients/<id>?tab=treatment renders the client's name and its
+//   2. /clients/<id>?tab=notes renders the client's name and its
 //      restored clinical note;
 //   3. the app's signed-URL route signs one restored photo, and the bytes
 //      behind that URL hash equal to the bytes the drill uploaded.
@@ -57,9 +57,9 @@ export const SEED = {
 };
 
 // The profile tab that renders the seeded consultation note. `consultation` is a LEGACY alias that the
-// app redirects (307) to `treatment`, and this check does not follow redirects, so it asks for the tab
+// app redirects (307) to `notes` (Treatment merged into Notes, 6 Dec 2026), and this check does not follow redirects, so it asks for the tab
 // itself. tests/scripts/restore-drill-app-check.test.ts fails if this ever becomes a legacy alias.
-export const RECORD_TAB = "treatment";
+export const RECORD_TAB = "notes";
 
 export const MISS = 1;
 export const HARNESS = 2;

@@ -47,11 +47,11 @@ describe("old links redirect, and nothing scrolls", () => {
     const i = PAGE.indexOf("if (resolved.denied || isLegacyProfileTab(sp.tab)) {");
     const block = PAGE.slice(i, PAGE.indexOf("const activeTab: ProfileTab = resolved.tab;"));
     expect(block).not.toContain("#");
-    expect(block).toMatch(/resolved\.tab === "treatment" && sp\.create_plan === "1"/);
-    expect(block).toMatch(/resolved\.tab === "treatment" && sp\.returnTo/);
+    expect(block).toMatch(/resolved\.tab === "notes" && sp\.create_plan === "1"/);
+    expect(block).toMatch(/resolved\.tab === "notes" && sp\.returnTo/);
   });
   it("create_plan is honoured on Treatment only", () => {
-    expect(PAGE).toMatch(/const autoOpenCreatePlan = sp\.create_plan === "1" && activeTab === "treatment";/);
+    expect(PAGE).toMatch(/const autoOpenCreatePlan = sp\.create_plan === "1" && activeTab === "notes";/);
   });
 });
 describe("opening a profile writes nothing", () => {
@@ -69,7 +69,7 @@ describe("per-tab loading (PERF2) covers every tab that reads", () => {
   it("the deferred-read contract names each reading tab, and Photos reads nothing", () => {
     const i = PAGE.indexOf("requireLoadedForTab(activeTab, {");
     const block = PAGE.slice(i, PAGE.indexOf("\n  });", i));
-    for (const tab of ["overview", "sessions", "treatment", "messages", "health", "notes", "billing"]) {
+    for (const tab of ["overview", "sessions", "messages", "health", "notes", "billing"]) {
       expect(block, tab).toMatch(new RegExp(`\\n    ${tab}: \\{`));
     }
     expect(block).not.toMatch(/\n    photos: \{/);

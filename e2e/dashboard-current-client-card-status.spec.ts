@@ -135,7 +135,7 @@ test.describe("Today row: current client, card status, one-tap actions", () => {
     ).toHaveText("Consultation notes");
     await consultAction.click();
     await expect(page).toHaveURL(
-      new RegExp(`/clients/${consult.clientId}\\?tab=treatment`),
+      new RegExp(`/clients/${consult.clientId}\\?tab=notes`),
       { timeout: T },
     );
     await expect(

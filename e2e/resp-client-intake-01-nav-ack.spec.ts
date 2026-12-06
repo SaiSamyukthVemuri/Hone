@@ -187,7 +187,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the two raw anchors are soft navigations n
     const control = page.getByRole("link", { name: "Add skin & hair analysis" });
     await expect(control).toBeVisible();
     expect(await control.getAttribute("href")).toBe(
-      `/clients/${clientId}?tab=treatment`,
+      `/clients/${clientId}?tab=notes`,
     );
     let rsc = 0;
     let documents = 0;
@@ -202,7 +202,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the two raw anchors are soft navigations n
       (window as unknown as Record<string, unknown>).__navAckStamp = "alive";
     });
     await control.click();
-    await page.waitForURL((u) => u.search === "?tab=treatment", {
+    await page.waitForURL((u) => u.search === "?tab=notes", {
       timeout: 20_000,
     });
     await expect(
@@ -214,7 +214,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the two raw anchors are soft navigations n
       () => (window as unknown as Record<string, unknown>).__navAckStamp ?? null,
     );
     expect(stamp, "the document must survive the navigation").toBe("alive");
-    expect(new URL(page.url()).search).toBe("?tab=treatment");
+    expect(new URL(page.url()).search).toBe("?tab=notes");
   });
   test("Intake history View version: RSC soft navigation, document NOT replaced", async ({
     page,

@@ -13,7 +13,7 @@ describe("create-plan-from-appointment — briefing CTA", () => {
     expect(b).toMatch(/View treatment plans/);
   });
   it("CTA opens the treatment tab + create form with returnTo to THIS appointment, using the appointment's own client id", () => {
-    expect(b).toMatch(/\/clients\/\$\{client\.id\}\?tab=treatment&create_plan=1&returnTo=/);
+    expect(b).toMatch(/\/clients\/\$\{client\.id\}\?tab=notes&create_plan=1&returnTo=/);
     expect(b).toMatch(/encodeURIComponent\(\s*`\/calendar\/\$\{appointmentId\}`/);
     expect(b).toMatch(/appointmentId=\{id\}/);
   });
@@ -21,7 +21,7 @@ describe("create-plan-from-appointment — briefing CTA", () => {
 describe("create-plan-from-appointment — profile page wiring", () => {
   const p = read(PROFILE);
   it("auto-open gated on create_plan=1 AND the treatment tab; returnTo sanitized server-side", () => {
-    expect(p).toMatch(/const autoOpenCreatePlan = sp\.create_plan === "1" && activeTab === "treatment"/);
+    expect(p).toMatch(/const autoOpenCreatePlan = sp\.create_plan === "1" && activeTab === "notes"/);
     expect(p).toMatch(/sanitizeAppointmentReturnTo\(sp\.returnTo\)/);
     expect(p).toMatch(/autoOpenCreate=\{autoOpenCreatePlan\}/);
     expect(p).toMatch(/returnTo=\{planReturnTo\}/);
@@ -42,7 +42,7 @@ describe("create-plan-from-appointment — card opens but never auto-creates", (
   });
   it("closing the form (Cancel or Save) strips the deep-link params via Next replace — refresh won't reopen", () => {
     expect(c).toMatch(/import \{ useRouter \} from "next\/navigation"/);
-    expect(c).toMatch(/router\.replace\(`\/clients\/\$\{clientId\}\?tab=treatment`, \{ scroll: false \}\)/);
+    expect(c).toMatch(/router\.replace\(`\/clients\/\$\{clientId\}\?tab=notes`, \{ scroll: false \}\)/);
     expect((c.match(/clearCreateUrlParams\(\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
   });
 });

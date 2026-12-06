@@ -138,7 +138,7 @@ async function seedLegacyPlanWithStages(
     );
   }
   await loginAsOwner(page, seed);
-  await page.goto(`/clients/${clientId}?tab=treatment`);
+  await page.goto(`/clients/${clientId}?tab=notes`);
   return { seed, clientId, planName };
 }
 test.describe("UI-05 removing a plan stage uses the shipped dialog", () => {

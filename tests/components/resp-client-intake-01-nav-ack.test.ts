@@ -14,7 +14,7 @@ const TABBAR = "components/profile-tab-bar.tsx";
 const ALL = [PROFILE, INTAKE, HISTORY] as const;
 const CONVERTED = [
   { file: PROFILE, href: "/sessions/new`", label: "Opening new session…", count: 1 },
-  { file: PROFILE, href: "?tab=treatment`", label: "Opening consultation…", count: 1 },
+  { file: PROFILE, href: "?tab=notes`", label: "Opening consultation…", count: 1 },
   { file: PROFILE, href: "/intake`", label: "Opening intake…", count: 3 },
   { file: PROFILE, href: "/sessions/${lastTreatment.id}`", label: "Opening session…", count: 1 },
   { file: PROFILE, href: "/images`", label: "Opening treatment photos…", count: 1 },
@@ -67,7 +67,7 @@ describe("RESP-CLIENT-INTAKE-01: the two raw anchors are gone", () => {
   });
   it("both converted hrefs are preserved byte-for-byte", () => {
     expect(codeOnly(read(PROFILE))).toContain(
-      "href={`/clients/${client.id}?tab=treatment`}",
+      "href={`/clients/${client.id}?tab=notes`}",
     );
     expect(codeOnly(read(HISTORY))).toContain(
       "href={`/clients/${clientId}/intake?intake=${row.id}`}",

@@ -14,7 +14,7 @@ describe("G1 — the appointment reaches the notes", () => {
   });
   it("the CTA deep-links to the EXISTING consultation tab, not a new route", () => {
     expect(CARD).toMatch(
-      /href = `\/clients\/\$\{clientId\}\?tab=treatment`/,
+      /href = `\/clients\/\$\{clientId\}\?tab=notes`/,
     );
     expect(CARD).not.toMatch(/\/consultation\/new|\/notes\/new/);
   });
@@ -70,11 +70,12 @@ describe("G2 — pre-visit note context reuses the existing authority", () => {
   });
 });
 describe("G3 — the tab says what it holds, without changing its URL", () => {
-  it("consultation and skin/hair notes sit under the Treatment tab", () => {
-    expect(TABS).toMatch(/label: "Treatment"/);
+  it("consultation and skin/hair notes sit under the Notes tab (Treatment merged into Notes, Chloe 6 Dec 2026)", () => {
+    expect(TABS).toMatch(/label: "Notes"/);
+    expect(TABS).not.toMatch(/label: "Treatment"/);
   });
-  it("?tab=consultation is still a working link: it resolves to Treatment", () => {
-    expect(TABS).toMatch(/consultation: \{ tab: "treatment" \}/);
+  it("?tab=consultation is still a working link: it resolves to Notes", () => {
+    expect(TABS).toMatch(/consultation: \{ tab: "notes" \}/);
     expect(TAB_MODEL).not.toMatch(/\| "consultation"/);
   });
 });

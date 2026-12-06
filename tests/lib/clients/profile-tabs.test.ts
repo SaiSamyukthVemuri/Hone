@@ -6,13 +6,13 @@ describe("legacy and current ?tab= values all resolve", () => {
   it.each([
     ["overview", "overview", undefined],
     ["sessions", "sessions", undefined],
-    ["treatment", "treatment", undefined],
     ["health", "health", undefined],
     ["messages", "messages", undefined],
     ["photos", "photos", undefined],
     ["notes", "notes", undefined],
     ["personal", "notes", undefined],
-    ["consultation", "treatment", undefined],
+    ["treatment", "notes", undefined],
+    ["consultation", "notes", undefined],
   ])("%s -> %s", (raw, tab, anchor) => {
     for (const viewer of [owner, member]) {
       expect(resolveProfileTab(raw, viewer)).toEqual({ tab, ...(anchor ? { anchor } : {}), denied: false });
@@ -33,11 +33,11 @@ describe("billing is owner-only", () => {
     expect(resolveProfileTab("billing", member)).toEqual({ tab: "overview", denied: true });
   });
   it("the tab is not listed for a non-owner", () => {
-    expect(profileTabsFor(owner).map((t) => t.value)).toEqual(["overview", "sessions", "treatment", "photos", "health", "messages", "notes", "billing"]);
-    expect(profileTabsFor(member).map((t) => t.value)).toEqual(["overview", "sessions", "treatment", "photos", "health", "messages", "notes"]);
+    expect(profileTabsFor(owner).map((t) => t.value)).toEqual(["overview", "sessions", "photos", "health", "messages", "notes", "billing"]);
+    expect(profileTabsFor(member).map((t) => t.value)).toEqual(["overview", "sessions", "photos", "health", "messages", "notes"]);
   });
   it("labels match the redesign", () => {
-    expect(profileTabsFor(owner).map((t) => t.label)).toEqual(["Overview", "Sessions", "Treatment", "Photos", "Health & Forms", "Messages", "Notes", "Billing"]);
+    expect(profileTabsFor(owner).map((t) => t.label)).toEqual(["Overview", "Sessions", "Photos", "Health & Forms", "Messages", "Notes", "Billing"]);
   });
   it("the gate is the role string 'owner' and nothing else", () => {
     expect(canViewClientBilling("owner")).toBe(true);
@@ -45,10 +45,11 @@ describe("billing is owner-only", () => {
   });
 });
 describe("legacy values are redirected, with no anchor (nothing scrolls)", () => {
-  it("only consultation and personal are legacy", () => {
+  it("consultation, personal and treatment are legacy", () => {
     expect(isLegacyProfileTab("consultation")).toBe(true);
     expect(isLegacyProfileTab(" Personal ")).toBe(true);
-    for (const v of ["overview", "treatment", "notes", "billing", "", undefined, "nope"]) {
+    expect(isLegacyProfileTab("Treatment")).toBe(true);
+    for (const v of ["overview", "notes", "billing", "", undefined, "nope"]) {
       expect(isLegacyProfileTab(v)).toBe(false);
     }
   });

@@ -123,11 +123,12 @@ describe("surfaces + placement", () => {
     expect(existsSync(path.join(ROOT, PRINT))).toBe(true);
     expect(PRINT.startsWith("app/(app)/")).toBe(true);
   });
-  it("consultation notes live under the Treatment tab; the legacy value resolves to it", () => {
+  it("consultation notes live under the Notes tab; the legacy values resolve to it", () => {
     const set = read("lib/clients/profile-tabs.ts");
-    expect(set).toMatch(/value: "treatment"/);
-    expect(set).toMatch(/consultation: \{ tab: "treatment" \}/);
-    expect(read("app/(app)/clients/[id]/page.tsx")).toMatch(/activeTab === "treatment" && clinicalNoteSections/);
+    expect(set).toMatch(/value: "notes"/);
+    expect(set).toMatch(/treatment: \{ tab: "notes" \}/);
+    expect(set).toMatch(/consultation: \{ tab: "notes" \}/);
+    expect(read("app/(app)/clients/[id]/page.tsx")).toMatch(/activeTab === "notes" && clinicalNoteSections/);
   });
   it("the section + summary + print components render note bodies as pre-wrapped text", () => {
     expect(read(SECTION)).toMatch(/whitespace-pre-wrap/);

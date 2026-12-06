@@ -406,15 +406,15 @@ describe("treatment plan: no longer a budget authority", () => {
   });
 });
 describe("consultation surface", () => {
-  it("L. consultation now lives under the Treatment tab; ?tab=consultation still resolves (redirect)", () => {
-    expect(CLIENT_PAGE).toContain('activeTab === "treatment" && clinicalNoteSections');
+  it("L. consultation now lives under the Notes tab; ?tab=consultation still resolves (redirect)", () => {
+    expect(CLIENT_PAGE).toContain('activeTab === "notes" && clinicalNoteSections');
     expect(CLIENT_PAGE).toContain("isLegacyProfileTab(sp.tab)");
   });
   it("the Budget card renders on that existing tab, not a new one", () => {
     const idx = CLIENT_PAGE.indexOf("<ClientBudgetCard");
     expect(idx).toBeGreaterThan(-1);
     const preceding = CLIENT_PAGE.slice(0, idx);
-    expect(preceding.lastIndexOf('activeTab === "treatment"')).toBeGreaterThan(
+    expect(preceding.lastIndexOf('activeTab === "notes"')).toBeGreaterThan(
       preceding.lastIndexOf('activeTab === "sessions"'),
     );
   });

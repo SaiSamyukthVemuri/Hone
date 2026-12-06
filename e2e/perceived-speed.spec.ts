@@ -163,7 +163,7 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
     await expect(destination).toBeVisible({ timeout: T });
     const landed = new URL(page.url());
     expect(landed.pathname).toBe(`/clients/${client.clientId}`);
-    expect(landed.searchParams.get("tab")).toBe("treatment");
+    expect(landed.searchParams.get("tab")).toBe("notes");
     await expect(page.locator("[data-link-pending]")).toHaveCount(0);
     await expect(liveRegion).toHaveCount(0);
   });
