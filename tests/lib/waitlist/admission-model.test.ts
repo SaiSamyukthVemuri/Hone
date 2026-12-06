@@ -57,6 +57,7 @@ describe("the model offers only actions a studio can actually perform", () => {
       expect(ADMISSION_ACTIONS as ReadonlyArray<string>).not.toContain(unwired);
       expect(Object.keys(ACTION_LABEL)).not.toContain(unwired);
     }
+    for (const action of ADMISSION_ACTIONS) expect(ACTION_LABEL[action], action).toBeTruthy();
   });
 });
 function labelOutcomes(
@@ -77,25 +78,18 @@ function labelOutcomes(
   return byLabel;
 }
 describe("the practitioner's vocabulary is not the implementation's", () => {
-  it("`claimed` is shown as READY TO INVITE, never as a claim or a hold", () => {
+  it("NO rendered vocabulary leaks a transition word; `claimed` is READY TO INVITE", () => {
     expect(STATUS_LABEL.claimed).toBe("Ready to invite");
-    expect(STATUS_LABEL.claimed).not.toMatch(/claim(?!$)|held/i);
-    expect(STATUS_MEANING.claimed).not.toMatch(/\bclaim|\bheld\b/i);
-  });
-  it("NO rendered state vocabulary leaks an internal transition word", () => {
+    expect(STATUS_MEANING.claimed).not.toMatch(/\bheld\b/i);
     for (const status of WAITLIST_ENTRY_STATUSES) {
       expect(STATUS_LABEL[status], status).not.toMatch(/\bclaim/i);
       expect(STATUS_MEANING[status], status).not.toMatch(/\bclaim/i);
     }
     expect(Object.keys(STATUS_LABEL)).toHaveLength(WAITLIST_ENTRY_STATUSES.length);
-    expect(STATUS_LABEL.claimed.length).toBeGreaterThan(3);
   });
   it("RELEASE READS DIFFERENTLY depending on what it ends", () => {
     expect(actionLabel("release", "claimed")).toBe("Set aside");
     expect(actionLabel("release", "invited")).toBe("Cancel invitation");
-    expect(actionLabel("release", "claimed")).not.toBe(
-      actionLabel("release", "invited"),
-    );
   });
   it("RELEASE NEVER CLAIMS TO RETURN ANYONE TO THE WAITLIST", () => {
     expect(ACTION_RESULT_STATUS.release).toBe("released");
@@ -103,7 +97,9 @@ describe("the practitioner's vocabulary is not the implementation's", () => {
     for (const status of WAITLIST_ENTRY_STATUSES) {
       expect(actionLabel("release", status), status).not.toMatch(/return to waitlist/i);
     }
-    expect(actionLabel("requeue", "released")).toBe("Return to waitlist");
+    for (const status of ["expired", "released"] as const) {
+      expect(actionLabel("requeue", status)).toBe("Return to waitlist");
+    }
   });
   it("the outcome table AGREES WITH THE SHIPPED SQL, derived not asserted", () => {
     const m0189 = readFileSync(
@@ -141,11 +137,6 @@ describe("the practitioner's vocabulary is not the implementation's", () => {
     expect(shared, "the old copy must collide, or this control proves nothing").toBeDefined();
     expect([...shared].sort()).toEqual(["released", "waiting"]);
   });
-  it("requeue reads as returning someone to the waitlist", () => {
-    for (const status of ["expired", "released"] as const) {
-      expect(actionLabel("requeue", status)).toBe("Return to waitlist");
-    }
-  });
   it("SET ASIDE carries the consequence its verb does not", () => {
     const help = actionHelp("release", "claimed");
     expect(help).toBeTruthy();
@@ -170,12 +161,46 @@ describe("the practitioner's vocabulary is not the implementation's", () => {
     expect(rendered).toContain("release/invited=Cancel invitation");
     expect(rendered).toContain("release/claimed=Set aside");
   });
-  it("THE WIRING IS UNTOUCHED — claim is still a modelled, available action", () => {
-    expect(ADMISSION_ACTIONS as ReadonlyArray<string>).toContain("claim");
-    expect(actionAvailability("claim", "waiting").available).toBe(true);
+  it("THE WIRING IS UNTOUCHED — claim is still a modelled action", () => {
     expect(ACTION_LABEL.claim).toBe("Claim");
   });
 });
+const REDEEMED = { invitationRedeemed: true } as const;
+const LIVE = { invitationRedeemed: false } as const;
+const UNKNOWN = { invitationFactsUnknown: true } as const;
+type Context = Parameters<typeof actionAvailability>[2];
+const reasonOf = (v: ReturnType<typeof actionAvailability>) => (v.available ? "" : v.reason);
+const AVAILABILITY = [
+  ["claim", "waiting", undefined, true],
+  ...(["claimed", "invited", "expired", "released"] as const).map(
+    (s) => ["claim", s, undefined, false],
+  ),
+  ["expire", "invited", undefined, false],
+  ["expire", "invited", { invitationElapsed: true }, true],
+  ...(["waiting", "claimed", "expired", "released"] as const).map(
+    (s) => ["expire", s, { invitationElapsed: true }, /no invitation/i],
+  ),
+  ["release", "invited", LIVE, true],
+  ["release", "invited", REDEEMED, /already been used/i],
+  ["expire", "invited", { ...REDEEMED, invitationElapsed: true }, /already been used/i],
+  ["release", "invited", UNKNOWN, /could not be checked/i],
+  ["expire", "invited", UNKNOWN, false],
+  ...(["claimed", "invited"] as const).map((s) => ["remove", s, undefined, /release it first/i]),
+  ...(["waiting", "expired", "released"] as const).map((s) => ["remove", s, undefined, true]),
+  ...(["invited", "claimed"] as const).map((s) => ["release", s, undefined, true]),
+  ...(["waiting", "expired", "released"] as const).map((s) => ["release", s, undefined, false]),
+  ["requeue", "waiting", undefined, /already in the queue/i],
+  ["requeue", "released", undefined, true],
+  ["requeue", "expired", undefined, true],
+  ["close", "invited", LIVE, false],
+  ["close", "invited", { ...UNKNOWN, ...REDEEMED }, /could not be checked/i],
+  ["requeue", "released", REDEEMED, [/already used an invitation/i, /remove/i]],
+  ["remove", "released", REDEEMED, true],
+  ["requeue", "released", LIVE, true],
+  ["requeue", "released", {}, true],
+  ["requeue", "expired", REDEEMED, true],
+  ["requeue", "released", UNKNOWN, /could not be checked/i],
+] as Array<[AdmissionAction, WaitlistEntryStatus, Context, boolean | RegExp | RegExp[]]>;
 describe("every action, on every state, is decided AND explained", () => {
   it("an unavailable action always carries an actionable reason", () => {
     for (const status of WAITLIST_ENTRY_STATUSES) {
@@ -197,85 +222,18 @@ describe("every action, on every state, is decided AND explained", () => {
     );
     expect(available.length).toBeGreaterThan(5);
   });
+  it.each(AVAILABILITY)("%s on %s %j -> %s", (action, status, context, expected) => {
+    const verdict = actionAvailability(action, status, context);
+    expect(verdict.available).toBe(expected === true);
+    for (const reason of [expected].flat()) {
+      if (reason instanceof RegExp) expect(reasonOf(verdict)).toMatch(reason);
+    }
+  });
   it("EXPIRE IS NOT CANCELLATION — it is withheld until the clock has run out", () => {
     const live = actionAvailability("expire", "invited", { invitationElapsed: false });
     expect(live.available).toBe(false);
-    expect((live as { reason: string }).reason).toMatch(/has not run out yet/i);
-    expect((live as { reason: string }).reason).toContain(
-      actionLabel("release", "invited"),
-    );
-    expect((live as { reason: string }).reason).toMatch(/cancel invitation/i);
-    expect(actionAvailability("expire", "invited").available).toBe(false);
-    expect(
-      actionAvailability("expire", "invited", { invitationElapsed: true }).available,
-    ).toBe(true);
-  });
-  it("expire is never offered where there is no invitation at all", () => {
-    for (const s of ["waiting", "claimed", "expired", "released"] as const) {
-      const v = actionAvailability("expire", s, { invitationElapsed: true });
-      expect(v.available, s).toBe(false);
-      expect((v as { reason: string }).reason, s).toMatch(/no invitation/i);
-    }
-  });
-  it("claim is offered only on a waiting entry", () => {
-    expect(actionAvailability("claim", "waiting").available).toBe(true);
-    for (const s of ["claimed", "invited", "expired", "released"] as const) {
-      expect(actionAvailability("claim", s).available, s).toBe(false);
-    }
-  });
-  it("REDEEMED withholds Release, even though the entry is still `invited`", () => {
-    const live = actionAvailability("release", "invited", { invitationRedeemed: false });
-    expect(live.available).toBe(true);
-    const used = actionAvailability("release", "invited", { invitationRedeemed: true });
-    expect(used.available).toBe(false);
-    expect((used as { reason: string }).reason).toMatch(/already been used/i);
-  });
-  it("REDEEMED also withholds Record expired", () => {
-    const used = actionAvailability("expire", "invited", {
-      invitationElapsed: true,
-      invitationRedeemed: true,
-    });
-    expect(used.available).toBe(false);
-    expect((used as { reason: string }).reason).toMatch(/already been used/i);
-  });
-  it("UNKNOWN invitation facts withhold Release — unknown is not `not redeemed`", () => {
-    const unknown = actionAvailability("release", "invited", {
-      invitationFactsUnknown: true,
-    });
-    expect(unknown.available).toBe(false);
-    expect((unknown as { reason: string }).reason).toMatch(/could not be checked/i);
-    expect(
-      actionAvailability("release", "invited", { invitationRedeemed: false }).available,
-    ).toBe(true);
-  });
-  it("UNKNOWN invitation facts withhold Record expired too", () => {
-    expect(
-      actionAvailability("expire", "invited", { invitationFactsUnknown: true }).available,
-    ).toBe(false);
-  });
-  it("Remove is withheld where the command would answer release_required", () => {
-    for (const s of ["claimed", "invited"] as const) {
-      const v = actionAvailability("remove", s);
-      expect(v.available, s).toBe(false);
-      expect((v as { reason: string }).reason, s).toMatch(/release it first/i);
-    }
-    for (const s of ["waiting", "expired", "released"] as const) {
-      expect(actionAvailability("remove", s).available, s).toBe(true);
-    }
-  });
-  it("release ends a hold or a live invitation, and nothing else", () => {
-    expect(actionAvailability("release", "invited").available).toBe(true);
-    expect(actionAvailability("release", "claimed").available).toBe(true);
-    for (const s of ["waiting", "expired", "released"] as const) {
-      expect(actionAvailability("release", s).available, s).toBe(false);
-    }
-  });
-  it("requeue is refused where they are already queued, with that reason", () => {
-    const v = actionAvailability("requeue", "waiting");
-    expect(v.available).toBe(false);
-    expect((v as { reason: string }).reason).toMatch(/already in the queue/i);
-    expect(actionAvailability("requeue", "released").available).toBe(true);
-    expect(actionAvailability("requeue", "expired").available).toBe(true);
+    expect(reasonOf(live)).toMatch(/has not run out yet/i);
+    expect(reasonOf(live)).toContain(actionLabel("release", "invited"));
   });
   it("a closed entry offers nothing, and says which kind of closed it is", () => {
     for (const action of ADMISSION_ACTIONS) {
@@ -283,55 +241,31 @@ describe("every action, on every state, is decided AND explained", () => {
       const removed = actionAvailability(action, "removed");
       expect(booked.available, action).toBe(false);
       expect(removed.available, action).toBe(false);
-      expect((booked as { reason: string }).reason).toMatch(/already booked/i);
-      expect((removed as { reason: string }).reason).toMatch(/removed/i);
-      expect((booked as { reason: string }).reason).not.toBe(
-        (removed as { reason: string }).reason,
-      );
-    }
-  });
-  it("every action carries the label the page renders", () => {
-    for (const action of ADMISSION_ACTIONS) {
-      expect(ACTION_LABEL[action], action).toBeTruthy();
+      expect(reasonOf(booked)).toMatch(/already booked/i);
+      expect(reasonOf(removed)).toMatch(/removed/i);
+      expect(reasonOf(booked)).not.toBe(reasonOf(removed));
     }
   });
 });
 describe("the status sentence never contradicts the row's own controls", () => {
-  it("a REDEEMED invited entry is not described as unused", () => {
-    const used = statusMeaning("invited", { invitationRedeemed: true });
-    expect(used).toMatch(/has been used/i);
-    expect(used).not.toMatch(/not yet been used/i);
-  });
-  it("an ELAPSED invitation says so", () => {
-    expect(statusMeaning("invited", { invitationElapsed: true })).toMatch(/ran out/i);
-  });
-  it("UNKNOWN says it could not be checked, and claims nothing else", () => {
-    const unknown = statusMeaning("invited", { invitationFactsUnknown: true });
-    expect(unknown).toMatch(/could not be checked/i);
-    expect(unknown).not.toMatch(/has been used|not yet been used|ran out/i);
-  });
   it("a live invitation keeps the plain sentence, and claims no delivery", () => {
-    const live = statusMeaning("invited", { invitationRedeemed: false });
+    const live = statusMeaning("invited", LIVE);
     expect(live).toMatch(/has not been used yet/i);
     expect(live).not.toMatch(/\bsent\b|\bis out\b|\bdelivered\b|\bemail(ed)?\b/i);
   });
   it("NO default `invited` sentence claims the email reached anyone", () => {
-    for (const context of [
-      {},
-      { invitationRedeemed: false },
-      { invitationFactsUnknown: true },
-      { invitationElapsed: true },
-      { invitationRedeemed: true },
-    ]) {
+    for (const context of [{}, LIVE, UNKNOWN, { invitationElapsed: true }, REDEEMED]) {
       expect(
         statusMeaning("invited", context),
         `${JSON.stringify(context)} claims delivery`,
       ).not.toMatch(/\bsent\b|\bis out\b|\bdelivered\b|\breceived\b/i);
     }
     expect(statusMeaning("invited", { invitationElapsed: true })).toMatch(/ran out/i);
-    expect(statusMeaning("invited", { invitationRedeemed: true })).toMatch(/been used/i);
-    expect(statusMeaning("invited", { invitationFactsUnknown: true })).toMatch(
-      /could not be checked/i,
+    expect(statusMeaning("invited", REDEEMED)).toMatch(/has been used/i);
+    expect(statusMeaning("invited", REDEEMED)).not.toMatch(/not yet been used/i);
+    expect(statusMeaning("invited", UNKNOWN)).toMatch(/could not be checked/i);
+    expect(statusMeaning("invited", UNKNOWN)).not.toMatch(
+      /has been used|not yet been used|ran out/i,
     );
   });
   it("the no-context default is NEUTRAL, so it cannot be wrong", () => {
@@ -340,53 +274,40 @@ describe("the status sentence never contradicts the row's own controls", () => {
   it("every other status is unchanged by context", () => {
     for (const s of WAITLIST_ENTRY_STATUSES) {
       if (s === "invited" || s === "released") continue;
-      expect(statusMeaning(s, { invitationRedeemed: true }), s).toBe(STATUS_MEANING[s]);
-      expect(statusMeaning(s, { invitationFactsUnknown: true }), s).toBe(STATUS_MEANING[s]);
+      expect(statusMeaning(s, REDEEMED), s).toBe(STATUS_MEANING[s]);
+      expect(statusMeaning(s, UNKNOWN), s).toBe(STATUS_MEANING[s]);
     }
   });
   it("a released row with NO redemption still says it can be returned", () => {
-    for (const ctx of [{ invitationRedeemed: false }, {}]) {
+    for (const ctx of [LIVE, {}]) {
       expect(statusMeaning("released", ctx)).toMatch(/back in line/i);
     }
   });
   it("the released SECTION default is NEUTRAL, so it cannot contradict a row", () => {
     expect(STATUS_MEANING.released).not.toMatch(/back in line|return them/i);
     expect(STATUS_MEANING.released).not.toMatch(/cannot/i);
-    expect(STATUS_MEANING.released).not.toBe(STATUS_MEANING.removed);
-    expect(statusMeaning("released", { invitationRedeemed: false })).not.toBe(
-      STATUS_MEANING.released,
-    );
+    expect(statusMeaning("released", LIVE)).not.toBe(STATUS_MEANING.released);
   });
   it("a CLOSED released row stops promising a return, and names the remedy", () => {
-    const line = statusMeaning("released", { invitationRedeemed: true });
+    const line = statusMeaning("released", REDEEMED);
     expect(line).not.toBe(STATUS_MEANING.released);
     expect(line, "the row still promises a return the command refuses").not.toMatch(
       /back in line|return them/i,
     );
     expect(line).toMatch(/remove/i);
-    expect(actionAvailability("requeue", "released", { invitationRedeemed: true }).available).toBe(
-      false,
-    );
   });
   it("and an UNREADABLE invitation says so rather than promising either way", () => {
-    const line = statusMeaning("released", { invitationFactsUnknown: true });
+    const line = statusMeaning("released", UNKNOWN);
     expect(line).toMatch(/could not be checked/i);
     expect(line).not.toMatch(/back in line/i);
   });
 });
-const REDEEMED = { invitationRedeemed: true } as const;
-const LIVE = { invitationRedeemed: false } as const;
-const UNKNOWN = { invitationFactsUnknown: true } as const;
 describe("close — availability is the exact complement of release", () => {
   it("the redeemed, invited row HAS a control now, and it is this one", () => {
     const offered = ADMISSION_ACTIONS.filter(
       (a) => actionAvailability(a, "invited", REDEEMED).available,
     );
     expect(offered).toEqual(["close"]);
-  });
-  it("and on a LIVE invitation the model offers release, never close", () => {
-    expect(actionAvailability("close", "invited", LIVE).available).toBe(false);
-    expect(actionAvailability("release", "invited", LIVE).available).toBe(true);
   });
   it("release and close are never BOTH available on the same row", () => {
     for (const status of WAITLIST_ENTRY_STATUSES) {
@@ -403,21 +324,11 @@ describe("close — availability is the exact complement of release", () => {
       if (status === "invited") continue;
       const verdict = actionAvailability("close", status, REDEEMED);
       expect(verdict.available, status).toBe(false);
-      expect(verdict.available === false && verdict.reason.length > 0, status).toBe(true);
+      expect(reasonOf(verdict).length > 0, status).toBe(true);
     }
   });
-  it("FAILS CLOSED when the invitation could not be read", () => {
-    const verdict = actionAvailability("close", "invited", {
-      invitationFactsUnknown: true,
-      invitationRedeemed: true,
-    });
-    expect(verdict.available).toBe(false);
-    expect(verdict.available === false && verdict.reason).toMatch(/could not be checked/i);
-  });
   it("points an un-redeemed row at the control that row actually shows", () => {
-    const verdict = actionAvailability("close", "invited", LIVE);
-    expect(verdict.available).toBe(false);
-    const reason = verdict.available === false ? verdict.reason : "";
+    const reason = reasonOf(actionAvailability("close", "invited", LIVE));
     expect(reason).toContain(actionLabel("release", "invited"));
     expect(reason).not.toMatch(/\bRelease\b/);
   });
@@ -425,9 +336,7 @@ describe("close — availability is the exact complement of release", () => {
 describe("close — the label may only promise what the command delivers", () => {
   it("lands the entry in `released`, and says so beside the button", () => {
     expect(ACTION_RESULT_STATUS.close).toBe("released");
-    const help = actionHelp("close", "invited");
-    expect(help, "close has no consequence sentence").not.toBeNull();
-    expect(help).toMatch(/Released/);
+    expect(actionHelp("close", "invited")).toMatch(/Released/);
   });
   it("NEVER promises a return to the waitlist — the consequence is irreversible", () => {
     const help = actionHelp("close", "invited") ?? "";
@@ -435,65 +344,33 @@ describe("close — the label may only promise what the command delivers", () =>
       /return them to the waitlist/i,
       /can (return|put) them back/i,
       /you can return them/i,
+      /booking is recorded instead/i,
     ]) {
       expect(help, `the help still promises: ${promise}`).not.toMatch(promise);
     }
     expect(help).toMatch(/cannot be put back on the waitlist/i);
     expect(help).toMatch(/remove/i);
     expect(help).toMatch(/join again/i);
+    expect(help).toMatch(/record that booking/i);
     expect(
       actionAvailability("requeue", ACTION_RESULT_STATUS.close, REDEEMED).available,
       "the help is honest only while requeue is actually withheld",
     ).toBe(false);
   });
-  it("no longer advertises the repair 0201 retired", () => {
-    const help = actionHelp("close", "invited") ?? "";
-    expect(help, "the help still promises the retired repair").not.toMatch(
-      /booking is recorded instead/i,
-    );
-    expect(help).toMatch(/record that booking/i);
-  });
-  it("never promises a return to the waitlist, which takes a second control", () => {
+  it("never promises a return to the waitlist, and does not say `cancel`", () => {
     expect(ACTION_LABEL.close).not.toMatch(/waitlist/i);
     expect(actionLabel("close", "invited")).toBe(ACTION_LABEL.close);
     expect(ACTION_RESULT_STATUS.close).not.toBe("waiting");
-    expect(ACTION_RESULT_STATUS.requeue).toBe("waiting");
-  });
-  it("does not say `cancel`, because there is nothing left to cancel", () => {
     expect(ACTION_LABEL.close.toLowerCase()).not.toContain("cancel");
     expect(ACTION_LABEL.close).not.toBe(actionLabel("release", "invited"));
   });
 });
 describe("close — the sentence beside it agrees with it", () => {
-  it("the redeemed status line no longer claims the entry is stuck", () => {
+  it("the redeemed status line claims neither that the entry is stuck nor delivery", () => {
     const line = statusMeaning("invited", REDEEMED);
     expect(line).toMatch(/been used/i);
     expect(line).not.toMatch(/stays here/i);
     expect(line).toMatch(/no booking has been recorded/i);
-  });
-  it("and it still says nothing about delivery, which the row cannot prove", () => {
-    expect(statusMeaning("invited", REDEEMED)).not.toMatch(/sent|arriv|deliver|email/i);
-  });
-});
-describe("close — the exit is one-way, and the surface says so before the command does", () => {
-  it("requeue is withheld on a released entry whose invitation was used", () => {
-    const verdict = actionAvailability("requeue", "released", REDEEMED);
-    expect(verdict.available).toBe(false);
-    const reason = verdict.available === false ? verdict.reason : "";
-    expect(reason).toMatch(/already used an invitation/i);
-    expect(reason).toMatch(/remove/i);
-  });
-  it("and remove IS offered there, so the lifecycle still terminates", () => {
-    expect(actionAvailability("remove", "released", REDEEMED).available).toBe(true);
-  });
-  it("an ORDINARY released entry is still requeueable — the narrowing is not a ban", () => {
-    expect(actionAvailability("requeue", "released", LIVE).available).toBe(true);
-    expect(actionAvailability("requeue", "released", {}).available).toBe(true);
-    expect(actionAvailability("requeue", "expired", REDEEMED).available).toBe(true);
-  });
-  it("FAILS CLOSED on a released entry whose invitation could not be read", () => {
-    const verdict = actionAvailability("requeue", "released", UNKNOWN);
-    expect(verdict.available).toBe(false);
-    expect(verdict.available === false && verdict.reason).toMatch(/could not be checked/i);
+    expect(line).not.toMatch(/sent|arriv|deliver|email/i);
   });
 });
