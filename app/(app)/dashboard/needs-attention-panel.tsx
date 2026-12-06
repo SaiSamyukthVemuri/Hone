@@ -383,7 +383,9 @@ export function NeedsAttentionPanel({
       {unavailableNote}
       <ul
         id="needs-attention-list"
-        className="flex flex-col divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"
+        tabIndex={hasOverflow ? 0 : undefined}
+        aria-label="Clients needing attention"
+        className={`flex flex-col divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800 ${hasOverflow ? "h-[min(26rem,50dvh)] overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [&>li]:shrink-0" : "max-h-[min(26rem,50dvh)] overflow-y-auto [&>li]:shrink-0"}`}
       >
         {shownClients.map((card) => (
           <ClientCard key={card.clientId} card={card} api={api} />
@@ -396,7 +398,10 @@ export function NeedsAttentionPanel({
           data-testid="needs-attention-toggle"
           aria-expanded={expanded}
           aria-controls="needs-attention-list"
-          onClick={() => setExpanded((v) => !v)}
+          onClick={() => {
+            if (expanded) document.getElementById("needs-attention-list")?.scroll(0, 0);
+            setExpanded(!expanded);
+          }}
           className={`self-start ${ACTION_CLASS}`}
         >
           {expanded ? "Show less" : hiddenCardsLabel(hiddenClients, hiddenReaction)}

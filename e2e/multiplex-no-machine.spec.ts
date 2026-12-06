@@ -5,6 +5,9 @@ import { seedE2eStudio, seedE2eMember, setPlatformRolloutMode, sql } from "./hel
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
 
+// Declares nothing: no test entry, no skipped row and no fixture setup (TEST AUDIT batch 1, see `narrowOnly`).
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
+
 // MULTIPLEX FOR A STUDIO WITH NO REGISTERED MACHINE. REAL browser, REAL local stack, synthetic studio/client/values.
 // The studio has ZERO registered machines, no xCell history and the xCell rollout OFF (the Twin-only default), and still charts a complete
 // MultiPlex visit from the first area. Desktop Chromium, an iPhone-size Chromium emulation, and an emulated iPhone 13 in WebKit.
@@ -98,6 +101,10 @@ const DEVICES = [
 for (const device of DEVICES) {
   test.describe(`MultiPlex with no registered machine, ${device.name}`, () => {
     if (device.viewport) test.use({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
+    // TEST AUDIT batch 1 (Dec 2026): a test declared with `narrowOnly` runs at 390 (and in the WebKit iPhone project) only. For each one, a planted
+    // regression failed this copy and the wider copy at the same assertion, so the wider copy only repeated it.
+    // Every test still declared with `test` runs at every width. The proof table is in the PR that added this.
+    const narrowOnly: typeof test = device.name !== "desktop 1280" ? test : DECLARE_NOTHING;
     test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== device.only, `runs in the ${device.only} project`); });
 
     test("pill from the first visit, type and switch modes, save, reopen, next visit; no New View toggle", async ({ page }) => {
@@ -203,7 +210,7 @@ for (const device of DEVICES) {
 
     // SAVE PRESSED THE MOMENT MULTIPLEX IS PICKED, before the Machine panel's first load can have finished: the form holds Save until the choice
     // resolves, so a legacy area is never written. Whatever was pressed early, every saved area is MultiPlex with its readings, none is legacy.
-    test("pressing Save right after picking MultiPlex never saves a legacy area", async ({ page }) => {
+    narrowOnly("pressing Save right after picking MultiPlex never saves a legacy area", async ({ page }) => {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
@@ -237,7 +244,7 @@ for (const device of DEVICES) {
 
     // A FAILED LOAD: the first MultiPlex choice cannot load (the request is refused), Save is refused with a plain message, NOTHING is written, and the
     // typed values are still on the screen. Picking MultiPlex again once the network is back loads it, and the same draft then saves as MultiPlex.
-    test("a failed MultiPlex load saves nothing, keeps the typed values, and the retry saves as MultiPlex", async ({ page }) => {
+    narrowOnly("a failed MultiPlex load saves nothing, keeps the typed values, and the retry saves as MultiPlex", async ({ page }) => {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);

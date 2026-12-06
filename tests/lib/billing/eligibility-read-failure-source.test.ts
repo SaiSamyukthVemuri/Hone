@@ -7,8 +7,9 @@ import { describe, expect, it } from "vitest";
 // eligibility-read-fail-closed.test.ts and
 // eligibility-read-failure-money-safety.test.ts; nothing here proves runtime
 // behaviour. These guards exist to stop the class of regression that a
-// behavioural test cannot see: a NEW read added later that quietly forgets to
-// capture its error, and drift between the two duplicated copy constants.
+// behavioural test cannot see: a Promise.all that drops both history errors,
+// and drift between the two duplicated copy constants. A single read that
+// forgets its error is rejected by the hone-reads/no-dropped-read-error lint.
 
 const SESSION = readFileSync(
   "lib/billing/session-payment-eligibility.ts",
@@ -35,22 +36,6 @@ describe("the duplicated copy constant cannot drift", () => {
     // Must not claim absence of anything.
     expect(copy).not.toMatch(/not found|no card|missing|not configured/i);
   });
-});
-
-describe("no authoritative read may discard its error", () => {
-  // Every Supabase destructure in these two helpers must capture `error`.
-  // A new read added without one is precisely the PAY-READ defect class.
-  for (const [name, src] of [
-    ["session-payment-eligibility", SESSION],
-    ["manual-fee-eligibility", FEE],
-  ] as const) {
-    it(`${name}: every \`const { data\` destructure also captures error`, () => {
-      const destructures = src.match(/const \{ data[^}]*\}/g) ?? [];
-      expect(destructures.length).toBeGreaterThan(0);
-      const offenders = destructures.filter((d) => !d.includes("error"));
-      expect(offenders).toEqual([]);
-    });
-  }
 });
 
 describe("both manual-fee history sources keep their errors", () => {
