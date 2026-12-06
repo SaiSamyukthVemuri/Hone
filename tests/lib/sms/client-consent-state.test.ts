@@ -91,3 +91,27 @@ describe("a practitioner's withdrawal offers no consent request", () => {
     expect(await read({ sms_opted_out_at: stamp, sms_opt_out_source: "twilio_stop" }, stopped).run()).toBeNull();
   });
 });
+
+// HON-93 release pack §1e problem 1: during the legacy-consent grace texts ARE going out, so the card must not say they are paused.
+describe("the chart card during the legacy-consent grace", () => {
+  const html = (graceUntilLabel: string | null) =>
+    renderToStaticMarkup(createElement(TextConsentRequestCard, { clientId: "c1", state: "needs_fresh_consent", clientHasEmail: true, graceUntilLabel }));
+  it("on grace: says texts continue until the date, never 'paused', and still offers the request", () => {
+    const h = html("February 8, 2027");
+    expect(h).toContain("Texts continue until February 8, 2027 under this client’s earlier consent.");
+    expect(h).toContain("After that, appointment messages go by email until the client agrees.");
+    expect(h).not.toContain("Texts paused");
+    expect(h).not.toContain("Appointment messages go by email until the client agrees.");
+    expect(h).toContain("Request text consent");
+  });
+  it("off grace: unchanged", () => {
+    const h = html(null);
+    expect(h).toContain("Texts paused: this client&#x27;s earlier text consent has no recorded wording");
+    expect(h).toContain("Appointment messages go by email until the client agrees.");
+  });
+  it("the chart page passes the grace date it read through the send path's verdict", async () => {
+    const { readFileSync } = await import("node:fs");
+    const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
+    expect(page).toContain("graceUntilLabel={textConsent.graceUntil ? formatGraceDate(textConsent.graceUntil, studio.timezone) : null}");
+  });
+});

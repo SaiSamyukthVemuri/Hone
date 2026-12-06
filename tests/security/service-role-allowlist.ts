@@ -22,8 +22,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/sms/client-consent-state.ts",
     purpose: "HON-93 chart: show whether a client's texts are paused for want of a current agreement, with a Request text consent button.",
-    why: "0426's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadClientTextConsentState creates the admin client only for a client with a textable number and passes it only to resolveStudioSmsSender and readSmsPermissionFacts for the server-resolved studio and the phone of a client the member already read through their own RLS-scoped client. Returns one of two state names; never a phone. No table DML.",
-    scopeGuard: "readClientTextConsentState(createAdminClient(), studioId, client)",
+    why: "0426's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadClientTextConsentState creates the admin client only for a client with a textable number and passes it only to resolveStudioSmsSender and readSmsPermissionFacts for the server-resolved studio and the phone of a client the member already read through their own RLS-scoped client. Returns one of two state names and, while the legacy-consent grace keeps the client's reminders going, the grace end date; never a phone. No table DML.",
+    scopeGuard: "readClientTextConsent(createAdminClient(), studioId, client)",
   },
   {
     path: "app/(app)/clients/[id]/sms-consent-request-actions.ts",

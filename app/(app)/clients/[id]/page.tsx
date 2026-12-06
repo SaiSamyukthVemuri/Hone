@@ -158,7 +158,7 @@ import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { profileNameLines } from "@/lib/clients/profile-name";
-import { graceUntilFor, loadStudioLegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
+import { formatGraceDate, graceUntilFor, loadStudioLegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
 import { LegacyGraceBadge } from "@/components/sms-legacy-grace";
 import { loadClientTextConsentState } from "@/lib/sms/client-consent-state";
 import { TextConsentRequestCard } from "./TextConsentRequestCard";
@@ -390,7 +390,7 @@ export default async function ClientCheatSheetPage({
     cardSetupKeyOk,
     noteDraftLoad,
     graceRoster,
-    textConsentState,
+    textConsent,
   ] = await Promise.all([
     // PR #157: full appointment history joined to the linked session via the
     // PR #156 appointment_id FK. Rendered only by <ClientAppointmentTimeline>
@@ -1424,7 +1424,8 @@ export default async function ClientCheatSheetPage({
 
           <TextConsentRequestCard
             clientId={client.id}
-            state={textConsentState}
+            state={textConsent.state}
+            graceUntilLabel={textConsent.graceUntil ? formatGraceDate(textConsent.graceUntil, studio.timezone) : null}
             clientHasEmail={!!client.email && client.email.length > 0}
           />
 
