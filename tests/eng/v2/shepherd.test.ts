@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- reports are inspected as raw JSON on purpose */
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,7 +19,7 @@ import { DECISIONS } from "../../../scripts/eng/v2/decision/decide.mjs";
 import { readReceipts } from "../../../scripts/eng/v2/receipts.mjs";
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
-import { classify } from "../../../scripts/classify-changes.mjs";
+import { classify, dependenciesFor } from "../../../scripts/classify-changes.mjs";
 import { BASE_800, HEAD_800, RUN_800, fakeGhSpawn, load, routes800 } from "./support/fake-github";
 
 // ===========================================================================
@@ -85,6 +85,14 @@ function inProcess(argv: string[], routes = routes800(), env: any = { PATH: proc
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+// The shepherd classifies the PR's files, and the classifier's first call scans
+// every test in the checkout (scripts/test-dependencies.mjs), then caches it per
+// root. That one-time scan took 1.4 s here and over 5 s on a 2-vCPU runner, so
+// it is paid once in setup, not inside whichever test happens to run first.
+beforeAll(() => {
+  dependenciesFor();
+}, 60_000);
 
 describe("shepherd: #800 end to end through the real primitive (recorded answers, fake gh)", () => {
   it("JSON mode prints one JSON report with every required field, and exits 4 for DRAFT_HOLD", () => {
