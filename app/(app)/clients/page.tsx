@@ -2,6 +2,8 @@ import { directoryHref } from "@/lib/clients/directory-query";
 import { notFound, redirect } from "next/navigation";
 import { PendingLink } from "@/components/pending-link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { loadStudioLegacyGraceRoster, type GraceClientRow } from "@/lib/sms/legacy-grace-roster";
+import { LegacyGraceNotice } from "@/components/sms-legacy-grace";
 import { createClient } from "@/lib/supabase/server";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import {
@@ -71,6 +73,19 @@ export default async function ClientsPage({
   }
   const supabase = await createClient();
   const db = supabase as unknown as DirectorySupabase;
+  // HON-93 legacy-consent grace (Sam, 6 Dec): the notice and the list of clients still texted under their earlier consent. Read only
+  // when this studio has a current grace; the clients come through the member's own RLS-scoped client.
+  const graceRoster = archived
+    ? null
+    : await loadStudioLegacyGraceRoster(studio.id, async () => {
+        const { data, error } = await supabase
+          .from("clients")
+          .select("id, name, preferred_name, phone, sms_consent_at, sms_opt_out_source, sms_opted_out_at, archived_at")
+          .eq("studio_id", studio.id)
+          .is("archived_at", null)
+          .not("sms_consent_at", "is", null);
+        return error ? null : ((data ?? []) as GraceClientRow[]);
+      });
   const domain = startPerfSpan("clients.domain");
   const nowIso = new Date().toISOString();
 
@@ -183,6 +198,8 @@ export default async function ClientsPage({
           + Add client
         </PendingLink>
       </div>
+
+      <LegacyGraceNotice roster={graceRoster} timeZone={studio.timezone} />
 
       <ViewTabs current={view} />
 

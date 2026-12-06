@@ -164,7 +164,13 @@ describe("waitlist texts are never covered", () => {
 
   it("only the appointment permission check reads the grace; no waitlist module does", () => {
     const readers = [...files("lib"), ...files("app")].filter((f) => /legacy-consent-grace|legacyConsentGrace|LEGACY_GRACE_/.test(readFileSync(f, "utf8"))).sort();
-    expect(readers).toEqual(["lib/sms/consent-ledger-store.ts", "lib/sms/consent-ledger.ts", "lib/sms/legacy-consent-grace.ts"]);
+    expect(readers).toEqual([
+      "lib/sms/consent-ledger-store.ts",
+      "lib/sms/consent-ledger.ts",
+      "lib/sms/legacy-consent-grace.ts",
+      // The practitioner-facing roster (notice, list, chart badge): it judges reminders only, never a waitlist text.
+      "lib/sms/legacy-grace-roster.ts",
+    ]);
     for (const f of files("lib/waitlist")) expect(readFileSync(f, "utf8"), f).not.toMatch(/checkAppointmentSmsPermission|legacyGrace/);
   });
 
