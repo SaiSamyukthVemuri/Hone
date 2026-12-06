@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error -- a plain .mjs operator script with no type declarations
-import { parsePauseArgs, runPause } from "../../scripts/sms-studio-pause.mjs";
+import { USAGE, parsePauseArgs, runPause } from "../../scripts/sms-studio-pause.mjs";
 
 // HON-93 / 0427: the operator command for pausing one studio's SMS. The database behaviour is in tests/db/studio-sms-pause-0427.db.test.ts;
 // this proves the command line and the calls it makes.
@@ -18,6 +18,11 @@ describe("parsePauseArgs", () => {
     expect(parsePauseArgs(["--studio", STUDIO, "--pause", "--reason", "carrier complaint"]).error).toMatch(/--actor/);
     expect(parsePauseArgs(["--studio", STUDIO, "--resume", "--actor", "ops"]).error).toMatch(/--reason/);
     expect(parsePauseArgs(["--studio", STUDIO, "--resume", "--actor", "ops", "--reason", "ok"]).error).toMatch(/--reason/);
+  });
+
+  it("--help says the reason never holds a client name or number (Privacy addendum D.1)", () => {
+    expect(parsePauseArgs(["--help"])).toEqual({ mode: "help" });
+    expect(USAGE).toContain("never put a client name, a phone number or message text in it");
   });
 
   it("state is read only and needs nothing else", () => {
