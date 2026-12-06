@@ -30,7 +30,15 @@ export default async function FrontDeskAdminPage({ searchParams }: { searchParam
   await requirePlatformAdmin();
   const sp = await searchParams;
   const admin = createAdminClient();
-  const { data: studios } = await admin.from("studios").select("id, name").order("name", { ascending: true }).limit(500);
+  const { data: studios, error } = await admin.from("studios").select("id, name").order("name", { ascending: true }).limit(500);
+  if (error) {
+    return (
+      <main className="mx-auto max-w-3xl px-5 py-8 md:px-8">
+        <h1 className="text-2xl font-semibold">Front desk: switch and seats</h1>
+        <p role="alert" className="mt-6 rounded border border-red-600 px-3 py-2 text-sm">The studio list could not be loaded. Reload to try again.</p>
+      </main>
+    );
+  }
   const choices = (studios ?? []) as { id: string; name: string }[];
   const studioId = typeof sp.studio === "string" && UUID.test(sp.studio) ? sp.studio.toLowerCase() : null;
   const studio = studioId ? choices.find((s) => s.id === studioId) ?? null : null;

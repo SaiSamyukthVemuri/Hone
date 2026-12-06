@@ -13,9 +13,9 @@ export async function invitationDestination(
   let dest = next;
   let clearSelection = false;
   try {
-    const { data: rec } = await supabase.rpc("reconcile_my_pending_invitation");
+    const { data: rec, error } = await supabase.rpc("reconcile_my_pending_invitation");
     const status =
-      rec && typeof rec === "object"
+      !error && rec && typeof rec === "object"
         ? (rec as { status?: string; choose_studio?: boolean; role?: string })
         : null;
     if (status?.status === "acceptance_required") {
