@@ -1,0 +1,91 @@
+# D3 PROTOTYPE: the light, per-merge check. NOT a required check yet.
+#
+# What it is: one job that runs every small check on the exact commit GitHub
+# would merge (the PR head merged into its base) and lists every failure. The
+# unit tests are a selection (scripts/ci/merge-check-select.mjs); the release
+# train, not this job, runs the whole suite on what reaches production.
+#
+# When it runs, and what it costs:
+#   * adding the `merge-ready` label            -> runs on the current head
+#   * a new commit while `merge-ready` is on    -> runs again on the NEW head
+#   * a labelled draft marked ready for review  -> runs on the current head
+#   * any other label, a draft, an unlabelled push -> the job is skipped (0 min)
+# A result belongs to one commit: GitHub attaches a check run to the head SHA,
+# so a new commit has no `merge check` result until this job passes on it. The
+# label staying on never carries an old result forward.
+#
+# Cost notes: private-repo standard runners have 2 vCPUs and public ones 4, so
+# vitest is capped at 2 workers (MERGE_CHECK_WORKERS) to keep today's timings
+# honest for later. node_modules is cached on the lockfile.
+
+name: merge check
+
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+env:
+  NEXT_PUBLIC_APP_ORIGIN: "http://localhost:3000"
+  NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co"
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: "dummy-anon-key"
+  SUPABASE_SERVICE_ROLE_KEY: "dummy-service-role-key"
+  RESEND_API_KEY: "re_dummy_resend_key"
+  TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000"
+  TWILIO_AUTH_TOKEN: "dummy-twilio-token"
+  TWILIO_FROM_NUMBER: "+15555550100"
+  STRIPE_SECRET_KEY: "sk_test_dummy"
+  NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_dummy"
+  STRIPE_WEBHOOK_SECRET: "whsec_dummy"
+  STRIPE_ALLOW_LIVE_MODE: "false"
+  CRON_SECRET: "dummy-cron-secret"
+  APPOINTMENT_SIGNING_SECRET: "dummy-appointment-signing-secret"
+  INTAKE_SIGNING_SECRET: "dummy-intake-signing-secret"
+  PORTAL_FINGERPRINT_SALT: "dummy-portal-fingerprint-salt-for-ci"
+  ADMIN_EMAILS: "ci@example.com"
+  MERGE_CHECK_WORKERS: "2"
+
+jobs:
+  merge-check:
+    name: merge check
+    if: >-
+      !github.event.pull_request.draft && (
+        (github.event.action == 'labeled' && github.event.label.name == 'merge-ready') ||
+        (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'merge-ready'))
+      )
+    # Job-level, so a skipped run (another label) never cancels a real one.
+    concurrency:
+      group: merge-check-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout the merge of the PR head into its base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history: the release-record suites resolve recorded SHAs.
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.22.1"
+
+      - name: Restore node_modules
+        id: nm
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ env.ImageOS }}-node24.22.1-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies (cache miss)
+        if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+
+      - name: Merge check
+        run: node scripts/ci/merge-check.mjs
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
