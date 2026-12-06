@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { confirmSmsConsentRequest, issueSmsConsentRequest, loadSmsConsentRequest } from "@/lib/sms/consent-request";
 import { generateSmsConsentRequestToken } from "@/lib/sms/consent-request-token";
@@ -163,7 +164,7 @@ describe("the client's own confirmation", () => {
 });
 
 describe("the client's page copy (Privacy C.2)", () => {
-  const read = (f: string) => require("node:fs").readFileSync(f, "utf8") as string;
+  const read = (f: string) => readFileSync(f, "utf8");
   it("the done message never promises texts while a STOP may stand", () => {
     const form = read("app/text-consent/[token]/TextConsentForm.tsx");
     expect(form).toContain(

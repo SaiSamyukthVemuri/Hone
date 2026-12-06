@@ -211,7 +211,7 @@ export default async function IntakePage({
           )}
         </div>
       </section>
-      <MarketingFooter />
+      <MarketingFooter variant="studio-link" />
     </main>
   );
 }

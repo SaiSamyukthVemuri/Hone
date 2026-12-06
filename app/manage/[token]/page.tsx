@@ -219,7 +219,7 @@ export default async function ManageAppointmentPage({
           )}
         </div>
       </section>
-      <MarketingFooter />
+      <MarketingFooter variant="studio-link" />
     </main>
   );
 }

@@ -25,7 +25,7 @@ export default function IntakeThankYouPage() {
           </p>
         </div>
       </section>
-      <MarketingFooter />
+      <MarketingFooter variant="studio-link" />
     </main>
   );
 }
