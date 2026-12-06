@@ -268,21 +268,21 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     saveWeeklyDefaultsAction: "owner?(ownerOrFailure)+admin",
     upsertOverrideAction: "owner?(ownerOrFailure)+admin",
     deleteOverrideAction: "owner?(ownerOrFailure)+admin",
-    upsertScopedDayDefaultAction: "owner(assertOwnerWithStudio)+admin",
-    resetPractitionerDayAction: "owner(assertOwnerWithStudio)+admin",
-    customizePractitionerWeekAction: "owner(assertOwnerWithStudio)+admin",
-    resetPractitionerWeekAction: "owner(assertOwnerWithStudio)+admin",
-    upsertScopedOverrideAction: "owner(assertOwnerWithStudio)+admin",
-    resetPractitionerOverrideAction: "owner(assertOwnerWithStudio)+admin",
+    upsertScopedDayDefaultAction: "staff+admin",
+    resetPractitionerDayAction: "staff+admin",
+    customizePractitionerWeekAction: "staff+admin",
+    resetPractitionerWeekAction: "staff+admin",
+    upsertScopedOverrideAction: "staff+admin",
+    resetPractitionerOverrideAction: "staff+admin",
     createBlockoutAction: "owner(assertOwnerWithStudio)+admin",
     deleteBlockoutAction: "owner?(ownerOrFailure)",
     createTimedBlockAction: "owner(assertOwnerWithStudio)+admin",
     updateTimedBlockAction: "owner(assertOwnerWithStudio)+admin",
     deleteTimedBlockAction: "owner(assertOwnerWithStudio)",
-    createRecurringBreakRuleAction: "owner(assertOwnerWithStudio)+admin",
-    updateRecurringBreakRuleAction: "owner(assertOwnerWithStudio)+admin",
-    toggleRecurringBreakRuleActiveAction: "owner(assertOwnerWithStudio)+admin",
-    deleteRecurringBreakRuleAction: "owner(assertOwnerWithStudio)+admin",
+    createRecurringBreakRuleAction: "staff+admin",
+    updateRecurringBreakRuleAction: "staff+admin",
+    toggleRecurringBreakRuleActiveAction: "staff+admin",
+    deleteRecurringBreakRuleAction: "staff+admin",
   },
   "app/(app)/settings/booking/actions.ts": {
     updateStudioBookingPrefsAction: "staff",
@@ -652,7 +652,7 @@ export const RPC_NAMES: readonly string[] = [
   "create_practitioner_waitlist_entry",
   "create_public_appointment",
   "create_public_appointment_for_new_client",
-  "create_recurring_break_rule_and_materialize",
+  "create_recurring_break_rule_as",
   "create_treatment_image_metadata",
   "create_waitlist_invitation_batch",
   "create_waitlist_public_appointment",
@@ -661,7 +661,7 @@ export const RPC_NAMES: readonly string[] = [
   "decline_waitlist_invitation_with_answers",
   "delete_availability_day_locked",
   "delete_availability_override_locked",
-  "delete_recurring_break_rule",
+  "delete_recurring_break_rule_as",
   "dismiss_attention_item",
   "edit_session_started_at",
   "ensure_unspecified_machine",
@@ -764,6 +764,7 @@ export const RPC_NAMES: readonly string[] = [
   "upsert_client_budget_context",
   "sweep_client_note_drafts",
   "save_weekly_availability",
+  "save_weekly_availability_as",
   "set_appointment_notes",
   "set_client_portrait",
   "set_new_client_admission_mode",
@@ -799,7 +800,7 @@ export const RPC_NAMES: readonly string[] = [
   "update_block_with_entry",
   "update_client_profile_if_unchanged",
   "update_own_practitioner_profile",
-  "update_recurring_break_rule_and_rematerialize",
+  "update_recurring_break_rule_as",
   "upsert_availability_day_locked",
   "upsert_availability_override_locked",
   "void_visit_external_payment",
@@ -874,7 +875,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   create_practitioner_waitlist_entry: "--sD",
   create_public_appointment: "--sD",
   create_public_appointment_for_new_client: "--sD",
-  create_recurring_break_rule_and_materialize: "--sD",
+  create_recurring_break_rule_as: "--sD",
   create_treatment_image_metadata: "-u-D",
   create_waitlist_invitation_batch: "--sD",
   create_waitlist_public_appointment: "--sD",
@@ -883,7 +884,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   decline_waitlist_invitation_with_answers: "--sD",
   delete_availability_day_locked: "--sD",
   delete_availability_override_locked: "--sD",
-  delete_recurring_break_rule: "--sD",
+  delete_recurring_break_rule_as: "--sD",
   dismiss_attention_item: "-u-D",
   edit_session_started_at: "-u-D",
   ensure_unspecified_machine: "-u-D",
@@ -984,6 +985,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   run_waitlist_retention_cleanup: "--sD",
   save_client_card_on_file_ordered: "--sD",
   save_weekly_availability: "--sD",
+  save_weekly_availability_as: "--sD",
   set_appointment_notes: "--sD",
   // Retired by 0375: EXECUTE is revoked from every API role (public, anon, authenticated, service_role), so nobody can call it through the
   // Data API any more ("---D": security definer, no role may run it). It stays in this census because the app still NAMES it in
@@ -1023,7 +1025,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   update_block_with_entry: "-u-D",
   update_client_profile_if_unchanged: "-u-I",
   update_own_practitioner_profile: "-u-D",
-  update_recurring_break_rule_and_rematerialize: "--sD",
+  update_recurring_break_rule_as: "--sD",
   upsert_availability_day_locked: "--sD",
   upsert_availability_override_locked: "--sD",
   void_visit_external_payment: "-u-D",
@@ -1083,6 +1085,16 @@ export const FINDINGS: ReadonlyArray<{ id: string; entries: readonly string[]; f
       "app/(app)/settings/profile/google-calendar-actions.ts#disconnectGoogleCalendarAction",
       "app/(app)/settings/profile/google-calendar-actions.ts#selectWriteCalendarAction",
       "app/(app)/settings/availability/actions.ts#saveWeeklyDefaultsAction",
+      "app/(app)/settings/availability/actions.ts#upsertScopedDayDefaultAction",
+      "app/(app)/settings/availability/actions.ts#resetPractitionerDayAction",
+      "app/(app)/settings/availability/actions.ts#customizePractitionerWeekAction",
+      "app/(app)/settings/availability/actions.ts#resetPractitionerWeekAction",
+      "app/(app)/settings/availability/actions.ts#upsertScopedOverrideAction",
+      "app/(app)/settings/availability/actions.ts#resetPractitionerOverrideAction",
+      "app/(app)/settings/availability/actions.ts#createRecurringBreakRuleAction",
+      "app/(app)/settings/availability/actions.ts#updateRecurringBreakRuleAction",
+      "app/(app)/settings/availability/actions.ts#toggleRecurringBreakRuleActiveAction",
+      "app/(app)/settings/availability/actions.ts#deleteRecurringBreakRuleAction",
     ],
     found:
       "The settings a non-owner can reach act on the signed-in practitioner. Name and colour go through the governed own-preference command with no practitioner id " +
@@ -1090,7 +1102,11 @@ export const FINDINGS: ReadonlyArray<{ id: string; entries: readonly string[]; f
       "the actor comes from the session, the id must appear in Google's calendar list fetched with a token minted for the actor's own connection, " +
       "and the update is filtered by the session's studio and practitioner, so it can only touch the caller's own row. Residuals, neither an access hole: " +
       "the check against Google happens at call time (a later change of Google access is not re-checked, harmless because the row is the caller's own), " +
-      "and the update uses the service-role client, so the action itself is the guard, not row security. Every availability action is owner-only, so a non-owner has no control over " +
-      "their own availability at all: the engine's own-availability key has no app surface. That is a product gap, not an access hole.",
+      "and the update uses the service-role client, so the action itself is the guard, not row security. HON-48 (0414) opened the practitioner-scoped availability writers " +
+      "(weekly hours, date overrides, repeating breaks) to a practitioner for THEIR OWN scope only. The census reads them as staff because the rule is " +
+      "scheduleEditorAllowed (owner: any scope; practitioner: scope = self; studio-wide: owner only), not a role check; break update/toggle/delete apply it to the " +
+      "rule's EXISTING scope as well as the submitted one. The 0414 commands (service_role-only) re-apply the same rule in the database from the server-derived actor, " +
+      "so a tampered practitioner_id is refused at both layers (tests/app/settings/practitioner-self-availability-actions.test.ts, " +
+      "tests/db/practitioner-self-availability.db.test.ts). The studio-wide writers stay owner-only.",
   },
 ];

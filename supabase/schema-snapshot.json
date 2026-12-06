@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 303,
+    "count": 304,
     "last": "0416_public_practitioner_choice.sql",
-    "sha256": "af15a098ec0875ee221c55da4069a73e4eb95791f749b1015e24da14f3c0b2f2"
+    "sha256": "5c52a89ad1341462db1efc10e2a334adbb4944d717ab68981599deb2d9ff32b3"
   },
   "public": {
     "tables": [
@@ -315,6 +315,7 @@
       "create_public_appointment_for_new_client_v2",
       "create_public_appointment_v2",
       "create_recurring_break_rule_and_materialize",
+      "create_recurring_break_rule_as",
       "create_session_block_with_areas",
       "create_treatment_image_metadata",
       "create_waitlist_invitation_batch",
@@ -330,6 +331,7 @@
       "delete_availability_day_locked",
       "delete_availability_override_locked",
       "delete_recurring_break_rule",
+      "delete_recurring_break_rule_as",
       "delivery_concerns_identity_guard",
       "delivery_concerns_server_defaults",
       "discard_client_note_draft",
@@ -422,6 +424,7 @@
       "lock_appointment_for_command",
       "lock_structural_calendar_source_mutation",
       "lock_studio_and_assert_owner",
+      "lock_studio_and_assert_schedule_editor",
       "log_refused_platform_rollout_attempt",
       "lookup_payment_recovery_token",
       "mark_appointment_complete",
@@ -611,6 +614,8 @@
       "save_client_card_on_file_ordered",
       "save_client_note_draft",
       "save_weekly_availability",
+      "save_weekly_availability_as",
+      "schedule_editor_allowed",
       "service_is_bookable_by_new_client",
       "session_actor_practitioner",
       "session_block_areas_derive_studio",
@@ -704,6 +709,7 @@
       "update_client_profile_if_unchanged",
       "update_own_practitioner_profile",
       "update_recurring_break_rule_and_rematerialize",
+      "update_recurring_break_rule_as",
       "update_session_block_with_areas",
       "upsert_availability_day_locked",
       "upsert_availability_override_locked",
