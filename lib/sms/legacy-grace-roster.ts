@@ -1,11 +1,13 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { clientDisplayName } from "@/lib/clients/identity";
+import { fetchAllRows, type PageFactory } from "@/lib/export/paginate";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { smsSendVerdict } from "./consent-ledger";
 import { readSmsPermissionFacts } from "./consent-ledger-store";
 import { legacyConsentGraceWindow } from "./legacy-consent-grace";
 import { normalizePhoneForSms } from "./phone";
+import { studioMaySendSms } from "./studio-allowlist";
 import { readStudioSmsPauseState } from "./studio-pause";
 import { resolveStudioSmsSender } from "./studio-sender";
 
@@ -43,10 +45,15 @@ export type LegacyGraceRoster = {
 
 const BATCH = 10;
 
-/** The studio's own approved sender, as the send path resolves it; when there is none, whether an operator pause is the reason. */
+/**
+ * The studio's own approved sender, as the send path resolves it, for a studio on the pilot allowlist; when there is none, whether an
+ * operator pause is the reason.
+ */
 export type GraceSender = { ok: true; senderE164: string } | { ok: false; paused: boolean };
 
 export async function readGraceSender(admin: SupabaseClient, studioId: string): Promise<GraceSender> {
+  // A studio off the pilot allowlist sends nothing at all (passesConsentGate's first check; Codex P2 4818895769).
+  if (!studioMaySendSms(studioId)) return { ok: false, paused: false };
   let resolved: Awaited<ReturnType<typeof resolveStudioSmsSender>> | null = null;
   try {
     resolved = await resolveStudioSmsSender(admin, studioId);
@@ -55,6 +62,16 @@ export async function readGraceSender(admin: SupabaseClient, studioId: string): 
   }
   if (resolved?.ok) return { ok: true, senderE164: resolved.senderE164 };
   return { ok: false, paused: (await readStudioSmsPauseState(admin, studioId)) === "paused" };
+}
+
+/**
+ * EVERY matching client, not the first 1000 (PostgREST's max_rows) (Codex P2 4818680409). Pages through the shared export paginator
+ * with the boundary check keyed on `id`, so the caller's page factory must order by `id` and select it. Any page failure, or the table
+ * moving under the read, returns null: the roster then shows "could not be loaded", never a partial list presented as complete.
+ */
+export async function readGraceClientRows(makePage: PageFactory<GraceClientRow>): Promise<GraceClientRow[] | null> {
+  const { data, error } = await fetchAllRows<GraceClientRow>(makePage, { rowKey: (r) => r.id });
+  return error ? null : (data ?? []);
 }
 
 export async function loadLegacyGraceRoster(a: {
