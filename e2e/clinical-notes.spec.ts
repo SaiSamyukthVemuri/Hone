@@ -44,7 +44,7 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
     await loginAsOwner(page, seed);
   });
 
-  await test.step("open the client's Consultation tab", async () => {
+  await test.step("open the client's Notes tab", async () => {
     await page.goto(`/clients/${clientId}?tab=notes`);
     await expect(
       page.getByRole("heading", { name: /consultation notes/i }),
@@ -84,16 +84,16 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
 
   await test.step("revise the consultation note (append-only correction)", async () => {
     await page.getByRole("button", { name: /revise current/i }).first().click();
-    const editor = page.getByRole("textbox").first();
+    const editor = page.getByPlaceholder(/goals set|plan discussed|next steps/i);
+    await expect(editor).toHaveValue(consultBody);
     await editor.fill(revisedBody);
     await page.getByRole("button", { name: /save revision/i }).click();
-    await expect(page.getByText(revisedBody)).toBeVisible({ timeout: 20_000 });
+    await expect(editor).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.getByRole("article").getByText(revisedBody, { exact: true })).toBeVisible();
   });
 
   await test.step("the original consultation text is preserved in history, not overwritten", async () => {
-    // On the full profile view history is expanded by default; the original body
-    // stays present alongside the revision (append-only — nothing overwritten).
-    await expect(page.getByText(consultBody)).toBeVisible();
+    await expect(page.getByRole("listitem").getByText(consultBody, { exact: true })).toBeVisible();
     await expect(page.getByText(revisedBody)).toBeVisible();
   });
 
