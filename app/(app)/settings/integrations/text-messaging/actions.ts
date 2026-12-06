@@ -38,6 +38,12 @@ const text = (form: FormData, key: string) => {
   return typeof v === "string" ? v : "";
 };
 
+/** Exactly "yes" for each statement; anything else is no consent (the server refuses with consent_required). */
+const consent = (form: FormData) => ({
+  testText: text(form, "consentTestText") === "yes",
+  clientsOptIn: text(form, "consentClientsOptIn") === "yes",
+});
+
 export async function searchSenderNumbersAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
   const ctx = await context();
   if (!("actor" in ctx)) return ctx;
@@ -60,6 +66,7 @@ export async function selectSenderNumberAction(_prev: PickerActionState, form: F
     areaCode: text(form, "areaCode").trim() || null,
     phoneNumber: text(form, "phoneNumber"),
     testDestination: text(form, "testDestination"),
+    consent: consent(form),
   });
   revalidatePath("/settings/integrations/text-messaging");
   return { ok: out.ok, message: pickerMessage(out) };
@@ -73,6 +80,7 @@ export async function connectSenderNumberAction(_prev: PickerActionState, form: 
     phoneNumber: text(form, "phoneNumber"),
     messagingServiceSid: text(form, "messagingServiceSid"),
     testDestination: text(form, "testDestination"),
+    consent: consent(form),
   });
   revalidatePath("/settings/integrations/text-messaging");
   return { ok: out.ok, message: pickerMessage(out) };

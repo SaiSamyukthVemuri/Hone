@@ -8,6 +8,8 @@ import {
 } from "@/components/settings/view-heading";
 import { SmsSenderStatusCard } from "../SmsSenderStatusCard";
 import { SenderPicker } from "./SenderPicker";
+import { PickerUnavailableNotice } from "./SenderPickerSteps";
+import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
 import {
   presentSenderStatus,
   readOwnStudioSmsSender,
@@ -18,8 +20,6 @@ import {
 // owner can choose a new number or connect an existing one (SenderPicker -> ./actions.ts, HON-93 (e)); that path is owner-only in the
 // database too, and this page itself constructs no provider and calls no orchestration. Which messages the studio sends is a separate
 // page (Studio > Text-message preferences), linked both ways.
-const PICKER_TONES: ReadonlySet<string> = new Set(["none", "retired", "attention"]);
-
 export default async function TextMessagingSetupPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") {
@@ -31,6 +31,7 @@ export default async function TextMessagingSetupPage() {
   );
 
   const view = presentSenderStatus(smsRead);
+  const visibility = pickerVisibility(view.tone);
 
   return (
     <section className="flex flex-col gap-8">
@@ -48,7 +49,7 @@ export default async function TextMessagingSetupPage() {
       </SettingsViewHeading>
       <SmsSenderStatusCard view={view} />
       {/* HON-93 (e): offered only while the studio has no live sender; 0191 keeps one per studio either way. */}
-      {PICKER_TONES.has(view.tone) ? <SenderPicker /> : null}
+      {visibility === "picker" ? <SenderPicker /> : <PickerUnavailableNotice visibility={visibility} />}
     </section>
   );
 }

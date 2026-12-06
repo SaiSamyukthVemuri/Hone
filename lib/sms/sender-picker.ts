@@ -9,6 +9,7 @@ import {
 import { adoptExistingStudioSmsSender, type AdoptionOutcome } from "./adoption";
 import { SMS_STATUS_CALLBACK_PATH } from "./delivery-ledger";
 import { normalizePhoneForSms } from "./phone";
+import { PICKER_CONSENT_VERSION } from "./sender-picker-copy";
 import type { SmsProvisioningProvider } from "./provider/types";
 
 // HON-93 (e): the owner selects a new number or connects one the studio already holds.
@@ -44,8 +45,12 @@ export type PickerContext = {
   store: ProvisioningStore;
 };
 
+export { PICKER_CONSENT_VERSION, PICKER_CONSENT_WORDING } from "./sender-picker-copy";
+export type PickerConsent = { testText: boolean; clientsOptIn: boolean };
+
 export type PickerRefusal =
   | "not_owner"
+  | "consent_required"
   | "not_available"
   | "webhook_base_missing"
   | "invalid_input";
@@ -96,6 +101,25 @@ function gate(ctx: PickerContext): PickerRefusal | null {
   return null;
 }
 
+/**
+ * Both confirmations, or nothing is claimed. The accepted consent is recorded as a structured event (studio, actor, wording version, time,
+ * action) BEFORE the claim, with no phone number in it. A durable database record of it would need a migration; this is the log record.
+ */
+function consentGate(ctx: PickerContext, consent: PickerConsent | undefined, action: "select" | "connect"): PickerRefusal | null {
+  if (!consent || consent.testText !== true || consent.clientsOptIn !== true) return "consent_required";
+  console.log(
+    JSON.stringify({
+      event: "sms_sender_owner_consent",
+      studioId: ctx.actor.studioId,
+      actorUserId: ctx.actor.userId,
+      version: PICKER_CONSENT_VERSION,
+      action,
+      timestamp: new Date().toISOString(),
+    }),
+  );
+  return null;
+}
+
 /** Search numbers to choose from. Read-only at the provider: nothing is claimed, bought or held. */
 export async function pickerSearch(
   ctx: PickerContext,
@@ -111,7 +135,7 @@ export async function pickerSearch(
 /** Select one searched number: 0191's claim, then purchase, service, webhooks and a real test, then `active` only on proof. */
 export async function pickerSelect(
   ctx: PickerContext,
-  input: { country: string; areaCode: string | null; phoneNumber: string; testDestination: string },
+  input: { country: string; areaCode: string | null; phoneNumber: string; testDestination: string; consent: PickerConsent },
 ): Promise<PickerSelectResult> {
   const refused = gate(ctx);
   if (refused) return { ok: false, result: "refused", reason: refused };
@@ -120,6 +144,8 @@ export async function pickerSelect(
   const country = input.country.trim().toUpperCase();
   const testDestination = normalizePhoneForSms(input.testDestination);
   if (!isCountry(country) || !testDestination) return { ok: false, result: "refused", reason: "invalid_input" };
+  const noConsent = consentGate(ctx, input.consent, "select");
+  if (noConsent) return { ok: false, result: "refused", reason: noConsent };
   return provisionStudioSmsSender({
     store: ctx.store,
     provider: ctx.provider!,
@@ -139,7 +165,7 @@ export async function pickerSelect(
 /** Connect a number and Messaging Service the studio already holds. Proves ownership and membership; never buys, never reconfigures. */
 export async function pickerConnect(
   ctx: PickerContext,
-  input: { country: string; phoneNumber: string; messagingServiceSid: string; testDestination: string },
+  input: { country: string; phoneNumber: string; messagingServiceSid: string; testDestination: string; consent: PickerConsent },
 ): Promise<PickerConnectResult> {
   const refused = gate(ctx);
   if (refused) return { ok: false, result: "refused", reason: refused };
@@ -152,6 +178,8 @@ export async function pickerConnect(
   if (!isCountry(country) || !phoneNumber || !testDestination || !MESSAGING_SERVICE_SID.test(service)) {
     return { ok: false, result: "refused", reason: "invalid_input" };
   }
+  const noConsent = consentGate(ctx, input.consent, "connect");
+  if (noConsent) return { ok: false, result: "refused", reason: noConsent };
   return adoptExistingStudioSmsSender({
     store: ctx.store,
     provider: ctx.provider!,

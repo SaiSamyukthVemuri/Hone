@@ -3,6 +3,26 @@
 // A new number is ACTIVE once its test text arrives, but texts to clients start only after the carrier approves it (0423 sends only from
 // an active sender whose A2P campaign is verified). The success copy says so, so an owner never reads "done" as "texting now".
 
+/**
+ * The wording the owner confirms before any number is claimed. Bump the version whenever the wording changes: the server records the
+ * version it required (lib/sms/sender-picker.ts), and the form renders exactly this text.
+ */
+export const PICKER_CONSENT_VERSION = "sms_sender_owner_consent_v1";
+export const PICKER_CONSENT_WORDING = {
+  testText: "Send one test text to the mobile number I entered, to confirm this number works.",
+  clientsOptIn:
+    "Hone texts my clients from this number only after they opt in on my booking form, and stops when they reply STOP.",
+} as const;
+
+/** Which part of the setup page an owner sees, from the sender status tone. A studio has ONE sender; a live or in-progress one is not offered a second. */
+export function pickerVisibility(tone: string): "picker" | "already_has_sender" | "in_progress" | "unavailable" {
+  if (tone === "live") return "already_has_sender";
+  if (tone === "working") return "in_progress";
+  // A status read that did not answer is not "no sender": offering a second number over an unknown state is how a studio gets two.
+  if (tone === "none" || tone === "retired" || tone === "attention") return "picker";
+  return "unavailable";
+}
+
 export type PickerCandidate = { phoneNumber: string; formatted: string; locality: string | null; region: string | null };
 
 export type PickerActionState =
@@ -22,6 +42,8 @@ export function pickerMessage(outcome: AnyOutcome): string {
     return `Number set up and test text sent. ${WAITING_FOR_APPROVAL}`;
   }
   switch (outcome.reason) {
+    case "consent_required":
+      return "Confirm both statements to continue. Nothing was set up.";
     case "not_owner":
       return "Only studio owners can set up the sending number.";
     case "not_available":
