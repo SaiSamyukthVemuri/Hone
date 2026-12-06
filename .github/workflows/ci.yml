@@ -129,19 +129,6 @@ jobs:
       browser_shard_total: ${{ steps.browser.outputs.browser_shard_total }}
       browser_reason: ${{ steps.browser.outputs.browser_reason }}
     steps:
-      - name: "MEASUREMENT ONLY: emulate the private-repo runner (2 vCPU, 8 GB)"
-        if: ${{ !github.event.repository.private }}
-        run: |
-          for c in /sys/devices/system/cpu/cpu[0-9]*; do
-            n="${c##*cpu}"
-            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
-          done
-          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
-          pages=$(( (total - 8100000) / 2048 ))
-          if [ "$pages" -gt 0 ]; then echo "$pages" | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
-          huge=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)
-          echo "EMULATED nproc=$(nproc) usable_kb=$(( total - huge * 2048 )) hugepages=$huge"
-          lscpu | grep -E 'Model name|Thread|On-line'
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # CI-HARDEN-01B. The checkout credential is not left behind for the rest
@@ -367,19 +354,6 @@ jobs:
       ADMIN_EMAILS: "ci@example.com"
 
     steps:
-      - name: "MEASUREMENT ONLY: emulate the private-repo runner (2 vCPU, 8 GB)"
-        if: ${{ !github.event.repository.private }}
-        run: |
-          for c in /sys/devices/system/cpu/cpu[0-9]*; do
-            n="${c##*cpu}"
-            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
-          done
-          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
-          pages=$(( (total - 8100000) / 2048 ))
-          if [ "$pages" -gt 0 ]; then echo "$pages" | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
-          huge=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)
-          echo "EMULATED nproc=$(nproc) usable_kb=$(( total - huge * 2048 )) hugepages=$huge"
-          lscpu | grep -E 'Model name|Thread|On-line'
       - name: Checkout repository
         id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -602,19 +576,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - name: "MEASUREMENT ONLY: emulate the private-repo runner (2 vCPU, 8 GB)"
-        if: ${{ !github.event.repository.private }}
-        run: |
-          for c in /sys/devices/system/cpu/cpu[0-9]*; do
-            n="${c##*cpu}"
-            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
-          done
-          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
-          pages=$(( (total - 8100000) / 2048 ))
-          if [ "$pages" -gt 0 ]; then echo "$pages" | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
-          huge=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)
-          echo "EMULATED nproc=$(nproc) usable_kb=$(( total - huge * 2048 )) hugepages=$huge"
-          lscpu | grep -E 'Model name|Thread|On-line'
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -716,19 +677,6 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - name: "MEASUREMENT ONLY: emulate the private-repo runner (2 vCPU, 8 GB)"
-        if: ${{ !github.event.repository.private }}
-        run: |
-          for c in /sys/devices/system/cpu/cpu[0-9]*; do
-            n="${c##*cpu}"
-            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
-          done
-          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
-          pages=$(( (total - 8100000) / 2048 ))
-          if [ "$pages" -gt 0 ]; then echo "$pages" | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
-          huge=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)
-          echo "EMULATED nproc=$(nproc) usable_kb=$(( total - huge * 2048 )) hugepages=$huge"
-          lscpu | grep -E 'Model name|Thread|On-line'
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1067,19 +1015,6 @@ jobs:
         shard: ${{ fromJson(needs.changes.outputs.browser_shards) }}
 
     steps:
-      - name: "MEASUREMENT ONLY: emulate the private-repo runner (2 vCPU, 8 GB)"
-        if: ${{ !github.event.repository.private }}
-        run: |
-          for c in /sys/devices/system/cpu/cpu[0-9]*; do
-            n="${c##*cpu}"
-            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
-          done
-          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
-          pages=$(( (total - 8100000) / 2048 ))
-          if [ "$pages" -gt 0 ]; then echo "$pages" | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
-          huge=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)
-          echo "EMULATED nproc=$(nproc) usable_kb=$(( total - huge * 2048 )) hugepages=$huge"
-          lscpu | grep -E 'Model name|Thread|On-line'
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1708,19 +1643,6 @@ jobs:
     timeout-minutes: 23
 
     steps:
-      - name: "MEASUREMENT ONLY: emulate the private-repo runner (2 vCPU, 8 GB)"
-        if: ${{ !github.event.repository.private }}
-        run: |
-          for c in /sys/devices/system/cpu/cpu[0-9]*; do
-            n="${c##*cpu}"
-            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
-          done
-          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
-          pages=$(( (total - 8100000) / 2048 ))
-          if [ "$pages" -gt 0 ]; then echo "$pages" | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
-          huge=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)
-          echo "EMULATED nproc=$(nproc) usable_kb=$(( total - huge * 2048 )) hugepages=$huge"
-          lscpu | grep -E 'Model name|Thread|On-line'
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1996,19 +1918,6 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - name: "MEASUREMENT ONLY: emulate the private-repo runner (2 vCPU, 8 GB)"
-        if: ${{ !github.event.repository.private }}
-        run: |
-          for c in /sys/devices/system/cpu/cpu[0-9]*; do
-            n="${c##*cpu}"
-            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
-          done
-          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
-          pages=$(( (total - 8100000) / 2048 ))
-          if [ "$pages" -gt 0 ]; then echo "$pages" | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
-          huge=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)
-          echo "EMULATED nproc=$(nproc) usable_kb=$(( total - huge * 2048 )) hugepages=$huge"
-          lscpu | grep -E 'Model name|Thread|On-line'
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2280,19 +2189,6 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - name: "MEASUREMENT ONLY: emulate the private-repo runner (2 vCPU, 8 GB)"
-        if: ${{ !github.event.repository.private }}
-        run: |
-          for c in /sys/devices/system/cpu/cpu[0-9]*; do
-            n="${c##*cpu}"
-            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
-          done
-          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
-          pages=$(( (total - 8100000) / 2048 ))
-          if [ "$pages" -gt 0 ]; then echo "$pages" | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
-          huge=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)
-          echo "EMULATED nproc=$(nproc) usable_kb=$(( total - huge * 2048 )) hugepages=$huge"
-          lscpu | grep -E 'Model name|Thread|On-line'
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2577,19 +2473,6 @@ jobs:
     timeout-minutes: 25
 
     steps:
-      - name: "MEASUREMENT ONLY: emulate the private-repo runner (2 vCPU, 8 GB)"
-        if: ${{ !github.event.repository.private }}
-        run: |
-          for c in /sys/devices/system/cpu/cpu[0-9]*; do
-            n="${c##*cpu}"
-            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
-          done
-          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
-          pages=$(( (total - 8100000) / 2048 ))
-          if [ "$pages" -gt 0 ]; then echo "$pages" | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
-          huge=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)
-          echo "EMULATED nproc=$(nproc) usable_kb=$(( total - huge * 2048 )) hugepages=$huge"
-          lscpu | grep -E 'Model name|Thread|On-line'
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2856,19 +2739,6 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - name: "MEASUREMENT ONLY: emulate the private-repo runner (2 vCPU, 8 GB)"
-        if: ${{ !github.event.repository.private }}
-        run: |
-          for c in /sys/devices/system/cpu/cpu[0-9]*; do
-            n="${c##*cpu}"
-            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
-          done
-          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
-          pages=$(( (total - 8100000) / 2048 ))
-          if [ "$pages" -gt 0 ]; then echo "$pages" | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
-          huge=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)
-          echo "EMULATED nproc=$(nproc) usable_kb=$(( total - huge * 2048 )) hugepages=$huge"
-          lscpu | grep -E 'Model name|Thread|On-line'
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
