@@ -25,7 +25,9 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", (
   rememberMachineSelectionAction: vi.fn(async () => ({ ok: true })),
   clearMachineSelectionAction: vi.fn(async () => ({ ok: true })),
 }));
-const panel = vi.hoisted(() => ({ fail: false, props: null as null | Record<string, (...a: unknown[]) => unknown> & Record<string, unknown> }));
+// `hold`: the load answer waits for `release()` (a Save pressed while MultiPlex is still loading). `unit`/`route`: the unit the panel resolves, and the route it
+// reports first when the studio's registered unit (not the page's placeholder offer) is the MultiPlex route.
+const panel = vi.hoisted(() => ({ fail: false, hold: false, release: null as null | (() => void), unit: "unit-pur", route: null as null | { deviceId: string }, props: null as null | Record<string, (...a: unknown[]) => unknown> & Record<string, unknown> }));
 vi.mock("@/components/machines/machine-first-setup-connected", async () => {
   const { createElement, useEffect } = await import("react");
   return {
@@ -39,10 +41,15 @@ vi.mock("@/components/machines/machine-first-setup-connected", async () => {
           return;
         }
         if (req.want) {
-          (p.onIdentityDraft as ((c: unknown, e: boolean) => void) | undefined)?.({ deviceId: "unit-pur", modeKey: "multiplex", profileId: null }, true);
-          (p.onKindChange as (k: string) => void)("native");
-          (p.onMultiplexSettled as (t: number, r: string) => void)(req.seq, "ok");
-          (p.onMultiplexOutcome as (t: number, o: string) => void)(req.seq, "applied");
+          const settle = () => {
+            if (panel.route) (p.onMultiplexRoute as (r: { deviceId: string }) => void)(panel.route);
+            (p.onIdentityDraft as ((c: unknown, e: boolean) => void) | undefined)?.({ deviceId: panel.unit, modeKey: "multiplex", profileId: null }, true);
+            (p.onKindChange as (k: string) => void)("native");
+            (p.onMultiplexSettled as (t: number, r: string) => void)(req.seq, "ok");
+            (p.onMultiplexOutcome as (t: number, o: string) => void)(req.seq, "applied");
+          };
+          if (panel.hold) panel.release = settle;
+          else settle();
         } else {
           (p.onIdentityDraft as ((c: unknown, e: boolean) => void) | undefined)?.(null, true);
           (p.onKindChange as (k: string) => void)("legacy");
@@ -61,6 +68,7 @@ const { ChartingVisitSaveProvider } = await import("@/components/charting-visit-
 const { ChartingVisitDraftProvider } = await import("@/components/charting-visit-draft");
 const { legacyReadingRows, multiplexConvertKey, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_LATE_PASS, pendingMultiplexConversions, convertClaimOldId, pairsWith } = await import("@/lib/machines/multiplex-convert");
 const { isCanonicalRetryKey } = await import("@/lib/machines/retry-key");
+const { MULTIPLEX_LOAD_FAILED_MESSAGE } = await import("@/lib/machines/multiplex-load");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const BASE = {
@@ -72,7 +80,7 @@ const BASE = {
 const READINGS = { id: "e1", thermolysis_intensity_percent: 40, thermolysis_duration_seconds: 2, pulse_count: 2, comments: "first note", hairs_treated: 12 };
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
-beforeEach(() => { vi.clearAllMocks(); panel.props = null; panel.fail = false; convert.convertAreaToMultiplexAction.mockResolvedValue({ ok: true, newBlockId: "n1" }); });
+beforeEach(() => { vi.clearAllMocks(); panel.props = null; panel.fail = false; panel.hold = false; panel.release = null; panel.unit = "unit-pur"; panel.route = null; convert.convertAreaToMultiplexAction.mockResolvedValue({ ok: true, newBlockId: "n1" }); });
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; });
 
 async function mount(block: Record<string, unknown> | null, firstEntry: Record<string, unknown> | null = null, offer: { deviceId: string } | null = { deviceId: "unit-pur" }) {
@@ -497,6 +505,93 @@ describe("a BLANK saved area (no legacy readings): convert mode follows the choi
     await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
     expect(convert.convertAreaToMultiplexAction.mock.calls[0]![0].shared.readings.comments).toBe("n1");
+  });
+});
+
+// Sam's HON-8 retest properties (6 Dec): MultiPlex sits under Thermolysis; Save pressed at once; a failed MultiPlex load, then retry; a studio whose MultiPlex route
+// is its registered unit rather than the page's placeholder offer.
+describe("HON-8 retest properties on a saved legacy area", () => {
+  const pill = (label: string) => Array.from(host!.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")).find((b) => b.textContent?.trim() === label) ?? null;
+  it("MultiPlex is a Modality UNDER Thermolysis: chosen, the Thermolysis pill stays pressed and Blend/Galvanic do not; the Modality list is Thermolysis's", async () => {
+    await mount(BASE, READINGS);
+    expect(pill("Thermolysis")?.getAttribute("aria-pressed")).toBe("true");
+    expect(optionValues()).toContain("Multiplex");
+    await choose("Multiplex");
+    expect(select().value).toBe("Multiplex");
+    expect(pill("Thermolysis")?.getAttribute("aria-pressed"), "MultiPlex lives under Thermolysis").toBe("true");
+    expect(pill("Blend")?.getAttribute("aria-pressed")).toBe("false");
+    expect(pill("Galvanic")?.getAttribute("aria-pressed")).toBe("false");
+    expect(optionValues().filter((v) => v !== "")).toEqual(["Picoflash", "Meloflash", "Multiplex", "Synchro", "Microflash", "Thermoflash"]);
+  });
+  it("a saved BLEND area is never offered MultiPlex in its Modality list, and a GALVANIC area has no Modality at all", async () => {
+    await mount({ ...BASE, mode: "blend", apilus_modality: "Picoblend" }, READINGS);
+    expect(optionValues().length).toBeGreaterThan(1);
+    expect(optionValues()).not.toContain("Multiplex");
+    act(() => root?.unmount());
+    host?.remove();
+    await mount({ ...BASE, mode: "galv", apilus_modality: null }, READINGS);
+    expect(host!.querySelector('[data-testid="modality-select"]')).toBeNull();
+    expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+  });
+  it("IMMEDIATE Save while MultiPlex is still loading writes nothing (no switch, no ordinary edit); once loaded, Save at once switches it ONCE", async () => {
+    panel.hold = true;
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    expect(panel.release, "the load is still pending").not.toBeNull();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction, "nothing converts while loading").not.toHaveBeenCalled();
+    expect(blockActions.updateTreatmentAreaWithEntryAction, "and the legacy area is not saved under the old mode either").not.toHaveBeenCalled();
+    await act(async () => { panel.release!(); });
+    expect(summary()).not.toBeNull();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    expect(convert.convertAreaToMultiplexAction.mock.calls[0]![0].initialSetup, "no reading typed yet: an identity-only switch").toBeNull();
+    expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
+  });
+  it("a FAILED MultiPlex load (explicit choice): Save is refused with the reason and writes nothing; picking MultiPlex again loads it and Save switches once, with the notes typed before", async () => {
+    panel.fail = true;
+    await mount(BASE, READINGS);
+    await typeNotes("typed before the failure");
+    await choose("Multiplex");
+    expect(summary(), "not in MultiPlex: the load failed").toBeNull();
+    await press(save());
+    expect(host!.textContent).toContain(MULTIPLEX_LOAD_FAILED_MESSAGE);
+    expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+    expect(blockActions.updateTreatmentAreaWithEntryAction, "a failed MultiPlex choice never saves the area under the old mode").not.toHaveBeenCalled();
+    expect(notes().value).toBe("typed before the failure");
+    panel.fail = false;
+    await choose("Multiplex");
+    expect(summary(), "the retry loaded MultiPlex").not.toBeNull();
+    await enterReadings();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    const call = convert.convertAreaToMultiplexAction.mock.calls[0]![0];
+    expect(call.shared.readings.comments).toBe("typed before the failure");
+    expect(call.initialSetup.groups).toHaveLength(1);
+  });
+  it("a FAILED MultiPlex load, then another Modality: Save is the ordinary edit with the saved Thermolysis values unchanged", async () => {
+    panel.fail = true;
+    blockActions.updateTreatmentAreaWithEntryAction.mockResolvedValue({ ok: true, block: { id: "b1" } });
+    await mount(BASE, READINGS);
+    await choose("Multiplex");
+    await choose("Picoflash");
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+    expect(blockActions.updateTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
+    expect(blockActions.updateTreatmentAreaWithEntryAction.mock.calls[0]![0]).toMatchObject({ mode: "thermo", apilusModality: "Picoflash", energyLevel: 10, machineFrequency: "13.56 MHz" });
+  });
+  it("a studio whose MultiPlex route is a REGISTERED unit (the panel resolves it; the page offered the placeholder): the switch is made on that one unit, never the placeholder", async () => {
+    panel.route = { deviceId: "unit-b" };
+    panel.unit = "unit-b";
+    await mount(BASE, READINGS, { deviceId: "placeholder-1" });
+    await choose("Multiplex");
+    expect(summary()).not.toBeNull();
+    await act(async () => { (panel.props!.onSettingDraft as (d: unknown) => void)({ ...SETTING, identity: { ...SETTING.identity, deviceId: "unit-b" } }); });
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    const call = convert.convertAreaToMultiplexAction.mock.calls[0]![0];
+    expect(call.multiplexDeviceId).toBe("unit-b");
+    expect(call.initialSetup.machineId).toBe("unit-b");
   });
 });
 
