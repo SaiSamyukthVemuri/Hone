@@ -2113,6 +2113,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The studio's front-desk team, live since migration 0216 (STUDIO-READY-02a): who holds receptionist access, under what display name, and whether that access is active. Studio-owned staffing records, so this is PENDING rather than EXCLUDED. It is tier 2 and field-review-required because the row also carries the Supabase auth user identifier — platform identity, which practitioners.csv already withholds — and the owner attribution created_by_practitioner_id, whose export shape has not been reviewed.",
   },
+  studio_sms_pause_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Hone operations' append-only history of pausing and resuming one studio's SMS, live since migration 0427: action, time, the operator's handle, the database role and a free-text reason. Studio-scoped, so PENDING rather than EXCLUDED: whether and when the studio's texts were paused is studio-meaningful, while the operator handle, database role and reason are Hone's own operational notes whose export shape has not been reviewed. Revoked from every client role; written and read only through service-role commands. No export surface ships in 0427.",
+  },
   studio_sms_sender_campaign_bindings: {
     kind: "pending",
     ticket: "TRUTH-01B",

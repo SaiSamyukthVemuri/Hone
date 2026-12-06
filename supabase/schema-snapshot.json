@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 306,
-    "last": "0423_studio_sms_sender_for_send.sql",
-    "sha256": "15a6759b9cd50f0283c4b60637b74e75ec955e2d078550e71a78c2cc6b9c9a4b"
+    "count": 307,
+    "last": "0427_studio_sms_pause_and_shared_sender_stops.sql",
+    "sha256": "51d23b72f83421dc54629e8bfab8ee78c6e5bf45bbe545b5aa3130b32825e110"
   },
   "public": {
     "tables": [
@@ -132,6 +132,7 @@
       "studio_receptionists",
       "studio_recurring_break_occurrences",
       "studio_recurring_break_rules",
+      "studio_sms_pause_events",
       "studio_sms_sender_campaign_bindings",
       "studio_sms_sender_registrations",
       "studio_sms_sender_stop_preflights",
@@ -647,6 +648,7 @@
       "set_studio_payment_jurisdiction",
       "set_studio_receptionist_active",
       "set_studio_require_card_on_file",
+      "set_studio_sms_pause",
       "set_studio_waitlist_admission_policy",
       "set_treatment_image_capture_stage",
       "set_treatment_image_note",
@@ -690,6 +692,9 @@
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_membership_guard",
       "studio_sms_lease_window",
+      "studio_sms_pause_events_guard",
+      "studio_sms_pause_state",
+      "studio_sms_paused",
       "studio_sms_resource_recorded",
       "studio_sms_senders_server_timestamps",
       "studio_sms_senders_transition_guard",

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseSmsPermissionFacts, smsSendVerdict } from "@/lib/sms/consent-ledger";
 import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
+import { registerStudioSenderNumbers } from "./helpers/sms-studio-sender-numbers";
 
 // 0409 + 0410 against the migrated database (texting self-serve PR1; Sam, 4 Dec 2026).
 //   * grants: both ledgers closed to every API role; the three functions are service_role only; the guard functions to nobody;
@@ -33,6 +34,8 @@ beforeAll(async () => {
   S = await seedStudio("sms-ledger-s");
   T = await seedStudio("sms-ledger-t");
   member = await seedMember(S, "sms-ledger-member");
+  // 0427: per-sender STOP scope applies to studio senders; an unregistered number is Hone's shared number (blocks every sender).
+  await registerStudioSenderNumbers("sms-ledger-num", [A_NUM, B_NUM]);
 });
 afterAll(async () => {
   await closePool();

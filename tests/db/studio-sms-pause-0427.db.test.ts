@@ -1,0 +1,202 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { parseSmsPermissionFacts, smsSendVerdict } from "@/lib/sms/consent-ledger";
+
+// HON-93 / 0427.
+//   1. An operator pause (set_studio_sms_pause) takes ONE studio's approved sender away at once, so every send path that resolves it
+//      sends nothing; resuming gives it back. The history is append-only and records actor and reason. service_role only.
+//   2. A STOP sent to a number that is no studio's own sender (Hone's shared number) blocks every sender, so it still blocks a client
+//      after their studio moves to its own number. A STOP to a studio's own number still blocks that number only.
+//   3. (0423, extended) a binding that is failed, unrecognized or none resolves no sender.
+
+type Ev = { phone: string; pnSid: string; msgSid: string; claimKey: string };
+const ev = (phone: string): Ev => {
+  const hex = randomUUID().replace(/-/g, "");
+  return { phone, pnSid: `PN${hex}`, msgSid: `MG${hex}`, claimKey: `hone-sms-${hex}` };
+};
+const EV_A = ev("+15555550401");
+const EV_B = ev("+15555550402");
+const SHARED = "+15555550499"; // stands in for Hone's shared number: no studio_sms_senders row has it
+
+const senderIds = new Map<string, string>();
+const studios: SeededStudio[] = [];
+
+async function seedSender(s: SeededStudio, e: Ev) {
+  const r = await adminQuery(
+    `insert into public.studio_sms_senders
+       (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
+        messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
+        provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at)
+     values ($1,'twilio','active','US',$2,$2,$3,$4,$5,now(),$6,1, now(), now())
+     returning id`,
+    [s.studioId, e.phone, e.pnSid, e.msgSid, e.claimKey, s.practitionerId],
+  );
+  senderIds.set(s.studioId, r.rows[0].id);
+}
+
+async function bind(s: SeededStudio, e: Ev, status: string) {
+  const campaign = status === "none" ? null : "QE" + "9".repeat(32);
+  await adminQuery(
+    `insert into public.studio_sms_sender_campaign_bindings
+       (studio_id, sender_id, phone_number, messaging_service_sid, campaign_sid, campaign_status, context, checked_at, verified_at)
+     values ($1,$2,$3,$4,$5,$6,'evidence', now(), case when $6 = 'verified' then now() end)
+     on conflict (sender_id) do update set campaign_sid = excluded.campaign_sid, campaign_status = excluded.campaign_status,
+       checked_at = excluded.checked_at, verified_at = excluded.verified_at`,
+    [s.studioId, senderIds.get(s.studioId), e.phone, e.msgSid, campaign, status],
+  );
+}
+
+const resolve = async (s: SeededStudio) =>
+  (await asRole("service_role", (q) => q(`select * from public.resolve_approved_studio_sms_sender($1)`, [s.studioId]))).rows;
+
+const setPause = async (s: SeededStudio | { studioId: string }, pause: boolean, actor = "ops-handle", reason = "carrier complaint") =>
+  String(
+    (await asRole("service_role", (q) => q(`select public.set_studio_sms_pause($1, $2, $3, $4) as r`, [s.studioId, pause, actor, reason])))
+      .rows[0]!.r,
+  );
+
+const pauseState = async (s: SeededStudio) =>
+  (await asRole("service_role", (q) => q(`select public.studio_sms_pause_state($1) as s`, [s.studioId]))).rows[0]!.s as {
+    paused: boolean;
+    actor: string | null;
+    reason: string | null;
+    since: string | null;
+  };
+
+let A: SeededStudio, B: SeededStudio;
+
+beforeAll(async () => {
+  A = await seedStudio("hon93-pause-a");
+  B = await seedStudio("hon93-pause-b");
+  studios.push(A, B);
+  await seedSender(A, EV_A);
+  await bind(A, EV_A, "verified");
+  await seedSender(B, EV_B);
+  await bind(B, EV_B, "verified");
+});
+
+afterAll(async () => {
+  await adminQuery(`delete from public.studio_sms_senders where studio_id = any($1::uuid[])`, [studios.map((s) => s.studioId)]).catch(() => {});
+  await closePool();
+});
+
+describe("studio SMS pause: one studio, immediately", () => {
+  it("a paused studio resolves no sender; another studio is untouched; resuming restores it", async () => {
+    expect(await resolve(A)).toHaveLength(1);
+    expect(await setPause(A, true)).toBe("paused");
+    expect(await resolve(A)).toEqual([]);
+    expect(await resolve(B)).toHaveLength(1);
+    expect(await setPause(A, false, "ops-handle", "complaint resolved")).toBe("resumed");
+    expect(await resolve(A)).toHaveLength(1);
+  });
+
+  it("repeat and invalid requests write nothing", async () => {
+    const count = async () =>
+      Number((await adminQuery(`select count(*)::int as n from public.studio_sms_pause_events where studio_id = $1`, [A.studioId])).rows[0]!.n);
+    const before = await count();
+    expect(await setPause(A, false)).toBe("already_resumed");
+    expect(await setPause(A, true)).toBe("paused");
+    expect(await setPause(A, true)).toBe("already_paused");
+    expect(await setPause({ studioId: randomUUID() }, true)).toBe("studio_not_found");
+    expect(await setPause(A, false, "", "reason")).toBe("invalid_input");
+    expect(await setPause(A, false, "ops-handle", "  ")).toBe("invalid_input");
+    expect(await count()).toBe(before + 1);
+    expect(await setPause(A, false, "ops-handle", "test cleanup")).toBe("resumed");
+  });
+
+  it("the state reader names the latest actor, reason and time", async () => {
+    expect(await setPause(A, true, "ops-two", "spike of 30007")).toBe("paused");
+    expect(await pauseState(A)).toMatchObject({ paused: true, actor: "ops-two", reason: "spike of 30007" });
+    expect((await pauseState(B)).paused).toBe(false);
+    expect(await setPause(A, false, "ops-two", "cleared")).toBe("resumed");
+    expect((await pauseState(A)).paused).toBe(false);
+  });
+
+  it("the history is append-only", async () => {
+    await expect(adminQuery(`update public.studio_sms_pause_events set reason = 'edited' where studio_id = $1`, [A.studioId])).rejects.toMatchObject({
+      code: "23514",
+    });
+    await expect(adminQuery(`delete from public.studio_sms_pause_events where studio_id = $1`, [A.studioId])).rejects.toMatchObject({ code: "23514" });
+    await expect(adminQuery(`truncate public.studio_sms_pause_events`)).rejects.toMatchObject({ code: "23514" });
+  });
+
+  it("deleting a studio removes its history (the cascade is the one permitted delete)", async () => {
+    const gone = await seedStudio("hon93-pause-gone");
+    expect(await setPause(gone, true)).toBe("paused");
+    await adminQuery(`delete from public.studios where id = $1`, [gone.studioId]);
+    const n = (await adminQuery(`select count(*)::int as n from public.studio_sms_pause_events where studio_id = $1`, [gone.studioId])).rows[0]!.n;
+    expect(n).toBe(0);
+  });
+});
+
+describe("studio SMS pause: privileges", () => {
+  it("the writer and the reader are service_role only", async () => {
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, (q) => q(`select public.set_studio_sms_pause($1, true, 'x', 'reason')`, [A.studioId]))).rejects.toMatchObject({
+        code: "42501",
+      });
+      await expect(asRole(role, (q) => q(`select public.studio_sms_pause_state($1)`, [A.studioId]))).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+
+  it("no API role reads or writes the table or calls the helper", async () => {
+    for (const role of ["anon", "authenticated", "service_role"] as const) {
+      await expect(asRole(role, (q) => q(`select * from public.studio_sms_pause_events limit 1`))).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        asRole(role, (q) => q(`insert into public.studio_sms_pause_events (studio_id, action, reason, actor) values ($1, 'paused', 'abc', 'x')`, [A.studioId])),
+      ).rejects.toMatchObject({ code: "42501" });
+      await expect(asRole(role, (q) => q(`select public.studio_sms_paused($1)`, [A.studioId]))).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+});
+
+describe("a STOP on Hone's shared number blocks the studio's own number", () => {
+  const facts = async (studio: SeededStudio, phone: string) =>
+    (await adminQuery(`select public.sms_send_permission_facts($1, $2) as f`, [studio.studioId, phone])).rows[0]!.f;
+  const keyword = (sender: string, phone: string, kind: "stop" | "start") =>
+    adminQuery(`select public.record_sms_keyword($1, $2, $3, $4)`, [sender, phone, kind, `SM${randomUUID().replace(/-/g, "")}`]);
+
+  it("a STOP to the shared number reads as an unknown-sender STOP, and the verdict for the studio's own sender is stopped", async () => {
+    const phone = "+15555550481";
+    await keyword(SHARED, phone, "stop");
+    const raw = await facts(A, phone);
+    expect(raw.keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: true })]);
+    const parsed = parseSmsPermissionFacts({ ...raw, purposes: ["appointment_reminders"] });
+    expect(parsed).not.toBeNull();
+    expect(smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender: EV_A.phone })).toEqual({ ok: false, reason: "stopped" });
+  });
+
+  it("a START to the shared number after its STOP still lifts it", async () => {
+    const phone = "+15555550482";
+    await keyword(SHARED, phone, "stop");
+    await keyword(SHARED, phone, "start");
+    const raw = await facts(A, phone);
+    expect(raw.keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: false })]);
+  });
+
+  it("a STOP to studio B's own number still blocks only B's number", async () => {
+    const phone = "+15555550483";
+    await keyword(EV_B.phone, phone, "stop");
+    const raw = await facts(A, phone);
+    expect(raw.keywords).toEqual([expect.objectContaining({ sender: EV_B.phone, stop_stands: true })]);
+    const parsed = parseSmsPermissionFacts({ ...raw, purposes: ["appointment_reminders"] });
+    expect(smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender: EV_A.phone })).toEqual({ ok: true });
+    expect(smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender: EV_B.phone })).toEqual({ ok: false, reason: "stopped" });
+  });
+});
+
+describe("0423 approval: every non-verified campaign status resolves no sender", () => {
+  for (const status of ["failed", "unrecognized", "none", "suspended", "pending", "in_progress"]) {
+    it(`${status}: no sender`, async () => {
+      const s = await seedStudio(`hon93-campaign-${status}`);
+      studios.push(s);
+      const e = ev(`+1555555${String(1000 + studios.length).slice(-4)}`);
+      await seedSender(s, e);
+      await bind(s, e, "verified");
+      expect(await resolve(s)).toHaveLength(1);
+      await bind(s, e, status);
+      expect(await resolve(s)).toEqual([]);
+    });
+  }
+});
