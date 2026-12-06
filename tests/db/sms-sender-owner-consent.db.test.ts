@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
+
+/** service_role that COMMITS (asRole always rolls back): how the app's service-role client calls these commands. */
+const asService = <T>(fn: (q: UserQuery) => Promise<T>): Promise<T> =>
+  adminTx(async (q) => {
+    await q("set local role service_role");
+    return fn(q);
+  });
 
 // HON-93 / 0429: the studio OWNER's number-setup consent. One writer (service_role only) that records only an active owner's acceptance
 // of both statements; an append-only table no API role can read or write; no phone number anywhere in it; deleted only with its studio.
@@ -20,7 +27,7 @@ const record = (
   user: string,
   over: { a1?: boolean | null; a2?: boolean | null; action?: string; version?: string; name?: string; contact?: string } = {},
 ) =>
-  asRole("service_role", (q) =>
+  asService((q) =>
     q(`select * from ${FN}`, [
       studio, user, over.version ?? V, T1, T2,
       over.a1 === undefined ? true : over.a1, over.a2 === undefined ? true : over.a2, over.action ?? "select",
@@ -87,7 +94,7 @@ describe("the one writer", () => {
 describe("access", () => {
   it("anon and authenticated cannot execute the writer; service_role can", async () => {
     for (const role of ["anon", "authenticated"] as const) {
-      await expect(asRole(role, (q) => q(`select * from ${FN}`, [S.studioId, S.userId, V, T1, T2, true, true, "select"]))).rejects.toMatchObject({ code: "42501" });
+      await expect(asRole(role, (q) => q(`select * from ${FN}`, [S.studioId, S.userId, V, T1, T2, true, true, "select", "Willow Studio", "help@willow.example"]))).rejects.toMatchObject({ code: "42501" });
     }
   });
 
@@ -105,7 +112,9 @@ describe("append-only", () => {
   it("update, delete and truncate are refused while the studio exists", async () => {
     await expect(adminQuery(`update public.studio_sms_sender_owner_consents set action = 'connect' where studio_id = $1`, [S.studioId])).rejects.toMatchObject({ code: "23514" });
     await expect(adminQuery(`delete from public.studio_sms_sender_owner_consents where studio_id = $1`, [S.studioId])).rejects.toMatchObject({ code: "23514" });
-    await expect(adminQuery(`truncate public.studio_sms_sender_owner_consents`)).rejects.toMatchObject({ code: "23514" });
+    // A plain truncate is refused by studio_sms_identities' foreign key first (0A000); with cascade it reaches the append-only guard.
+    await expect(adminQuery(`truncate public.studio_sms_sender_owner_consents`)).rejects.toMatchObject({ code: "0A000" });
+    await expect(adminQuery(`truncate public.studio_sms_sender_owner_consents cascade`)).rejects.toMatchObject({ code: "23514" });
     expect(await rows(S.studioId)).toHaveLength(1);
   });
 
@@ -125,9 +134,9 @@ describe("the test-number verification commands", () => {
   const APPROVE = "public.approve_studio_sms_test_verification($1, $2, $3, $4)";
   const CONSUME = "public.consume_studio_sms_test_verification($1, $2, $3, $4)";
   const start = (studio: string, user: string, phone: string) =>
-    asRole("service_role", (q) => q(`select * from ${START}`, [studio, user, phone, "k1"])).then((r) => r.rows[0] as { result: string; verification_id: string | null });
+    asService((q) => q(`select * from ${START}`, [studio, user, phone, "k1"])).then((r) => r.rows[0] as { result: string; verification_id: string | null });
   const one = (fn: string) => (id: string, studio: string, user: string, phone: string) =>
-    asRole("service_role", (q) => q(`select * from ${fn}`, [id, studio, user, phone])).then((r) => (r.rows[0] as { result: string }).result);
+    asService((q) => q(`select * from ${fn}`, [id, studio, user, phone])).then((r) => (r.rows[0] as { result: string }).result);
   const pending = one(PENDING);
   const approve = one(APPROVE);
   const consume = one(CONSUME);
@@ -181,7 +190,7 @@ describe("the test-number verification commands", () => {
     const old = await start(S.studioId, S.userId, h("a"));
     const fresh = await start(S.studioId, S.userId, h("b"));
     await adminQuery(`update public.studio_sms_sender_test_verifications set created_at = created_at - interval '61 minutes', expires_at = expires_at - interval '61 minutes' where id = $1`, [old.verification_id]);
-    const n = await asRole("service_role", (q) => q(`select public.purge_expired_studio_sms_test_verifications() as n`)).then((r) => r.rows[0].n);
+    const n = await asService((q) => q(`select public.purge_expired_studio_sms_test_verifications() as n`)).then((r) => r.rows[0].n);
     expect(n).toBeGreaterThanOrEqual(1);
     const left = (await adminQuery(`select id from public.studio_sms_sender_test_verifications where studio_id = $1`, [S.studioId])).rows.map((r) => r.id);
     expect(left).toEqual([fresh.verification_id]);
@@ -195,7 +204,7 @@ describe("the test-number verification commands", () => {
       await expect(asRole(role, (q) => q(`select * from public.studio_sms_sender_test_verifications`))).rejects.toMatchObject({ code: "42501" });
       await expect(asRole(role, (q) => q(`select * from ${START}`, [S.studioId, S.userId, h("a"), "k1"]))).rejects.toMatchObject({ code: "42501" });
     }
-    await expect(asRole("service_role", (q) => q(`select * from public.studio_sms_sender_test_verifications`))).rejects.toMatchObject({ code: "42501" });
+    await expect(asService((q) => q(`select * from public.studio_sms_sender_test_verifications`))).rejects.toMatchObject({ code: "42501" });
   });
 });
 
@@ -239,8 +248,8 @@ describe("the confirmed texting name and HELP contact", () => {
   });
 
   it("service_role may only read it; no API role reads or writes it", async () => {
-    await expect(asRole("service_role", (q) => q(`select sms_help_contact from public.studio_sms_identities where studio_id = $1`, [S.studioId]))).resolves.toBeTruthy();
-    await expect(asRole("service_role", (q) => q(`update public.studio_sms_identities set sms_help_contact = 'x@y.zz'`))).rejects.toMatchObject({ code: "42501" });
+    await expect(asService((q) => q(`select sms_help_contact from public.studio_sms_identities where studio_id = $1`, [S.studioId]))).resolves.toBeTruthy();
+    await expect(asService((q) => q(`update public.studio_sms_identities set sms_help_contact = 'x@y.zz'`))).rejects.toMatchObject({ code: "42501" });
     for (const role of ["anon", "authenticated"] as const) {
       await expect(asRole(role, (q) => q(`select * from public.studio_sms_identities`))).rejects.toMatchObject({ code: "42501" });
     }
@@ -264,7 +273,7 @@ describe("0429 sms_help_studio_for_number (HELP) reads the confirmed identity", 
     return phone;
   }
   const lookup = (phone: string) =>
-    asRole("service_role", (q) => q(`select * from public.sms_help_studio_for_number($1)`, [phone]).then((r) => r.rows));
+    asService((q) => q(`select * from public.sms_help_studio_for_number($1)`, [phone]).then((r) => r.rows));
 
   it("no confirmed identity: the studio's name only; once confirmed: the confirmed name and contact; still service_role only", async () => {
     const studio = await seedStudio("hon93-help-0429");

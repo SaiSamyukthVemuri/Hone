@@ -236,6 +236,18 @@ describe("the owner number-setup consent has one writer of its own", () => {
     expect(code).not.toMatch(/postcare_contact_email|owner_email/);
   });
 
+  it("0429 start reads the clock ONCE for created_at and expires_at, so the ten-minute check can never fail by a microsecond", () => {
+    // Found by the owned-stack DB run: two clock_timestamp() calls in one VALUES row can fall in different microseconds, so
+    // expires_at = created_at + 10 minutes + 1us broke studio_sms_sender_test_verifications_life and start failed intermittently.
+    const start = code.indexOf("create or replace function public.start_studio_sms_test_verification(");
+    const body = code.slice(start, code.indexOf("$$;", code.indexOf("as $$", start)));
+    expect(body).toMatch(/v_now\s+timestamptz;/);
+    expect(body).toMatch(/v_now := pg_catalog\.clock_timestamp\(\);\s*insert into public\.studio_sms_sender_test_verifications/);
+    expect(body).toMatch(/values \(p_studio_id, p_owner_user_id, p_phone_hash, p_hash_key_id,\s*v_now, v_now \+ interval '10 minutes'\)/);
+    const insert = body.slice(body.indexOf("insert into public.studio_sms_sender_test_verifications"));
+    expect(insert.slice(0, insert.indexOf(";"))).not.toMatch(/clock_timestamp/);
+  });
+
   it("0429: the test-number verifications hold only the number's HMAC and the RESULT, no code, live ten minutes, are purged within the hour, and are service_role only", () => {
     const start = code.indexOf("create table public.studio_sms_sender_test_verifications");
     const table = code.slice(start, code.indexOf(");", start));

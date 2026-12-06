@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, adminTx, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
+
+/** service_role that COMMITS (asRole always rolls back): how the app's service-role client calls these commands. */
+const asService = <T>(fn: (q: UserQuery) => Promise<T>): Promise<T> =>
+  adminTx(async (q) => {
+    await q("set local role service_role");
+    return fn(q);
+  });
 
 // HON-93 slice 3, the SQL side of lib/sms/campaign-binding-sync.ts: the caller records with the checked_at it READ, and 0229 refuses a
 // write whose checked_at is stale (binding_changed), so two overlapping checks cannot overwrite each other's newer answer. A recorded
@@ -13,7 +20,7 @@ let S: SeededStudio;
 let senderId: string;
 
 const record = (status: string, expectedCheckedAt: string | null) =>
-  asRole("service_role", (q) =>
+  asService((q) =>
     q(
       `select * from public.record_studio_sms_campaign_binding($1, $2, $3, $4, $5, $6, 'evidence', $7)`,
       [S.studioId, senderId, PHONE, MG, status === "none" ? null : QE, status, expectedCheckedAt],
@@ -21,13 +28,13 @@ const record = (status: string, expectedCheckedAt: string | null) =>
   ).then((r) => r.rows[0] as { result: string; binding_id: string | null });
 
 const checkedAt = async (): Promise<string | null> => {
-  const st = await asRole("service_role", (q) => q(`select public.get_live_studio_sms_sender_registration_state($1) as s`, [S.studioId]));
+  const st = await asService((q) => q(`select public.get_live_studio_sms_sender_registration_state($1) as s`, [S.studioId]));
   const b = (st.rows[0].s.campaign_bindings as Array<{ sender_id: string; checked_at: string }>).find((x) => x.sender_id === senderId);
   return b?.checked_at ?? null;
 };
 
 const resolve = async () =>
-  (await asRole("service_role", (q) => q(`select * from public.resolve_approved_studio_sms_sender($1)`, [S.studioId]))).rows;
+  (await asService((q) => q(`select * from public.resolve_approved_studio_sms_sender($1)`, [S.studioId]))).rows;
 
 beforeAll(async () => {
   S = await seedStudio("hon93-sync");
@@ -77,12 +84,12 @@ describe("the checked_at the caller read decides whether its write lands", () =>
 // studio_sms_campaign_sweep_batch: active senders only, least recently checked first (never checked first), studio ids only.
 describe("0429 studio_sms_campaign_sweep_batch", () => {
   const batch = (limit: number) =>
-    asRole("service_role", (q) => q(`select studio_id from public.studio_sms_campaign_sweep_batch($1)`, [limit])).then((r) =>
+    asService((q) => q(`select studio_id from public.studio_sms_campaign_sweep_batch($1)`, [limit])).then((r) =>
       r.rows.map((x) => x.studio_id as string),
     );
 
   it("service_role cannot read the senders table directly, and only service_role may execute the batch", async () => {
-    await expect(asRole("service_role", (q) => q(`select studio_id from public.studio_sms_senders limit 1`))).rejects.toMatchObject({ code: "42501" });
+    await expect(asService((q) => q(`select studio_id from public.studio_sms_senders limit 1`))).rejects.toMatchObject({ code: "42501" });
     for (const [role, allowed] of [["anon", false], ["authenticated", false], ["service_role", true]] as const) {
       const r = await adminQuery(`select has_function_privilege($1, 'public.studio_sms_campaign_sweep_batch(integer)', 'execute') p`, [role]);
       expect(r.rows[0]!.p, role).toBe(allowed);
@@ -123,7 +130,7 @@ describe("0429 studio_sms_campaign_sweep_batch", () => {
       expect(stamps.rows).toHaveLength(2);
       expect((await adminQuery(`select count(*)::int n from public.studio_sms_sender_campaign_bindings`)).rows[0].n).toBe(bindingsBefore);
       expect(await batch(0)).toEqual([]);
-      await expect(asRole("service_role", (q) => q(`select * from public.studio_sms_campaign_sweep_attempts`))).rejects.toMatchObject({ code: "42501" });
+      await expect(asService((q) => q(`select * from public.studio_sms_campaign_sweep_attempts`))).rejects.toMatchObject({ code: "42501" });
     } finally {
       await adminQuery(`delete from public.studio_sms_campaign_sweep_attempts`).catch(() => {});
       await adminQuery(`delete from public.studio_sms_senders where studio_id = $1`, [fresh.studioId]).catch(() => {});

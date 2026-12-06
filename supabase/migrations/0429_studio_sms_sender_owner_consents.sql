@@ -267,6 +267,7 @@ set lock_timeout = '5s'
 as $$
 declare
   v_id uuid;
+  v_now timestamptz;
 begin
   if p_studio_id is null or p_owner_user_id is null
      or p_phone_hash is null or p_phone_hash !~ '^[0-9a-f]{64}$'
@@ -294,9 +295,11 @@ begin
     return query select 'rate_limited_number'::text, null::uuid;
     return;
   end if;
+  -- One clock reading for both stamps: two calls can fall in different microseconds and break the ten-minute check.
+  v_now := pg_catalog.clock_timestamp();
   insert into public.studio_sms_sender_test_verifications (studio_id, owner_user_id, phone_hash, hash_key_id, created_at, expires_at)
   values (p_studio_id, p_owner_user_id, p_phone_hash, p_hash_key_id,
-          pg_catalog.clock_timestamp(), pg_catalog.clock_timestamp() + interval '10 minutes')
+          v_now, v_now + interval '10 minutes')
   returning id into v_id;
   return query select 'started'::text, v_id;
 end;
