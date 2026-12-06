@@ -253,3 +253,57 @@ jobs:
           path: ${{ runner.temp }}/merge-check/result.json
           if-no-files-found: ignore
           retention-days: 7
+
+  # PROTOTYPE diagnostic: the ci.yml build hung at 2 vCPU / 8 GB with no log.
+  # Same build, 2 vCPU, with and without the 8 GB memory cap, memory sampled
+  # every 10 s and a hard cut-off well inside the job timeout so the log survives.
+  build-probe:
+    name: build probe (${{ matrix.memory }})
+    if: github.event.action == 'labeled' && github.event.label.name == 'ci-build-probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        memory: [8gb, 16gb]
+    steps:
+      - name: Emulate 2 vCPU, and 8 GB on the 8gb leg
+        env:
+          MEMORY: ${{ matrix.memory }}
+        run: |
+          for c in /sys/devices/system/cpu/cpu[0-9]*; do
+            n="${c##*cpu}"
+            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
+          done
+          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
+          if [ "$MEMORY" = 8gb ]; then echo $(( (total - 8100000) / 2048 )) | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
+          echo "nproc=$(nproc) hugepages=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)"; swapon --show; lscpu | grep 'Model name'
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.22.1"
+      - name: Restore node_modules
+        id: nm
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ env.ImageOS }}-node24.22.1-${{ hashFiles('package-lock.json') }}
+      - name: Install dependencies (cache miss)
+        if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Build, as ci.yml runs it, with memory sampled every 10 s
+        env:
+          NODE_OPTIONS: --require ./scripts/block-google-fonts.cjs --max-old-space-size=4096
+        run: |
+          (while true; do echo "$(date +%T) $(free -m | awk '/Mem:/{print "used="$3" avail="$7} /Swap:/{print "swap="$3}' | tr '\n' ' ')"; sleep 10; done) > "$RUNNER_TEMP/mem.log" 2>&1 &
+          start=$(date +%s); set +e
+          timeout 20m /usr/bin/time -v npm run build > "$RUNNER_TEMP/build.log" 2>&1; rc=$?
+          echo "build exit=$rc seconds=$(( $(date +%s) - start ))"
+          grep -E "Maximum resident|Elapsed|Exit status" "$RUNNER_TEMP/build.log"
+          tail -25 "$RUNNER_TEMP/build.log"
+          echo "--- memory, last 40 samples"; tail -40 "$RUNNER_TEMP/mem.log"
+          exit 0
