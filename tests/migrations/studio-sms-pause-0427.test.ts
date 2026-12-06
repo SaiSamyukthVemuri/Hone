@@ -109,3 +109,28 @@ describe("0427 down", () => {
     expect(DOWN).toContain("drop table if exists public.studio_sms_pause_events;");
   });
 });
+
+// Codex P2 4818625813 on #1997: register_sms_platform_number must list EVERY supplied identity that is not yet listed, and say which.
+describe("register_sms_platform_number appends each missing identity", () => {
+  const fn = () => {
+    const at = UP.indexOf("create or replace function public.register_sms_platform_number(");
+    return UP.slice(at, UP.indexOf("$$;", at));
+  };
+  it("returns which identities it added, as jsonb", () => {
+    expect(fn()).toMatch(/\) returns jsonb/);
+    expect(fn()).toContain("'added', to_jsonb(v_added)");
+  });
+  it("never answers already_registered when only ONE of the two is listed (no OR test across both)", () => {
+    expect(fn()).not.toMatch(/x\.phone_e164 = p_phone_e164 or x\.messaging_service_sid = p_messaging_service_sid/);
+    expect(fn()).toMatch(/v_phone_new\s*:=\s*p_phone_e164 is not null and not exists/);
+    expect(fn()).toMatch(/v_service_new\s*:=\s*p_messaging_service_sid is not null and not exists/);
+    expect(fn()).toMatch(/if not v_phone_new and not v_service_new then/);
+  });
+  it("serialises registrations so two concurrent calls cannot both add the same identity", () => {
+    expect(fn()).toContain("lock table public.sms_platform_numbers in share row exclusive mode;");
+  });
+  it("keeps the same input refusals", () => {
+    expect(fn()).toContain("p_phone_e164 !~ '^\\+[1-9][0-9]{7,14}$'");
+    expect(fn()).toContain("p_messaging_service_sid !~ '^MG[0-9a-fA-F]{32}$'");
+  });
+});

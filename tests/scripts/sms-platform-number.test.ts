@@ -21,10 +21,18 @@ describe("runPlatform", () => {
   it("calls the one writer with the number, the service and the actor", async () => {
     const calls: Array<{ text: string; values: unknown[] }> = [];
     const out = await runPlatform(
-      { query: async (text: string, values: unknown[]) => (calls.push({ text, values }), { rows: [{ r: "registered" }] }) },
+      { query: async (text: string, values: unknown[]) => (calls.push({ text, values }), { rows: [{ r: { result: "registered", added: ["phone"] } }] }) },
       { phone: "+15555550100", service: null, actor: "ops" },
     );
     expect(calls).toEqual([{ text: "select public.register_sms_platform_number($1, $2, $3) as r", values: ["+15555550100", null, "ops"] }]);
-    expect(out).toEqual({ result: "registered" });
+    expect(out).toEqual({ result: "registered", added: ["phone"] });
+  });
+
+  it("reports which identities were added (Codex P2 4818625813), and a malformed answer as an error with nothing added", async () => {
+    const run = (r: unknown) => runPlatform({ query: async () => ({ rows: [{ r }] }) }, { phone: "+15555550100", service: "MG" + "a".repeat(32), actor: "ops" });
+    expect(await run({ result: "registered", added: ["messaging_service"] })).toEqual({ result: "registered", added: ["messaging_service"] });
+    expect(await run({ result: "already_registered", added: [] })).toEqual({ result: "already_registered", added: [] });
+    expect(await run("registered")).toEqual({ result: "error", added: [] });
+    expect(await run({ result: "registered", added: ["phone", "nonsense"] })).toEqual({ result: "error", added: [] });
   });
 });

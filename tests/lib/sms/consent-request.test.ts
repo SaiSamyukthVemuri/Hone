@@ -92,6 +92,21 @@ describe("the practitioner's request", () => {
     const { readFileSync } = await import("node:fs");
     expect(readFileSync("lib/sms/consent-request.ts", "utf8")).toContain("args.state ?? ((c) => readClientTextConsentState(db as never, args.studio.id, c))");
   });
+  it("refuses a practitioner-withdrawn client even if the state says paused (Codex P2 4818625810); a Twilio-STOP client is unchanged", async () => {
+    const sent: unknown[] = [];
+    const send = async (m: unknown) => (sent.push(m), { ok: true as const });
+    for (const source of ["practitioner", "manual", null]) {
+      const r = await issueSmsConsentRequest(fakeAdmin({ client: client({ sms_opted_out_at: "2026-11-01T00:00:00Z", sms_opt_out_source: source }) }), {
+        studio: STUDIO, clientId: CLIENT_ID, now: NOW, send: send as never, state: paused,
+      });
+      expect(r.ok, String(source)).toBe(false);
+    }
+    expect(sent).toEqual([]);
+    const twilio = await issueSmsConsentRequest(fakeAdmin({ client: client({ sms_opted_out_at: "2026-11-01T00:00:00Z", sms_opt_out_source: "twilio_stop" }) }), {
+      studio: STUDIO, clientId: CLIENT_ID, now: NOW, send: send as never, state: paused,
+    });
+    expect(twilio).toEqual({ ok: true });
+  });
   it("emails the client a link naming the studio, and writes nothing", async () => {
     const admin = fakeAdmin({ client: client() });
     const sent: Array<{ to: string; subject: string; text: string; html: string; studioIdentity?: unknown }> = [];
@@ -168,7 +183,7 @@ describe("the client's page copy (Privacy C.2)", () => {
   it("the done message never promises texts while a STOP may stand", () => {
     const form = read("app/text-consent/[token]/TextConsentForm.tsx");
     expect(form).toContain(
-      "Thank you. {studioName} has your agreement. Texts start unless you have replied STOP to one of its texts; if you have, reply START to that studio's number. Reply STOP to any text to stop.",
+      "Thank you. {studioName} has your agreement. Texts start unless you have replied STOP to one of its texts; if you have, reply START to that studio&rsquo;s number. Reply STOP to any text to stop.",
     );
     expect(form).not.toContain("can now text you");
     // START goes to the studio's own number (STOP and START are keyed by sender), never to "that number" read as the client's own.

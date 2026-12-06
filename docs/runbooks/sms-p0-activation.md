@@ -178,7 +178,9 @@ Twilio Console, never typed from memory. This is a production write: it needs Sa
    unset HONE_OPS_DB_URL
    ```
 
-   Expect `registered` (or `already_registered` on a repeat). Anything else, including `registered_held_by_studio`, stops here:
+   It prints the result and which identities it added, e.g. `{"result":"registered","added":["phone","messaging_service"]}`.
+   Expect `registered` with both in `added` the first time, or `already_registered` (nothing added) on a repeat. If only one of the
+   two was listed before, `added` names the other. Anything else, including `registered_held_by_studio`, stops here:
    see `docs/runbooks/sms-account-suspension.md` §2d.
 3. Read both back, read-only:
 

@@ -272,30 +272,48 @@ create or replace function public.register_sms_platform_number(
   p_phone_e164            text,
   p_messaging_service_sid text,
   p_actor                 text
-) returns text
+) returns jsonb
 language plpgsql
 security definer
 set search_path = pg_catalog, pg_temp
 set lock_timeout = '5s'
 as $$
+declare
+  v_phone_new   boolean;
+  v_service_new boolean;
+  v_added       text[] := array[]::text[];
 begin
   if (p_phone_e164 is null and p_messaging_service_sid is null)
      or (p_phone_e164 is not null and p_phone_e164 !~ '^\+[1-9][0-9]{7,14}$')
      or (p_messaging_service_sid is not null and p_messaging_service_sid !~ '^MG[0-9a-fA-F]{32}$')
      or p_actor is null or char_length(btrim(p_actor)) not between 1 and 80 then
-    return 'invalid_input';
+    return jsonb_build_object('result', 'invalid_input', 'added', '[]'::jsonb);
   end if;
-  if exists (select 1 from public.sms_platform_numbers x
-              where x.phone_e164 = p_phone_e164 or x.messaging_service_sid = p_messaging_service_sid) then
-    return 'already_registered';
+  -- One registration at a time (an operator command): two concurrent calls cannot both see an identity as new.
+  lock table public.sms_platform_numbers in share row exclusive mode;
+  -- EACH supplied identity is checked on its own: a known service never hides a new number, or the reverse, so every STOP to any of
+  -- Hone's own identities counts as a shared-sender STOP.
+  v_phone_new := p_phone_e164 is not null and not exists (
+    select 1 from public.sms_platform_numbers x where x.phone_e164 = p_phone_e164);
+  v_service_new := p_messaging_service_sid is not null and not exists (
+    select 1 from public.sms_platform_numbers x where x.messaging_service_sid = p_messaging_service_sid);
+  if not v_phone_new and not v_service_new then
+    return jsonb_build_object('result', 'already_registered', 'added', '[]'::jsonb);
   end if;
+  -- Append-only: one row carrying exactly the identities not yet listed.
   insert into public.sms_platform_numbers (phone_e164, messaging_service_sid, actor)
-  values (p_phone_e164, p_messaging_service_sid, btrim(p_actor));
+  values (case when v_phone_new then p_phone_e164 end, case when v_service_new then p_messaging_service_sid end, btrim(p_actor));
+  if v_phone_new then v_added := v_added || 'phone'; end if;
+  if v_service_new then v_added := v_added || 'messaging_service'; end if;
   -- Registered even when a studio sender already holds it: the facts then treat it as non-studio, which only widens a STOP.
-  return case when exists (
-    select 1 from public.studio_sms_senders ss
-     where ss.phone_number = p_phone_e164 or ss.claimed_phone_number = p_phone_e164 or ss.messaging_service_sid = p_messaging_service_sid)
-    then 'registered_held_by_studio' else 'registered' end;
+  return jsonb_build_object(
+    'result',
+    case when exists (
+      select 1 from public.studio_sms_senders ss
+       where (v_phone_new and (ss.phone_number = p_phone_e164 or ss.claimed_phone_number = p_phone_e164))
+          or (v_service_new and ss.messaging_service_sid = p_messaging_service_sid))
+      then 'registered_held_by_studio' else 'registered' end,
+    'added', to_jsonb(v_added));
 end;
 $$;
 revoke execute on function public.register_sms_platform_number(text, text, text) from public;
@@ -305,7 +323,7 @@ revoke execute on function public.register_sms_platform_number(text, text, text)
 grant execute on function public.register_sms_platform_number(text, text, text) to service_role;
 
 comment on function public.register_sms_platform_number(text, text, text) is
-  'HON-93 (0427). List one of Hone''s own sending identities (number and/or Messaging Service). Returns registered | registered_held_by_studio | already_registered | invalid_input. service_role only.';
+  'HON-93 (0427). List one of Hone''s own sending identities (number and/or Messaging Service). Appends every supplied identity not yet listed. Returns {result: registered | registered_held_by_studio | already_registered | invalid_input, added: [phone, messaging_service]}; already_registered only when every supplied identity is listed. service_role only.';
 
 -- The refusal for every writer of studio_sms_senders: the 0191 claim, adoption, provisioning finalize, anything later.
 create or replace function public.studio_sms_senders_refuse_platform_number()
