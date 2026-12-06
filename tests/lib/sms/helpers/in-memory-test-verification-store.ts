@@ -5,7 +5,7 @@ import {
   type TestVerificationStore,
 } from "@/lib/sms/test-phone-verification";
 
-// An in-memory model of 0425's four test-number verification commands, with a virtual clock (seconds). Mirrors the SQL: owner check,
+// An in-memory model of 0429's four test-number verification commands, with a virtual clock (seconds). Mirrors the SQL: owner check,
 // purge of rows an hour after they started, per-studio and per-number starts in the last hour, the ten-minute window, one consume.
 // No code and no attempt count: Twilio Verify owns those.
 

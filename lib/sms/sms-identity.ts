@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizePhoneForSms } from "./phone";
 
 // HON-93 (Sam, 6 Dec, option A): what a studio's texts call it, and who a client reaches by replying HELP. The owner EXPLICITLY confirms
-// both during sender setup; 0425 records who confirmed and when (studio_sms_identities, written only with the owner's consent record).
+// both during sender setup; 0429 records who confirmed and when (studio_sms_identities, written only with the owner's consent record).
 // Until a confirmed contact exists, HELP answers with Hone support. Nothing here defaults from another studio field.
 
 export const SMS_DISPLAY_NAME_MAX = 30;
@@ -34,7 +34,7 @@ export function parseSmsDisplayName(raw: string): Parsed {
 export type StudioSmsIdentity = { displayName: string; helpContact: string };
 
 /**
- * The studio's CONFIRMED texting identity, for the HELP reply and the sms-copy lane. Service role only (0425 grants SELECT to no other role).
+ * The studio's CONFIRMED texting identity, for the HELP reply and the sms-copy lane. Service role only (0429 grants SELECT to no other role).
  * Null when none has been confirmed or the read failed: the caller then uses Hone support, never another studio field.
  */
 export async function readStudioSmsIdentity(admin: SupabaseClient, studioId: string): Promise<StudioSmsIdentity | null> {

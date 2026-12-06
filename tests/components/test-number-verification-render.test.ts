@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 // Sam, 6 Dec: before any test text, the owner proves the number they typed with a one-time code. What the step renders, what each
-// refusal says, and that no live code sender exists yet (fail closed: the picker cannot complete until one is approved and fenced).
+// refusal says, and that the code sender is the fenced live Verify adapter only when live Verify is armed (otherwise none: fail closed).
 
 vi.mock("@/app/(app)/settings/integrations/text-messaging/actions", () => ({
   sendTestNumberCodeAction: async () => ({ ok: false, message: "x" }),
@@ -13,7 +13,8 @@ const { renderToStaticMarkup } = await import("react-dom/server");
 const { createElement } = await import("react");
 const { TestNumberVerification } = await import("@/app/(app)/settings/integrations/text-messaging/TestNumberVerification");
 const { testCodeMessage } = await import("@/lib/sms/sender-picker-copy");
-const { pickerVerificationProvider } = await import("@/lib/sms/sender-picker");
+const { pickerVerificationProvider } = await import("@/lib/sms/test-phone-verification");
+const { TwilioVerifyProvider } = await import("@/lib/waitlist/mobile-verification");
 
 describe("the code step", () => {
   it("starts with the number field and a send button, and NO verification id for the setup form to submit", () => {
@@ -42,13 +43,11 @@ describe("#1998's controls: the code step sends nothing by any ungated path", ()
     expect(pickerMessage({ ok: false, result: "refused", reason: "studio_not_allowlisted" })).toMatch(/^Texting is not switched on for your studio yet/);
   });
 
-  it("the verification code path uses no Verify provider and no provisioning test send", async () => {
+  it("only lib/sms/test-phone-verification.ts reaches Verify (through its index, listed in #1998's guard); nothing sends a provisioning test", async () => {
     const { readFileSync } = await import("node:fs");
-    // lib/sms/test-phone-verification.ts takes the Verify boundary's TYPE only; it is listed in #1998's guard when the branches meet.
     expect(readFileSync("lib/sms/test-phone-verification.ts", "utf8").match(/from "@\/lib\/waitlist\/mobile-verification[^"]*"/g)).toEqual([
-      'from "@/lib/waitlist/mobile-verification/types"',
+      'from "@/lib/waitlist/mobile-verification"',
     ]);
-    expect(readFileSync("lib/sms/test-phone-verification.ts", "utf8")).toMatch(/import type \{ MobileVerificationProvider \} from "@\/lib\/waitlist\/mobile-verification\/types";/);
     for (const f of [
       "lib/sms/sender-picker.ts",
       "app/(app)/settings/integrations/text-messaging/TestNumberVerification.tsx",
@@ -60,12 +59,29 @@ describe("#1998's controls: the code step sends nothing by any ungated path", ()
   });
 });
 
-describe("no Verify provider is wired yet: fail closed", () => {
-  it.each([
-    ["live armed", { HONE_SMS_PROVISIONING_LIVE: "true", TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t" }],
-    ["fake allowed", { HONE_SMS_PROVISIONING_FAKE: "allow" }],
-    ["nothing", {}],
-  ])("%s: null", (_n, env) => {
-    expect(pickerVerificationProvider(env)).toBeNull();
+describe("the Verify provider: the fenced live adapter only when live Verify is armed, otherwise none (fail closed)", () => {
+  const ARMED = {
+    HONE_MOBILE_VERIFICATION_LIVE: "true",
+    TWILIO_ACCOUNT_SID: "AC1",
+    TWILIO_AUTH_TOKEN: "t",
+    TWILIO_VERIFY_SERVICE_SID: "VA1",
+  };
+  const withEnv = (env: Record<string, string>, fn: () => void) => {
+    for (const k of Object.keys(ARMED)) vi.stubEnv(k, "");
+    for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+    try { fn(); } finally { vi.unstubAllEnvs(); }
+  };
+
+  it("unarmed, or armed without any one piece: null, so nothing is stored or sent", () => {
+    withEnv({}, () => expect(pickerVerificationProvider()).toBeNull());
+    for (const drop of Object.keys(ARMED)) {
+      const env: Record<string, string> = { ...ARMED };
+      delete env[drop];
+      withEnv(env, () => expect(pickerVerificationProvider(), drop).toBeNull());
+    }
+  });
+
+  it("armed: the live Twilio Verify adapter (which fences every request), never the fake", () => {
+    withEnv(ARMED, () => expect(pickerVerificationProvider()).toBeInstanceOf(TwilioVerifyProvider));
   });
 });

@@ -7,6 +7,7 @@ import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PublicPolicyReminderCard } from "@/app/_components/PublicPolicyReminderCard";
 import { FREE_CONSULT_WAITLIST_ONLY_HEADLINE } from "@/lib/booking/free-consult-reschedule-policy";
 import { fetchAppointmentForManageAction } from "./actions";
+import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
 
 // PR #142. Token-bearing route. See
 // app/portal/verify/[token]/page.tsx for the full rationale.
@@ -50,6 +51,7 @@ export default async function ManageAppointmentPage({
         <div className="mx-auto max-w-[640px] flex flex-col gap-10">
           {result.ok ? (
             <>
+              <StudioLinkHeader studioName={result.summary.studioDisplayName} purpose="appointment" />
               <div>
                 <h1
                   className="font-[var(--font-fraunces)] text-[36px] font-bold leading-tight md:text-[48px]"
@@ -195,11 +197,14 @@ export default async function ManageAppointmentPage({
           ) : result.code === "manage_disabled" ? (
             // HON-47. The studio manages appointments directly. Reached only
             // for a future confirmed appointment, so not a token-state signal.
+            <>
+            {result.studioDisplayName && <StudioLinkHeader studioName={result.studioDisplayName} purpose="appointment" />}
             <UnavailableMessage
               eyebrow="Manage appointment"
               headline="Appointments are managed by the studio."
               body={result.error}
             />
+            </>
           ) : (
             // Generic collapsed surface for every non-manageable
             // case: unknown token, expired token, already-used
@@ -214,7 +219,7 @@ export default async function ManageAppointmentPage({
           )}
         </div>
       </section>
-      <MarketingFooter />
+      <MarketingFooter variant="studio-link" />
     </main>
   );
 }

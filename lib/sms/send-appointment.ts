@@ -1,4 +1,5 @@
 import { safeLog } from "@/lib/logging/safe-log";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Client, Studio, SmsType } from "@/lib/types/database";
 import {
@@ -350,9 +351,9 @@ export async function sendBookingConfirmationSmsToClient(
     client: input.client,
     // Body builder does not depend on the phone; the callback API is
     // shared with the reminder helpers below to keep sendOne uniform.
-    buildBody: () =>
+    buildBody: (_phone, smsStudioName) =>
       buildBookingConfirmationSms({
-        studioName: input.studio.name,
+        studioName: smsStudioName,
         startsAt: input.startsAt,
         timezone: input.timezone,
         intakeUrl: input.intakeUrl,
@@ -583,7 +584,7 @@ async function sendReminder(
   try {
     const build = smsType === "reminder_24h" ? build24hReminderSms : build2hReminderSms;
     const body = build({
-      studioName: args.studio.name,
+      studioName: await resolveStudioSmsName(args.admin, args.studio),
       startsAt,
       timezone: args.timezone,
       manageUrl: smsManageUrlFor(args.studio, args.manageUrlFor(startsAt)),
@@ -829,7 +830,8 @@ type SendOneArgs = {
   smsType: SmsType;
   studio: ConsentGateInput["studio"];
   client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
-  buildBody: (normalizedPhone: string) => string;
+  /** `smsStudioName` is the name the text carries (lib/sms/studio-display-name.ts resolveStudioSmsName). */
+  buildBody: (normalizedPhone: string, smsStudioName: string) => string;
   to: (normalizedPhone: string) => string;
 };
 
@@ -898,7 +900,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   let attempt: LedgeredAttempt | null = null;
 
   try {
-    const body = args.buildBody(gate.normalizedPhone);
+    const body = args.buildBody(gate.normalizedPhone, await resolveStudioSmsName(args.admin, args.studio));
     const to = args.to(gate.normalizedPhone);
     attempt = await sendWithLedgerRow({
       admin: args.admin,

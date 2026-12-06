@@ -52,17 +52,18 @@ describe("studio-session code writes no SMS consent or opt-out evidence", () => 
       .filter((path) => /from "@\/lib\/sms\/consent-ledger-store"/.test(readFileSync(path, "utf8")))
       .filter((path) => /\b(recordSmsConsent|recordSmsKeyword)\b/.test(readFileSync(path, "utf8")))
       .sort();
-    expect(storeUsers).toEqual(["app/api/twilio/inbound-sms/route.ts", "app/book/[slug]/actions.ts"]);
+    // HON-93: the client's own submit on a renewal link is the third writer; it is public (no studio session) and lives outside app/(app).
+    expect(storeUsers).toEqual(["app/api/twilio/inbound-sms/route.ts", "app/book/[slug]/actions.ts", "app/text-consent/[token]/actions.ts"]);
   });
 });
 
 // HON-93 (Sam, 6 Dec; privacy review 2.1.4): the studio OWNER's number-setup consent is a separate record from any client's SMS consent.
-// Its own table (0425 studio_sms_sender_owner_consents), its own single writer, never sms_consent_events or the STOP/START ledger.
+// Its own table (0429 studio_sms_sender_owner_consents), its own single writer, never sms_consent_events or the STOP/START ledger.
 describe("the owner number-setup consent has one writer of its own", () => {
   const OWNER_WRITER = /\.rpc\(\s*["']record_studio_sms_sender_owner_consent["']/;
   const DIRECT_TABLE = /\.from\(\s*["']studio_sms_sender_owner_consents["']/;
   const tree = [...files("app"), ...files("lib")].map((path) => ({ path, text: readFileSync(path, "utf8") }));
-  const SQL = readFileSync("supabase/migrations/0425_studio_sms_sender_owner_consents.sql", "utf8");
+  const SQL = readFileSync("supabase/migrations/0429_studio_sms_sender_owner_consents.sql", "utf8");
   const code = SQL.split("\n").filter((l) => !/^\s*--/.test(l)).join("\n");
 
   it("only lib/sms/owner-consent.ts calls the writer, and only the picker actions build it; nothing touches the table directly", () => {
@@ -82,7 +83,7 @@ describe("the owner number-setup consent has one writer of its own", () => {
     expect(code).not.toMatch(/sms_consent_events|sms_keyword_events|record_sms_consent|record_sms_keyword/);
   });
 
-  it("0425: its own table, RLS on, every privilege revoked, append-only, one definer writer for service_role only, owner check inside, no phone", () => {
+  it("0429: its own table, RLS on, every privilege revoked, append-only, one definer writer for service_role only, owner check inside, no phone", () => {
     expect(code).toMatch(/create table public\.studio_sms_sender_owner_consents/);
     expect(code).toMatch(/alter table public\.studio_sms_sender_owner_consents enable row level security/);
     expect(code).toMatch(/alter table public\.studio_sms_sender_owner_consents force row level security/);
@@ -97,6 +98,7 @@ describe("the owner number-setup consent has one writer of its own", () => {
       expect.stringMatching(/^grant execute on function public\.pending_studio_sms_test_verification\([^)]*\) to service_role;$/),
       expect.stringMatching(/^grant execute on function public\.approve_studio_sms_test_verification\([^)]*\) to service_role;$/),
       expect.stringMatching(/^grant execute on function public\.consume_studio_sms_test_verification\([^)]*\) to service_role;$/),
+      expect.stringMatching(/^grant execute on function public\.sms_help_studio_for_number\(text\) to service_role;$/),
     ]);
     expect(code).toMatch(/security definer/);
     expect(code).toMatch(/before update or delete on public\.studio_sms_sender_owner_consents/);
@@ -110,7 +112,45 @@ describe("the owner number-setup consent has one writer of its own", () => {
     }
   });
 
-  it("0425: the confirmed texting name and HELP contact live in their own table, written only by the consent writer, read only by service_role", () => {
+  it("0429 redefines 0426's HELP lookup: same signature and columns, the confirmed name, ONLY a confirmed contact, never another studio field", () => {
+    const start = code.indexOf("create or replace function public.sms_help_studio_for_number(");
+    expect(start).toBeGreaterThan(-1);
+    const body = code.slice(start, code.indexOf("$$;", code.indexOf("as $$", start)));
+    expect(body).toMatch(/p_phone_number text\s*\)\s*returns table \(studio_name text, display_name text, help_contact text\)/);
+    expect(body).toMatch(/security definer/);
+    expect(body).toMatch(/set search_path = pg_catalog, pg_temp/);
+    // Still exactly one ACTIVE sender for the number, and not routed through the paused resolver.
+    expect(body).toMatch(/s\.status = 'active'/);
+    expect(body).toMatch(/having pg_catalog\.count\(\*\) = 1/);
+    expect(body).not.toMatch(/resolve_approved_studio_sms_sender|studio_sms_pause/);
+    // Name and contact come only from studio_sms_identities; the contact only once confirmed.
+    expect(body).toMatch(/left join public\.studio_sms_identities i on i\.studio_id = st\.id/);
+    expect(body).toMatch(/i\.sms_display_name as display_name/);
+    expect(body).toMatch(/case when i\.sms_help_contact_confirmed_at is not null then i\.sms_help_contact end as help_contact/);
+    expect(body).not.toMatch(/postcare_contact_email|owner_email|auth\.users|null::text as help_contact/);
+    for (const role of ["public", "anon", "authenticated", "service_role"]) {
+      expect(code).toMatch(new RegExp(`revoke execute on function public\\.sms_help_studio_for_number\\(text\\) from ${role};`));
+    }
+    // The redefinition comes after the identities table it reads.
+    expect(start).toBeGreaterThan(code.indexOf("create table public.studio_sms_identities"));
+  });
+
+  it("0429 DOWN restores 0426's HELP lookup body before dropping the identities table, so HELP keeps answering", () => {
+    const down = readFileSync("supabase/rollbacks/0429_studio_sms_sender_owner_consents.down.sql", "utf8").split("\n").filter((l) => !/^\s*--/.test(l)).join("\n");
+    const v0426 = readFileSync("supabase/migrations/0426_sms_consent_renewal.sql", "utf8");
+    const fnOf = (sql: string) => {
+      const i = sql.indexOf("create or replace function public.sms_help_studio_for_number(");
+      return sql.slice(i, sql.indexOf("$$;", sql.indexOf("as $$", i)) + 3).replace(/\s+/g, " ");
+    };
+    expect(fnOf(down)).toBe(fnOf(v0426));
+    expect(down.indexOf("create or replace function public.sms_help_studio_for_number(")).toBeLessThan(down.indexOf("drop table if exists public.studio_sms_identities"));
+    for (const role of ["public", "anon", "authenticated", "service_role"]) {
+      expect(down).toMatch(new RegExp(`revoke execute on function public\\.sms_help_studio_for_number\\(text\\) from ${role};`));
+    }
+    expect(down).toMatch(/grant execute on function public\.sms_help_studio_for_number\(text\) to service_role;/);
+  });
+
+  it("0429: the confirmed texting name and HELP contact live in their own table, written only by the consent writer, read only by service_role", () => {
     const start = code.indexOf("create table public.studio_sms_identities");
     expect(start).toBeGreaterThan(-1);
     const table = code.slice(start, code.indexOf(");", start));
@@ -132,7 +172,7 @@ describe("the owner number-setup consent has one writer of its own", () => {
     expect(code).not.toMatch(/postcare_contact_email|owner_email/);
   });
 
-  it("0425: the test-number verifications hold only the number's HMAC and the RESULT, no code, live ten minutes, are purged within the hour, and are service_role only", () => {
+  it("0429: the test-number verifications hold only the number's HMAC and the RESULT, no code, live ten minutes, are purged within the hour, and are service_role only", () => {
     const start = code.indexOf("create table public.studio_sms_sender_test_verifications");
     const table = code.slice(start, code.indexOf(");", start));
     expect(table).toMatch(/phone_hash\s+text not null check \(phone_hash ~ '\^\[0-9a-f\]\{64\}\$'\)/);

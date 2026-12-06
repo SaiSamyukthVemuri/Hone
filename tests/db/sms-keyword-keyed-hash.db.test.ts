@@ -1,5 +1,6 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminTx, asRole, closePool, type UserQuery } from "./helpers/harness";
+import { registerStudioSenderNumbers } from "./helpers/sms-studio-sender-numbers";
 import { ledgerPhoneArgs } from "@/lib/sms/phone-hash";
 import { contractGate, planBackfill, verifyBackfill } from "@/lib/sms/phone-hash-backfill";
 import { parseSmsPermissionFacts } from "@/lib/sms/consent-ledger";
@@ -66,6 +67,11 @@ const facts = async (q: UserQuery, env: Record<string, string>, phone: string, r
   return r.rows[0].f as { keyring_gap: boolean; stamp_explained: boolean; keywords: Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null; stop_stands: boolean }> };
 };
 const stands = (f: Awaited<ReturnType<typeof facts>>, sender: string) => f.keywords.find((k) => k.sender === sender)?.stop_stands;
+
+// 0427: facts report a sender only when it is some studio's own number; these fixtures assert per-sender results.
+beforeAll(async () => {
+  await registerStudioSenderNumbers("sms-hash-num", [A, B]);
+});
 
 afterAll(async () => {
   await closePool();

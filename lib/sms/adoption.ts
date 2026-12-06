@@ -2,6 +2,8 @@ import "server-only";
 import { fenceProviderMutations } from "./provider/fenced";
 import type { SmsProvisioningProvider } from "./provider/types";
 import { canonicalClaimPhoneNumber } from "./claim-phone-number";
+import { STUDIO_NOT_ALLOWLISTED, studioMaySendSms } from "./studio-allowlist";
+import { STUDIO_SMS_PAUSED, studioSmsPaused } from "./studio-pause";
 import { safeResourceId } from "./provider/association";
 import type { NumberAssociation } from "./provider/types";
 import type {
@@ -156,6 +158,16 @@ export async function adoptExistingStudioSmsSender(
     // Refused, never repaired. A number that is not E.164 after trimming is not
     // a number this studio chose.
     return { ok: false, result: "refused", reason: "invalid_input" };
+  }
+
+  // HON-93: adoption ends in a real provider test text on Hone's one Twilio account, so the studio must be in the fail-closed
+  // HONE_SMS_STUDIO_ALLOWLIST (lib/sms/studio-allowlist.ts). Checked BEFORE the claim, so a refused studio opens no attempt.
+  if (!studioMaySendSms(input.studioId)) {
+    return { ok: false, result: "refused", reason: STUDIO_NOT_ALLOWLISTED };
+  }
+  // HON-93 / 0427: an operator-paused studio sends no test text, so it opens no claim (a failed read counts as paused).
+  if (await studioSmsPaused(input.studioId)) {
+    return { ok: false, result: "refused", reason: STUDIO_SMS_PAUSED };
   }
 
   // --- 1. The SAME claim the purchase path takes ---------------------------

@@ -70,6 +70,11 @@ export type SmsPermissionFacts = {
   verifiedAfterUnknownStop?: Partial<Record<SmsConsentPurpose, boolean>>;
   /** From SQL, per purpose: a verified consent later than the row stamp passed with the read. */
   verifiedAfterRowStamp?: Partial<Record<SmsConsentPurpose, boolean>>;
+  /**
+   * From SQL (0426), per purpose: the wording version of the LATEST consent row; null when the read did not report one. Absent entirely
+   * when the facts carry no consent rows (a fixture without them).
+   */
+  consentVersion?: Partial<Record<SmsConsentPurpose, string | null>>;
   /** A client of the studio at this number holds a consent only on its row (no phone, wording or version recorded with it). */
   unwordedConsent: boolean;
   /**
@@ -82,7 +87,14 @@ export type SmsPermissionFacts = {
   keywords: ReadonlyArray<SenderKeywordFacts>;
 };
 
-export type SmsVerdictReason = "invalid_phone" | "stopped" | "needs_fresh_consent" | "no_consent_for_purpose";
+export type SmsVerdictReason = "invalid_phone" | "stopped" | "needs_fresh_consent" | "needs_renewed_consent" | "no_consent_for_purpose";
+
+/**
+ * HON-93 (OPS decision, 6 Dec 2026): consent wording versions whose texts PAUSE until the client agrees to the current wording themselves.
+ * v2 named Hone, not the studio, as the sender. Its rows are never rewritten; the verdict answers `needs_renewed_consent`, the chart offers
+ * "Request text consent", and the client's own submit records the current version. Fail safe: listed by default.
+ */
+export const RENEWAL_REQUIRED_VERSIONS: ReadonlyArray<string> = ["appointment_sms_consent_v2"];
 /** `grace: true` marks a send allowed only by the legacy-consent grace (lib/sms/legacy-consent-grace.ts); it is counted and logged. */
 export type SmsVerdict = { ok: true; grace?: true } | { ok: false; reason: SmsVerdictReason };
 
@@ -179,7 +191,15 @@ export function smsSendVerdict(
   const liftsStamp = facts.verifiedAfterRowStamp ? (facts.verifiedAfterRowStamp[input.purpose] ?? false) : consentAt;
   if (stopBlocks(facts.keywords, input.sender, liftsUnknown)) return { ok: false, reason: "stopped" };
   if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, liftsStamp, facts.stampExplained === true)) return { ok: false, reason: "stopped" };
-  if (facts.purposes.includes(input.purpose)) return { ok: true };
+  if (facts.purposes.includes(input.purpose)) {
+    // 0426: consent whose latest wording is on the renewal list pauses. A read that reports no version for a consented purpose (an
+    // older reader) fails closed the same way. The legacy grace never applies here: it covers only row-only consent.
+    if (facts.consentVersion !== undefined) {
+      const v = facts.consentVersion[input.purpose] ?? null;
+      if (v === null || RENEWAL_REQUIRED_VERSIONS.includes(v)) return { ok: false, reason: "needs_renewed_consent" };
+    }
+    return { ok: true };
+  }
   // No worded consent for this purpose. An old row-only consent means "ask again", not "never agreed".
   // The legacy-consent grace (transition plan Option 1) applies only HERE: after both STOP checks above, only to a legacy row-only
   // consent with no worded consent for any purpose, and only for the appointment purposes this verdict is typed to.
@@ -215,6 +235,7 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
   const verifiedConsentAt: Partial<Record<SmsConsentPurpose, string>> = {};
   let verifiedAfterUnknownStop: Partial<Record<SmsConsentPurpose, boolean>> | undefined;
   let verifiedAfterRowStamp: Partial<Record<SmsConsentPurpose, boolean>> | undefined;
+  let consentVersion: Partial<Record<SmsConsentPurpose, string | null>> | undefined;
   if (r.consents !== undefined) {
     if (!Array.isArray(r.consents)) return null;
     for (const c of r.consents) {
@@ -222,8 +243,10 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
       const e = c as Record<string, unknown>;
       if (typeof e.last_at !== "string") return null;
       if (e.last_verified_at !== undefined && e.last_verified_at !== null && typeof e.last_verified_at !== "string") return null;
+      if (e.last_version !== undefined && e.last_version !== null && typeof e.last_version !== "string") return null;
       if ((SMS_CONSENT_PURPOSES as ReadonlyArray<unknown>).includes(e.purpose)) {
         consentAt[e.purpose as SmsConsentPurpose] = e.last_at;
+        (consentVersion ??= {})[e.purpose as SmsConsentPurpose] = typeof e.last_version === "string" ? e.last_version : null;
         if (typeof e.last_verified_at === "string") verifiedConsentAt[e.purpose as SmsConsentPurpose] = e.last_verified_at;
         if (typeof e.verified_after_unknown_stop === "boolean") {
           (verifiedAfterUnknownStop ??= {})[e.purpose as SmsConsentPurpose] = e.verified_after_unknown_stop;
@@ -257,6 +280,7 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
     verifiedConsentAt,
     ...(verifiedAfterUnknownStop ? { verifiedAfterUnknownStop } : {}),
     ...(verifiedAfterRowStamp ? { verifiedAfterRowStamp } : {}),
+    ...(consentVersion ? { consentVersion } : {}),
     unwordedConsent: r.unworded_consent,
     ...(typeof r.stamp_explained === "boolean" ? { stampExplained: r.stamp_explained } : {}),
     ...(r.keyring_gap === true ? { keyringGap: true } : {}),

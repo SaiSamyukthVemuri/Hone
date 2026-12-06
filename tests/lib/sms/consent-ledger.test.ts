@@ -380,7 +380,8 @@ describe("ordering comes from SQL, never from JavaScript milliseconds (CI flake 
       phone: P,
       purposes: ["appointment_reminders"],
       consents: [
-        { purpose: "appointment_reminders", last_at: SAME, last_verified_at: SAME, verified_after_unknown_stop: true, verified_after_row_stamp: true },
+        // 0426: the current wording (a v2 consent pauses for renewal; tests/lib/sms/consent-renewal.test.ts)
+        { purpose: "appointment_reminders", last_at: SAME, last_verified_at: SAME, verified_after_unknown_stop: true, verified_after_row_stamp: true, last_version: "appointment_sms_consent_v3" },
       ],
       unworded_consent: false,
       keywords: [{ sender: A, last_stop_at: SAME, last_start_at: SAME, stop_stands: false, start_after_row_stamp: true }],
@@ -394,7 +395,7 @@ describe("ordering comes from SQL, never from JavaScript milliseconds (CI flake 
     const legacy = parseSmsPermissionFacts({
       phone: P,
       purposes: ["appointment_reminders"],
-      consents: [{ purpose: "appointment_reminders", last_at: SAME, last_verified_at: SAME, verified_after_unknown_stop: true, verified_after_row_stamp: false }],
+      consents: [{ purpose: "appointment_reminders", last_at: SAME, last_verified_at: SAME, verified_after_unknown_stop: true, verified_after_row_stamp: false, last_version: "appointment_sms_consent_v3" }],
       unworded_consent: false,
       keywords: [{ sender: null, last_stop_at: SAME, last_start_at: null, stop_stands: true, start_after_row_stamp: false }],
     })!;

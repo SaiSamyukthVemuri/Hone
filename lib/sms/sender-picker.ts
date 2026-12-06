@@ -1,6 +1,6 @@
 import "server-only";
 import { parseHelpContact, parseSmsDisplayName } from "./sms-identity";
-import { consumeOwnerTestVerification, type PickerVerificationProvider, type TestVerificationStore } from "./test-phone-verification";
+import { consumeOwnerTestVerification, type TestVerificationStore } from "./test-phone-verification";
 import {
   provisionStudioSmsSender,
   searchAvailableSenderNumbers,
@@ -47,9 +47,9 @@ export type PickerContext = {
   /** Resolves the provider the env allows, or null. Injected so tests never construct the live client. */
   provider: SmsProvisioningProvider | null;
   store: ProvisioningStore;
-  /** The durable owner-consent write (0425). Injected; a failed write refuses the claim. */
+  /** The durable owner-consent write (0429). Injected; a failed write refuses the claim. */
   consents: OwnerConsentRecorder;
-  /** 0425's one-time-code verifications of the owner's test number. A setup must consume one for the number it will text. */
+  /** 0429's one-time-code verifications of the owner's test number. A setup must consume one for the number it will text. */
   testVerifications: TestVerificationStore;
 };
 
@@ -100,17 +100,6 @@ export function pickerWebhookUrls(env: PickerEnv): { inbound: string; status: st
   return { inbound: `${origin}${INBOUND_SMS_PATH}`, status: `${origin}${SMS_STATUS_CALLBACK_PATH}` };
 }
 
-/**
- * The Twilio Verify provider for the owner's test-number code (OPS, 6 Dec: Verify owns the code, its expiry and retries). NONE yet, in
- * every mode, so the picker cannot complete anywhere (fail closed). It is wired when #1998 meets this branch: the fenced live Verify
- * adapter (outboundSmsFence before any request), with the studio allowlist and the studio pause passed as startOwnerTestVerification's
- * studioMaySend, and this path added to tests/source-guards/sms-verify-and-test-send-controls-guard.test.ts. The fake has no channel a
- * person could read a code from.
- */
-export function pickerVerificationProvider(_env: PickerEnv): PickerVerificationProvider | null {
-  return null;
-}
-
 function isCountry(value: string): value is SenderPickerCountry {
   return (SENDER_PICKER_COUNTRIES as readonly string[]).includes(value);
 }
@@ -129,7 +118,7 @@ function gate(ctx: PickerContext): PickerRefusal | null {
 
 /**
  * Before anything is claimed: who pays must be configured (Sam, 6 Dec), both confirmations must be ticked, and the owner's consent must be
- * DURABLY recorded (0425). Any failure refuses here, before the claim and before any provider call. No phone number is recorded.
+ * DURABLY recorded (0429). Any failure refuses here, before the claim and before any provider call. No phone number is recorded.
  */
 async function preClaimGate(
   ctx: PickerContext,

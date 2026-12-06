@@ -1,0 +1,183 @@
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, expect, it } from "vitest";
+import { confirmSmsConsentRequest, issueSmsConsentRequest, loadSmsConsentRequest } from "@/lib/sms/consent-request";
+import { generateSmsConsentRequestToken } from "@/lib/sms/consent-request-token";
+import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
+
+// HON-93 (OPS decision, 6 Dec 2026): the practitioner REQUESTS; only the client's own submit records consent, with the current wording,
+// its version, the time (the ledger's) and source practitioner_requested. Never marked on the client's behalf.
+
+const STUDIO = { id: "22222222-2222-4222-8222-222222222222", name: "Glow Studio", timezone: "UTC" };
+const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
+const NOW = new Date("2026-12-06T12:00:00Z");
+
+type Row = Record<string, unknown> | null;
+function fakeAdmin(rows: { client: Row; studio?: Row }) {
+  const log: string[] = [];
+  return {
+    log,
+    from(table: string) {
+      log.push(`from:${table}`);
+      const filters: Record<string, unknown> = {};
+      const chain = {
+        select: () => chain,
+        eq: (c: string, v: unknown) => ((filters[c] = v), chain),
+        is: () => chain,
+        maybeSingle: async () => {
+          if (table === "clients") {
+            const c = rows.client;
+            return { data: c && filters.id === c.id && filters.studio_id === c.studio_id ? c : null, error: null };
+          }
+          if (table === "studios") return { data: rows.studio ?? STUDIO, error: null };
+          return { data: null, error: null };
+        },
+        insert: () => {
+          log.push(`WRITE:${table}`);
+          throw new Error("no direct writes");
+        },
+        update: () => {
+          log.push(`WRITE:${table}`);
+          throw new Error("no direct writes");
+        },
+      };
+      return chain;
+    },
+    rpc: async (fn: string) => {
+      log.push(`rpc:${fn}`);
+      return { data: null, error: null };
+    },
+  };
+}
+const client = (over: Record<string, unknown> = {}) => ({
+  sms_opted_out_at: null,
+  sms_opt_out_source: null,
+  id: CLIENT_ID,
+  studio_id: STUDIO.id,
+  email: "client@example.test",
+  phone: "(604) 555-0123",
+  archived_at: null,
+  ...over,
+});
+
+beforeEach(() => {
+  process.env.APPOINTMENT_SIGNING_SECRET = "x".repeat(48);
+  process.env.NEXT_PUBLIC_APP_ORIGIN = "https://app.example.test";
+});
+
+const paused = async () => "needs_renewed_consent" as const;
+
+describe("the practitioner's request", () => {
+  it("is refused on the SERVER unless the client is in a paused state with no standing STOP (Privacy C.2 item 2)", async () => {
+    const sent: unknown[] = [];
+    const send = async (m: unknown) => (sent.push(m), { ok: true as const });
+    const seen: unknown[] = [];
+    for (const state of [null] as const) {
+      const r = await issueSmsConsentRequest(fakeAdmin({ client: client() }), {
+        studio: STUDIO,
+        clientId: CLIENT_ID,
+        now: NOW,
+        send,
+        state: async (c) => (seen.push(c), state),
+      });
+      expect(r).toEqual({ ok: false, error: "This client's texts are not waiting for a renewed agreement, so there is nothing to request." });
+    }
+    expect(sent).toEqual([]);
+    // the check is given the client the server read (studio-scoped), including its STOP stamp
+    expect(seen[0]).toMatchObject({ phone: "(604) 555-0123", sms_opted_out_at: null, sms_opt_out_source: null });
+    for (const state of ["needs_renewed_consent", "needs_fresh_consent"] as const) {
+      expect(await issueSmsConsentRequest(fakeAdmin({ client: client() }), { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send, state: async () => state })).toEqual({ ok: true });
+    }
+  });
+  it("by default the server uses the chart card's own check", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("lib/sms/consent-request.ts", "utf8")).toContain("args.state ?? ((c) => readClientTextConsentState(db as never, args.studio.id, c))");
+  });
+  it("emails the client a link naming the studio, and writes nothing", async () => {
+    const admin = fakeAdmin({ client: client() });
+    const sent: Array<{ to: string; subject: string; text: string; html: string; studioIdentity?: unknown }> = [];
+    const r = await issueSmsConsentRequest(admin, { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send: async (m) => (sent.push(m), { ok: true }), state: paused });
+    expect(r).toEqual({ ok: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.to).toBe("client@example.test");
+    expect(sent[0]!.subject).toBe("Glow Studio asks: may they text you about your appointments?");
+    expect(sent[0]!.text).toMatch(/\/text-consent\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/);
+    expect(sent[0]!.text).toContain("Nothing changes unless you agree");
+    expect(admin.log.filter((l) => l.startsWith("WRITE") || l.startsWith("rpc:"))).toEqual([]);
+  });
+  it("refuses a client in another studio, an archived client, or one without an email or a textable number", async () => {
+    const send = async () => ({ ok: true as const });
+    const other = await issueSmsConsentRequest(fakeAdmin({ client: client({ studio_id: "other" }) }), { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send, state: paused });
+    expect(other).toEqual({ ok: false, error: "Client not found in your studio." });
+    expect(await issueSmsConsentRequest(fakeAdmin({ client: client({ archived_at: "2026-01-01" }) }), { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send, state: paused })).toEqual({
+      ok: false,
+      error: "Client not found in your studio.",
+    });
+    expect((await issueSmsConsentRequest(fakeAdmin({ client: client({ email: null }) }), { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send, state: paused })).ok).toBe(false);
+    expect((await issueSmsConsentRequest(fakeAdmin({ client: client({ phone: "12" }) }), { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send, state: paused })).ok).toBe(false);
+  });
+});
+
+describe("the client's own confirmation", () => {
+  const token = () => generateSmsConsentRequestToken({ studioId: STUDIO.id, clientId: CLIENT_ID, phoneE164: "+16045550123", issuedAt: NOW });
+
+  it("loads the studio's display name and a masked number, never the full number", async () => {
+    const r = await loadSmsConsentRequest(fakeAdmin({ client: client() }), token(), NOW);
+    expect(r).toMatchObject({ ok: true, studioDisplayName: "Glow Studio" });
+    expect(JSON.stringify(r)).not.toContain("6045550123");
+  });
+  it("a link whose number no longer matches the file, an expired or a forged link loads nothing and names no studio", async () => {
+    expect(await loadSmsConsentRequest(fakeAdmin({ client: client({ phone: "(604) 555-0999" }) }), token(), NOW)).toEqual({ ok: false });
+    expect(await loadSmsConsentRequest(fakeAdmin({ client: client() }), token(), new Date(NOW.getTime() + 15 * 86_400_000))).toEqual({ ok: false });
+    expect(await loadSmsConsentRequest(fakeAdmin({ client: client() }), "forged.token", NOW)).toEqual({ ok: false });
+  });
+  it("records only on the client's own ticked box, with the current wording and version, source practitioner_requested", async () => {
+    const recorded: unknown[] = [];
+    const record = async (_a: unknown, input: unknown) => (recorded.push(input), { ok: true as const, rows: 2 });
+    const admin = fakeAdmin({ client: client() });
+    expect(await confirmSmsConsentRequest(admin, token(), { ticked: false, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, record)).toEqual({
+      ok: false,
+      error: "Tick the box to agree, or close this page to leave things as they are.",
+    });
+    expect(recorded).toEqual([]);
+    expect((await confirmSmsConsentRequest(admin, token(), { ticked: true, renderedVersion: "appointment_sms_consent_v2" }, NOW, record)).ok).toBe(false);
+    expect(recorded).toEqual([]);
+    expect(await confirmSmsConsentRequest(admin, token(), { ticked: true, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, record)).toEqual({ ok: true });
+    expect(recorded).toEqual([
+      {
+        studioId: STUDIO.id,
+        clientId: CLIENT_ID,
+        agreedPhone: "+16045550123",
+        purposes: ["appointment_confirmations", "appointment_reminders"],
+        wordingText: appointmentSmsConsentWording("Glow Studio"),
+        wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
+        source: "practitioner_requested",
+      },
+    ]);
+  });
+  it("a number changed since the link was sent records nothing", async () => {
+    const recorded: unknown[] = [];
+    const record = async (_a: unknown, input: unknown) => (recorded.push(input), { ok: true as const, rows: 2 });
+    const r = await confirmSmsConsentRequest(fakeAdmin({ client: client({ phone: "(604) 555-0999" }) }), token(), { ticked: true, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, record);
+    expect(r.ok).toBe(false);
+    expect(recorded).toEqual([]);
+  });
+});
+
+describe("the client's page copy (Privacy C.2)", () => {
+  const read = (f: string) => readFileSync(f, "utf8");
+  it("the done message never promises texts while a STOP may stand", () => {
+    const form = read("app/text-consent/[token]/TextConsentForm.tsx");
+    expect(form).toContain(
+      "Thank you. {studioName} has your agreement. Texts start unless you have replied STOP to one of its texts; if you have, reply START to that number. Reply STOP to any text to stop.",
+    );
+    expect(form).not.toContain("can now text you");
+  });
+  it("a dead link does not claim it was replaced (older links stay valid for their 14 days)", () => {
+    const page = read("app/text-consent/[token]/page.tsx");
+    expect(page).not.toMatch(/replaced/);
+    expect(page).toContain("It may have expired, or the mobile number on your file may have changed. Ask your studio to send a new one.");
+  });
+  it("the page links the SMS terms next to the box", () => {
+    expect(read("app/text-consent/[token]/TextConsentForm.tsx")).toMatch(/href="\/sms-terms"/);
+  });
+});

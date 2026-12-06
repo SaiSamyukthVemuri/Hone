@@ -1801,6 +1801,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Platform-owned STOP / START ledger, live since migration 0410: one append-only row per inbound keyword, keyed by the sender number and the client's phone (from 0423 kept as a keyed hash, with the plaintext only on rows not yet backfilled), with the provider message id and the time. It has no studio_id column, but from 0423 the sender number is a studio's own number (one active sender per studio, 0191), so a row can identify the studio a person asked to stop hearing from, and the client phone is personal data. It is still not studio-owned data: it is Hone's record of who asked not to be texted from which number, kept across client erasure and studio closure by design (deleting it would text someone who said STOP).",
   },
+  sms_platform_numbers: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only list (0427) of Hone's own sending identities: its shared number and Messaging Service, who listed them and when. No studio_id and no client data. It keeps Hone's own number from ever becoming a studio sender and makes a STOP sent to it block every studio.",
+  },
   sms_keyword_backfill_runs: {
     kind: "excluded",
     category: "platform",
@@ -2113,6 +2119,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The studio's front-desk team, live since migration 0216 (STUDIO-READY-02a): who holds receptionist access, under what display name, and whether that access is active. Studio-owned staffing records, so this is PENDING rather than EXCLUDED. It is tier 2 and field-review-required because the row also carries the Supabase auth user identifier — platform identity, which practitioners.csv already withholds — and the owner attribution created_by_practitioner_id, whose export shape has not been reviewed.",
   },
+  studio_sms_pause_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Hone operations' append-only history of pausing and resuming one studio's SMS, live since migration 0427: action, time, the operator's handle, the database role and a free-text reason. Studio-scoped, so PENDING rather than EXCLUDED: whether and when the studio's texts were paused is studio-meaningful, while the operator handle, database role and reason are Hone's own operational notes whose export shape has not been reviewed. Revoked from every client role; written and read only through service-role commands. No export surface ships in 0427.",
+  },
   studio_sms_sender_campaign_bindings: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -2127,7 +2141,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 2,
     fieldReviewRequired: true,
     reason:
-      "A studio's current owner-confirmed texting name and HELP contact (an email address or phone number), with who confirmed it and when, live since migration 0425. Studio-owned configuration, so PENDING rather than EXCLUDED; field-review-required because sms_help_contact_confirmed_by is the Supabase auth user identifier. Read by the service role only; written only by record_studio_sms_sender_owner_consent. No export surface ships yet.",
+      "A studio's current owner-confirmed texting name and HELP contact (an email address or phone number), with who confirmed it and when, live since migration 0429. Studio-owned configuration, so PENDING rather than EXCLUDED; field-review-required because sms_help_contact_confirmed_by is the Supabase auth user identifier. Read by the service role only; written only by record_studio_sms_sender_owner_consent. No export surface ships yet.",
   },
   studio_sms_sender_owner_consents: {
     kind: "pending",
@@ -2135,13 +2149,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 2,
     fieldReviewRequired: true,
     reason:
-      "The studio owner's consent to setting up the studio's sending number, live since migration 0425: which owner confirmed, when, the exact wording and version of each statement, the two choices, select/connect, and the texting name and HELP contact confirmed with it. Studio-owned evidence, so PENDING rather than EXCLUDED; field-review-required because owner_user_id is the Supabase auth user identifier. It holds no client data and never the owner's test number; the HELP contact may be the studio's own phone number. Revoked from every client role and the service role; written only by record_studio_sms_sender_owner_consent. No export surface ships yet.",
+      "The studio owner's consent to setting up the studio's sending number, live since migration 0429: which owner confirmed, when, the exact wording and version of each statement, the two choices, select/connect, and the texting name and HELP contact confirmed with it. Studio-owned evidence, so PENDING rather than EXCLUDED; field-review-required because owner_user_id is the Supabase auth user identifier. It holds no client data and never the owner's test number; the HELP contact may be the studio's own phone number. Revoked from every client role and the service role; written only by record_studio_sms_sender_owner_consent. No export surface ships yet.",
   },
   studio_sms_sender_test_verifications: {
     kind: "excluded",
     category: "security",
     reason:
-      "Short-lived results of Twilio Verify checks of the number an owner types for the sender picker's test text, live since migration 0425. Security material, not studio content: the number only as a keyed hash, no code, and stamps, purged an hour after each start. Exporting it would serve no departing studio. Revoked from every client role and the service role; written only by its service-role commands.",
+      "Short-lived results of Twilio Verify checks of the number an owner types for the sender picker's test text, live since migration 0429. Security material, not studio content: the number only as a keyed hash, no code, and stamps, purged an hour after each start. Exporting it would serve no departing studio. Revoked from every client role and the service role; written only by its service-role commands.",
   },
   studio_sms_sender_registrations: {
     kind: "pending",

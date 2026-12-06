@@ -1,4 +1,5 @@
 import "server-only";
+import { outboundSmsFence } from "../twilio";
 import { classifyAssociation } from "./association";
 import {
   asArray,
@@ -683,6 +684,10 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     body: string;
       fromPhoneNumber?: string;
   }): Promise<ProviderResult<{ messageSid: string; sentFrom: string | null }>> {
+    // HON-93: the same deployment fence as every other outbound SMS (lib/sms/twilio.ts). A preview deployment carries live
+    // credentials, so without this an armed picker there could text a real handset from unreviewed code. Reported as not
+    // configured: on that deployment the provider is, for sending, not configured.
+    if (!outboundSmsFence().allowed) return providerError("provider_not_configured", false);
     const creds = readCredentials();
     if (!creds) return providerError("provider_not_configured", false);
 

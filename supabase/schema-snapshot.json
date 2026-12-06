@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 307,
-    "last": "0425_studio_sms_sender_owner_consents.sql",
-    "sha256": "f1d2a942e8e70556ef66771f9aeb9a8913b183d4adffb47ba2a1b1a105d2bb75"
+    "count": 309,
+    "last": "0429_studio_sms_sender_owner_consents.sql",
+    "sha256": "0f43dd5feaa98baddc4dc891521f3efd103da980c4683efc100831181dcf4fae"
   },
   "public": {
     "tables": [
@@ -105,6 +105,7 @@
       "sms_keyword_backfill_runs",
       "sms_keyword_events",
       "sms_outbound_messages",
+      "sms_platform_numbers",
       "stripe_account_provisioning_attempts",
       "stripe_charge_attempts",
       "stripe_customer_provisioning_attempts",
@@ -133,6 +134,7 @@
       "studio_recurring_break_occurrences",
       "studio_recurring_break_rules",
       "studio_sms_identities",
+      "studio_sms_pause_events",
       "studio_sms_sender_campaign_bindings",
       "studio_sms_sender_owner_consents",
       "studio_sms_sender_registrations",
@@ -578,6 +580,7 @@
       "refuse_treatment_setup_capture_update",
       "refuse_treatment_setup_reading_update",
       "refuse_unspecified_machine_change",
+      "register_sms_platform_number",
       "register_studio_machine",
       "reject_payment_audit_mutation",
       "reject_payment_consents_mutation",
@@ -654,6 +657,7 @@
       "set_studio_payment_jurisdiction",
       "set_studio_receptionist_active",
       "set_studio_require_card_on_file",
+      "set_studio_sms_pause",
       "set_studio_waitlist_admission_policy",
       "set_treatment_image_capture_stage",
       "set_treatment_image_note",
@@ -669,6 +673,7 @@
       "setup_readings_for_block",
       "show_studio_service",
       "sms_consent_events_guard",
+      "sms_help_studio_for_number",
       "sms_keyword_backfill_counts",
       "sms_keyword_backfill_hashes",
       "sms_keyword_backfill_runs_guard",
@@ -678,6 +683,7 @@
       "sms_outbound_messages_open_incident",
       "sms_outbound_messages_server_timestamps",
       "sms_phone_hash_set",
+      "sms_platform_numbers_guard",
       "sms_send_permission_facts",
       "sms_stop_event_state",
       "sms_trimmable_whitespace",
@@ -698,8 +704,12 @@
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_membership_guard",
       "studio_sms_lease_window",
+      "studio_sms_pause_events_guard",
+      "studio_sms_pause_state",
+      "studio_sms_paused",
       "studio_sms_resource_recorded",
       "studio_sms_sender_owner_consents_guard",
+      "studio_sms_senders_refuse_platform_number",
       "studio_sms_senders_server_timestamps",
       "studio_sms_senders_transition_guard",
       "studios_admission_mode_guard",

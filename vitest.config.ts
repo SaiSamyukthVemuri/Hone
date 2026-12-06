@@ -45,6 +45,8 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     exclude: ["node_modules/**", ".next/**", "tests/db/**"],
     pool: "forks",
+    // HON-93: opens the fail-closed SMS studio allowlist for every suite except its own (see the file).
+    setupFiles: ["./tests/setup/sms-studio-allowlist-open.ts", "./tests/setup/sms-studio-pause-open.ts"],
     // CI also writes a JUnit report (per-test names and durations) for the timing record; which tests run is unchanged.
     reporters: process.env.CI ? ["default", "junit"] : "default",
     outputFile: { junit: "junit-results/vitest-unit.xml" },

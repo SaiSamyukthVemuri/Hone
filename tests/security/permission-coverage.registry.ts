@@ -143,6 +143,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/clients/[id]/portal-link-actions.ts": {
     sendPortalLinkAction: "staff+admin",
   },
+  // HON-93: emails the client a link to agree themselves; records nothing (the same gate as Send portal link).
+  "app/(app)/clients/[id]/sms-consent-request-actions.ts": {
+    requestSmsConsentFormAction: "staff+admin",
+  },
   "app/(app)/clients/[id]/portal-messages-actions.ts": {
     createPortalMessageAction: "staff+admin",
     markPortalReplySeenAction: "staff+admin",
@@ -575,6 +579,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     timesDontWorkAction: "not_staff(token_link)",
     bookInvitationSlotAction: "not_staff(token_link)",
   },
+  // HON-93: the client's own agreement from a signed renewal link (service_role write through record_sms_consent).
+  "app/text-consent/[token]/actions.ts": {
+    confirmTextConsentFormAction: "not_staff(token_link)+admin",
+  },
   "app/manage/[token]/actions.ts": {
     fetchAppointmentForManageAction: "not_staff(token_link)+admin",
   },
@@ -769,9 +777,9 @@ export const RPC_NAMES: readonly string[] = [
   // HON-93 slice 3 (lib/sms/campaign-binding-sync.ts): service_role only, called with the cron's or the owner action's admin client.
   "get_live_studio_sms_sender_registration_state",
   "record_studio_sms_campaign_binding",
-  // HON-93 0425: the owner number-setup consent writer, service_role only, from lib/sms/owner-consent.ts.
+  // HON-93 0429: the owner number-setup consent writer, service_role only, from lib/sms/owner-consent.ts.
   "record_studio_sms_sender_owner_consent",
-  // HON-93 0425: the owner's test-number Verify results (start, pending, approve, consume), service_role only, from lib/sms/test-phone-verification.ts.
+  // HON-93 0429: the owner's test-number Verify results (start, pending, approve, consume), service_role only, from lib/sms/test-phone-verification.ts.
   "start_studio_sms_test_verification",
   "pending_studio_sms_test_verification",
   "approve_studio_sms_test_verification",
@@ -811,8 +819,10 @@ export const RPC_NAMES: readonly string[] = [
   "settle_sms_message",
   "settle_waitlist_batch_item",
   "setup_readings_for_block",
+  "studio_sms_pause_state",
   "show_studio_service",
   "sms_send_permission_facts",
+  "sms_help_studio_for_number",
   "sms_stop_event_state",
   "soft_delete_session",
   "soft_delete_session_area",
@@ -974,6 +984,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_setup_submission_with_identity: "-u-D",
   // 0409 / 0410: service_role only, security definer. The public booking action and the signed inbound webhook call them.
   record_sms_consent: "--sD",
+  // 0426: service_role only, security definer. The signed inbound webhook's HELP reply reads the studio's name for the number texted.
+  sms_help_studio_for_number: "--sD",
   record_sms_delivery_status: "--sD",
   record_sms_keyword: "--sD",
   record_sms_provider_stop: "--sD",
@@ -1041,6 +1053,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   settle_sms_message: "--sD",
   sms_send_permission_facts: "--sD",
   sms_stop_event_state: "--sD",
+  // 0427: service_role only, security definer. lib/sms/studio-pause.ts reads it before a Verify code or a provisioning test text.
+  studio_sms_pause_state: "--sD",
   settle_waitlist_batch_item: "--sD",
   setup_readings_for_block: "-u-I",
   show_studio_service: "-usD",

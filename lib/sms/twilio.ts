@@ -1,5 +1,12 @@
 import crypto from "node:crypto";
 import { normalizePhoneForMatch, normalizePhoneForSms } from "./phone";
+import {
+  FREE_TEXT_CLAUSE_BREAKS,
+  FREE_TEXT_STOP_PHRASES,
+  SMS_HELP_KEYWORDS,
+  SMS_OPT_OUT_KEYWORDS,
+  SMS_START_KEYWORDS,
+} from "./keywords";
 
 // Twilio SMS helpers used by the booking, reschedule, reminder cron,
 // and inbound STOP webhook paths. Implementation deliberately avoids
@@ -30,6 +37,7 @@ import { normalizePhoneForMatch, normalizePhoneForSms } from "./phone";
 // every existing caller.
 
 export { normalizePhoneForMatch, normalizePhoneForSms };
+export { FREE_TEXT_STOP_PHRASES };
 
 // ---------------------------------------------------------------------------
 // Outbound SMS
@@ -365,29 +373,12 @@ export function validateTwilioFormRequest(
 // STOP keyword detection
 // ---------------------------------------------------------------------------
 
-// Twilio's default Advanced Opt-Out keyword lists (Twilio Help Center, "Twilio support for opt-out keywords (SMS STOP filtering)" and
-// "What are the default opt-out, opt-in and help keywords?"): opt-out STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, plus OPTOUT and
-// REVOKE (added to the defaults for the 2025 CTIA revocation rules); opt-in START, YES, UNSTOP (YES deferred, below); help HELP, INFO.
-const STOP_KEYWORDS = new Set<string>([
-  "STOP",
-  "STOPALL",
-  "UNSUBSCRIBE",
-  "CANCEL",
-  "END",
-  "QUIT",
-  "OPTOUT",
-  "REVOKE",
-]);
-
-// START / UNSTOP: the holder's re-opt-in (0410). It never creates consent: it only lifts that phone's STOP on the number it was sent to,
-// and the send-time verdict still needs a consent the client gave that studio for the purpose (lib/sms/consent-ledger.ts).
-// YES is a Twilio default opt-in keyword but is NOT honoured here yet: a client answering "yes" to a confirmation is not asking to resume
-// texting. OPEN RULING (Sam, R-AMB-4); adding it is this one set. Loose wording ("stop texting me") is likewise an open ruling.
-const START_KEYWORDS = new Set<string>(["START", "UNSTOP"]);
-
-// HELP and INFO: a REPLY to the person who wrote in, never a proactive send, and it touches no data. HELP stays one generic reply for every
-// number (HON-93): there is no studio-specific HELP copy yet, so the number texted is not read for it.
-const HELP_KEYWORDS = new Set<string>(["HELP", "INFO"]);
+// The word lists live in ./keywords (pure, browser-safe) so the public pages that describe them read the same arrays.
+const STOP_KEYWORDS = new Set<string>(SMS_OPT_OUT_KEYWORDS);
+const START_KEYWORDS = new Set<string>(SMS_START_KEYWORDS);
+// HELP and INFO: a REPLY to the person who wrote in, never a proactive send, and it touches no data (HON-93: the reply wording is in
+// lib/sms/appointment-sms-copy.ts).
+const HELP_KEYWORDS = new Set<string>(SMS_HELP_KEYWORDS);
 
 /**
  * The whole body as one keyword: trimmed, upper-cased, with trailing punctuation dropped ("Stop.", "STOP!" match). Anything else in the
@@ -398,27 +389,12 @@ function keywordOf(body: string | null | undefined): string | null {
   return body.trim().toUpperCase().replace(/[.!?,;:]+$/, "").trim();
 }
 
-// FREE-TEXT OPT-OUTS (Sam, 4 Dec 2026). Clear plain-language requests count as STOP. Twilio and the carriers do NOT act on these (only on
-// the keywords above), so for them Hone's own suppression is the only block. Conservative on purpose: a fixed phrase list, matched against
-// the WHOLE message or its FIRST clause (text up to the first . ! ? , ; or line break), case-, punctuation- and apostrophe-insensitive.
-// "stop by the front desk", "can you stop the 2pm appointment", "don't stop texting me", "I will stop in at 3" and "text me later" are
-// not opt-outs. Anything ambiguous is not a STOP.
-export const FREE_TEXT_STOP_PHRASES: ReadonlyArray<string> = [
-  "stop texting me",
-  "stop texting",
-  "do not text me again",
-  "no more texts please",
-  "please stop",
-  "stop please",
-  "unsubscribe me",
-  "remove me",
-  "opt me out",
-  "opt out",
-  "dont text me",
-  "do not text me",
-  "no more texts",
-];
+// FREE-TEXT OPT-OUTS (Sam, 4 Dec 2026): the phrase list and its matching rule are documented in ./keywords.
 const FREE_TEXT_STOP_SET = new Set(FREE_TEXT_STOP_PHRASES);
+// The first clause ends at the first of FREE_TEXT_CLAUSE_BREAKS (the pages print the same list), each escaped for a character class.
+const FREE_TEXT_CLAUSE_SPLIT = new RegExp(
+  `[${FREE_TEXT_CLAUSE_BREAKS.map((b) => b.char.replace(/[\\\]\[^-]/g, "\\$&")).join("")}]`,
+);
 
 function plainWords(text: string): string {
   return text
@@ -433,7 +409,7 @@ function plainWords(text: string): string {
 export function isFreeTextOptOut(body: string | null | undefined): boolean {
   if (typeof body !== "string") return false;
   const whole = plainWords(body);
-  const firstClause = plainWords(body.split(/[.!?,;\n]/, 1)[0] ?? "");
+  const firstClause = plainWords(body.split(FREE_TEXT_CLAUSE_SPLIT, 1)[0] ?? "");
   return FREE_TEXT_STOP_SET.has(whole) || FREE_TEXT_STOP_SET.has(firstClause);
 }
 

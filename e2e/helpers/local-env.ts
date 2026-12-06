@@ -196,8 +196,16 @@ export function withSentryEgressGuard(existing: string | undefined): string {
 // HON-130: autosaved note drafts are OFF everywhere except this ONE synthetic studio id, in the disposable local browser stack only.
 export const E2E_NOTE_DRAFTS_STUDIO_ID = "d0d0d0d0-1300-4130-8130-000000000130";
 
+// HON-93: the SMS studio allowlist fails closed, so only these synthetic studios may send SMS in the disposable local browser stack.
+// One per test in e2e/twilio-egress-fake.spec.ts, each reused on a re-run against the same stack.
+export const E2E_SMS_STUDIO_IDS = [
+  "d0d0d0d0-0930-4930-8930-000000000931",
+  "d0d0d0d0-0930-4930-8930-000000000932",
+] as const;
+
 export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   HONE_NOTE_DRAFTS_STUDIO_IDS: E2E_NOTE_DRAFTS_STUDIO_ID,
+  HONE_SMS_STUDIO_ALLOWLIST: E2E_SMS_STUDIO_IDS.join(","),
   // Exercise the receptionist route in the disposable local browser stack.
   HONE_RECEPTIONIST_DESK_ENABLED: "true",
   // HELD portrait policy: OFF unless the outer process explicitly enables it

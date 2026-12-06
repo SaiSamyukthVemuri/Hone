@@ -245,6 +245,9 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
   ],
   "lib/email/notify-appointment-moved.ts": ["buildAppointmentMovedEmail"],
   "lib/email/send-welcome.ts": ["buildWelcomeEmail"],
+  "app/(app)/clients/[id]/sms-consent-request-actions.ts": {
+    inline: "HON-93 text-consent request: built by lib/sms/consent-request.ts smsConsentRequestEmail, which names the studio as the one asking",
+  },
   "lib/email/new-client-waitlist-send.ts": { inline: "transport wrapper: sends what its callers built" },
   "lib/waitlist/delivery/send.ts": ["buildWaitlistInvitationEmail", "buildWaitlistRecipientProofEmail"],
   "lib/waitlist/decline-owner-email.ts": ["buildWaitlistDeclineOwnerEmail"],

@@ -118,7 +118,7 @@ describe("only the owner, and only when number setup is switched on", () => {
   });
 
   it("the database still refuses a non-owner whose page role was wrong (0191 claim re-derives the role)", async () => {
-    // 0425's verification commands re-derive the owner too, so a lying page role cannot even get a code verified. To reach 0191's claim,
+    // 0429's verification commands re-derive the owner too, so a lying page role cannot even get a code verified. To reach 0191's claim,
     // this test hands the picker a verification store that consumes anything.
     const lying = { ...ctx({ role: "owner", userId: STAFF_A }), testVerifications: {
       start: (i: Parameters<InMemoryTestVerificationStore["start"]>[0]) => verifications.start(i),
@@ -328,7 +328,7 @@ describe("the owner's test number persists nowhere (privacy review 2.1.5)", () =
       const uses = readFileSync(f, "utf8").match(/[^\n]*input\.testDestination[^\n]*/g) ?? [];
       expect(uses, f).toEqual(["    to: input.testDestination,"]);
     }
-    for (const f of ["lib/sms/provisioning-store.ts", "lib/sms/owner-consent.ts", "supabase/migrations/0425_studio_sms_sender_owner_consents.sql"]) {
+    for (const f of ["lib/sms/provisioning-store.ts", "lib/sms/owner-consent.ts", "supabase/migrations/0429_studio_sms_sender_owner_consents.sql"]) {
       expect(readFileSync(f, "utf8"), f).not.toMatch(/test_?destination/i);
     }
   });

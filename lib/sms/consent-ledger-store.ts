@@ -137,6 +137,8 @@ export async function recordSmsConsent(
     purposes: ReadonlyArray<SmsConsentPurpose>;
     wordingText: string;
     wordingVersion: string;
+    /** 0426: where the agreement was given. practitioner_requested = the client's own submit on a link their practitioner sent. */
+    source: "public_booking" | "practitioner_requested";
   },
 ): Promise<{ ok: true; rows: number } | { ok: false; code: string | null }> {
   try {
@@ -147,6 +149,7 @@ export async function recordSmsConsent(
       p_purposes: [...input.purposes],
       p_wording_text: input.wordingText,
       p_wording_version: input.wordingVersion,
+      p_source: input.source,
     });
     if (error) return { ok: false, code: error.code ?? null };
     return { ok: true, rows: typeof data === "number" ? data : 0 };

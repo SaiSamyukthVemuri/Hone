@@ -20,10 +20,40 @@ export type ServiceRoleAllowlistEntry = {
 
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
+    path: "lib/sms/client-consent-state.ts",
+    purpose: "HON-93 chart: show whether a client's texts are paused for want of a current agreement, with a Request text consent button.",
+    why: "0426's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadClientTextConsentState creates the admin client only for a client with a textable number and passes it only to resolveStudioSmsSender and readSmsPermissionFacts for the server-resolved studio and the phone of a client the member already read through their own RLS-scoped client. Returns one of two state names; never a phone. No table DML.",
+    scopeGuard: "readClientTextConsentState(createAdminClient(), studioId, client)",
+  },
+  {
+    path: "app/(app)/clients/[id]/sms-consent-request-actions.ts",
+    purpose: "HON-93 Request text consent: email a client a signed link to agree to the current text wording themselves.",
+    why: "Mirrors Send portal link: the client is read WHERE studio_id = the practitioner's studio (issueSmsConsentRequest), rate-limited per practitioner and client. It writes nothing; it cannot record consent (tests/security/sms-consent-writer-guard.test.ts).",
+    scopeGuard: "issueSmsConsentRequest(createAdminClient(), {",
+  },
+  {
+    path: "app/text-consent/[token]/page.tsx",
+    purpose: "HON-93 public renewal page: show a client the studio's request, from a signed expiring link.",
+    why: "No session exists on this public page; the HMAC token (lib/sms/consent-request-token.ts) names the studio and client, and loadSmsConsentRequest reads only that client WHERE studio_id matches and the studio row, returning the display name and a masked number. No DML.",
+    scopeGuard: "loadSmsConsentRequest(createAdminClient(), token, new Date())",
+  },
+  {
+    path: "app/text-consent/[token]/actions.ts",
+    purpose: "HON-93 public renewal submit: record the client's own agreement to the current wording.",
+    why: "No session exists; the signed token binds studio, client and the number on file. The only write is record_sms_consent (service_role only, 0426) with source practitioner_requested, after the client ticked the box; rate-limited per token and IP.",
+    scopeGuard: "confirmSmsConsentRequest(\n    createAdminClient(),",
+  },
+  {
     path: "lib/sms/legacy-grace-roster.ts",
     purpose: "HON-93 legacy-consent grace: show staff which of their studio's clients are still texted under an earlier row-only consent (Clients notice and list, chart badge).",
     why: "0410's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadStudioLegacyGraceRoster creates the admin client only when the server-resolved studio has a current grace, and passes it only to resolveStudioSmsSender and readSmsPermissionFacts for that studio id and the phones of clients the member already read through their own RLS-scoped client. It returns client ids, display names and the end date; never a phone. No table DML.",
     scopeGuard: "loadLegacyGraceRoster({ admin, studioId",
+  },
+  {
+    path: "lib/sms/studio-pause.ts",
+    purpose: "HON-93 / 0427: read whether an operator paused one studio's SMS, before a waitlist Verify code or a provisioning or adoption test text.",
+    why: "0427's studio_sms_pause_state is EXECUTE-granted to service_role alone. studioSmsPaused passes only the studio id its caller already resolved (the verification context's studio, or the provisioning input's studio) and reads one boolean. No table DML; a failed read counts as paused.",
+    scopeGuard: "rpc(\"studio_sms_pause_state\", { p_studio_id: studioId })",
   },
   {
     path: "lib/portal/presentation-server.ts",
@@ -41,7 +71,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/(app)/settings/integrations/text-messaging/actions.ts",
     purpose:
       "HON-93 (e) owner number picker: the sole application caller of 0191's claim / lease / finalize / fail commands, through createProvisioningStore.",
-    why: "0191's provisioning commands are `security definer` with EXECUTE granted to service_role ALONE, so no browser role reaches them. Every action resolves the studio and the acting practitioner server-side via getCurrentPractitionerWithStudio() and refuses a non-owner before any provider or database call; the form supplies a country, an area code, a number, a Messaging Service id and the owner's own test number, never a studio_id, user_id or role. The claim re-derives membership AND owner role from (studio_id, user_id) and keeps one live sender per studio. The admin client is passed only to createProvisioningStore, to createOwnerConsentRecorder (0425's record_studio_sms_sender_owner_consent, service_role only, which re-derives the active owner and stores no phone number; a failed write refuses the claim) and, after a successful setup with the LIVE provider only, to syncStudioCampaignBinding for the same server-derived studio id (HON-93 slice 3: a read of the live sender and a checked_at-guarded record_studio_sms_campaign_binding write); it is never returned. This file performs no table DML.",
+    why: "0191's provisioning commands are `security definer` with EXECUTE granted to service_role ALONE, so no browser role reaches them. Every action resolves the studio and the acting practitioner server-side via getCurrentPractitionerWithStudio() and refuses a non-owner before any provider or database call; the form supplies a country, an area code, a number, a Messaging Service id and the owner's own test number, never a studio_id, user_id or role. The claim re-derives membership AND owner role from (studio_id, user_id) and keeps one live sender per studio. The admin client is passed only to createProvisioningStore, to createOwnerConsentRecorder (0429's record_studio_sms_sender_owner_consent, service_role only, which re-derives the active owner and stores no phone number; a failed write refuses the claim) and, after a successful setup with the LIVE provider only, to syncStudioCampaignBinding for the same server-derived studio id (HON-93 slice 3: a read of the live sender and a checked_at-guarded record_studio_sms_campaign_binding write); it is never returned. This file performs no table DML.",
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {

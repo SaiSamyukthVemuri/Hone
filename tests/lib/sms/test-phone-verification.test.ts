@@ -84,6 +84,28 @@ describe("start: Verify sends the code; Hone stores only the number's HMAC", () 
     expect(verify.starts).toEqual([]);
   });
 
+  it("the gate may answer asynchronously (the studio pause is a database read); a paused studio is refused the same way", async () => {
+    const r = await startOwnerTestVerification({
+      store, provider: verify, studioMaySend: async () => false, env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: PHONE,
+    });
+    expect(r).toEqual({ ok: false, reason: "not_allowlisted" });
+    expect(store.rows).toEqual([]);
+    expect(verify.starts).toEqual([]);
+    const ok = await startOwnerTestVerification({
+      store, provider: verify, studioMaySend: async () => true, env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: PHONE,
+    });
+    expect(ok.ok).toBe(true);
+  });
+
+  it("a gate that throws fails closed: refused, nothing stored or started", async () => {
+    const r = await startOwnerTestVerification({
+      store, provider: verify, studioMaySend: async () => { throw new Error("pause read failed"); }, env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: PHONE,
+    });
+    expect(r).toEqual({ ok: false, reason: "not_allowlisted" });
+    expect(store.rows).toEqual([]);
+    expect(verify.starts).toEqual([]);
+  });
+
   it("no keyring, or a malformed number: refused, nothing stored or started", async () => {
     expect(await start({ env: {} })).toEqual({ ok: false, reason: "unavailable" });
     expect(await start({ phone: "call me" })).toEqual({ ok: false, reason: "invalid_number" });
@@ -173,10 +195,10 @@ describe("consume: a proved number allows exactly one test text", () => {
 });
 
 describe("Hone generates and stores no code", () => {
-  it("the module has no code generator or code hash; 0425 has no code or attempt column", () => {
+  it("the module has no code generator or code hash; 0429 has no code or attempt column", () => {
     const src = readFileSync("lib/sms/test-phone-verification.ts", "utf8");
     expect(src).not.toMatch(/randomInt|code_hash|codeHash/);
-    const sql = readFileSync("supabase/migrations/0425_studio_sms_sender_owner_consents.sql", "utf8");
+    const sql = readFileSync("supabase/migrations/0429_studio_sms_sender_owner_consents.sql", "utf8");
     const t = sql.slice(sql.indexOf("create table public.studio_sms_sender_test_verifications"));
     expect(t.slice(0, t.indexOf(");"))).not.toMatch(/code|attempts/);
   });

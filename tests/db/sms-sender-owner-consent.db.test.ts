@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// HON-93 / 0425: the studio OWNER's number-setup consent. One writer (service_role only) that records only an active owner's acceptance
+// HON-93 / 0429: the studio OWNER's number-setup consent. One writer (service_role only) that records only an active owner's acceptance
 // of both statements; an append-only table no API role can read or write; no phone number anywhere in it; deleted only with its studio.
 
 const V = "sms_sender_owner_consent_v2";
@@ -115,7 +115,7 @@ describe("append-only", () => {
   });
 });
 
-// 0425 (b): the owner's test number, proved through Twilio Verify. Hone keeps only the result: the number's hash, owner-checked starts
+// 0429 (b): the owner's test number, proved through Twilio Verify. Hone keeps only the result: the number's hash, owner-checked starts
 // rate-limited per studio and per number, a ten-minute window, one use, purged an hour after start; no code; service_role only.
 describe("the test-number verification commands", () => {
   const h = (c: string) => c.repeat(64);
@@ -228,6 +228,44 @@ describe("the confirmed texting name and HELP contact", () => {
     await expect(asRole("service_role", (q) => q(`update public.studio_sms_identities set sms_help_contact = 'x@y.zz'`))).rejects.toMatchObject({ code: "42501" });
     for (const role of ["anon", "authenticated"] as const) {
       await expect(asRole(role, (q) => q(`select * from public.studio_sms_identities`))).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+});
+
+// 0429 redefines 0426's HELP lookup: the confirmed texting name, and the HELP contact only once the owner confirmed it.
+describe("0429 sms_help_studio_for_number (HELP) reads the confirmed identity", () => {
+  const hex = () => randomUUID().replace(/-/g, "");
+  async function activeSender(studio: SeededStudio): Promise<string> {
+    const phone = `+1555${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
+    await adminQuery(
+      `insert into public.studio_sms_senders
+         (studio_id, provider, status, country,
+          claimed_phone_number, phone_number, phone_number_sid, messaging_service_sid,
+          provisioning_claim_key, provisioning_claim_at, provisioning_claim_by_practitioner_id,
+          provisioning_lease_generation, provisioned_at, last_test_ok_at)
+       values ($1, 'twilio', 'active', 'CA', $2, $2, $3, $4, $5, now(), $6, 1, now(), now())`,
+      [studio.studioId, phone, `PN${hex()}`, `MG${hex()}`, `hone-sms-${hex()}`, studio.practitionerId],
+    );
+    return phone;
+  }
+  const lookup = (phone: string) =>
+    asRole("service_role", (q) => q(`select * from public.sms_help_studio_for_number($1)`, [phone]).then((r) => r.rows));
+
+  it("no confirmed identity: the studio's name only; once confirmed: the confirmed name and contact; still service_role only", async () => {
+    const studio = await seedStudio("hon93-help-0429");
+    try {
+      const phone = await activeSender(studio);
+      const name = (await adminQuery(`select name from public.studios where id = $1`, [studio.studioId])).rows[0]!.name;
+      expect(await lookup(phone)).toEqual([{ studio_name: name, display_name: null, help_contact: null }]);
+      expect((await record(studio.studioId, studio.userId, { name: "Willow", contact: "help@willow.example" })).result).toBe("recorded");
+      expect(await lookup(phone)).toEqual([{ studio_name: name, display_name: "Willow", help_contact: "help@willow.example" }]);
+      for (const [role, allowed] of [["anon", false], ["authenticated", false], ["service_role", true]] as const) {
+        const r = await adminQuery(`select has_function_privilege($1, 'public.sms_help_studio_for_number(text)', 'execute') p`, [role]);
+        expect(r.rows[0]!.p, role).toBe(allowed);
+      }
+    } finally {
+      await adminQuery(`delete from public.studio_sms_senders where studio_id = $1`, [studio.studioId]);
+      await adminQuery(`delete from public.studios where id = $1`, [studio.studioId]).catch(() => {});
     }
   });
 });

@@ -5,10 +5,16 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createProvisioningStore } from "@/lib/sms/provisioning-store";
 import { createOwnerConsentRecorder } from "@/lib/sms/owner-consent";
-import { checkOwnerTestVerification, createTestVerificationStore, startOwnerTestVerification } from "@/lib/sms/test-phone-verification";
+import {
+  checkOwnerTestVerification,
+  createTestVerificationStore,
+  pickerVerificationProvider,
+  startOwnerTestVerification,
+} from "@/lib/sms/test-phone-verification";
+import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
+import { studioSmsPaused } from "@/lib/sms/studio-pause";
 import { fakeSmsProvisioningProvider, twilioCampaignStatusReader, twilioProvisioningProvider } from "@/lib/sms/provider";
 import {
-  pickerVerificationProvider,
   pickerConnect,
   pickerProviderKind,
   pickerSearch,
@@ -122,19 +128,19 @@ export async function connectSenderNumberAction(_prev: PickerActionState, form: 
 
 /**
  * Sam, 6 Dec; OPS, 6 Dec: Twilio Verify texts a one-time code to the number the owner typed, before any test text. Owner only; Hone's own
- * rate limits per studio and per number in 0425; the number is stored only as an HMAC and no code is stored at all. With no Verify
- * provider wired (pickerVerificationProvider), nothing is sent.
+ * rate limits per studio and per number in 0429; the number is stored only as an HMAC and no code is stored at all. With live Verify
+ * unarmed (pickerVerificationProvider is null), nothing is stored or sent.
  */
 export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeState> {
   const ctx = await context();
   if (!("actor" in ctx)) return { ok: false, message: testCodeMessage({ ok: false, reason: "not_owner" }) };
-  const provider = ctx.provider ? pickerVerificationProvider(ctx.env) : null;
+  const provider = ctx.provider ? pickerVerificationProvider() : null;
   if (!provider) return { ok: false, message: testCodeMessage({ ok: false, reason: "sender_not_ready" }) };
   const out = await startOwnerTestVerification({
     store: ctx.testVerifications,
     provider,
-    // Replaced by the studio allowlist and pause when #1998 and 0427 meet this branch; until then no provider exists to reach this.
-    studioMaySend: () => false,
+    // #1998's fail-closed studio allowlist and 0427's operator pause (a read error counts as paused), before anything is stored or sent.
+    studioMaySend: async (studioId: string) => studioMaySendSms(studioId) && !(await studioSmsPaused(studioId)),
     env: ctx.env,
     studioId: ctx.actor.studioId,
     ownerUserId: ctx.actor.userId,
@@ -147,7 +153,7 @@ export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeS
 export async function checkTestNumberCodeAction(input: { verificationId: string; phone: string; code: string }): Promise<TestCodeState> {
   const ctx = await context();
   if (!("actor" in ctx)) return { ok: false, message: testCodeMessage({ ok: false, reason: "not_owner" }) };
-  const provider = ctx.provider ? pickerVerificationProvider(ctx.env) : null;
+  const provider = ctx.provider ? pickerVerificationProvider() : null;
   if (!provider) return { ok: false, message: testCodeMessage({ ok: false, reason: "sender_not_ready" }) };
   const verificationId = typeof input?.verificationId === "string" ? input.verificationId : "";
   const out = await checkOwnerTestVerification({

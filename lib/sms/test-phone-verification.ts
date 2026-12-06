@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { MobileVerificationProvider } from "@/lib/waitlist/mobile-verification/types";
+import { liveMobileVerificationArmed, resolveMobileVerificationProvider, type MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
 import { loadPhoneHashKeyring } from "./phone-hash-core";
 import { normalizePhoneForSms } from "./phone";
 
@@ -14,7 +14,8 @@ import { normalizePhoneForSms } from "./phone";
 //   consume -> the picker uses a proved, unexpired verification for the SAME number exactly once, before any claim or provider call.
 //
 // Hone generates, sees and stores no code. The provider and the studio gate are injected: the live Verify adapter fences outbound texts
-// and the studio allowlist is checked here, before anything is stored or sent.
+// (outboundSmsFence before any request), and the studio gate (the allowlist and 0427's pause) is checked here, before anything is stored
+// or sent. tests/source-guards/sms-verify-and-test-send-controls-guard.test.ts pins both.
 
 export const TEST_VERIFICATION_TTL_SECONDS = 600;
 export const MAX_STARTS_PER_NUMBER_PER_HOUR = 3;
@@ -28,10 +29,7 @@ type Env = Readonly<Record<string, string | undefined>>;
 type Who = { studioId: string; ownerUserId: string };
 type Bound = Who & { verificationId: string; phoneHash: string };
 
-/** 0425's four commands. Each answers `error` when the call itself failed. */
-/** The Verify boundary the picker uses; the live one is the fenced Twilio Verify adapter, wired with the #1998 allowlist. */
-export type PickerVerificationProvider = MobileVerificationProvider;
-
+/** 0429's four commands. Each answers `error` when the call itself failed. */
 export interface TestVerificationStore {
   start(i: Who & { phoneHash: string; hashKeyId: string }): Promise<
     | { result: "started"; verificationId: string }
@@ -54,11 +52,29 @@ export function testPhoneHash(env: Env, e164: string): { hash: string; keyId: st
 
 export type StartFailure = "invalid_number" | "unavailable" | "rate_limited" | "not_owner" | "send_failed" | "not_allowlisted";
 
+/**
+ * The Twilio Verify provider for the owner's test-number code: none unless this deployment armed live Verify (its own flag, credentials
+ * and Verify Service SID), then the live adapter, which fences every request. Never the fake: it approves a fixed code.
+ */
+export function pickerVerificationProvider(): MobileVerificationProvider | null {
+  if (!liveMobileVerificationArmed()) return null;
+  return resolveMobileVerificationProvider();
+}
+
+/** Fail closed: only a definite `true` lets a studio text. */
+async function studioMay(gate: (studioId: string) => boolean | Promise<boolean>, studioId: string): Promise<boolean> {
+  try {
+    return (await gate(studioId)) === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function startOwnerTestVerification(a: {
   store: TestVerificationStore;
   provider: MobileVerificationProvider;
-  /** The studio allowlist (and, once merged, the studio pause): nothing is stored or sent for a studio that may not text. */
-  studioMaySend: (studioId: string) => boolean;
+  /** The studio allowlist and the studio pause: nothing is stored or sent for a studio that may not text. A throw counts as "may not". */
+  studioMaySend: (studioId: string) => boolean | Promise<boolean>;
   env: Env;
   studioId: string;
   ownerUserId: string;
@@ -66,7 +82,7 @@ export async function startOwnerTestVerification(a: {
 }): Promise<{ ok: true; verificationId: string } | { ok: false; reason: StartFailure }> {
   const e164 = normalizePhoneForSms(a.phone);
   if (!e164) return { ok: false, reason: "invalid_number" };
-  if (!a.studioMaySend(a.studioId)) return { ok: false, reason: "not_allowlisted" };
+  if (!(await studioMay(a.studioMaySend, a.studioId))) return { ok: false, reason: "not_allowlisted" };
   const phone = testPhoneHash(a.env, e164);
   if (!phone) return { ok: false, reason: "unavailable" };
   const started = await a.store.start({ studioId: a.studioId, ownerUserId: a.ownerUserId, phoneHash: phone.hash, hashKeyId: phone.keyId });
@@ -133,7 +149,7 @@ export async function consumeOwnerTestVerification(a: {
   return out.result === "consumed" ? { ok: true } : { ok: false, reason: "not_verified" };
 }
 
-/** 0425's commands through the service-role client. Any failure is `error`, never a success. Command names stay literal (permission-coverage). */
+/** 0429's commands through the service-role client. Any failure is `error`, never a success. Command names stay literal (permission-coverage). */
 export function createTestVerificationStore(admin: SupabaseClient): TestVerificationStore {
   const bound = (i: Bound) => ({ p_verification_id: i.verificationId, p_studio_id: i.studioId, p_owner_user_id: i.ownerUserId, p_phone_hash: i.phoneHash });
   const answer = <R extends string>(res: { data: unknown; error: unknown }, allowed: readonly R[]): { result: R | "error"; row?: Record<string, unknown> } => {

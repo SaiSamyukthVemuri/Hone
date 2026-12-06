@@ -1,4 +1,4 @@
--- 0425 HON-93: the studio OWNER's consent to setting up the studio's sending number (Sam, 6 Dec 2026, option B: a durable record).
+-- 0429 HON-93: the studio OWNER's consent to setting up the studio's sending number (Sam, 6 Dec 2026, option B: a durable record).
 --
 -- WHAT. One append-only row each time a studio owner confirms number setup in the picker: the studio, the owner (auth user id), the
 -- time, the exact text of each statement shown and its version, the two choices as named fields, and whether it was a new number or a
@@ -22,7 +22,11 @@
 -- "studios: owners update" policy and table-level grants), which would let a value appear without this confirmation. Nothing here defaults
 -- them from any other studio field. Until a row exists, HELP answers with Hone support.
 --
--- DEPENDS ON: public.studios, public.practitioners (0001 and later). No dependency on 0191, 0229, 0409, 0410 or 0423.
+-- THE HELP LOOKUP. Section 3c redefines 0426's sms_help_studio_for_number (same signature and columns) to return the confirmed texting
+-- name, and the HELP contact only once the owner confirmed it. The rollback restores 0426's body.
+--
+-- DEPENDS ON: public.studios, public.practitioners (0001 and later); 0426's sms_help_studio_for_number and 0191's studio_sms_senders
+-- (apply after 0427). 0425 is permanently skipped: this file held that number before it was renumbered.
 
 begin;
 set local lock_timeout = '5s';
@@ -63,7 +67,7 @@ revoke all on table public.studio_sms_sender_owner_consents from authenticated;
 revoke all on table public.studio_sms_sender_owner_consents from service_role;
 
 comment on table public.studio_sms_sender_owner_consents is
-  'HON-93 (0425): append-only record of a studio owner confirming sending-number setup: studio, owner user id, time, exact wording and version of each statement, the two choices, and select/connect. No phone number. Written only by record_studio_sms_sender_owner_consent (service_role). Not client SMS consent. Deleted only with its studio.';
+  'HON-93 (0429): append-only record of a studio owner confirming sending-number setup: studio, owner user id, time, exact wording and version of each statement, the two choices, and select/connect. No phone number. Written only by record_studio_sms_sender_owner_consent (service_role). Not client SMS consent. Deleted only with its studio.';
 
 -- ---------------------------------------------------------------------------
 -- 1b. The studio's CURRENT confirmed texting name and HELP contact
@@ -92,7 +96,7 @@ revoke all on table public.studio_sms_identities from service_role;
 grant select on table public.studio_sms_identities to service_role;
 
 comment on table public.studio_sms_identities is
-  'HON-93 (0425): a studio''s current owner-confirmed texting name and HELP contact, with who confirmed and when. Written only by record_studio_sms_sender_owner_consent in the same transaction as its consent row. service_role may read; no role may write. No row: HELP answers with Hone support.';
+  'HON-93 (0429): a studio''s current owner-confirmed texting name and HELP contact, with who confirmed and when. Written only by record_studio_sms_sender_owner_consent in the same transaction as its consent row. service_role may read; no role may write. No row: HELP answers with Hone support.';
 
 -- ---------------------------------------------------------------------------
 -- 2. Append-only: the one allowed delete is the cascade from the studio row (its parent is already gone)
@@ -205,7 +209,7 @@ revoke execute on function public.record_studio_sms_sender_owner_consent(uuid, u
 grant execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text, text, text) to service_role;
 
 comment on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text, text, text) is
-  'HON-93 (0425): the only writer of studio_sms_sender_owner_consents. service_role only. Refuses unless both statements were accepted and the user is an active owner of the studio. Also sets the studio''s current confirmed texting name and HELP contact (studio_sms_identities). Never stores the owner''s test number.';
+  'HON-93 (0429): the only writer of studio_sms_sender_owner_consents. service_role only. Refuses unless both statements were accepted and the user is an active owner of the studio. Also sets the studio''s current confirmed texting name and HELP contact (studio_sms_identities). Never stores the owner''s test number.';
 
 -- ---------------------------------------------------------------------------
 -- 3b. The owner's test number: proved through Twilio Verify before any test text (Sam, 6 Dec; OPS, 6 Dec)
@@ -242,7 +246,7 @@ revoke all on table public.studio_sms_sender_test_verifications from authenticat
 revoke all on table public.studio_sms_sender_test_verifications from service_role;
 
 comment on table public.studio_sms_sender_test_verifications is
-  'HON-93 (0425): short-lived results of Twilio Verify checks of the number an owner types for the sender picker''s test text. The number only as an HMAC; no code. Purged an hour after start. Written only by start/approve/consume_studio_sms_test_verification and read by pending_studio_sms_test_verification (service_role).';
+  'HON-93 (0429): short-lived results of Twilio Verify checks of the number an owner types for the sender picker''s test text. The number only as an HMAC; no code. Purged an hour after start. Written only by start/approve/consume_studio_sms_test_verification and read by pending_studio_sms_test_verification (service_role).';
 
 create or replace function public.start_studio_sms_test_verification(
   p_studio_id      uuid,
@@ -392,6 +396,46 @@ revoke execute on function public.consume_studio_sms_test_verification(uuid, uui
 grant execute on function public.consume_studio_sms_test_verification(uuid, uuid, uuid, text) to service_role;
 
 -- ---------------------------------------------------------------------------
+-- 3c. The HELP lookup (0426 section 4) reads the confirmed identity
+-- ---------------------------------------------------------------------------
+-- 0426 created sms_help_studio_for_number with display_name and help_contact always null. Same signature, same columns, same "exactly
+-- one ACTIVE sender for the number" rule, still not routed through 0427's paused resolver (HELP answers while a studio is paused). The
+-- display name is the owner-confirmed texting name, and the contact is returned ONLY when the owner confirmed it; with no identity row
+-- both are null and HELP points to Hone support. Never the post-care address or the owner's account address.
+create or replace function public.sms_help_studio_for_number(
+  p_phone_number text
+)
+returns table (studio_name text, display_name text, help_contact text)
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select st.name as studio_name,
+         i.sms_display_name as display_name,
+         case when i.sms_help_contact_confirmed_at is not null then i.sms_help_contact end as help_contact
+    from public.studios st
+    left join public.studio_sms_identities i on i.studio_id = st.id
+   where st.id = (
+           select (pg_catalog.array_agg(s.studio_id))[1]
+             from public.studio_sms_senders s
+            where s.phone_number = p_phone_number
+              and s.status = 'active'
+           having pg_catalog.count(*) = 1
+         );
+$$;
+
+comment on function public.sms_help_studio_for_number(text) is
+  'HON-93 (Privacy addenda C.5, D; 0429 redefines 0426). What a HELP reply to this +E.164 number may say: the studio name, the owner-confirmed texting name, and the texting contact only once the owner confirmed it (studio_sms_identities). A row only when exactly one ACTIVE sender holds the number; not affected by a studio SMS pause. No id, no client data. service_role only.';
+
+-- create or replace keeps 0426's grants; revoke every one by name and grant service_role alone again, so this file states the posture.
+revoke execute on function public.sms_help_studio_for_number(text) from public;
+revoke execute on function public.sms_help_studio_for_number(text) from anon;
+revoke execute on function public.sms_help_studio_for_number(text) from authenticated;
+revoke execute on function public.sms_help_studio_for_number(text) from service_role;
+grant execute on function public.sms_help_studio_for_number(text) to service_role;
+
+-- ---------------------------------------------------------------------------
 -- 4. Self-check
 -- ---------------------------------------------------------------------------
 do $$
@@ -402,22 +446,22 @@ declare
 begin
   foreach v_role in array array['anon', 'authenticated'] loop
     if has_function_privilege(v_role, v_fn, 'execute') then
-      raise exception '0425 self-check: % can execute the owner-consent writer', v_role using errcode = 'check_violation';
+      raise exception '0429 self-check: % can execute the owner-consent writer', v_role using errcode = 'check_violation';
     end if;
   end loop;
   if not has_function_privilege('service_role', v_fn, 'execute') then
-    raise exception '0425 self-check: service_role cannot execute the owner-consent writer' using errcode = 'check_violation';
+    raise exception '0429 self-check: service_role cannot execute the owner-consent writer' using errcode = 'check_violation';
   end if;
   foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
     if has_table_privilege(v_role, 'public.studio_sms_sender_owner_consents', 'select, insert, update, delete, truncate, references, trigger') then
-      raise exception '0425 self-check: % holds a privilege on studio_sms_sender_owner_consents', v_role using errcode = 'check_violation';
+      raise exception '0429 self-check: % holds a privilege on studio_sms_sender_owner_consents', v_role using errcode = 'check_violation';
     end if;
     if has_table_privilege(v_role, 'public.studio_sms_identities', 'insert, update, delete, truncate, references, trigger')
        or (v_role <> 'service_role' and has_table_privilege(v_role, 'public.studio_sms_identities', 'select')) then
-      raise exception '0425 self-check: % holds a privilege on studio_sms_identities', v_role using errcode = 'check_violation';
+      raise exception '0429 self-check: % holds a privilege on studio_sms_identities', v_role using errcode = 'check_violation';
     end if;
     if has_table_privilege(v_role, 'public.studio_sms_sender_test_verifications', 'select, insert, update, delete, truncate, references, trigger') then
-      raise exception '0425 self-check: % holds a privilege on studio_sms_sender_test_verifications', v_role using errcode = 'check_violation';
+      raise exception '0429 self-check: % holds a privilege on studio_sms_sender_test_verifications', v_role using errcode = 'check_violation';
     end if;
   end loop;
   foreach v_fn_v in array array[
@@ -428,9 +472,14 @@ begin
   ] loop
     if has_function_privilege('anon', v_fn_v, 'execute') or has_function_privilege('authenticated', v_fn_v, 'execute')
        or not has_function_privilege('service_role', v_fn_v, 'execute') then
-      raise exception '0425 self-check: % is not service_role only', v_fn_v using errcode = 'check_violation';
+      raise exception '0429 self-check: % is not service_role only', v_fn_v using errcode = 'check_violation';
     end if;
   end loop;
+  if has_function_privilege('anon', 'public.sms_help_studio_for_number(text)', 'execute')
+     or has_function_privilege('authenticated', 'public.sms_help_studio_for_number(text)', 'execute')
+     or not has_function_privilege('service_role', 'public.sms_help_studio_for_number(text)', 'execute') then
+    raise exception '0429 self-check: sms_help_studio_for_number is not service_role only' using errcode = 'check_violation';
+  end if;
 end $$;
 
 commit;
