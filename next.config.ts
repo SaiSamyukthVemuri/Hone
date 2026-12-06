@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 import { buildGlobalSecurityHeaders, buildTokenRoutePrivacyHeaders,  } from "./lib/security/headers";
 import { TOKEN_ROUTE_PATTERNS } from "./lib/security/token-routes";
 import { localE2eBuildSentryOverrides } from "./lib/observability/e2e-build-sentry-overrides";
+import { ciBuildSkipsSourcemaps } from "./lib/observability/ci-build-sourcemaps";
 
 // PR #142. Token route privacy header prefixes. Listed once here
 // because two header blocks in next.config.ts reference the same
@@ -61,8 +62,6 @@ const nextConfig: NextConfig = {
   // so raise the framework ceiling just above the validated cap. The action
   // still validates MIME + size server-side; this only lifts the limit.
   experimental: {
-    // MEASUREMENT BRANCH ONLY (ci/private-run-measure): build-memory probe.
-    webpackMemoryOptimizations: process.env.PROBE_WMO === "1",
     serverActions: {
       bodySizeLimit: "16mb",
     },
@@ -94,7 +93,7 @@ const nextConfig: NextConfig = {
 
 // Sentry build-time integration (source-map upload + client event tunnel).
 // Options reference: https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/
-export default process.env.PROBE_NO_SENTRY === "1" ? nextConfig : withSentryConfig(nextConfig, {
+export default withSentryConfig(nextConfig, {
   org: "hone-w1",
   project: "javascript-nextjs",
 
@@ -112,6 +111,9 @@ export default process.env.PROBE_NO_SENTRY === "1" ? nextConfig : withSentryConf
   // SDK default; pinned explicitly so a future default change can't regress it.)
   sourcemaps: {
     deleteSourcemapsAfterUpload: true,
+    // CI-BUILD-8GB: a GitHub Actions build generates none (nothing uploads
+    // them there); deployed builds are unchanged. See the module.
+    disable: ciBuildSkipsSourcemaps(process.env),
   },
 
   // SENTRY-E2E-NOISE-02: inside a local browser lane's build ONLY, an empty

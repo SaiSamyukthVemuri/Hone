@@ -39,13 +39,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { variant: control, wmo: "0", nosentry: "0", memory: 16gb }
-          - { variant: memory-opt, wmo: "1", nosentry: "0", memory: 16gb }
-          - { variant: no-sentry, wmo: "0", nosentry: "1", memory: 16gb }
-          - { variant: memory-opt-no-sentry, wmo: "1", nosentry: "1", memory: 16gb }
-          - { variant: control, wmo: "0", nosentry: "0", memory: 8gb-noswap }
-          - { variant: memory-opt, wmo: "1", nosentry: "0", memory: 8gb-noswap }
-          - { variant: memory-opt-no-sentry, wmo: "1", nosentry: "1", memory: 8gb-noswap }
+          - { variant: ci-sourcemaps-off-a, wmo: "0", nosentry: "0", memory: 8gb-noswap }
+          - { variant: ci-sourcemaps-off-b, wmo: "0", nosentry: "0", memory: 8gb-noswap }
+          - { variant: ci-sourcemaps-off-c, wmo: "0", nosentry: "0", memory: 8gb-noswap }
+          - { variant: ci-sourcemaps-off, wmo: "0", nosentry: "0", memory: 16gb }
     steps:
       - name: 2 vCPU; on the 8gb-noswap leg also 8 GB and swap off
         env:
