@@ -15,6 +15,9 @@ import { checkOwnerTestVerification, startOwnerTestVerification } from "@/lib/sm
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
 import { PICKER_CONSENT_WORDING } from "@/lib/sms/sender-picker-copy";
 
+/** A Verify fake that starts and approves anything (the picker tests are about the picker, not Verify). */
+const APPROVING_VERIFY = { start: async () => "started" as const, check: async () => "approved" as const };
+
 // HON-93 (e): the owner selects a new number or connects an existing one. Fake provider only: no real search, purchase or send.
 
 const STUDIO_A = "studio-a";
@@ -49,12 +52,9 @@ let verifications: InMemoryTestVerificationStore;
 /** A fresh, code-verified test-number verification for this owner (the clock moves on an hour so the per-number limit never bites). */
 async function verified(phone = OWNER_PHONE): Promise<string> {
   verifications.advance(3601);
-  const bodies: string[] = [];
-  const sender = { sendCode: async ({ body }: { to: string; body: string }) => (bodies.push(body), { ok: true }) };
-  const started = await startOwnerTestVerification({ store: verifications, sender, env: ENV, studioId: STUDIO_A, ownerUserId: OWNER_A, phone });
+  const started = await startOwnerTestVerification({ store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, env: ENV, studioId: STUDIO_A, ownerUserId: OWNER_A, phone });
   if (!started.ok) throw new Error(`verification did not start: ${started.reason}`);
-  const code = /\b(\d{6})\b/.exec(bodies[0])![1];
-  const checked = await checkOwnerTestVerification({ store: verifications, env: ENV, studioId: STUDIO_A, ownerUserId: OWNER_A, verificationId: started.verificationId, phone, code });
+  const checked = await checkOwnerTestVerification({ store: verifications, env: ENV, studioId: STUDIO_A, ownerUserId: OWNER_A, verificationId: started.verificationId, phone, code: "123456", provider: APPROVING_VERIFY });
   if (!checked.ok) throw new Error(`verification did not check: ${checked.reason}`);
   return started.verificationId;
 }
@@ -122,7 +122,8 @@ describe("only the owner, and only when number setup is switched on", () => {
     // this test hands the picker a verification store that consumes anything.
     const lying = { ...ctx({ role: "owner", userId: STAFF_A }), testVerifications: {
       start: (i: Parameters<InMemoryTestVerificationStore["start"]>[0]) => verifications.start(i),
-      check: (i: Parameters<InMemoryTestVerificationStore["check"]>[0]) => verifications.check(i),
+      pending: (i: Parameters<InMemoryTestVerificationStore["pending"]>[0]) => verifications.pending(i),
+      approve: (i: Parameters<InMemoryTestVerificationStore["approve"]>[0]) => verifications.approve(i),
       consume: async () => ({ result: "consumed" as const }),
     } };
     const out = await pickerSelect(lying, { country: "US", areaCode: "212", phoneNumber: "+12125550123", testDestination: OWNER_PHONE, testVerificationId: "v-any", identity: IDENTITY, consent: CONSENT });
@@ -353,7 +354,7 @@ describe("the test number is verified by a one-time code before anything is reco
       expect(await pickerSelect(ctx(), { ...SELECT, testVerificationId: id })).toEqual({ ok: false, result: "refused", reason: "test_number_not_verified" });
     }
     const unchecked = await startOwnerTestVerification({
-      store: verifications, sender: { sendCode: async () => ({ ok: true }) }, env: ENV, studioId: STUDIO_A, ownerUserId: OWNER_A, phone: OWNER_PHONE,
+      store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, env: ENV, studioId: STUDIO_A, ownerUserId: OWNER_A, phone: OWNER_PHONE,
     });
     expect(unchecked.ok).toBe(true);
     expect(await pickerSelect(ctx(), { ...SELECT, testVerificationId: unchecked.ok ? unchecked.verificationId : "" })).toEqual({

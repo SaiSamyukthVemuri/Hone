@@ -13,7 +13,7 @@ const { renderToStaticMarkup } = await import("react-dom/server");
 const { createElement } = await import("react");
 const { TestNumberVerification } = await import("@/app/(app)/settings/integrations/text-messaging/TestNumberVerification");
 const { testCodeMessage } = await import("@/lib/sms/sender-picker-copy");
-const { pickerCodeSender } = await import("@/lib/sms/sender-picker");
+const { pickerVerificationProvider } = await import("@/lib/sms/sender-picker");
 
 describe("the code step", () => {
   it("starts with the number field and a send button, and NO verification id for the setup form to submit", () => {
@@ -25,9 +25,9 @@ describe("the code step", () => {
   });
 
   it("says what happened for every outcome, and never repeats the number", () => {
-    expect(testCodeMessage({ ok: true, step: "sent" })).toBe("We texted a 6-digit code to that number. It lasts 10 minutes.");
+    expect(testCodeMessage({ ok: true, step: "sent" })).toBe("We texted a code to that number. Enter it within 10 minutes.");
     expect(testCodeMessage({ ok: true, step: "verified" })).toBe("Number verified.");
-    for (const reason of ["invalid_number", "unavailable", "rate_limited", "not_owner", "send_failed", "wrong_code", "expired", "too_many_attempts", "not_found", "invalid_input", "sender_not_ready"] as const) {
+    for (const reason of ["invalid_number", "unavailable", "rate_limited", "not_owner", "send_failed", "wrong_code", "expired", "too_many_attempts", "not_found", "invalid_input", "sender_not_ready", "not_allowlisted"] as const) {
       const m = testCodeMessage({ ok: false, reason });
       expect(m.length).toBeGreaterThan(10);
       expect(m).not.toMatch(/\+1|\d{7}/);
@@ -44,8 +44,13 @@ describe("#1998's controls: the code step sends nothing by any ungated path", ()
 
   it("the verification code path uses no Verify provider and no provisioning test send", async () => {
     const { readFileSync } = await import("node:fs");
+    // lib/sms/test-phone-verification.ts takes the Verify boundary's TYPE only; it is listed in #1998's guard when the branches meet.
+    expect(readFileSync("lib/sms/test-phone-verification.ts", "utf8").match(/from "@\/lib\/waitlist\/mobile-verification[^"]*"/g)).toEqual([
+      'from "@/lib/waitlist/mobile-verification/types"',
+    ]);
+    expect(readFileSync("lib/sms/test-phone-verification.ts", "utf8")).toMatch(/import type \{ MobileVerificationProvider \} from "@\/lib\/waitlist\/mobile-verification\/types";/);
     for (const f of [
-      "lib/sms/test-phone-verification.ts",
+      "lib/sms/sender-picker.ts",
       "app/(app)/settings/integrations/text-messaging/TestNumberVerification.tsx",
       "app/(app)/settings/integrations/text-messaging/actions.ts",
     ]) {
@@ -55,12 +60,12 @@ describe("#1998's controls: the code step sends nothing by any ungated path", ()
   });
 });
 
-describe("no code sender is wired yet: fail closed", () => {
+describe("no Verify provider is wired yet: fail closed", () => {
   it.each([
     ["live armed", { HONE_SMS_PROVISIONING_LIVE: "true", TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t" }],
     ["fake allowed", { HONE_SMS_PROVISIONING_FAKE: "allow" }],
     ["nothing", {}],
   ])("%s: null", (_n, env) => {
-    expect(pickerCodeSender(env)).toBeNull();
+    expect(pickerVerificationProvider(env)).toBeNull();
   });
 });

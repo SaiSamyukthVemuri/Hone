@@ -1,45 +1,47 @@
 import "server-only";
-import { createHmac, randomInt } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { MobileVerificationProvider } from "@/lib/waitlist/mobile-verification/types";
 import { loadPhoneHashKeyring } from "./phone-hash-core";
 import { normalizePhoneForSms } from "./phone";
 
-// HON-93 (Sam, 6 Dec): before the picker sends its test text, the number the owner typed is verified with a one-time code.
+// HON-93 (Sam, 6 Dec; OPS 6 Dec: Twilio Verify): before the picker sends its test text, the number the owner typed is proved.
 //
-//   start   -> a six-digit code is sent to the typed number; 0425 records a SHORT-LIVED row holding only HMACs (the number under
-//              SMS_PHONE_HASH_KEYS in its own domain, the code likewise), rate-limited per studio and per number, expiring in 10 minutes.
-//   check   -> the owner enters the code; a few attempts, then the verification is spent.
-//   consume -> the picker uses a verified, unexpired verification for the SAME number exactly once, before any claim or provider call.
+//   start   -> Hone checks the studio may text and its own rate limits (per studio, per number), records a SHORT-LIVED row holding the
+//              number only as an HMAC under SMS_PHONE_HASH_KEYS (its own domain), then asks Twilio Verify to send the code.
+//   check   -> Twilio Verify decides whether the code is right (it owns the code, its expiry and its retries). Only an `approved` answer,
+//              for the same number, owner and studio, within the ten-minute window, marks the row proved.
+//   consume -> the picker uses a proved, unexpired verification for the SAME number exactly once, before any claim or provider call.
 //
-// Expired rows are purged by the commands themselves. The number in the clear goes only to the code sender and, after consume, to the
-// provider's test send; it is stored nowhere. Live code sending is NOT wired here: the sender is injected, and the live one waits for the
-// sms-controls lane's outbound allowlist and fence (and the Verify-or-own-path decision).
+// Hone generates, sees and stores no code. The provider and the studio gate are injected: the live Verify adapter fences outbound texts
+// and the studio allowlist is checked here, before anything is stored or sent.
 
 export const TEST_VERIFICATION_TTL_SECONDS = 600;
 export const MAX_STARTS_PER_NUMBER_PER_HOUR = 3;
 export const MAX_STARTS_PER_STUDIO_PER_HOUR = 5;
-export const MAX_CODE_ATTEMPTS = 5;
 
 const PHONE_DOMAIN = "hone:sms-owner-test-number:v1:";
-const CODE_DOMAIN = "hone:sms-owner-test-code:v1:";
+const CODE = /^\d{4,10}$/;
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-export type StartResult = "started" | "rate_limited_studio" | "rate_limited_number" | "not_owner" | "invalid_input";
-export type CheckResult = "verified" | "wrong_code" | "expired" | "too_many_attempts" | "not_found";
-export type ConsumeResult = "consumed" | "not_verified";
+type Who = { studioId: string; ownerUserId: string };
+type Bound = Who & { verificationId: string; phoneHash: string };
 
-/** 0425's three commands. Each answers `error` when the call itself failed. */
+/** 0425's four commands. Each answers `error` when the call itself failed. */
+/** The Verify boundary the picker uses; the live one is the fenced Twilio Verify adapter, wired with the #1998 allowlist. */
+export type PickerVerificationProvider = MobileVerificationProvider;
+
 export interface TestVerificationStore {
-  start(i: { studioId: string; ownerUserId: string; phoneHash: string; hashKeyId: string; codeHash: string }): Promise<
-    { result: "started"; verificationId: string } | { result: Exclude<StartResult, "started"> | "error" }
+  start(i: Who & { phoneHash: string; hashKeyId: string }): Promise<
+    | { result: "started"; verificationId: string }
+    | { result: "rate_limited_studio" | "rate_limited_number" | "not_owner" | "invalid_input" | "error" }
   >;
-  check(i: { verificationId: string; studioId: string; ownerUserId: string; phoneHash: string; codeHash: string }): Promise<{ result: CheckResult | "error" }>;
-  consume(i: { verificationId: string; studioId: string; ownerUserId: string; phoneHash: string }): Promise<{ result: ConsumeResult | "error" }>;
-}
-
-export interface VerificationCodeSender {
-  sendCode(i: { to: string; body: string }): Promise<{ ok: boolean }>;
+  /** Whether this verification is open for this number: not proved-and-used, not expired. */
+  pending(i: Bound): Promise<{ result: "pending" | "expired" | "not_found" | "error" }>;
+  /** Record Verify's approval. */
+  approve(i: Bound): Promise<{ result: "verified" | "expired" | "not_found" | "error" }>;
+  consume(i: Bound): Promise<{ result: "consumed" | "not_verified" | "error" }>;
 }
 
 /** The HMAC of a number for this purpose only, under the ACTIVE key. Null when no keyring is configured. */
@@ -50,63 +52,70 @@ export function testPhoneHash(env: Env, e164: string): { hash: string; keyId: st
   return { hash: createHmac("sha256", key.key).update(`${PHONE_DOMAIN}${e164}`).digest("hex"), keyId: key.id };
 }
 
-function codeHash(env: Env, e164: string, code: string): string | null {
-  const ring = loadPhoneHashKeyring(env);
-  if (!ring.ok) return null;
-  const key = ring.keyring.keys.find((k) => k.id === ring.keyring.activeKeyId)!;
-  return createHmac("sha256", key.key).update(`${CODE_DOMAIN}${e164}:${code}`).digest("hex");
-}
-
-export const verificationCodeBody = (code: string) => `Your Hone verification code is ${code}. It expires in 10 minutes.`;
+export type StartFailure = "invalid_number" | "unavailable" | "rate_limited" | "not_owner" | "send_failed" | "not_allowlisted";
 
 export async function startOwnerTestVerification(a: {
   store: TestVerificationStore;
-  sender: VerificationCodeSender;
+  provider: MobileVerificationProvider;
+  /** The studio allowlist (and, once merged, the studio pause): nothing is stored or sent for a studio that may not text. */
+  studioMaySend: (studioId: string) => boolean;
   env: Env;
   studioId: string;
   ownerUserId: string;
   phone: string;
-}): Promise<{ ok: true; verificationId: string } | { ok: false; reason: "invalid_number" | "unavailable" | "rate_limited" | "not_owner" | "send_failed" }> {
+}): Promise<{ ok: true; verificationId: string } | { ok: false; reason: StartFailure }> {
   const e164 = normalizePhoneForSms(a.phone);
   if (!e164) return { ok: false, reason: "invalid_number" };
-  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  if (!a.studioMaySend(a.studioId)) return { ok: false, reason: "not_allowlisted" };
   const phone = testPhoneHash(a.env, e164);
-  const hashedCode = codeHash(a.env, e164, code);
-  if (!phone || !hashedCode) return { ok: false, reason: "unavailable" };
-  const started = await a.store.start({ studioId: a.studioId, ownerUserId: a.ownerUserId, phoneHash: phone.hash, hashKeyId: phone.keyId, codeHash: hashedCode });
+  if (!phone) return { ok: false, reason: "unavailable" };
+  const started = await a.store.start({ studioId: a.studioId, ownerUserId: a.ownerUserId, phoneHash: phone.hash, hashKeyId: phone.keyId });
   if (started.result === "rate_limited_studio" || started.result === "rate_limited_number") return { ok: false, reason: "rate_limited" };
   if (started.result === "not_owner") return { ok: false, reason: "not_owner" };
   if (started.result !== "started") return { ok: false, reason: "unavailable" };
-  let sent = false;
+  let outcome: Awaited<ReturnType<MobileVerificationProvider["start"]>>;
   try {
-    sent = (await a.sender.sendCode({ to: e164, body: verificationCodeBody(code) })).ok;
+    outcome = await a.provider.start({ e164 });
   } catch {
-    sent = false;
+    outcome = "unavailable";
   }
-  // An unsent code can never be entered, so the row simply expires; it is never verified.
-  if (!sent) return { ok: false, reason: "send_failed" };
-  return { ok: true, verificationId: started.verificationId };
+  // A start Verify did not accept leaves a row that can never be proved; it still counts against the limits, and expires.
+  if (outcome === "started") return { ok: true, verificationId: started.verificationId };
+  return { ok: false, reason: outcome === "rate_limited" ? "rate_limited" : outcome === "refused" ? "send_failed" : "unavailable" };
 }
 
 export async function checkOwnerTestVerification(a: {
   store: TestVerificationStore;
+  provider: MobileVerificationProvider;
   env: Env;
   studioId: string;
   ownerUserId: string;
   verificationId: string;
   phone: string;
   code: string;
-}): Promise<{ ok: true } | { ok: false; reason: Exclude<CheckResult, "verified"> | "invalid_input" | "unavailable" }> {
+}): Promise<{ ok: true } | { ok: false; reason: "wrong_code" | "too_many_attempts" | "expired" | "not_found" | "invalid_input" | "unavailable" }> {
   const e164 = normalizePhoneForSms(a.phone);
-  const code = a.code.trim();
-  if (!e164 || !/^\d{6}$/.test(code) || !a.verificationId) return { ok: false, reason: "invalid_input" };
+  const code = typeof a.code === "string" ? a.code.trim() : "";
+  if (!e164 || !CODE.test(code) || !a.verificationId) return { ok: false, reason: "invalid_input" };
   const phone = testPhoneHash(a.env, e164);
-  const hashedCode = codeHash(a.env, e164, code);
-  if (!phone || !hashedCode) return { ok: false, reason: "unavailable" };
-  const out = await a.store.check({ verificationId: a.verificationId, studioId: a.studioId, ownerUserId: a.ownerUserId, phoneHash: phone.hash, codeHash: hashedCode });
+  if (!phone) return { ok: false, reason: "unavailable" };
+  const bound = { verificationId: a.verificationId, studioId: a.studioId, ownerUserId: a.ownerUserId, phoneHash: phone.hash };
+  // Ask Verify only about a verification Hone started, for this number, still in its window.
+  const open = await a.store.pending(bound);
+  if (open.result === "error") return { ok: false, reason: "unavailable" };
+  if (open.result !== "pending") return { ok: false, reason: open.result };
+  let outcome: Awaited<ReturnType<MobileVerificationProvider["check"]>>;
+  try {
+    outcome = await a.provider.check({ e164 }, code);
+  } catch {
+    outcome = "unavailable";
+  }
+  if (outcome === "rejected") return { ok: false, reason: "wrong_code" };
+  if (outcome === "rate_limited") return { ok: false, reason: "too_many_attempts" };
+  if (outcome !== "approved") return { ok: false, reason: "unavailable" };
+  const out = await a.store.approve(bound);
   if (out.result === "verified") return { ok: true };
-  if (out.result === "error") return { ok: false, reason: "unavailable" };
-  return { ok: false, reason: out.result };
+  return { ok: false, reason: out.result === "error" ? "unavailable" : out.result };
 }
 
 export async function consumeOwnerTestVerification(a: {
@@ -124,46 +133,45 @@ export async function consumeOwnerTestVerification(a: {
   return out.result === "consumed" ? { ok: true } : { ok: false, reason: "not_verified" };
 }
 
-/** 0425's commands through the service-role client. Any failure is `error`, never a success. */
+/** 0425's commands through the service-role client. Any failure is `error`, never a success. Command names stay literal (permission-coverage). */
 export function createTestVerificationStore(admin: SupabaseClient): TestVerificationStore {
-  const first = (data: unknown) => (Array.isArray(data) ? (data[0] as Record<string, unknown> | undefined) : undefined);
+  const bound = (i: Bound) => ({ p_verification_id: i.verificationId, p_studio_id: i.studioId, p_owner_user_id: i.ownerUserId, p_phone_hash: i.phoneHash });
+  const answer = <R extends string>(res: { data: unknown; error: unknown }, allowed: readonly R[]): { result: R | "error"; row?: Record<string, unknown> } => {
+    const row = Array.isArray(res.data) ? (res.data[0] as Record<string, unknown> | undefined) : undefined;
+    if (res.error || !row) return { result: "error" };
+    return (allowed as readonly unknown[]).includes(row.result) ? { result: row.result as R, row } : { result: "error" };
+  };
+  const safely = async <T>(run: () => Promise<T>, fallback: T): Promise<T> => {
+    try {
+      return await run();
+    } catch {
+      return fallback;
+    }
+  };
   return {
-    async start(i) {
-      const { data, error } = await admin.rpc("start_studio_sms_test_verification", {
-        p_studio_id: i.studioId,
-        p_owner_user_id: i.ownerUserId,
-        p_phone_hash: i.phoneHash,
-        p_hash_key_id: i.hashKeyId,
-        p_code_hash: i.codeHash,
-      });
-      const row = first(data);
-      if (error || !row) return { result: "error" };
-      if (row.result === "started" && typeof row.verification_id === "string") return { result: "started", verificationId: row.verification_id };
-      const r = row.result;
-      return { result: r === "rate_limited_studio" || r === "rate_limited_number" || r === "not_owner" || r === "invalid_input" ? r : "error" };
-    },
-    async check(i) {
-      const { data, error } = await admin.rpc("check_studio_sms_test_verification", {
-        p_verification_id: i.verificationId,
-        p_studio_id: i.studioId,
-        p_owner_user_id: i.ownerUserId,
-        p_phone_hash: i.phoneHash,
-        p_code_hash: i.codeHash,
-      });
-      const r = first(data)?.result;
-      if (error) return { result: "error" };
-      return { result: r === "verified" || r === "wrong_code" || r === "expired" || r === "too_many_attempts" || r === "not_found" ? r : "error" };
-    },
-    async consume(i) {
-      const { data, error } = await admin.rpc("consume_studio_sms_test_verification", {
-        p_verification_id: i.verificationId,
-        p_studio_id: i.studioId,
-        p_owner_user_id: i.ownerUserId,
-        p_phone_hash: i.phoneHash,
-      });
-      const r = first(data)?.result;
-      if (error) return { result: "error" };
-      return { result: r === "consumed" ? "consumed" : r === "not_verified" ? "not_verified" : "error" };
-    },
+    start: (i) =>
+      safely(async () => {
+        const res = await admin.rpc("start_studio_sms_test_verification", {
+          p_studio_id: i.studioId,
+          p_owner_user_id: i.ownerUserId,
+          p_phone_hash: i.phoneHash,
+          p_hash_key_id: i.hashKeyId,
+        });
+        const out = answer(res, ["started", "rate_limited_studio", "rate_limited_number", "not_owner", "invalid_input"] as const);
+        if (out.result !== "started") return { result: out.result };
+        return typeof out.row?.verification_id === "string" ? { result: "started" as const, verificationId: out.row.verification_id } : { result: "error" as const };
+      }, { result: "error" as const }),
+    pending: (i) =>
+      safely(async () => ({ result: answer(await admin.rpc("pending_studio_sms_test_verification", bound(i)), ["pending", "expired", "not_found"] as const).result }), {
+        result: "error" as const,
+      }),
+    approve: (i) =>
+      safely(async () => ({ result: answer(await admin.rpc("approve_studio_sms_test_verification", bound(i)), ["verified", "expired", "not_found"] as const).result }), {
+        result: "error" as const,
+      }),
+    consume: (i) =>
+      safely(async () => ({ result: answer(await admin.rpc("consume_studio_sms_test_verification", bound(i)), ["consumed", "not_verified"] as const).result }), {
+        result: "error" as const,
+      }),
   };
 }

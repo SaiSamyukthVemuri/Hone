@@ -8,7 +8,7 @@ import { createOwnerConsentRecorder } from "@/lib/sms/owner-consent";
 import { checkOwnerTestVerification, createTestVerificationStore, startOwnerTestVerification } from "@/lib/sms/test-phone-verification";
 import { fakeSmsProvisioningProvider, twilioCampaignStatusReader, twilioProvisioningProvider } from "@/lib/sms/provider";
 import {
-  pickerCodeSender,
+  pickerVerificationProvider,
   pickerConnect,
   pickerProviderKind,
   pickerSearch,
@@ -121,17 +121,20 @@ export async function connectSenderNumberAction(_prev: PickerActionState, form: 
 }
 
 /**
- * Sam, 6 Dec: text a one-time code to the number the owner typed, before any test text. Owner only; rate-limited per studio and per number
- * in 0425; the number and the code are stored only as HMACs. With no approved code sender (pickerCodeSender), nothing is sent.
+ * Sam, 6 Dec; OPS, 6 Dec: Twilio Verify texts a one-time code to the number the owner typed, before any test text. Owner only; Hone's own
+ * rate limits per studio and per number in 0425; the number is stored only as an HMAC and no code is stored at all. With no Verify
+ * provider wired (pickerVerificationProvider), nothing is sent.
  */
 export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeState> {
   const ctx = await context();
   if (!("actor" in ctx)) return { ok: false, message: testCodeMessage({ ok: false, reason: "not_owner" }) };
-  const sender = ctx.provider ? pickerCodeSender(ctx.env) : null;
-  if (!sender) return { ok: false, message: testCodeMessage({ ok: false, reason: "sender_not_ready" }) };
+  const provider = ctx.provider ? pickerVerificationProvider(ctx.env) : null;
+  if (!provider) return { ok: false, message: testCodeMessage({ ok: false, reason: "sender_not_ready" }) };
   const out = await startOwnerTestVerification({
     store: ctx.testVerifications,
-    sender,
+    provider,
+    // Replaced by the studio allowlist and pause when #1998 and 0427 meet this branch; until then no provider exists to reach this.
+    studioMaySend: () => false,
     env: ctx.env,
     studioId: ctx.actor.studioId,
     ownerUserId: ctx.actor.userId,
@@ -144,9 +147,12 @@ export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeS
 export async function checkTestNumberCodeAction(input: { verificationId: string; phone: string; code: string }): Promise<TestCodeState> {
   const ctx = await context();
   if (!("actor" in ctx)) return { ok: false, message: testCodeMessage({ ok: false, reason: "not_owner" }) };
+  const provider = ctx.provider ? pickerVerificationProvider(ctx.env) : null;
+  if (!provider) return { ok: false, message: testCodeMessage({ ok: false, reason: "sender_not_ready" }) };
   const verificationId = typeof input?.verificationId === "string" ? input.verificationId : "";
   const out = await checkOwnerTestVerification({
     store: ctx.testVerifications,
+    provider,
     env: ctx.env,
     studioId: ctx.actor.studioId,
     ownerUserId: ctx.actor.userId,

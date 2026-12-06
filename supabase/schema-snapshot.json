@@ -3,7 +3,7 @@
   "migrations": {
     "count": 307,
     "last": "0425_studio_sms_sender_owner_consents.sql",
-    "sha256": "db50ca5498be9bd92c892d4754b383c78a3d56886654892b8ab161a8a61df59c"
+    "sha256": "f1d2a942e8e70556ef66771f9aeb9a8913b183d4adffb47ba2a1b1a105d2bb75"
   },
   "public": {
     "tables": [
@@ -213,6 +213,7 @@
       "appointment_settlements_visit_bill_guard",
       "appointment_transition_allowed",
       "approve_client_id_photo_wording",
+      "approve_studio_sms_test_verification",
       "archive_treatment_image",
       "assert_block_in_session",
       "assert_new_client_admission",
@@ -239,7 +240,6 @@
       "capture_treatment_reading_change",
       "card_counts_toward_capacity",
       "check_claimed_payment_method_cleanup_safety",
-      "check_studio_sms_test_verification",
       "claim_calendar_sync_op",
       "claim_conversion_delivery",
       "claim_email_provider_events",
@@ -478,6 +478,7 @@
       "payment_refunds_guard",
       "payment_refunds_mirror_attempt",
       "pending_client_id_photo_object_deletions",
+      "pending_studio_sms_test_verification",
       "platform_lead_alerts_guard",
       "platform_rollout_check_actor",
       "platform_rollout_enabled_for",

@@ -1,5 +1,5 @@
 -- 0425 DOWN: drop the owner number-setup consent record and its writer, and the short-lived test-number verifications (disposable:
--- an hour of one-time-code HMACs, nothing else), and the studio's confirmed texting name and HELP contact (HELP then answers with Hone
+-- an hour of Verify results keyed by number HMAC, no codes), and the studio's confirmed texting name and HELP contact (HELP then answers with Hone
 -- support). Roll the APPLICATION back first: with the writer gone, the
 -- picker refuses every setup (consent_record_failed), which is the safe direction.
 --
@@ -17,8 +17,9 @@ begin
 end;
 $down$;
 
-drop function if exists public.start_studio_sms_test_verification(uuid, uuid, text, text, text);
-drop function if exists public.check_studio_sms_test_verification(uuid, uuid, uuid, text, text);
+drop function if exists public.start_studio_sms_test_verification(uuid, uuid, text, text);
+drop function if exists public.pending_studio_sms_test_verification(uuid, uuid, uuid, text);
+drop function if exists public.approve_studio_sms_test_verification(uuid, uuid, uuid, text);
 drop function if exists public.consume_studio_sms_test_verification(uuid, uuid, uuid, text);
 drop table if exists public.studio_sms_sender_test_verifications;
 drop function if exists public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text, text, text);

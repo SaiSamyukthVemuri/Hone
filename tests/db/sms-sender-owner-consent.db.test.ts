@@ -115,34 +115,40 @@ describe("append-only", () => {
   });
 });
 
-// 0425 (b): the owner's test-number one-time code. Hashes only; owner-checked; rate-limited per studio and per number; ten minutes;
-// attempts capped; consumed once for the same number; purged an hour after start; service_role only.
+// 0425 (b): the owner's test number, proved through Twilio Verify. Hone keeps only the result: the number's hash, owner-checked starts
+// rate-limited per studio and per number, a ten-minute window, one use, purged an hour after start; no code; service_role only.
 describe("the test-number verification commands", () => {
   const h = (c: string) => c.repeat(64);
-  const START = "public.start_studio_sms_test_verification($1, $2, $3, $4, $5)";
-  const CHECK = "public.check_studio_sms_test_verification($1, $2, $3, $4, $5)";
+  const START = "public.start_studio_sms_test_verification($1, $2, $3, $4)";
+  const PENDING = "public.pending_studio_sms_test_verification($1, $2, $3, $4)";
+  const APPROVE = "public.approve_studio_sms_test_verification($1, $2, $3, $4)";
   const CONSUME = "public.consume_studio_sms_test_verification($1, $2, $3, $4)";
-  const start = (studio: string, user: string, phone: string, code = h("c")) =>
-    asRole("service_role", (q) => q(`select * from ${START}`, [studio, user, phone, "k1", code])).then((r) => r.rows[0] as { result: string; verification_id: string | null });
-  const check = (id: string, studio: string, user: string, phone: string, code: string) =>
-    asRole("service_role", (q) => q(`select * from ${CHECK}`, [id, studio, user, phone, code])).then((r) => (r.rows[0] as { result: string }).result);
-  const consume = (id: string, studio: string, user: string, phone: string) =>
-    asRole("service_role", (q) => q(`select * from ${CONSUME}`, [id, studio, user, phone])).then((r) => (r.rows[0] as { result: string }).result);
+  const start = (studio: string, user: string, phone: string) =>
+    asRole("service_role", (q) => q(`select * from ${START}`, [studio, user, phone, "k1"])).then((r) => r.rows[0] as { result: string; verification_id: string | null });
+  const one = (fn: string) => (id: string, studio: string, user: string, phone: string) =>
+    asRole("service_role", (q) => q(`select * from ${fn}`, [id, studio, user, phone])).then((r) => (r.rows[0] as { result: string }).result);
+  const pending = one(PENDING);
+  const approve = one(APPROVE);
+  const consume = one(CONSUME);
   const reset = () => adminQuery(`delete from public.studio_sms_sender_test_verifications where studio_id = any($1::uuid[])`, [[S.studioId, other.studioId]]);
 
-  it("start -> check -> consume once, for the same number only, and stores only hashes", async () => {
+  it("start -> pending -> approve -> consume once, for the same number only; no code column", async () => {
     await reset();
     const s = await start(S.studioId, S.userId, h("a"));
     expect(s.result).toBe("started");
     const [row] = (await adminQuery(`select * from public.studio_sms_sender_test_verifications where id = $1`, [s.verification_id])).rows;
-    expect(Object.keys(row).filter((k) => /phone|code/.test(k)).sort()).toEqual(["code_hash", "phone_hash"]);
+    expect(Object.keys(row).filter((k) => /phone|code|attempt/.test(k))).toEqual(["phone_hash"]);
     expect(row.expires_at.getTime() - row.created_at.getTime()).toBe(600_000);
-    expect(await consume(s.verification_id!, S.studioId, S.userId, h("a"))).toBe("not_verified");
-    expect(await check(s.verification_id!, S.studioId, S.userId, h("a"), h("d"))).toBe("wrong_code");
-    expect(await check(s.verification_id!, S.studioId, S.userId, h("a"), h("c"))).toBe("verified");
-    expect(await consume(s.verification_id!, S.studioId, S.userId, h("b"))).toBe("not_verified");
-    expect(await consume(s.verification_id!, S.studioId, S.userId, h("a"))).toBe("consumed");
-    expect(await consume(s.verification_id!, S.studioId, S.userId, h("a"))).toBe("not_verified");
+    const id = s.verification_id!;
+    expect(await pending(id, S.studioId, S.userId, h("a"))).toBe("pending");
+    expect(await pending(id, S.studioId, S.userId, h("b"))).toBe("not_found");
+    expect(await consume(id, S.studioId, S.userId, h("a"))).toBe("not_verified");
+    expect(await approve(id, S.studioId, S.userId, h("b"))).toBe("not_found");
+    expect(await approve(id, S.studioId, S.userId, h("a"))).toBe("verified");
+    expect(await consume(id, S.studioId, S.userId, h("b"))).toBe("not_verified");
+    expect(await consume(id, S.studioId, S.userId, h("a"))).toBe("consumed");
+    expect(await consume(id, S.studioId, S.userId, h("a"))).toBe("not_verified");
+    expect(await pending(id, S.studioId, S.userId, h("a"))).toBe("not_found");
   });
 
   it("refuses a non-owner and bad input", async () => {
@@ -152,20 +158,18 @@ describe("the test-number verification commands", () => {
     expect((await start(S.studioId, S.userId, "+14165559999")).result).toBe("invalid_input");
   });
 
-  it("caps attempts, expires after ten minutes, and rate-limits per number (3) and per studio (5) in the hour", async () => {
+  it("expires after ten minutes, and rate-limits per number (3) and per studio (5) in the hour", async () => {
     await reset();
     const s = await start(S.studioId, S.userId, h("a"));
-    for (let i = 0; i < 5; i += 1) expect(await check(s.verification_id!, S.studioId, S.userId, h("a"), h("d"))).toBe("wrong_code");
-    expect(await check(s.verification_id!, S.studioId, S.userId, h("a"), h("c"))).toBe("too_many_attempts");
     await adminQuery(`update public.studio_sms_sender_test_verifications set created_at = created_at - interval '11 minutes', expires_at = expires_at - interval '11 minutes' where id = $1`, [s.verification_id]);
-    expect(await check(s.verification_id!, S.studioId, S.userId, h("a"), h("c"))).toBe("expired");
+    expect(await pending(s.verification_id!, S.studioId, S.userId, h("a"))).toBe("expired");
+    expect(await approve(s.verification_id!, S.studioId, S.userId, h("a"))).toBe("expired");
     expect((await start(S.studioId, S.userId, h("a"))).result).toBe("started");
     expect((await start(S.studioId, S.userId, h("a"))).result).toBe("started");
     expect((await start(S.studioId, S.userId, h("a"))).result).toBe("rate_limited_number");
     expect((await start(S.studioId, S.userId, h("b"))).result).toBe("started");
     expect((await start(S.studioId, S.userId, h("e"))).result).toBe("started");
     expect((await start(S.studioId, S.userId, h("f"))).result).toBe("rate_limited_studio");
-    // An hour on, start purges the old rows and the limits free up.
     await adminQuery(`update public.studio_sms_sender_test_verifications set created_at = created_at - interval '61 minutes', expires_at = expires_at - interval '61 minutes' where studio_id = $1`, [S.studioId]);
     expect((await start(S.studioId, S.userId, h("a"))).result).toBe("started");
     expect((await adminQuery(`select count(*)::int as n from public.studio_sms_sender_test_verifications where studio_id = $1`, [S.studioId])).rows[0].n).toBe(1);
@@ -174,7 +178,7 @@ describe("the test-number verification commands", () => {
   it("no API role reaches the table or the commands", async () => {
     for (const role of ["anon", "authenticated"] as const) {
       await expect(asRole(role, (q) => q(`select * from public.studio_sms_sender_test_verifications`))).rejects.toMatchObject({ code: "42501" });
-      await expect(asRole(role, (q) => q(`select * from ${START}`, [S.studioId, S.userId, h("a"), "k1", h("c")]))).rejects.toMatchObject({ code: "42501" });
+      await expect(asRole(role, (q) => q(`select * from ${START}`, [S.studioId, S.userId, h("a"), "k1"]))).rejects.toMatchObject({ code: "42501" });
     }
     await expect(asRole("service_role", (q) => q(`select * from public.studio_sms_sender_test_verifications`))).rejects.toMatchObject({ code: "42501" });
   });

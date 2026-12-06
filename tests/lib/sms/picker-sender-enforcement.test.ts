@@ -8,6 +8,9 @@ import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { InMemoryProvisioningStore } from "./helpers/in-memory-provisioning-store";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
 
+/** A Verify fake that starts and approves anything (the picker tests are about the picker, not Verify). */
+const APPROVING_VERIFY = { start: async () => "started" as const, check: async () => "approved" as const };
+
 // HON-93 (e) end to end on fakes: a number the owner picks becomes the studio's ONE sender, and the send path then
 //   - sends nothing while the sender is active but its campaign is not verified (0423 resolves no approved sender),
 //   - once approved, sends From that exact number through that exact Messaging Service,
@@ -52,12 +55,9 @@ const verifications = new InMemoryTestVerificationStore([{ userId: OWNER, studio
 /** A fresh code-verified test number (the picker spends one per setup). */
 async function verified(phone = "+14165559999"): Promise<string> {
   verifications.advance(3601);
-  const bodies: string[] = [];
-  const sender = { sendCode: async ({ body }: { to: string; body: string }) => (bodies.push(body), { ok: true }) };
-  const started = await startOwnerTestVerification({ store: verifications, sender, env: PICKER_ENV, studioId: STUDIO, ownerUserId: OWNER, phone });
+  const started = await startOwnerTestVerification({ store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, env: PICKER_ENV, studioId: STUDIO, ownerUserId: OWNER, phone });
   if (!started.ok) throw new Error(started.reason);
-  const code = /\b(\d{6})\b/.exec(bodies[0])![1];
-  await checkOwnerTestVerification({ store: verifications, env: PICKER_ENV, studioId: STUDIO, ownerUserId: OWNER, verificationId: started.verificationId, phone, code });
+  await checkOwnerTestVerification({ store: verifications, env: PICKER_ENV, studioId: STUDIO, ownerUserId: OWNER, verificationId: started.verificationId, phone, code: "123456", provider: APPROVING_VERIFY });
   return started.verificationId;
 }
 

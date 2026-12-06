@@ -95,14 +95,15 @@ export type TestCodeOutcome =
         | "too_many_attempts"
         | "not_found"
         | "invalid_input"
-        | "sender_not_ready";
+        | "sender_not_ready"
+        | "not_allowlisted";
     };
 
 export type TestCodeState = { ok: boolean; message: string | null; verificationId?: string; verified?: boolean };
 export const TEST_CODE_IDLE: TestCodeState = { ok: true, message: null };
 
 export function testCodeMessage(outcome: TestCodeOutcome): string {
-  if (outcome.ok) return outcome.step === "sent" ? "We texted a 6-digit code to that number. It lasts 10 minutes." : "Number verified.";
+  if (outcome.ok) return outcome.step === "sent" ? "We texted a code to that number. Enter it within 10 minutes." : "Number verified.";
   switch (outcome.reason) {
     case "invalid_number":
     case "invalid_input":
@@ -120,6 +121,8 @@ export function testCodeMessage(outcome: TestCodeOutcome): string {
       return "That code has expired. Ask for a new one.";
     case "too_many_attempts":
       return "Too many tries with that code. Ask for a new one.";
+    case "not_allowlisted":
+      return "Texting is not switched on for your studio yet. Contact Hone support to switch it on. Nothing was sent.";
     case "sender_not_ready":
       return "Number verification is not switched on for this account yet. Nothing was sent.";
     case "unavailable":

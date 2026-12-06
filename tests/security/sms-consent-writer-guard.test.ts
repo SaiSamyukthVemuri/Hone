@@ -94,7 +94,8 @@ describe("the owner number-setup consent has one writer of its own", () => {
       expect.stringMatching(/^grant select on table public\.studio_sms_identities to service_role;$/),
       expect.stringMatching(/^grant execute on function public\.record_studio_sms_sender_owner_consent\([^)]*\) to service_role;$/),
       expect.stringMatching(/^grant execute on function public\.start_studio_sms_test_verification\([^)]*\) to service_role;$/),
-      expect.stringMatching(/^grant execute on function public\.check_studio_sms_test_verification\([^)]*\) to service_role;$/),
+      expect.stringMatching(/^grant execute on function public\.pending_studio_sms_test_verification\([^)]*\) to service_role;$/),
+      expect.stringMatching(/^grant execute on function public\.approve_studio_sms_test_verification\([^)]*\) to service_role;$/),
       expect.stringMatching(/^grant execute on function public\.consume_studio_sms_test_verification\([^)]*\) to service_role;$/),
     ]);
     expect(code).toMatch(/security definer/);
@@ -131,20 +132,20 @@ describe("the owner number-setup consent has one writer of its own", () => {
     expect(code).not.toMatch(/postcare_contact_email|owner_email/);
   });
 
-  it("0425: the test-number verifications hold only HMACs, live ten minutes, are purged within the hour, and are service_role only", () => {
+  it("0425: the test-number verifications hold only the number's HMAC and the RESULT, no code, live ten minutes, are purged within the hour, and are service_role only", () => {
     const start = code.indexOf("create table public.studio_sms_sender_test_verifications");
     const table = code.slice(start, code.indexOf(");", start));
     expect(table).toMatch(/phone_hash\s+text not null check \(phone_hash ~ '\^\[0-9a-f\]\{64\}\$'\)/);
-    expect(table).toMatch(/code_hash\s+text not null check \(code_hash ~ '\^\[0-9a-f\]\{64\}\$'\)/);
-    // No raw number or code column: every phone- or code-named column is a hash.
-    for (const m of table.matchAll(/^\s+([a-z_]+)\s+/gm)) if (/phone|code|e164|destination/.test(m[1])) expect(m[1]).toMatch(/_hash$/);
+    // Twilio Verify owns the code, its expiry and its retries: no code and no attempt count here.
+    expect(table).not.toMatch(/code|attempt/);
+    for (const m of table.matchAll(/^\s+([a-z_]+)\s+/gm)) if (/phone|e164|destination/.test(m[1])) expect(m[1]).toMatch(/_hash$/);
     expect(table).toMatch(/expires_at <= created_at \+ interval '10 minutes'/);
     expect(code).toMatch(/alter table public\.studio_sms_sender_test_verifications enable row level security/);
     expect(code).toMatch(/alter table public\.studio_sms_sender_test_verifications force row level security/);
     expect(code).toMatch(/delete from public\.studio_sms_sender_test_verifications v\s+where v\.created_at <= pg_catalog\.clock_timestamp\(\) - interval '1 hour'/);
     for (const role of ["public", "anon", "authenticated", "service_role"]) {
       expect(code).toMatch(new RegExp(`revoke all on table public\\.studio_sms_sender_test_verifications from ${role};`));
-      for (const fn of ["start", "check", "consume"]) {
+      for (const fn of ["start", "pending", "approve", "consume"]) {
         expect(code).toMatch(new RegExp(`revoke execute on function public\\.${fn}_studio_sms_test_verification\\([^)]*\\) from ${role};`));
       }
     }

@@ -2141,7 +2141,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     kind: "excluded",
     category: "security",
     reason:
-      "One-time-code checks of the number an owner types for the sender picker's test text, live since migration 0425. Security material, not studio content: the number and the code only as keyed hashes, an attempt count and stamps, purged an hour after each start. Exporting it would hand out code hashes and serve no departing studio. Revoked from every client role and the service role; written only by three service-role commands.",
+      "Short-lived results of Twilio Verify checks of the number an owner types for the sender picker's test text, live since migration 0425. Security material, not studio content: the number only as a keyed hash, no code, and stamps, purged an hour after each start. Exporting it would serve no departing studio. Revoked from every client role and the service role; written only by its service-role commands.",
   },
   studio_sms_sender_registrations: {
     kind: "pending",

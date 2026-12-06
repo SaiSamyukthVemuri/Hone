@@ -208,21 +208,20 @@ comment on function public.record_studio_sms_sender_owner_consent(uuid, uuid, te
   'HON-93 (0425): the only writer of studio_sms_sender_owner_consents. service_role only. Refuses unless both statements were accepted and the user is an active owner of the studio. Also sets the studio''s current confirmed texting name and HELP contact (studio_sms_identities). Never stores the owner''s test number.';
 
 -- ---------------------------------------------------------------------------
--- 3b. The owner's test number: a one-time code before any test text (Sam, 6 Dec)
+-- 3b. The owner's test number: proved through Twilio Verify before any test text (Sam, 6 Dec; OPS, 6 Dec)
 -- ---------------------------------------------------------------------------
--- A SHORT-LIVED row per code sent. It holds the number and the code only as HMACs under SMS_PHONE_HASH_KEYS (computed by the app in
--- their own domain, never the keyword ledger's), the key id, the owner, ten minutes of life, an attempt count and the verified/consumed
--- stamps. Rows are purged an hour after they start (the window the per-studio and per-number limits count), by start itself.
+-- Twilio Verify sends and checks the code; it owns the code, its expiry and its retries. Hone stores NO code and no attempt count: only
+-- the RESULT, short-lived. One row per start: the number as an HMAC under SMS_PHONE_HASH_KEYS (computed by the app in its own domain,
+-- never the keyword ledger's), the key id, the studio, the owner, a ten-minute window, and the proved/used stamps. Rows are purged an hour
+-- after they start (the window the per-studio and per-number limits count), by start itself.
 create table public.studio_sms_sender_test_verifications (
   id             uuid primary key default gen_random_uuid(),
   studio_id      uuid not null references public.studios (id) on delete cascade,
   owner_user_id  uuid not null,
   phone_hash     text not null check (phone_hash ~ '^[0-9a-f]{64}$'),
   hash_key_id    text not null check (hash_key_id ~ '^[a-z0-9_-]{1,32}$'),
-  code_hash      text not null check (code_hash ~ '^[0-9a-f]{64}$'),
   created_at     timestamptz not null default pg_catalog.clock_timestamp(),
   expires_at     timestamptz not null,
-  attempts       integer not null default 0 check (attempts between 0 and 5),
   verified_at    timestamptz,
   consumed_at    timestamptz,
   constraint studio_sms_sender_test_verifications_life check (expires_at > created_at and expires_at <= created_at + interval '10 minutes'),
@@ -243,14 +242,13 @@ revoke all on table public.studio_sms_sender_test_verifications from authenticat
 revoke all on table public.studio_sms_sender_test_verifications from service_role;
 
 comment on table public.studio_sms_sender_test_verifications is
-  'HON-93 (0425): short-lived one-time-code verifications of the number an owner types for the sender picker''s test text. The number and the code only as HMACs; purged an hour after start. Written only by start/check/consume_studio_sms_test_verification (service_role).';
+  'HON-93 (0425): short-lived results of Twilio Verify checks of the number an owner types for the sender picker''s test text. The number only as an HMAC; no code. Purged an hour after start. Written only by start/approve/consume_studio_sms_test_verification and read by pending_studio_sms_test_verification (service_role).';
 
 create or replace function public.start_studio_sms_test_verification(
   p_studio_id      uuid,
   p_owner_user_id  uuid,
   p_phone_hash     text,
-  p_hash_key_id    text,
-  p_code_hash      text
+  p_hash_key_id    text
 ) returns table (result text, verification_id uuid)
 language plpgsql
 security definer
@@ -262,8 +260,7 @@ declare
 begin
   if p_studio_id is null or p_owner_user_id is null
      or p_phone_hash is null or p_phone_hash !~ '^[0-9a-f]{64}$'
-     or p_hash_key_id is null or p_hash_key_id !~ '^[a-z0-9_-]{1,32}$'
-     or p_code_hash is null or p_code_hash !~ '^[0-9a-f]{64}$' then
+     or p_hash_key_id is null or p_hash_key_id !~ '^[a-z0-9_-]{1,32}$' then
     return query select 'invalid_input'::text, null::uuid;
     return;
   end if;
@@ -287,20 +284,40 @@ begin
     return query select 'rate_limited_number'::text, null::uuid;
     return;
   end if;
-  insert into public.studio_sms_sender_test_verifications (studio_id, owner_user_id, phone_hash, hash_key_id, code_hash, created_at, expires_at)
-  values (p_studio_id, p_owner_user_id, p_phone_hash, p_hash_key_id, p_code_hash,
+  insert into public.studio_sms_sender_test_verifications (studio_id, owner_user_id, phone_hash, hash_key_id, created_at, expires_at)
+  values (p_studio_id, p_owner_user_id, p_phone_hash, p_hash_key_id,
           pg_catalog.clock_timestamp(), pg_catalog.clock_timestamp() + interval '10 minutes')
   returning id into v_id;
   return query select 'started'::text, v_id;
 end;
 $$;
 
-create or replace function public.check_studio_sms_test_verification(
+-- Is this verification open for this number (so the app may ask Verify about it)? Read only.
+create or replace function public.pending_studio_sms_test_verification(
   p_verification_id uuid,
   p_studio_id       uuid,
   p_owner_user_id   uuid,
-  p_phone_hash      text,
-  p_code_hash       text
+  p_phone_hash      text
+) returns table (result text)
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select coalesce((
+    select case when pg_catalog.clock_timestamp() >= t.expires_at then 'expired' else 'pending' end
+      from public.studio_sms_sender_test_verifications t
+     where t.id = p_verification_id and t.studio_id = p_studio_id and t.owner_user_id = p_owner_user_id
+       and t.phone_hash = p_phone_hash and t.consumed_at is null
+  ), 'not_found')::text;
+$$;
+
+-- Record Twilio Verify's approval: only for the same studio, owner and number, inside the window, not yet used.
+create or replace function public.approve_studio_sms_test_verification(
+  p_verification_id uuid,
+  p_studio_id       uuid,
+  p_owner_user_id   uuid,
+  p_phone_hash      text
 ) returns table (result text)
 language plpgsql
 security definer
@@ -312,6 +329,7 @@ declare
 begin
   select * into v from public.studio_sms_sender_test_verifications t
    where t.id = p_verification_id and t.studio_id = p_studio_id and t.owner_user_id = p_owner_user_id
+     and t.phone_hash = p_phone_hash and t.consumed_at is null
    for update;
   if not found then
     return query select 'not_found'::text;
@@ -319,15 +337,6 @@ begin
   end if;
   if pg_catalog.clock_timestamp() >= v.expires_at then
     return query select 'expired'::text;
-    return;
-  end if;
-  if v.attempts >= 5 then
-    return query select 'too_many_attempts'::text;
-    return;
-  end if;
-  update public.studio_sms_sender_test_verifications t set attempts = t.attempts + 1 where t.id = v.id;
-  if p_phone_hash is distinct from v.phone_hash or p_code_hash is distinct from v.code_hash then
-    return query select 'wrong_code'::text;
     return;
   end if;
   update public.studio_sms_sender_test_verifications t set verified_at = pg_catalog.clock_timestamp() where t.id = v.id;
@@ -361,16 +370,21 @@ begin
 end;
 $$;
 
-revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text, text) from public;
-revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text, text) from anon;
-revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text, text) from authenticated;
-revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text, text) from service_role;
-grant execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text, text) to service_role;
-revoke execute on function public.check_studio_sms_test_verification(uuid, uuid, uuid, text, text) from public;
-revoke execute on function public.check_studio_sms_test_verification(uuid, uuid, uuid, text, text) from anon;
-revoke execute on function public.check_studio_sms_test_verification(uuid, uuid, uuid, text, text) from authenticated;
-revoke execute on function public.check_studio_sms_test_verification(uuid, uuid, uuid, text, text) from service_role;
-grant execute on function public.check_studio_sms_test_verification(uuid, uuid, uuid, text, text) to service_role;
+revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text) from public;
+revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text) from anon;
+revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text) from authenticated;
+revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text) from service_role;
+grant execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text) to service_role;
+revoke execute on function public.pending_studio_sms_test_verification(uuid, uuid, uuid, text) from public;
+revoke execute on function public.pending_studio_sms_test_verification(uuid, uuid, uuid, text) from anon;
+revoke execute on function public.pending_studio_sms_test_verification(uuid, uuid, uuid, text) from authenticated;
+revoke execute on function public.pending_studio_sms_test_verification(uuid, uuid, uuid, text) from service_role;
+grant execute on function public.pending_studio_sms_test_verification(uuid, uuid, uuid, text) to service_role;
+revoke execute on function public.approve_studio_sms_test_verification(uuid, uuid, uuid, text) from public;
+revoke execute on function public.approve_studio_sms_test_verification(uuid, uuid, uuid, text) from anon;
+revoke execute on function public.approve_studio_sms_test_verification(uuid, uuid, uuid, text) from authenticated;
+revoke execute on function public.approve_studio_sms_test_verification(uuid, uuid, uuid, text) from service_role;
+grant execute on function public.approve_studio_sms_test_verification(uuid, uuid, uuid, text) to service_role;
 revoke execute on function public.consume_studio_sms_test_verification(uuid, uuid, uuid, text) from public;
 revoke execute on function public.consume_studio_sms_test_verification(uuid, uuid, uuid, text) from anon;
 revoke execute on function public.consume_studio_sms_test_verification(uuid, uuid, uuid, text) from authenticated;
@@ -407,8 +421,9 @@ begin
     end if;
   end loop;
   foreach v_fn_v in array array[
-    'public.start_studio_sms_test_verification(uuid, uuid, text, text, text)',
-    'public.check_studio_sms_test_verification(uuid, uuid, uuid, text, text)',
+    'public.start_studio_sms_test_verification(uuid, uuid, text, text)',
+    'public.pending_studio_sms_test_verification(uuid, uuid, uuid, text)',
+    'public.approve_studio_sms_test_verification(uuid, uuid, uuid, text)',
     'public.consume_studio_sms_test_verification(uuid, uuid, uuid, text)'
   ] loop
     if has_function_privilege('anon', v_fn_v, 'execute') or has_function_privilege('authenticated', v_fn_v, 'execute')

@@ -771,9 +771,10 @@ export const RPC_NAMES: readonly string[] = [
   "record_studio_sms_campaign_binding",
   // HON-93 0425: the owner number-setup consent writer, service_role only, from lib/sms/owner-consent.ts.
   "record_studio_sms_sender_owner_consent",
-  // HON-93 0425: the owner's test-number one-time code (start, check, consume), service_role only, from lib/sms/test-phone-verification.ts.
+  // HON-93 0425: the owner's test-number Verify results (start, pending, approve, consume), service_role only, from lib/sms/test-phone-verification.ts.
   "start_studio_sms_test_verification",
-  "check_studio_sms_test_verification",
+  "pending_studio_sms_test_verification",
+  "approve_studio_sms_test_verification",
   "consume_studio_sms_test_verification",
   "resolve_new_client_waitlist_invitation",
   "resolve_waitlist_invitation_followup",

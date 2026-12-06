@@ -1,6 +1,6 @@
 import "server-only";
 import { parseHelpContact, parseSmsDisplayName } from "./sms-identity";
-import { consumeOwnerTestVerification, type TestVerificationStore, type VerificationCodeSender } from "./test-phone-verification";
+import { consumeOwnerTestVerification, type PickerVerificationProvider, type TestVerificationStore } from "./test-phone-verification";
 import {
   provisionStudioSmsSender,
   searchAvailableSenderNumbers,
@@ -101,13 +101,13 @@ export function pickerWebhookUrls(env: PickerEnv): { inbound: string; status: st
 }
 
 /**
- * Who texts the owner's one-time code. NONE yet, in every mode, so the picker cannot complete anywhere (fail closed). The live sender waits
- * on the sms-controls lane's outbound allowlist and fence and on the Twilio Verify vs Hone-sender decision; the fake provider has no
- * channel a person could read a code from, and a code is never logged. A sender added here MUST pass the same controls as every other
- * text (#1998): either go through the gated mobile-verification flow, or check studioMaySendSms before any provider call and fence with
- * outboundSmsFence inside its live adapter, and be added to tests/source-guards/sms-verify-and-test-send-controls-guard.test.ts.
+ * The Twilio Verify provider for the owner's test-number code (OPS, 6 Dec: Verify owns the code, its expiry and retries). NONE yet, in
+ * every mode, so the picker cannot complete anywhere (fail closed). It is wired when #1998 meets this branch: the fenced live Verify
+ * adapter (outboundSmsFence before any request), with the studio allowlist and the studio pause passed as startOwnerTestVerification's
+ * studioMaySend, and this path added to tests/source-guards/sms-verify-and-test-send-controls-guard.test.ts. The fake has no channel a
+ * person could read a code from.
  */
-export function pickerCodeSender(_env: PickerEnv): VerificationCodeSender | null {
+export function pickerVerificationProvider(_env: PickerEnv): PickerVerificationProvider | null {
   return null;
 }
 
