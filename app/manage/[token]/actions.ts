@@ -17,7 +17,7 @@ import {
 } from "@/lib/booking/client-self-service-policy";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
 import { dbErrorCode } from "@/lib/logging/error-class";
-import { readStudioSmsDisplayName, studioSmsDisplayName } from "@/lib/sms/studio-display-name";
+import { resolveStudioSmsName, studioSmsDisplayName } from "@/lib/sms/studio-display-name";
 
 // Generic public-facing message for the /manage surface. Returned for
 // any non-success outcome so the existence of a real appointment row
@@ -198,23 +198,22 @@ export async function fetchAppointmentForManageAction(
     return { ok: false, error: PUBLIC_MANAGE_GENERIC_ERROR };
   }
   const policy = policyRead.policy;
+  // HON-93: the name the studio's texts carry (resolveStudioSmsName: the studio's name on #1997), only for a token that resolved.
+  const studioDisplayName = studio ? await resolveStudioSmsName(admin, { id: studio.id, name: studio.name }) : studioSmsDisplayName(null);
   if (!clientManagePageAllowed(policy)) {
-    const shortName = studio?.id ? await readStudioSmsDisplayName(admin, studio.id) : null;
     return {
       ok: false,
       code: "manage_disabled",
       error: clientManageDisabledMessage(studio?.name ?? null),
-      studioDisplayName: studioSmsDisplayName({ name: studio?.name ?? null, sms_display_name: shortName }),
+      studioDisplayName,
     };
   }
 
-  // HON-93: the name the studio's texts carry (the owner-confirmed short name, else the studio's name), read only for a token that resolved.
-  const shortName = studio?.id ? await readStudioSmsDisplayName(admin, studio.id) : null;
   return {
     ok: true,
     summary: {
       studioName: studio?.name ?? "studio",
-      studioDisplayName: studioSmsDisplayName({ name: studio?.name ?? null, sms_display_name: shortName }),
+      studioDisplayName,
       studioTimezone: studio?.timezone ?? "UTC",
       serviceName: service?.name ?? "Appointment",
       startsAt: row.starts_at,

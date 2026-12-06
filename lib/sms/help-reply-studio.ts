@@ -29,7 +29,7 @@ const PLAIN_ADDRESS = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 export function helpReplyStudioFrom(studioName: string, identity?: StudioSmsIdentity | null): HelpReplyStudio {
   const contact = (identity?.helpContact ?? "").trim();
   return {
-    studioName: studioSmsDisplayName({ name: studioName, sms_display_name: identity?.displayName ?? null }),
+    studioName: (identity?.displayName ?? "").trim() || studioSmsDisplayName({ name: studioName }),
     contactEmail: contact && PLAIN_ADDRESS.test(contact) ? contact : null,
   };
 }

@@ -7,7 +7,7 @@ import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording } from "@
 // HON-93 (OPS decision, 6 Dec 2026): the practitioner REQUESTS; only the client's own submit records consent, with the current wording,
 // its version, the time (the ledger's) and source practitioner_requested. Never marked on the client's behalf.
 
-const STUDIO = { id: "22222222-2222-4222-8222-222222222222", name: "Glow Studio Electrolysis", sms_display_name: "Glow Studio", timezone: "UTC" };
+const STUDIO = { id: "22222222-2222-4222-8222-222222222222", name: "Glow Studio", timezone: "UTC" };
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
 const NOW = new Date("2026-12-06T12:00:00Z");
 

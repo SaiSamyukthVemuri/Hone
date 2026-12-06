@@ -22,7 +22,7 @@ type Chain = {
 };
 const q = (db: Db, table: string) => db.from(table) as Chain;
 
-type StudioRow = { id: string; name?: string | null; sms_display_name?: string | null; postcare_contact_email?: string | null; owner_email?: string | null };
+type StudioRow = { id: string; name?: string | null; postcare_contact_email?: string | null; owner_email?: string | null };
 type ClientRow = {
   id: string;
   studio_id: string;
