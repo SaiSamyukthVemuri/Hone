@@ -167,12 +167,22 @@ describe("a STOP on Hone's shared number blocks the studio's own number", () => 
     expect(smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender: EV_A.phone })).toEqual({ ok: false, reason: "stopped" });
   });
 
-  it("a START to the shared number after its STOP still lifts it", async () => {
+  it("a START to the shared number does not lift it (an unknown-sender STOP is never lifted by a START)", async () => {
     const phone = "+15555550482";
     await keyword(SHARED, phone, "stop");
     await keyword(SHARED, phone, "start");
     const raw = await facts(A, phone);
-    expect(raw.keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: false })]);
+    expect(raw.keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: true })]);
+    const parsed = parseSmsPermissionFacts({ ...raw, purposes: ["appointment_reminders"] });
+    expect(smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender: EV_A.phone })).toEqual({ ok: false, reason: "stopped" });
+  });
+
+  it("a START to a studio's own number still lifts that number's STOP", async () => {
+    const phone = "+15555550484";
+    await keyword(EV_B.phone, phone, "stop");
+    await keyword(EV_B.phone, phone, "start");
+    const raw = await facts(B, phone);
+    expect(raw.keywords).toEqual([expect.objectContaining({ sender: EV_B.phone, stop_stands: false })]);
   });
 
   it("a STOP to studio B's own number still blocks only B's number", async () => {

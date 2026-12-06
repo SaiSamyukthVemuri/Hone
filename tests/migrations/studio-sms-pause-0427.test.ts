@@ -44,6 +44,7 @@ describe("0427 up", () => {
 
   it("facts report a sender only when it is some studio's own number", () => {
     expect(UP).toContain("'sender', case when k.studio_sender then k.sender_e164 end,");
+    expect(UP).toContain("'stop_stands', k.stop_seq is not null and (not k.studio_sender or k.start_seq is null or k.start_seq < k.stop_seq),");
     expect(UP).toContain("u as (select max(s.occurred_at) as unknown_stop_at from evk s where not s.studio_sender and s.kind = 'stop')");
   });
 });

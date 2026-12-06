@@ -19,9 +19,10 @@
 --    number, which is no studio's own sender. When a studio moves to its own number, a STOP a client sent to the shared number would
 --    stop blocking them. sms_send_permission_facts is redefined so a keyword event whose sender is NOT any studio's own number (any
 --    studio_sms_senders row, live or released, by phone_number or claimed_phone_number) is reported with sender NULL: an
---    unknown-sender STOP, which blocks every sender (lib/sms/consent-ledger.ts stopBlocks). Such events keep their own group, so a
---    START to the shared number after a STOP to it still lifts that STOP, exactly as before. Fail closed: a number Hone does not know
---    as a studio's own is never treated as "a different sender". Every other key and value is unchanged from 0423.
+--    unknown-sender STOP, which blocks every sender (lib/sms/consent-ledger.ts stopBlocks). Sam's rule (4 Dec 2026) for those holds:
+--    no START lifts an unknown-sender STOP (only a later verified consent to the studio does), so for such a number stop_stands is
+--    simply "a STOP exists"; a START to the shared number cannot restore texts from a studio's own number. Fail closed: a number Hone
+--    does not know as a studio's own is never treated as "a different sender". Every other key and value is unchanged from 0423.
 --
 -- PRIVILEGES. The table and the helper are revoked from public, anon, authenticated AND service_role by name. EXECUTE on the writer
 -- and the state reader, and on the two redefined functions, is revoked from all four by name and granted back to service_role only.
@@ -250,8 +251,7 @@ begin
                  and (s.phone_e164 = v.phone
                       or exists (select 1 from h where h.h_key_id = s.hash_key_id and h.h_hash = s.phone_hash))),
        -- 0427: whether each event's sender is some studio's own number (any sender row, live or released). Hone's shared number is not,
-       -- so its STOPs become unknown-sender STOPs that block every sender. `grp` keeps each original number its own group, so a START
-       -- to the shared number still lifts a STOP to it.
+       -- so its STOPs become unknown-sender STOPs: they block every sender and no START lifts them.
        evk as (select s.*,
                       s.sender_e164 is not null and exists (
                         select 1 from public.studio_sms_senders ss
@@ -302,8 +302,9 @@ begin
                -- 0427: NULL unless the number is some studio's own sender
                'sender', case when k.studio_sender then k.sender_e164 end,
                'last_stop_at', k.last_stop_at, 'last_start_at', k.last_start_at,
-               -- the pair's latest STOP has no later START, by SEQUENCE
-               'stop_stands', k.stop_seq is not null and (k.start_seq is null or k.start_seq < k.stop_seq),
+               -- the pair's latest STOP has no later START, by SEQUENCE. 0427: on a number that is no studio's own sender, any STOP stands
+               -- (an unknown-sender STOP is never lifted by a START).
+               'stop_stands', k.stop_seq is not null and (not k.studio_sender or k.start_seq is null or k.start_seq < k.stop_seq),
                -- a START on this sender later than the client row's stamp (microseconds; a tie is not later)
                'start_after_row_stamp', coalesce(k.last_start_at > p_row_stop_at, false)))
         from (

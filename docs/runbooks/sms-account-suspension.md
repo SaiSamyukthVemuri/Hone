@@ -123,7 +123,7 @@ The global stop is these three env changes plus a redeploy:
 - Without it, STOP webhooks are refused and STOPs stop being recorded.
 
 Preview deployments never send. `outboundSmsFence` in `lib/sms/twilio.ts` blocks sends on any Vercel environment other than production,
-unless an operator sets `HONE_SMS_NON_PRODUCTION_SENDS=allow`. It covers:
+unless an operator sets `HONE_SMS_NON_PRODUCTION_SENDS=allow`. Its coverage of Verify and test texts ships with #1998. It covers:
 
 - appointment and waitlist texts;
 - Verify challenges;
