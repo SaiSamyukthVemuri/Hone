@@ -336,6 +336,38 @@ describe("a form open on MultiPlex only because the saved label says so", () => 
     await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
   });
+  it("Codex P2 4800139112: after a PARTIAL conversion (replacement made, retire failed), clearing every reading and saving again stays on the conversion path; the earlier area is never edited", async () => {
+    blockActions.updateTreatmentAreaWithEntryAction.mockResolvedValue({ ok: true, block: { id: "b1" } });
+    convert.convertAreaToMultiplexAction
+      .mockResolvedValueOnce({ ok: false, error: "The MultiPlex area was made, but the earlier area could not be removed yet.", partial: true, replacementToken: "tok-1" })
+      .mockResolvedValue({ ok: false, error: "Readings cannot be removed here." });
+    await mount(LABEL, READINGS);
+    await enterReadings();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    // She clears every MultiPlex reading (the panel reports no draft), then presses Save again.
+    await act(async () => { (panel.props!.onSettingDraft as (d: unknown) => void)(null); });
+    await press(save());
+    expect(blockActions.updateTreatmentAreaWithEntryAction, "the earlier area is never edited once a replacement may exist").not.toHaveBeenCalled();
+    expect(convert.convertAreaToMultiplexAction, "the retry is the conversion, which judges the cleared readings against the replacement").toHaveBeenCalledTimes(2);
+    expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0].replacementToken).toBe("tok-1");
+  });
+  it("Codex P2 4800139112: the same after an UNRESOLVED answer (it may have committed)", async () => {
+    blockActions.updateTreatmentAreaWithEntryAction.mockResolvedValue({ ok: true, block: { id: "b1" } });
+    convert.convertAreaToMultiplexAction
+      .mockResolvedValueOnce({ ok: false, error: "lost", partial: true, unresolved: true })
+      .mockResolvedValueOnce({ ok: false, error: "This area changed elsewhere." })
+      .mockResolvedValue({ ok: false, error: "Readings cannot be removed here." });
+    await mount(LABEL, READINGS);
+    await enterReadings();
+    await press(save());
+    // A plain refusal releases the hold so the form is editable again.
+    await press(save());
+    await act(async () => { (panel.props!.onSettingDraft as (d: unknown) => void)(null); });
+    await press(save());
+    expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe("after an interrupted Save the form stays editable and carries the replacement's version", () => {

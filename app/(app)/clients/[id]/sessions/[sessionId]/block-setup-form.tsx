@@ -1811,6 +1811,10 @@ export function BlockSetupForm({
           setError(res.error);
           if (res.nextGeneration !== undefined) setConvertGeneration(res.nextGeneration);
           if (res.replacementToken) setReplacementToken(res.replacementToken);
+          // A REPLACEMENT MAY NOW EXIST (a partial or unresolved answer): this form is committed to the conversion. A label-only form must not fall back to the ordinary edit
+          // of the earlier area when every reading is then cleared: that would edit and close the earlier area while the replacement kept its readings (Codex P2 4800139112).
+          // The conversion judges the retry against the replacement instead (a reading removal is refused there, and the form stays editable).
+          if (res.partial || res.unresolved) setLabelOnlyOpen(false);
           // ONLY an unresolved answer (it may have committed) holds the draft: pressing Save again, unchanged, replays it. Any plain failure, an unfinished retire included, leaves the
           // form EDITABLE (and clears an earlier hold), so an edit made now reaches the server with the replacement's version.
           if (res.unresolved) {
