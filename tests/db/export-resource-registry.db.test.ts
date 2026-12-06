@@ -921,7 +921,8 @@ describe("what is excluded, and on what grounds", () => {
       // 10 -> 11 platform (production): client_note_draft_enabled_studios (0399, HON-130), Hone's own switch for autosaved drafts: studio ids and an enable time, no studio content.
       // 11 -> 14 platform: the three Hone billing tables of this branch: studio_front_desk_seats (0390, Front Desk seat grants), hone_billing_events (0387, webhook idempotency ids only) and hone_subscription_notices (0387/0389, subscription email queue state). None holds studio, client or owner content, and no API role can read them.
       // 14 -> 15 platform: studio_signup_alerts (0413, HON-84), the record that a new studio's one internal signup email was owed, sent or settled: status, a random delivery key and attempt instants; no message, address or client content, and no API role can read it.
-      platform: 15,
+      // 15 -> 16 platform: studio_welcome_emails (0430, #1878), the once-per-studio Welcome to Hone email's delivery state: status, attempts and a random key; no message, address or client content.
+      platform: 16,
       // 7 -> 8 derived: dashboard_attention_events (0298, HELD), an owner's own dismiss/restore tidy-up of the Dashboard Needs
       // attention list. View state, not studio content; every reminder it hides is recomputed from records that ARE exported.
       // 8 -> 10 derived: waitlist_followups and waitlist_decline_owner_emails (0325, HON-7), the owner's follow-up queue and its

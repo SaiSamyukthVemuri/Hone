@@ -187,27 +187,26 @@ describe("the plan's receptionist seat is audited, never over-removed, and race-
     await setPlan(t.studio, "solo");
     await setPlan(t.studio, "studio");
     const rows = await events(t.studio);
+    // 0430: provisioning a NEW Studio-plan studio also lists it for Front Desk, audited by billing with ids only.
     expect(rows.map((r) => r.action).sort()).toEqual([
-      "front_desk_seats_granted", "front_desk_seats_granted", "front_desk_seats_withdrawn",
+      "front_desk_seats_granted", "front_desk_seats_granted", "front_desk_seats_withdrawn", "platform_rollout_studio_added",
     ]);
     expect(rows.every((r) => r.actor_email === "hone-billing")).toBe(true);
     expect(JSON.stringify(rows.map((r) => r.metadata))).not.toMatch(/@/);
   });
 
-  it("never enrols a studio on its own, so 'pilot' reaches only the studios an operator listed", async () => {
+  // 0430 (Sam, 6 Dec): a NEWLY provisioned Studio-plan studio is listed at provisioning; nothing else is ever listed by billing.
+  it("enrols only a newly provisioned Studio-plan studio, so 'pilot' reaches it and the studios an operator listed", async () => {
     const pilot = (await adminQuery("insert into public.studios(name,owner_email,slug) values ('Pilot','p@example.test',$1) returning id", [randomUUID()])).rows[0].id;
     await adminQuery("insert into public.platform_rollout_studios(rollout_key,studio_id) values ('front_desk',$1)", [pilot]);
     const studio = await paidStudio("studio");
     const solo = await paidStudio("solo");
     const on = async (id: string) => (await adminQuery("select public.platform_rollout_enabled_for('front_desk',$1) as e, public.front_desk_seat_limit($1) as n", [id])).rows[0];
     expect(await on(pilot)).toMatchObject({ e: true });
-    expect(await on(studio.studio)).toMatchObject({ e: false });
+    expect(await on(studio.studio)).toMatchObject({ e: true, n: 1 });
     expect(await on(solo.studio)).toMatchObject({ e: false });
-    // The plan's grant exists, but it has no effect until an operator lists the studio.
     expect((await adminQuery("select 1 from public.studio_front_desk_seats where studio_id=$1 and source='plan_included'", [studio.studio])).rowCount).toBe(1);
     expect((await adminQuery("select 1 from public.studio_front_desk_seats where studio_id=$1", [solo.studio])).rowCount).toBe(0);
-    await adminQuery("insert into public.platform_rollout_studios(rollout_key,studio_id) values ('front_desk',$1)", [studio.studio]);
-    expect(await on(studio.studio)).toMatchObject({ e: true, n: 1 });
     await adminQuery("insert into public.platform_rollout_studios(rollout_key,studio_id) values ('front_desk',$1)", [solo.studio]);
     expect(await on(solo.studio)).toMatchObject({ e: true, n: 0 });
   });

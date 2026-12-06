@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 311,
-    "last": "0424_paid_signup_one_studio_rules.sql",
-    "sha256": "364b3285ef002653435d2de6d148c0d32a121045250b0d7ce7e66aca4649f790"
+    "count": 312,
+    "last": "0430_paid_signup_another_studio_and_period_end_cancel.sql",
+    "sha256": "675fe4bdadf2dba36ac086c709a6bc462947c7a24fe56229e4affbde43f662d6"
   },
   "public": {
     "tables": [
@@ -142,6 +142,7 @@
       "studio_tracking_providers",
       "studio_waitlist_admission_policy",
       "studio_waitlist_admission_rounds",
+      "studio_welcome_emails",
       "studios",
       "treatment_area_create_claims",
       "treatment_goals",
@@ -251,6 +252,7 @@
       "claim_due_signup_alerts",
       "claim_email_provider_events",
       "claim_email_send",
+      "claim_hone_another_studio",
       "claim_hone_checkout_generation",
       "claim_hone_paid_signup_alert",
       "claim_hone_restart",
@@ -272,6 +274,7 @@
       "claim_stripe_event",
       "claim_studio_signup_alert",
       "claim_studio_sms_provisioning",
+      "claim_studio_welcome_email",
       "claim_waitlist_batch_items",
       "claim_waitlist_invitation_sms",
       "claim_waitlist_join_ack_sms",
@@ -391,10 +394,12 @@
       "find_or_create_client_for_booking_payment_strict",
       "find_recurring_break_conflict",
       "find_scoped_calendar_conflict",
+      "finish_hone_cancel_change",
       "finish_hone_paid_signup_alert",
       "finish_hone_subscription_change",
       "finish_hone_subscription_notice",
       "finish_payment_refund",
+      "finish_studio_welcome_email",
       "flag_payment_refund_review",
       "freeze_platform_lead_alert_message",
       "front_desk_access",
@@ -433,6 +438,7 @@
       "hone_owner_signup_state",
       "hone_paid_attempt_blocker",
       "hone_paid_attempt_candidates",
+      "hone_set_cancel_schedule",
       "hone_sync_included_desk",
       "hone_sync_included_desk_trg",
       "hone_team_seat_counts",
@@ -496,6 +502,7 @@
       "on_practitioner_change_refan",
       "on_studio_capacity_flag_change",
       "open_new_client_waitlist_admission_round",
+      "owe_studio_welcome_email",
       "own_practitioner_in_studio",
       "owner_delivery_concerns",
       "owner_delivery_incidents",
@@ -577,6 +584,7 @@
       "record_email_provider_event",
       "record_email_result",
       "record_email_sweep_run",
+      "record_hone_cancel_schedule",
       "record_hone_subscription_canceled",
       "record_keeping_audit_actor",
       "record_keeping_audit_probe_lot",

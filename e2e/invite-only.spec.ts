@@ -143,7 +143,7 @@ test.describe("self-serve signup is dark by default (HON-70)", () => {
     test.skip(FLAG_ON, "flag-OFF assertions only");
     const res = await page.goto("/signup");
     expect(res?.status()).toBe(404);
-    await expect(page.getByRole("heading", { name: /create your account/i })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: /start your studio/i })).toHaveCount(0);
 
     await page.goto("/pricing");
     await expect(
@@ -152,7 +152,7 @@ test.describe("self-serve signup is dark by default (HON-70)", () => {
     await expect(page.locator('a[href^="/signup"]')).toHaveCount(0);
   });
 
-  test("flag on: /signup shows the free-account vs paid-studio split and sends one link; pricing links carry only the plan key", async ({
+  test("flag on: /signup chooses the plan in the form, changes it in place, and sends one code; pricing links carry only the plan key", async ({
     page,
   }) => {
     test.skip(!FLAG_ON, "needs the server started with HONE_SELF_SERVE_CHECKOUT_ENABLED=true");
@@ -171,16 +171,21 @@ test.describe("self-serve signup is dark by default (HON-70)", () => {
     // Only ever an owned local stack: playwright.config.ts loads e2e/helpers/local-env.ts,
     // whose paired-target guard (#879) refuses anything else before a test runs.
     expect(new URL(page.url()).origin).toBe(E2E_APP_ORIGIN);
-    await expect(page.getByRole("heading", { name: "Create your account", level: 1 })).toBeVisible();
-    await expect(page.getByText(/free and gives no studio access/i)).toBeVisible();
-    await expect(page.getByText(/separate, paid step/i)).toBeVisible();
-    // No price id, no Stripe, no studio creation on this page.
-    await expect(page.locator("body")).not.toContainText(/price_|stripe|checkout\.stripe/i);
+    await expect(page.getByRole("heading", { name: "Start your studio", level: 1 })).toBeVisible();
+    await expect(page.getByText(/Solo · US\$49\/month/)).toBeVisible();
+    await expect(page.getByText(/studio details after payment/i)).toBeVisible();
+    // No price id, no Stripe session, no studio creation on this page.
+    await expect(page.locator("body")).not.toContainText(/price_|checkout\.stripe/i);
 
     const address = `signup-${Date.now()}@harness.local`;
     const before = await listMessageIds(address);
     await page.getByLabel("Email address").fill(address);
-    await page.getByRole("button", { name: /email me a link/i }).click();
+    // Sam (6 Dec): "Change plan" changes the selection in place and keeps what was typed.
+    await page.getByRole("button", { name: "Change plan" }).click();
+    await page.getByRole("radio", { name: /Studio · US\$99\/month/ }).check();
+    await expect(page.getByText(/Studio · US\$99\/month/)).toBeVisible();
+    await expect(page.getByLabel("Email address")).toHaveValue(address);
+    await page.getByRole("button", { name: /send me a code/i }).click();
     await expect(page.getByRole("status")).toContainText(/check your email/i);
     await expect.poll(async () => (await listMessageIds(address)).length).toBeGreaterThan(before.length);
   });
