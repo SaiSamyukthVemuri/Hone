@@ -194,11 +194,11 @@ test("a transfer confirmed settles the bill and nothing is charged", async ({ pa
   expect(pis()).toHaveLength(0);
   expect(await attempts()).toHaveLength(0);
 
-  // A billed visit on a phone: the badge and "Manage payments" sit inside the dashboard's narrow checkout wrapper (max-w-48) and must stay seen and tappable there.
+  // A billed visit on a phone: the badge and "Manage payments" sit inside the dashboard row's checkout wrapper and must stay seen and tappable there.
   const viewport = { width: 375, height: 667 };
   await page.setViewportSize(viewport);
   await page.goto("/dashboard");
-  const wrapper = page.getByTestId("today-row-actions").locator(":scope > div.max-w-48");
+  const wrapper = page.getByTestId("today-row-actions").getByTestId("today-row-checkout");
   await expect(wrapper, "the checkout wrapper holds the billed entry").toHaveCount(1);
   for (const [label, control] of [
     ["the Paid badge", wrapper.getByTestId("appointment-payment-paid")],

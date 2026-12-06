@@ -1,14 +1,17 @@
 import { DESK_NOT_ENABLED_REASON, isDeskEnabled } from "@/lib/desk/flag";
 import { receptionistOnlyLandsOnDesk } from "@/lib/auth/receptionist-landing";
 import type { EntrySupabase } from "@/lib/desk/entry";
+import { scheduleOwnerSignupAlerts } from "@/lib/platform-alerts/signup-alert-server";
 import type { createClient } from "./server";
 
 // Where a freshly signed-in user goes. Shared by the magic-link callback and the sign-in code form, so both land the same person in the same place.
-// `defaultLandingUserId` is passed only when the caller fell back to its default landing (no explicit or remembered destination was asked for).
+// `defaultLanding` is true only when the caller fell back to its default landing (no explicit or remembered destination was asked for).
 export async function invitationDestination(
   supabase: Awaited<ReturnType<typeof createClient>>,
   next: string,
-  defaultLandingUserId: string | null = null,
+  /** The signed-in account. A linked membership may activate a studio's owner, whose ONE signup email is then owed (HON-84). */
+  userId: string,
+  defaultLanding = false,
 ) {
   let dest = next;
   let clearSelection = false;
@@ -19,6 +22,15 @@ export async function invitationDestination(
       !recError && rec && typeof rec === "object"
         ? (rec as { status?: string; choose_studio?: boolean; role?: string })
         : null;
+    if (status?.status === "linked" || status?.status === "already_linked") {
+      // HON-84: the one place every invitation-linking sign-in passes (the auth callback and the email-code sign-in). Sent after
+      // the response, for this signed-in account only; claims nothing for any other studio or on any later sign-in.
+      try {
+        scheduleOwnerSignupAlerts(userId);
+      } catch {
+        // Never block sign-in on an operator email.
+      }
+    }
     if (status?.status === "acceptance_required") {
       dest = "/accept-invitation";
     } else if (status?.status === "conflict") {
@@ -53,9 +65,9 @@ export async function invitationDestination(
     // No invitation left to reconcile and no destination was asked for: a user who is only a receptionist signs in to the desk. /dashboard would
     // send them to /no-access and its paid-signup form (they have no practitioner membership).
     if (
-      defaultLandingUserId !== null &&
+      defaultLanding &&
       dest === "/dashboard" &&
-      (await receptionistOnlyLandsOnDesk(supabase as unknown as EntrySupabase, defaultLandingUserId))
+      (await receptionistOnlyLandsOnDesk(supabase as unknown as EntrySupabase, userId))
     ) {
       dest = "/desk";
     }

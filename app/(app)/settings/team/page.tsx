@@ -8,6 +8,8 @@ import type {
   PendingInvitation,
   Practitioner,
 } from "@/lib/types/database";
+import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
+import { PLANS } from "@/lib/subscriptions/plans";
 import { isDeskEnabled } from "@/lib/desk/flag";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { InviteForm } from "./InviteForm";
@@ -80,9 +82,11 @@ export default async function TeamSettingsPage({ searchParams }: { searchParams:
     return <OwnerOnlyNotice>Only studio owners can manage the team.</OwnerOnlyNotice>;
   }
 
-  const [practitioners, invitations, receptionists] = await Promise.all([
+  // #1878: `planSeats` are the subscription plan's seats (0388); `seats` below is the Front Desk switch and seat summary (0390/0420).
+  const [practitioners, invitations, planSeats, receptionists] = await Promise.all([
     getPractitionersForStudio(studio.id),
     getPendingInvitations(studio.id),
+    getOwnerTeamSeats(studio.id),
     getReceptionists(studio.id),
   ]);
 
@@ -109,7 +113,17 @@ export default async function TeamSettingsPage({ searchParams }: { searchParams:
             Teammates sign in with the email on their invitation. You can also copy the invitation instructions to share with them.
           </p>
         </div>
+        {planSeats && (
+          <div className="space-y-1 text-sm" aria-label="Plan seats">
+            <p className="font-medium">{PLANS[planSeats.plan].label} plan</p>
+            <p>Practitioners: {planSeats.practitioner_used} of {planSeats.practitioner_limit} seats used</p>
+            <p>{planSeats.receptionist_limit === 0 ? "Receptionists are not included in Solo." :
+              `Receptionists: ${planSeats.receptionist_used} of ${planSeats.receptionist_limit} seats used`}</p>
+            <p className="text-neutral-500">The owner counts as a practitioner. Pending invites reserve seats until accepted or revoked.</p>
+          </div>
+        )}
         <InviteForm
+          seats={planSeats}
           deskEnabled={isDeskEnabled()}
           origin={getRequiredAppOrigin()}
           receptionistInvites={!seats ? "unknown" : !seats.switchOn ? "off" : seats.seatsAvailable < 1 ? "full" : "available"}

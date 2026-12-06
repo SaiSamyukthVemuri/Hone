@@ -16,7 +16,9 @@ export async function resolvePostSignInDestination(
   const { next, explicitNext, returnKey } = opts;
   // TWIN INTEGRATION ONLY (#1988 + #1989): #1988 moved this routing into lib/supabase/invitation-destination.ts (it adds the Front Desk
   // refusals and the flag-off receptionist page); both sign-in paths delegate to it so they cannot drift apart.
-  return invitationDestination(supabase, next, explicitNext === null && returnKey === null ? userId : null);
+  // TWIN INTEGRATION + #1878: the account id is always passed (HON-84 signup alerts on a linked membership); the receptionist desk landing applies
+  // only to the default landing.
+  return invitationDestination(supabase, next, userId, explicitNext === null && returnKey === null);
 }
 
 /**

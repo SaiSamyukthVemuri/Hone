@@ -37,6 +37,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
+// #1878: no subscription plan row (pilot studio), so the plan seats never refuse here.
+vi.mock("@/lib/subscriptions/owner-team-seats", () => ({ getOwnerTeamSeats: async () => null }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
     practitioner: { id: "owner-practitioner", role: ctx.role, display_name: "Owner", email: "owner@example.test" },

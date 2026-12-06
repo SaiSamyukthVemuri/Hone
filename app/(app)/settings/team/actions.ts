@@ -4,8 +4,10 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
 import { isDeskEnabled } from "@/lib/desk/flag";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { seatLimitMessage } from "@/lib/subscriptions/team-seats";
 import type { InvitationRole } from "@/lib/types/database";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
@@ -173,8 +175,14 @@ export async function invitePractitionerAction(
 
   if (role === "receptionist") {
     // The env flag is the second "on" switch: with it off a receptionist could be invited and accepted but could not enter the desk. Refused for every
-    // studio.
-    if (!isDeskEnabled()) {
+    // studio. A plan with no receptionist seat (#1878, 0388) is refused the same way.
+    let seats;
+    try {
+      seats = await getOwnerTeamSeats(studioId);
+    } catch {
+      return { ok: false, error: "Could not check the studio’s team seats. Try again." };
+    }
+    if (!isDeskEnabled() || (seats && seats.receptionist_limit === 0)) {
       return { ok: false, error: "Receptionist invitations are unavailable for this studio." };
     }
     const { data: existingDesk, error: deskErr } = await supabase.from("studio_receptionists")
@@ -220,8 +228,9 @@ export async function invitePractitionerAction(
   });
 
   if (error) {
-    // The front-desk guards (0390) raise P0001 for an off switch or a full seat count. Say which, in plain words; any other refusal keeps the
-    // generic message below.
+    const seatError = seatLimitMessage(error.code);
+    if (seatError) return { ok: false, error: seatError };
+    // The front-desk guards (0390) raise P0001 for an off switch or a full seat count.
     // Say which, in plain words; any other refusal keeps the generic message below.
     const seatRefusal = error.code === PG_RAISE_EXCEPTION ? seatRefusalMessage(error) : null;
     if (seatRefusal) return { ok: false, error: seatRefusal };

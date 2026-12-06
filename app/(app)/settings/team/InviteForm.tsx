@@ -1,6 +1,7 @@
 "use client";
 
 import type { InvitationRole } from "@/lib/types/database";
+import { hasTeamSeat, type TeamSeats } from "@/lib/subscriptions/team-seats";
 import { useState, useTransition } from "react";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 import { invitePractitionerAction } from "./actions";
@@ -25,21 +26,25 @@ export function buildShareMessage(email: string, origin: string): string {
 export type ReceptionistInvites = "available" | "off" | "full" | "unknown";
 
 export function InviteForm({
+  seats = null,
   deskEnabled = false,
   receptionistInvites = "unknown",
   origin = "",
 }: {
+  seats?: TeamSeats | null;
   deskEnabled?: boolean;
   receptionistInvites?: ReceptionistInvites;
   origin?: string;
 }) {
   // With the platform desk off (HONE_RECEPTIONIST_DESK_ENABLED) the role is not offered at all; with it on, the studio's own switch and seats decide.
-  const showReceptionist = deskEnabled;
+  // A plan with no receptionist seat (#1878: Solo) does not offer it either.
   const deskRefuses = receptionistInvites === "off" || receptionistInvites === "full";
-  const canInviteReceptionist = showReceptionist && !deskRefuses;
+  const canInvitePractitioner = !seats || hasTeamSeat(seats, "practitioner");
+  const showReceptionist = deskEnabled && (!seats || seats.receptionist_limit > 0);
+  const canInviteReceptionist = showReceptionist && !deskRefuses && (!seats || hasTeamSeat(seats, "receptionist"));
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const defaultRole = "practitioner";
+  const defaultRole = canInvitePractitioner ? "practitioner" : "receptionist";
   const [chosenRole, setRole] = useState<InvitationRole | null>(null);
   const role = chosenRole ?? defaultRole;
   const [status, setStatus] = useState<Status>({ kind: "idle" });
@@ -99,8 +104,11 @@ export function InviteForm({
     );
   }
 
+  if (!canInvitePractitioner && !canInviteReceptionist) {
+    return <p className="text-sm">No team seats are available to invite. Review active members and pending invitations.</p>;
+  }
   const sending = status.kind === "sending";
-  const selectedRoleAvailable = role !== "receptionist" || canInviteReceptionist;
+  const selectedRoleAvailable = role === "receptionist" ? canInviteReceptionist : canInvitePractitioner;
 
   return (
     <form onSubmit={handleSubmit} className="flex max-w-xl flex-col gap-4">
@@ -137,15 +145,15 @@ export function InviteForm({
           }
           className={fieldControlClass({ fullWidth: false, className: "max-w-xs" })}
         >
-          <option value="practitioner">Practitioner</option>
-          <option value="owner">Owner</option>
+          <option value="practitioner" disabled={!canInvitePractitioner}>Practitioner</option>
+          <option value="owner" disabled={!canInvitePractitioner}>Owner</option>
           {showReceptionist && (
             <option value="receptionist" disabled={!canInviteReceptionist}>
               Receptionist (front desk){receptionistInvites === "off" ? " - not switched on" : receptionistInvites === "full" ? " - no free seat" : ""}
             </option>
           )}
         </select>
-        {deskRefuses && (
+        {showReceptionist && deskRefuses && (
           <span id="invite-role-desk-note" className="text-sm text-neutral-600 dark:text-neutral-400">
             {receptionistInvites === "off" ? FRONT_DESK_OFF_MESSAGE : FRONT_DESK_FULL_MESSAGE}
           </span>

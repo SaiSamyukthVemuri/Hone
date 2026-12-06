@@ -40,6 +40,10 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.latest_setup_for_client/3": { cls: "gated", reason: "Refusal shown for a receptionist, gate not proven by this test: the owner gets the same outcome here (see UNPROVEN)." },
   "public.list_dismissed_attention/1": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
   "public.member_owns_scoped_timed_block/2": { cls: "helper", reason: "Refusal shown for a receptionist, gate not proven by this test: the owner gets the same outcome here (see UNPROVEN)." },
+  "public.my_hone_billing_status/1": { cls: "gated", reason: "Gated on an ACTIVE OWNER of the studio (practitioners role owner, active), in the same statement that reads the studio's Hone subscription record; returns nothing for a receptionist, a practitioner who is not the owner and any other actor." },
+  "public.my_hone_solo_impact/1": { cls: "gated", reason: "Gated on is_studio_owner (an active owner) and on a paid Studio-plan record; returns nothing for a receptionist, a practitioner who is not the owner and any other actor." },
+  "public.my_hone_team_seats/1": { cls: "gated", reason: "Gated on is_studio_owner (an active owner) in the same statement that counts the studio's seats; returns nothing for a receptionist, a practitioner who is not the owner and any other actor." },
+  "public.request_hone_subscription_change/4": { cls: "gated", reason: "Gated on is_studio_owner (an active owner) in the statement that locks the studio's paid subscription record, before any change is recorded; returns null for a receptionist, a practitioner who is not the owner and any other actor. Only the billing owner may choose Solo." },
   "public.my_pending_invitation/0": { cls: "invite", reason: "Identity-only by design (F1): acts on the caller's own verified email and pending invitation; ruled leave-as-is by Privacy." },
   "public.owner_delivery_concerns/1": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
   "public.owner_delivery_incidents/1": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
@@ -154,6 +158,10 @@ export const PINS: Record<string, string> = {
   "public.latest_setup_for_client/3": "emptyish",
   "public.list_dismissed_attention/1": "json-ok-false",
   "public.member_owns_scoped_timed_block/2": "false",
+  "public.my_hone_billing_status/1": "null",
+  "public.my_hone_solo_impact/1": "null",
+  "public.my_hone_team_seats/1": "null",
+  "public.request_hone_subscription_change/4": "null",
   "public.my_pending_invitation/0": "status:no_invitation",
   "public.owner_delivery_concerns/1": "error:42501|not the owner of this studio",
   "public.owner_delivery_incidents/1": "error:42501|not the owner of this studio",
@@ -222,6 +230,7 @@ export const PINS: Record<string, string> = {
 };
 // Commands whose real-id call returns the same outcome for the owner as for a receptionist, so the call does not prove which check refused. Each needs a reason; the goal is an empty list.
 export const UNPROVEN: Record<string, string> = {
+  "public.request_hone_subscription_change/4": "The probe sends placeholder text for the target, so the owner is also stopped by argument validation (null). The owner-only gate is proved against real paid records in subscription-team-seats.db.test.ts: a stranger and staff get null while the owner gets a decision.",
   "public.add_client_clinical_note/7": "The test's generic arguments (an empty-array literal for the areas) are rejected by argument parsing for the owner too, so this call does not reach the gate. The gate (the caller's own active practitioner row in the client's studio, 42501 otherwise) and the saved note are proven in tests/db/client-note-save-rpc.db.test.ts, for owner, colleague, receptionist and stranger.",
   "public.get_visit_payment_positions/2": "The probe passes an empty id list, so the owner also gets no rows. The owner-positive batch and the receptionist refusal are proved with real visits in tests/db/payment-refund-reviews.db.test.ts.",
   "public.resolve_payment_refund_review/1": "The probe passes a random id, so the owner gets the same not_found as a receptionist (a missing review and a stranger look identical by design). The owner path and every refusal are proved with a real review in tests/db/payment-refund-reviews.db.test.ts.",

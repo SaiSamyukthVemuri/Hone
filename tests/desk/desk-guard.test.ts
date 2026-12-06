@@ -40,6 +40,7 @@ import { requireReceptionistWithStudio } from "@/lib/desk/guard";
 
 const where = async () => (await requireReceptionistWithStudio().then(() => "ok", (e: Error) => e.message));
 beforeEach(() => {
+  vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false");
   canceledRead.mockReset();
   state.user = { id: "u1" };
   state.rows = [];
@@ -92,6 +93,13 @@ describe("requireReceptionistWithStudio", () => {
     await expect(requireReceptionistWithStudio()).resolves.toMatchObject({ studioId: "s2", receptionistId: "r2" });
   });
 
+  it("does not turn a cancelled studio's receptionist away from the desk: the database refuses only new work", async () => {
+    vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
+    state.rows = [{ id: "r1", studio_id: "s1", display_name: "Desk" }];
+    canceledRead.mockResolvedValue({ data: true });
+    await expect(requireReceptionistWithStudio()).resolves.toMatchObject({ studioId: "s1" });
+    expect(canceledRead).not.toHaveBeenCalledWith("my_hone_studio_canceled", expect.anything());
+  });
 
   it("a failed membership read is loud, never read as no membership", async () => {
     state.error = { message: "boom" };
