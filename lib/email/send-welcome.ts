@@ -80,6 +80,7 @@ export async function deliverWelcomeEmail(
 
   let sendStatus: "sent" | "failed";
   const { subject, html, text } = buildStudioWelcomeEmail({
+    studioId: params.studioId,
     studioName: params.studioName,
     ownerName: params.ownerDisplayName,
     plan: params.plan,

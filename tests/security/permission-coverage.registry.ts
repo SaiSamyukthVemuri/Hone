@@ -433,6 +433,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(auth)/auth/callback/route.ts": {
     GET: "not_staff(auth)",
   },
+  // #1878: the Welcome to Hone link. Selects the named studio only for its active owner (RLS read), else /dashboard.
+  "app/(auth)/open-studio/route.ts": {
+    GET: "not_staff(auth)",
+  },
   "app/(auth)/login/actions.ts": {
     requestPractitionerMagicLinkAction: "not_staff(auth)+admin",
   },

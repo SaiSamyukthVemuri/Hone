@@ -1,8 +1,9 @@
 // "Welcome to Hone": the ONE branded email a new studio's owner receives once the studio exists (Sam, 6 Dec, #1878).
 // Two variants of the same message:
-//   * paid    the owner bought the studio themselves and is already its owner: the link opens the studio to finish setup;
+//   * paid    the owner bought the studio themselves and is already its owner: the link opens THAT studio to finish setup;
 //   * invited Hone's operator made the studio and invited the owner, who has NOT joined yet: the link is the owner
-//             invitation's acceptance page, where they sign in with this address and confirm Hone's current policies.
+//             invitation's acceptance page, where they sign in with this address and confirm Hone's current policies,
+//             and which then opens that studio.
 // Pure and deterministic: the same input renders the same bytes, so a retry under the same provider key sends the same
 // message. Matches the transactional style of welcome.ts and invitation.ts (warm off-white, Georgia headline, black CTA).
 
@@ -11,6 +12,8 @@ import { PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
 export const STUDIO_WELCOME_SUPPORT_EMAIL = "hello@hone.care";
 
 export type StudioWelcomeParams = {
+  /** The studio this email welcomes: its link opens THIS studio, whichever one the owner's browser has selected. */
+  studioId: string;
   studioName: string;
   ownerName: string | null;
   /** The plan the studio was created on. Null when it is not known (an operator's resend of an older studio). */
@@ -34,14 +37,17 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-export function studioWelcomeLink(origin: string, invited: boolean): string {
-  return origin.replace(/\/+$/, "") + (invited ? "/accept-invitation" : "/dashboard");
+// Both links name the studio (Codex P2 4818914158). An owner who has joined opens it through /open-studio, which selects it
+// only for its active owner; an invited owner accepts first, and the acceptance carries the studio to the same route.
+export function studioWelcomeLink(origin: string, invited: boolean, studioId: string): string {
+  const studio = "?studio=" + encodeURIComponent(studioId);
+  return origin.replace(/\/+$/, "") + (invited ? "/accept-invitation" : "/open-studio") + studio;
 }
 
 export function buildStudioWelcomeEmail(params: StudioWelcomeParams): StudioWelcomeEmail {
   const studio = params.studioName.trim() || "your studio";
   const name = params.ownerName?.trim();
-  const link = studioWelcomeLink(params.origin, params.invited);
+  const link = studioWelcomeLink(params.origin, params.invited, params.studioId);
   const plan = params.plan ? PLANS[params.plan] : null;
 
   const subject = `Welcome to Hone, ${studio}`;

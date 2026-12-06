@@ -58,6 +58,24 @@ describe("invitation completion requires an explicit command success", () => {
     await expect(acceptInvitationAction(null, consented())).rejects.toThrow(`REDIRECT:${target}`);
     expect(ctx.clearSelection).not.toHaveBeenCalled();
   });
+  // #1878: the Welcome to Hone email's acceptance link names its studio. After a CONFIRMED acceptance the owner is routed
+  // through /open-studio, which selects that studio only if they now own it. The field is a destination, never authority.
+  it.each(["linked", "already_linked"])("%s with the welcome link's studio opens it through the ownership-checked route", async (status) => {
+    ctx.result = { status, choose_studio: true };
+    const fd = consented();
+    fd.set("studio", "22222222-2222-4222-8222-222222222222");
+    await expect(acceptInvitationAction(null, fd)).rejects.toThrow("REDIRECT:/open-studio?studio=22222222-2222-4222-8222-222222222222");
+    expect(ctx.clearSelection).toHaveBeenCalledTimes(1);
+    expect(ctx.rpc).toHaveBeenCalledExactlyOnceWith("admin_accept_pending_invitation", { p_user_id: "session-user" });
+  });
+  it("ignores a malformed studio field and keeps the ordinary landing", async () => {
+    ctx.result = { status: "linked", choose_studio: false };
+    for (const bad of ["not-a-uuid", "https://evil.example", "22222222-2222-4222-8222-222222222222/../x"]) {
+      const fd = consented();
+      fd.set("studio", bad);
+      await expect(acceptInvitationAction(null, fd)).rejects.toThrow("REDIRECT:/dashboard");
+    }
+  });
   it("requires consent before calling acceptance", async () => {
     expect((await acceptInvitationAction(null, new FormData()))?.error).toContain("Please confirm");
     expect(ctx.rpc).not.toHaveBeenCalled();

@@ -218,7 +218,10 @@ export async function updateSession(request: NextRequest) {
     !isDeskRoute &&
     pathname !== "/subscription-paused" &&
     pathname !== "/no-access" &&
-    pathname !== "/accept-invitation"
+    pathname !== "/accept-invitation" &&
+    // #1878: the Welcome to Hone link opens its named studio. The route selects it only for its active owner; reaching it
+    // must not first require a valid selection, which is exactly what the link sets.
+    pathname !== "/open-studio"
   ) {
     // PR #254: platform operators (the ADMIN_EMAILS allowlist, fail-closed in
     // production) may reach the internal /admin surface WITHOUT a studio. The

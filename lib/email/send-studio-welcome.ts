@@ -21,6 +21,7 @@ import { isE2eFakeResendEnabled, isHarnessRecipient, type MinimalEmailTransport 
 import { CANONICAL_HOST } from "@/lib/marketing/content";
 import { buildStudioWelcomeEmail } from "@/lib/email/templates/studio-welcome";
 import { parsePlanKey } from "@/lib/subscriptions/plans";
+import { outcomeFromProviderResult } from "@/lib/platform-alerts/retry";
 
 export type StudioWelcomeClaim = {
   studio: string;
@@ -113,6 +114,7 @@ export async function deliverStudioWelcome(studioId: string | null, deps: Studio
     return "not_configured";
   }
   const mail = buildStudioWelcomeEmail({
+    studioId: claim.studio,
     studioName: claim.studio_name ?? "",
     ownerName: claim.owner_name,
     plan: parsePlanKey(claim.plan),
@@ -130,9 +132,18 @@ export async function deliverStudioWelcome(studioId: string | null, deps: Studio
     mark("send_unconfirmed");
     return "retry";
   }
-  if (result.error || !result.data?.id) {
-    mark(result.error ? "provider_rejected" : "send_unconfirmed");
-    if (result.error) await finish(false);
+  // One classifier for a provider's answer (lib/platform-alerts/retry.ts). Only a DEFINITE rejection settles the row as not
+  // sent, which hands it a new delivery key. An ambiguous answer (resend's returned "application_error" when fetch fails or a
+  // response cannot be read, a concurrent request, no message id) may have been accepted: like a thrown send it is left to
+  // its lease with the SAME key, so the provider deduplicates the retry instead of mailing a second welcome.
+  const outcome = outcomeFromProviderResult(result);
+  if (outcome.status === "rejected") {
+    mark("provider_rejected");
+    await finish(false);
+    return "retry";
+  }
+  if (outcome.status === "ambiguous") {
+    mark("send_unconfirmed");
     return "retry";
   }
   if (!(await finish(true))) mark("finish_failed");

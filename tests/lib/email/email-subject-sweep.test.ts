@@ -210,7 +210,7 @@ const DECISIONS: Record<string, Decision[]> = {
   }],
   buildStudioWelcomeEmail: [{
     kind: "SUPERSEDES", why: "One per new studio (0430's durable claim); an operator's resend replaces the previous one, and the studio name already separates different studios. Staff-facing; takes no client data.",
-    build: (s) => buildStudioWelcomeEmail({ studioName: s, ownerName: "Synthetic Owner", plan: "studio", invited: true, paid: false, origin: "https://hone.care" }),
+    build: (s) => buildStudioWelcomeEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName: s, ownerName: "Synthetic Owner", plan: "studio", invited: true, paid: false, origin: "https://hone.care" }),
   }],
   buildWaitlistRecipientProofEmail: [{
     kind: "SUPERSEDES", why: "A new code makes every earlier code stop working, and the body says so (template header, 'KNOWN LIMITATION').",

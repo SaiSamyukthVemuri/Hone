@@ -88,11 +88,62 @@ describe("the welcome step collects the studio details after payment", () => {
     expect(w.host.textContent).toContain("Create your first service");
   });
 
-  it("stays on the welcome step and says so when the details are not saved", async () => {
-    A.save.mockResolvedValue({ ok: false, error: "invalid" });
+  // SENTRY-FETCH-01 / e2e onboarding "a request lost in transit": the welcome step's only best-effort write is the
+  // acknowledgement. Details the owner did not change need no write, so a lost request cannot hold the wizard.
+  it("unchanged details are not written: the wizard acknowledges and moves on", async () => {
     const w = await mount();
-    w.fill(w.field("Studio name"), " ");
     await w.start();
+    expect(A.save).not.toHaveBeenCalled();
+    expect(A.ack).toHaveBeenCalledTimes(1);
+    expect(w.host.textContent).toContain("Create your first service");
+  });
+
+  it("moves on locally when the acknowledgement is lost in transit, with no unhandled rejection", async () => {
+    A.ack.mockImplementationOnce(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown) => unhandled.push(e);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const w = await mount();
+      await w.start();
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+      expect(w.host.textContent).toContain("Create your first service");
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("edited details lost in transit keep the owner on the step with what they typed, and nothing is acknowledged", async () => {
+    A.save.mockRejectedValue(new TypeError("Failed to fetch"));
+    const w = await mount();
+    w.fill(w.field("Studio name"), "Twin Laser Room");
+    await w.start();
+    expect(A.save).toHaveBeenCalledWith("Twin Laser Room", "Twin Owner");
+    expect(A.ack).not.toHaveBeenCalled();
+    expect(w.host.textContent).toContain("We couldn’t save your details. Check your connection and try again.");
+    expect(w.field("Studio name").value).toBe("Twin Laser Room");
+  });
+
+  it("refuses empty or overlong details before any request", async () => {
+    const w = await mount();
+    w.fill(w.field("Your name"), "x".repeat(101));
+    await w.start();
+    expect(A.save).not.toHaveBeenCalled();
+    expect(A.ack).not.toHaveBeenCalled();
+    expect(w.host.textContent).toContain("Enter your studio name and your name");
+  });
+
+  it("stays on the welcome step and says so when the details are not saved", async () => {
+    A.save.mockResolvedValue({ ok: false, error: "save_failed" });
+    const w = await mount();
+    w.fill(w.field("Studio name"), "Twin Laser Room");
+    await w.start();
+    expect(A.save).toHaveBeenCalledTimes(1);
     expect(A.ack).not.toHaveBeenCalled();
     expect(w.host.textContent).toContain("Enter your studio name and your name");
     expect(w.field("Studio name")).toBeTruthy();

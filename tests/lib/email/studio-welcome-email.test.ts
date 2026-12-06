@@ -12,15 +12,18 @@ import {
 // setup or login link from the deployment's own origin, and the support contact. For an operator-made studio the link IS the owner
 // invitation's acceptance page: they must still accept.
 const origin = "https://twin.example.test";
+const STUDIO = "11111111-1111-4111-8111-111111111111";
 
 describe("Welcome to Hone email", () => {
   it("paid: names the studio and plan with its price, links to the studio on this deployment, and gives the support contact", () => {
-    const mail = buildStudioWelcomeEmail({ studioName: "Glow & Co", ownerName: "Avery", plan: "studio", invited: false, paid: true, origin });
+    const mail = buildStudioWelcomeEmail({ studioId: STUDIO, studioName: "Glow & Co", ownerName: "Avery", plan: "studio", invited: false, paid: true, origin });
     expect(mail.subject).toBe("Welcome to Hone, Glow & Co");
-    expect(mail.link).toBe(origin + "/dashboard");
+    // Codex P2 4818914158: the link opens THIS studio through the ownership-checked route, never a bare /dashboard that
+    // opens whichever studio the owner's browser has selected.
+    expect(mail.link).toBe(origin + "/open-studio?studio=" + STUDIO);
     for (const part of [mail.text, mail.html]) {
       expect(part).toContain("Plan: Studio, US$99 a month (Up to 3 practitioners · 1 receptionist).");
-      expect(part).toContain(origin + "/dashboard");
+      expect(part).toContain(origin + "/open-studio?studio=" + STUDIO);
       expect(part).toContain("hello@hone.care");
       expect(part).toContain("Finish setting up");
     }
@@ -30,16 +33,17 @@ describe("Welcome to Hone email", () => {
   });
 
   it("operator-made: the link is the owner invitation's acceptance page and no self-serve price is claimed", () => {
-    const mail = buildStudioWelcomeEmail({ studioName: "North Studio", ownerName: null, plan: "solo", invited: true, paid: false, origin: origin + "/" });
-    expect(mail.link).toBe(origin + "/accept-invitation");
-    expect(mail.text).toContain("Accept your invitation: " + origin + "/accept-invitation");
+    const mail = buildStudioWelcomeEmail({ studioId: STUDIO, studioName: "North Studio", ownerName: null, plan: "solo", invited: true, paid: false, origin: origin + "/" });
+    // Still the acceptance page; it carries the studio so the owner lands on it once they have accepted.
+    expect(mail.link).toBe(origin + "/accept-invitation?studio=" + STUDIO);
+    expect(mail.text).toContain("Accept your invitation: " + origin + "/accept-invitation?studio=" + STUDIO);
     expect(mail.text).toContain("Plan: Solo (1 practitioner · no receptionist).");
     expect(mail.text).not.toContain("US$");
     expect(mail.text).toContain("confirm Hone's current Terms of Service and Privacy Policy");
   });
 
   it("is deterministic, so a retry under the same provider key sends the same bytes", () => {
-    const p = { studioName: "S", ownerName: "O", plan: "solo" as const, invited: false, paid: true, origin };
+    const p = { studioId: STUDIO, studioName: "S", ownerName: "O", plan: "solo" as const, invited: false, paid: true, origin };
     expect(buildStudioWelcomeEmail(p)).toEqual(buildStudioWelcomeEmail(p));
   });
 });
@@ -67,6 +71,7 @@ describe("deliverStudioWelcome", () => {
     expect(h.send).toHaveBeenCalledTimes(1);
     const [mail, options] = h.send.mock.calls[0] as unknown as [{ to: string; from: string; subject: string }, { idempotencyKey: string }];
     expect(mail).toMatchObject({ to: claim.recipient, from: "Hone <hello@hone.care>", subject: "Welcome to Hone, Glow" });
+    expect((mail as unknown as { text: string }).text).toContain(origin + "/open-studio?studio=" + claim.studio);
     expect(options).toEqual({ idempotencyKey: "hone-studio-welcome/" + claim.delivery_key });
     expect(h.calls).toEqual([
       ["claim_studio_welcome_email", { p_studio: claim.studio }],
@@ -81,6 +86,40 @@ describe("deliverStudioWelcome", () => {
     const lost = harness({ send: async () => { throw new Error("timeout"); } });
     expect(await deliverStudioWelcome(null, lost.deps)).toBe("retry");
     expect(lost.calls.map(([fn]) => fn)).toEqual(["claim_studio_welcome_email"]);
+  });
+
+  // Codex P2 4818914156: resend's SDK RETURNS { error: { name: "application_error" } } when fetch itself fails or a response
+  // cannot be read, so the provider may have accepted the send. That is ambiguous, like a thrown send: the row keeps its
+  // delivery key, and the retry is deduplicated by the provider instead of mailing a second welcome.
+  it("a returned application_error is ambiguous: the retry uses the SAME key; a definite rejection rotates it", async () => {
+    function stateful(first: { data: null; error: { name: string; message: string; statusCode?: number } }) {
+      let key = claim.delivery_key;
+      let n = 0;
+      const send = vi.fn(async () => (n++ === 0 ? first : { data: { id: "email_2" }, error: null }));
+      const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+        if (fn === "claim_studio_welcome_email") return { data: { ...claim, delivery_key: key }, error: null };
+        // 0430: finishing as NOT sent hands the row a new delivery key; finishing as sent settles it.
+        if (fn === "finish_studio_welcome_email" && args.p_sent === false) key = "44444444-4444-4444-8444-444444444444";
+        return { data: true, error: null };
+      });
+      return { send, rpc, deps: { rpc, transport: { emails: { send } }, origin } };
+    }
+    const keys = (h: { send: ReturnType<typeof vi.fn> }) =>
+      h.send.mock.calls.map((c) => (c as unknown as [unknown, { idempotencyKey: string }])[1].idempotencyKey);
+
+    const lost = stateful({ data: null, error: { name: "application_error", message: "Unable to fetch data." } });
+    expect(await deliverStudioWelcome(null, lost.deps)).toBe("retry");
+    expect(lost.rpc.mock.calls.map(([fn]) => fn)).toEqual(["claim_studio_welcome_email"]);
+    expect(await deliverStudioWelcome(null, lost.deps)).toBe("sent");
+    expect(keys(lost)).toEqual(["hone-studio-welcome/" + claim.delivery_key, "hone-studio-welcome/" + claim.delivery_key]);
+
+    const refused = stateful({ data: null, error: { name: "validation_error", message: "Invalid `to` field.", statusCode: 422 } });
+    expect(await deliverStudioWelcome(null, refused.deps)).toBe("retry");
+    expect(await deliverStudioWelcome(null, refused.deps)).toBe("sent");
+    expect(keys(refused)).toEqual([
+      "hone-studio-welcome/" + claim.delivery_key,
+      "hone-studio-welcome/44444444-4444-4444-8444-444444444444",
+    ]);
   });
 
   it("nothing owed sends nothing; no transport sends nothing and settles nothing; never throws on a store failure", async () => {

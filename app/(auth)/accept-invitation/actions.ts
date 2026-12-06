@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
 import { isDeskEnabled } from "@/lib/desk/flag";
+import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import { scheduleOwnerSignupAlerts } from "@/lib/platform-alerts/signup-alert-server";
 
 export type AcceptState = { error: string } | null;
@@ -81,5 +82,10 @@ export async function acceptInvitationAction(
   if (res.choose_studio === true) {
     await clearSelectedStudioId();
   }
+  // #1878: arriving from the Welcome to Hone email, the link names its studio. Open it through the ownership-checked route,
+  // which selects it only if this user now owns it (otherwise the Dashboard, where the gates decide). A destination, never
+  // authority: the acceptance above used only the session's identity.
+  const studio = formData.get("studio");
+  if (typeof studio === "string" && STUDIO_ID_SHAPE.test(studio)) redirect("/open-studio?studio=" + studio);
   redirect("/dashboard");
 }

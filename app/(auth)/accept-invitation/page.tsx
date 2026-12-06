@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import { AcceptForm } from "./AcceptForm";
 
 export const metadata: Metadata = {
@@ -14,7 +15,14 @@ export const metadata: Metadata = {
 // no-studio gate), so a user with a pending invite and no membership can reach
 // it. Shows ONLY safe self-scoped invite info (studio name + role); the caller
 // cannot enter the app until they confirm the current policies here.
-export default async function AcceptInvitationPage() {
+export default async function AcceptInvitationPage({
+  searchParams,
+}: {
+  // #1878: the Welcome to Hone link names its studio, so the acceptance can open it afterwards (a destination only).
+  searchParams?: Promise<{ studio?: string | string[] }>;
+}) {
+  const sp = (await searchParams) ?? {};
+  const studio = typeof sp.studio === "string" && STUDIO_ID_SHAPE.test(sp.studio) ? sp.studio : undefined;
   const supabase = await createClient();
   const {
     data: { user },
@@ -48,6 +56,7 @@ export default async function AcceptInvitationPage() {
             <AcceptForm
               studioName={info.studio_name}
               role={info.role ?? "practitioner"}
+              studio={studio}
             />
           </>
         ) : info.status === "ambiguous" ? (

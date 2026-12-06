@@ -328,11 +328,31 @@ export function OnboardingWizard({
             disabled={pending}
             onClick={() => {
               setDetailsError("");
+              const studio = detailsStudio.trim();
+              const owner = detailsOwner.trim();
+              if (!studio || studio.length > 100 || !owner || owner.length > 100) {
+                setDetailsError("Enter your studio name and your name (up to 100 characters each), then try again.");
+                return;
+              }
+              // Only details the owner CHANGED are written. Unchanged ones need no request, so the welcome step's one
+              // best-effort write (the acknowledgement) is all that can be lost, and the wizard still moves on locally
+              // (SENTRY-FETCH-01). Edited details are the owner's own input: if their save is lost in transit, the step
+              // keeps what they typed and asks them to try again rather than dropping it.
+              const changed = studio !== studioName.trim() || owner !== ownerName.trim();
               startTransition(async () => {
-                const saved = await saveStudioDetailsAction(detailsStudio, detailsOwner).catch(() => null);
-                if (!saved?.ok) {
-                  setDetailsError("Enter your studio name and your name (up to 100 characters each), then try again.");
-                  return;
+                if (changed) {
+                  let saved: Awaited<ReturnType<typeof saveStudioDetailsAction>>;
+                  try {
+                    saved = await saveStudioDetailsAction(studio, owner);
+                  } catch (error) {
+                    absorbTransportFailure(error);
+                    setDetailsError("We couldn’t save your details. Check your connection and try again.");
+                    return;
+                  }
+                  if (!saved?.ok) {
+                    setDetailsError("Enter your studio name and your name (up to 100 characters each), then try again.");
+                    return;
+                  }
                 }
                 acknowledgeWelcomeAction().catch(absorbTransportFailure);
                 setActiveStep("service");
