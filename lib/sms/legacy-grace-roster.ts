@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { clientDisplayName } from "@/lib/clients/identity";
+import { fetchAllRows, type PageFactory } from "@/lib/export/paginate";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { smsSendVerdict } from "./consent-ledger";
 import { readSmsPermissionFacts } from "./consent-ledger-store";
@@ -61,6 +62,16 @@ export async function readGraceSender(admin: SupabaseClient, studioId: string): 
   }
   if (resolved?.ok) return { ok: true, senderE164: resolved.senderE164 };
   return { ok: false, paused: (await readStudioSmsPauseState(admin, studioId)) === "paused" };
+}
+
+/**
+ * EVERY matching client, not the first 1000 (PostgREST's max_rows) (Codex P2 4818680409). Pages through the shared export paginator
+ * with the boundary check keyed on `id`, so the caller's page factory must order by `id` and select it. Any page failure, or the table
+ * moving under the read, returns null: the roster then shows "could not be loaded", never a partial list presented as complete.
+ */
+export async function readGraceClientRows(makePage: PageFactory<GraceClientRow>): Promise<GraceClientRow[] | null> {
+  const { data, error } = await fetchAllRows<GraceClientRow>(makePage, { rowKey: (r) => r.id });
+  return error ? null : (data ?? []);
 }
 
 export async function loadLegacyGraceRoster(a: {
