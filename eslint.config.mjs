@@ -1,6 +1,8 @@
 import { dirname } from "path";
 import { fileURLToPath } from "url";
 import { FlatCompat } from "@eslint/eslintrc";
+import { readFileSync } from "fs";
+import { readsPlugin } from "./scripts/eslint/no-dropped-read-error.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -364,6 +366,15 @@ const eslintConfig = [
       "hone-dialog/no-native-dialog-receiver": "error",
       "no-restricted-syntax": ["error", ...NATIVE_DIALOG_ERASED_SHADOWS],
     },
+  },
+  {
+    // Files with existing sites are held to their count by tests/lint/no-dropped-read-error.test.ts.
+    files: ["app/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}", "components/**/*.{ts,tsx}"],
+    ignores: Object.keys(
+      JSON.parse(readFileSync(new URL("./scripts/eslint/no-dropped-read-error.baseline.json", import.meta.url), "utf8")),
+    ).map((file) => file.replace(/[[\]()*?!{}+@]/g, "\\$&")),
+    plugins: { "hone-reads": readsPlugin },
+    rules: { "hone-reads/no-dropped-read-error": "error" },
   },
 ];
 
