@@ -30,7 +30,7 @@ import { CHECKOUT_LEASE_SECONDS } from "@/lib/subscriptions/checkout-session";
 const REPO = path.resolve(__dirname, "../../..");
 const read = (p: string) => readFileSync(path.join(REPO, p), "utf8");
 const ENV = { HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_unit", HONE_BILLING_WEBHOOK_SECRET: "whsec_unit" } as const;
-const PAGES = ["app/(auth)/no-access/page.tsx", "app/(app)/settings/subscription/page.tsx"];
+const PAGES = ["app/(auth)/no-access/page.tsx", "app/(app)/settings/subscription/page.tsx", "app/signup/page.tsx"];
 
 beforeEach(() => {
   options.length = 0;
@@ -85,6 +85,14 @@ describe("no checkout lease holder can outlive the lease", () => {
       execSync(`grep -rlw ${name} app components lib || true`, { cwd: REPO, encoding: "utf8" }).split("\n").filter(Boolean).sort();
     expect(users("beginStudioCheckout")).toEqual(["app/(auth)/no-access/checkout-action.ts", "app/(auth)/no-access/page.tsx"]);
     expect(users("restartSubscription")).toEqual(["app/(app)/settings/subscription/actions.ts", "app/(app)/settings/subscription/page.tsx"]);
+    // An existing owner's "create another studio" checkout (#1878) runs under /signup's ceiling: its form is rendered only there.
+    expect(users("beginAnotherStudioCheckout")).toEqual([
+      "app/(auth)/no-access/checkout-action.ts", "app/signup/ExistingStudioChoice.tsx", "app/signup/page.tsx",
+    ]);
+    // The action's file names the component only in a comment; the component is rendered by /signup alone.
+    expect(users("ExistingStudioChoice").filter((f) => f !== "app/(auth)/no-access/checkout-action.ts")).toEqual([
+      "app/signup/ExistingStudioChoice.tsx", "app/signup/page.tsx",
+    ]);
   });
 });
 

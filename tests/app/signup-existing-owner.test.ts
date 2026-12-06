@@ -121,7 +121,11 @@ describe("/signup for a signed-in account", () => {
     S.billing.s1 = { plan: "solo", status: "past_due" };
     const html = await render({ plan: "studio" });
     expect(html).not.toMatch(/name="next" value="plan"/);
-    expect(html).toContain('href="/settings/subscription"');
+    // Managing it goes through the ownership-checked selection for THIS studio, never a bare link that opens whichever
+    // studio happens to be selected (#1878, Codex P2 4818792937).
+    expect(html).not.toContain('href="/settings/subscription"');
+    expect(html).toMatch(/name="studio_id" value="s1"\/><input type="hidden" name="plan" value="studio"\/><input type="hidden" name="next" value="subscription"\/>/);
+    expect(html).toContain("Manage Twin Solo Studio’s subscription");
   });
 
   it("lists every studio the account owns", async () => {
@@ -210,6 +214,21 @@ describe("openOwnedStudio", () => {
     expect(await redirectOf(openOwnedStudio(form({ studio_id: "s1", next: "plan", plan: "studio" })))).toBe(
       "/settings/subscription?plan=studio",
     );
+  });
+
+  it("an owner of A and B, with A selected, who manages B's subscription lands on B's subscription", async () => {
+    S.ownerRows = [{ studio_id: "s1", role: "owner" }, { studio_id: "s2", role: "owner" }];
+    S.selected = ["s1"];
+    expect(await redirectOf(openOwnedStudio(form({ studio_id: "s2", next: "subscription", plan: "studio" })))).toBe("/settings/subscription");
+    expect(S.selected.at(-1)).toBe("s2");
+  });
+
+  it("refuses to manage the subscription of a studio the account does not own, and leaves the selection alone", async () => {
+    S.ownerRows = [{ studio_id: "s1", role: "owner" }, { studio_id: "s2", role: "practitioner" }];
+    S.selected = ["s1"];
+    expect(await redirectOf(openOwnedStudio(form({ studio_id: "s2", next: "subscription", plan: "studio" })))).toBe("/signup?plan=studio");
+    expect(await redirectOf(openOwnedStudio(form({ studio_id: "s9", next: "subscription", plan: "solo" })))).toBe("/signup?plan=solo");
+    expect(S.selected).toEqual(["s1"]);
   });
 
   it("refuses a studio the account does not own, and never sets the selection", async () => {

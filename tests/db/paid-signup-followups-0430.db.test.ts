@@ -277,12 +277,17 @@ describe("0430 D: cancel at the end of the paid period, with undo", () => {
     (await adminQuery("select cancel_at, cancel_schedule_id, canceled_at, change_target, change_id from public.hone_signup_attempts where id=$1", [o.attempt])).rows[0];
   const due = async (o: Awaited<ReturnType<typeof paidOwner>>, kind: string) =>
     (await adminQuery("select d.* from public.hone_due_subscription_notices d join public.hone_subscription_notices n on n.id=d.id where n.attempt_id=$1 and d.kind=$2", [o.attempt, kind])).rows;
+  // Each booking gets its own slot: a studio's appointments may not overlap (no_overlapping_appointments_studio_wide),
+  // and one test books the same studio before and after a restart.
+  let slot = 0;
   const book = async (o: Awaited<ReturnType<typeof paidOwner>>) => {
     const practitioner = (await adminQuery("select id from public.practitioners where studio_id=$1 and user_id=$2", [o.studio, o.user])).rows[0].id;
     const client = (await adminQuery("insert into public.clients(studio_id,name) values($1,'Example') returning id", [o.studio])).rows[0].id;
+    slot += 1;
     return adminQuery(
-      "insert into public.appointments(studio_id,client_id,practitioner_id,starts_at,ends_at,duration_minutes) values ($1,$2,$3,now()+interval '30 days',now()+interval '30 days 1 hour',60) returning id",
-      [o.studio, client, practitioner],
+      "insert into public.appointments(studio_id,client_id,practitioner_id,starts_at,ends_at,duration_minutes) " +
+        "select $1,$2,$3,s,s+interval '1 hour',60 from (select date_trunc('hour',now())+interval '30 days'+$4::int*interval '2 hours' as s) t returning id",
+      [o.studio, client, practitioner, slot],
     );
   };
   const periodEnd = () => new Date(Date.now() + 20 * 86400_000).toISOString();

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import Link from "next/link";
 import { beginAnotherStudioCheckout } from "@/app/(auth)/no-access/checkout-action";
 import { Button } from "@/components/ui/button";
 import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
@@ -67,12 +66,15 @@ export async function ExistingStudioChoice({ plan, studios, reason }: { plan: Pl
               <p className="mt-1 text-sm">You review the change in Settings, Subscription before it applies.</p>
             </form>
           ) : (
-            <p className="text-sm">
-              Its subscription needs attention first.{" "}
-              <Link href="/settings/subscription" className="underline">
-                Manage the subscription
-              </Link>
-            </p>
+            // Through the ownership-checked selection, so an owner of several studios manages THIS one, not whichever
+            // studio is currently selected.
+            <form action={openOwnedStudio}>
+              <input type="hidden" name="studio_id" value={studioId} />
+              <input type="hidden" name="plan" value={plan} />
+              <input type="hidden" name="next" value="subscription" />
+              <p className="text-sm">Its subscription needs attention first.</p>
+              <Button type="submit">Manage {studioName}&rsquo;s subscription</Button>
+            </form>
           )}
         </section>
       ))}

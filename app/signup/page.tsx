@@ -9,6 +9,11 @@ import { SignupForm } from "./SignupForm";
 
 export const dynamic = "force-dynamic";
 
+// An existing owner's "create another studio" checkout (beginAnotherStudioCheckout) runs under this page's ceiling, which keeps a
+// request holding the two-minute checkout lease from outliving it (the same bound as /no-access and Settings, Subscription).
+// Tied to the lease in tests/lib/subscriptions/checkout-lease-time-bound.test.ts.
+export const maxDuration = 45;
+
 export const metadata: Metadata = {
   title: "Create your account",
   robots: { index: false, follow: false },
