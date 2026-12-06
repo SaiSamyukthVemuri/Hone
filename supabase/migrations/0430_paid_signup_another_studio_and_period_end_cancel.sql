@@ -275,12 +275,13 @@ language sql stable security definer set search_path = '' as $$
 $$;
 
 -- D. 0389's due notices: cancel_scheduled added (deadline is the paid-through date, which authorize binds); a scheduled
--- cancellation no longer suppresses warning and paused; cancel_at is appended for the email copy.
+-- cancellation no longer suppresses warning and paused; cancel_at is appended for the email copy, and studio_id so each
+-- email's link opens the billed studio (an owner of several studios lands on the right one, #1878).
 create or replace view public.hone_due_subscription_notices with (security_invoker=true) as
 select n.id, n.kind, n.invoice_id, a.customer_id, coalesce(n.former_subscription,a.subscription_id) as subscription_id, a.plan,
   u.email as recipient, s.timezone,
   case when n.kind='cancel_scheduled' then a.cancel_at else i.failed_at + interval '168 hours' end as deadline,
-  a.cancel_at
+  a.cancel_at, a.studio_id
 from public.hone_subscription_notices n
 join public.hone_signup_attempts a on a.id=n.attempt_id and a.state='paid'
 join auth.users u on u.id=a.user_id and u.email_confirmed_at is not null

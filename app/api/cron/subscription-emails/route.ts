@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import {
   deliverSubscriptionNotice,
+  noticeBillingUrl,
   type Notice,
 } from "@/lib/subscriptions/notice-email";
 import { isSelfServeCheckoutEnabled } from "@/lib/subscriptions/plans";
@@ -47,7 +48,7 @@ export async function GET(req: Request) {
     const db = createAdminClient();
     const transport = getResendTransport();
     if (!transport) throw new Error("Mail unavailable");
-    const billingUrl = getRequiredAppOrigin() + "/settings/subscription";
+    const origin = getRequiredAppOrigin();
     for (let count = 0; count < 20; count++) {
       const { data, error } = await db.rpc("claim_hone_subscription_notice", {
         p_recipient: recipient,
@@ -61,7 +62,8 @@ export async function GET(req: Request) {
         const sent = await deliverSubscriptionNotice(notice, {
           readInvoice: stripe.readNoticeInvoice,
           env: process.env,
-          billingUrl,
+          // #1878: per notice, so each email opens the studio it bills.
+          billingUrl: noticeBillingUrl(origin, notice.studio_id),
           from: FROM_ADDRESS,
           async authorize(hash) {
             const result = await db.rpc("authorize_hone_subscription_notice", {

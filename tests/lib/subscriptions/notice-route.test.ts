@@ -73,6 +73,7 @@ describe("subscription mail worker", () => {
           subscription_id: "sub_test",
           timezone: "UTC",
           deadline: null,
+          studio_id: "6b1f5d2a-8c3e-4f7a-9b2d-0e1c2a3b4c5d",
         },
       })
       .mockResolvedValueOnce({ data: true })
@@ -122,6 +123,11 @@ describe("subscription mail worker", () => {
       }),
       { idempotencyKey: "hone-subscription/notice-1" },
     );
+    // #1878 (Codex P2 4819147929): the email's links open the BILLED studio's subscription page for its owner.
+    expect(send.mock.calls[0][0].text).toContain(
+      "Billing settings: https://hone.example.test/open-studio?studio=6b1f5d2a-8c3e-4f7a-9b2d-0e1c2a3b4c5d&next=/settings/subscription",
+    );
+    expect(send.mock.calls[0][0].text).not.toMatch(/\.test\/settings\/subscription/);
   });
 
   it("asks again for a paid studio's signup email the webhook could not settle, and settles it once sent", async () => {

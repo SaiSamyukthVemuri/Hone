@@ -1,6 +1,7 @@
 import { isDeskEnabled } from "@/lib/desk/flag";
 import { scheduleOwnerSignupAlerts } from "@/lib/platform-alerts/signup-alert-server";
 import type { createClient } from "./server";
+import { returnToStudio } from "@/lib/auth/return-to";
 
 export async function invitationDestination(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -10,6 +11,12 @@ export async function invitationDestination(
 ) {
   let dest = next;
   let clearSelection = false;
+  // #1878: a remembered Welcome to Hone link names its studio (lib/auth/return-to.ts). The outcomes below keep it, so the
+  // owner still reaches that studio: acceptance carries it, and a joined owner opens it through /open-studio (which
+  // re-checks ownership). Any other destination is unchanged.
+  const studio = returnToStudio(next);
+  // An /open-studio destination is kept whole, so a billing email's allowlisted page (#1878) survives the outcomes below.
+  const open = studio ? (next.startsWith("/open-studio?") ? next : "/open-studio?studio=" + studio) : null;
   try {
     // A read error is "no status": sign-in is never blocked on the reconcile.
     const { data: rec, error: recError } = await supabase.rpc("reconcile_my_pending_invitation");
@@ -27,7 +34,7 @@ export async function invitationDestination(
       }
     }
     if (status?.status === "acceptance_required") {
-      dest = "/accept-invitation";
+      dest = studio ? "/accept-invitation?studio=" + studio : "/accept-invitation";
     } else if (status?.status === "conflict") {
       dest = "/no-access?reason=invite-conflict";
     } else if (status?.status === "ambiguous") {
@@ -45,8 +52,12 @@ export async function invitationDestination(
     ) {
       // Newly a multi-studio user: force a truthful chooser (clear any
       // selection; middleware routes 2+ memberships w/o selection there).
-      dest = "/dashboard";
+      // A remembered welcome link opens its studio instead, if this user owns it.
+      dest = open ?? "/dashboard";
       clearSelection = true;
+    } else if ((status?.status === "linked" || status?.status === "already_linked") && open) {
+      // Already joined: the acceptance page has nothing left to do, so open the studio.
+      dest = open;
     }
   } catch {
     // Never block sign-in on reconciliation.

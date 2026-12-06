@@ -3,7 +3,7 @@
   "migrations": {
     "count": 312,
     "last": "0430_paid_signup_another_studio_and_period_end_cancel.sql",
-    "sha256": "675fe4bdadf2dba36ac086c709a6bc462947c7a24fe56229e4affbde43f662d6"
+    "sha256": "d68c57dfe51017b0f49935eaff4face7e8301966a5b2402a5cdc9b0c4c173fe4"
   },
   "public": {
     "tables": [

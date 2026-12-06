@@ -86,6 +86,46 @@ describe("GET /open-studio", () => {
     expect(S.selected.at(-1)).toBe(B);
   });
 
+  // #1878 (Codex P2 4819147929): a subscription email names its studio too, and opens THAT studio's subscription page.
+  // `next` is an allowlist of exactly one page; the redirect is the allowlist's own constant, never the visitor's text.
+  it("an owner of A and B, with A selected, follows B's billing email and lands on B's subscription page", async () => {
+    S.ownerRows = [{ studio_id: A, role: "owner" }, { studio_id: B, role: "owner" }];
+    S.selected.push(A);
+    expect(await open(`?studio=${B}&next=/settings/subscription`)).toBe("/settings/subscription");
+    expect(S.selected.at(-1)).toBe(B);
+  });
+
+  it.each([
+    "/settings/subscription/x",
+    "/settings/subscriptions",
+    "//evil.example",
+    "https://evil.example/settings/subscription",
+    "/settings/waitlist",
+    "/dashboard?x=1",
+    "",
+  ])("a bad next %j is dropped: the owner still opens B, on the Dashboard", async (next) => {
+    S.ownerRows = [{ studio_id: B, role: "owner" }];
+    expect(await open(`?studio=${B}&next=${encodeURIComponent(next)}`)).toBe("/dashboard");
+    expect(S.selected).toEqual([B]);
+  });
+
+  it("a repeated next counts only its first value, and only as the allowlist's own page", async () => {
+    S.ownerRows = [{ studio_id: B, role: "owner" }];
+    expect(await open(`?studio=${B}&next=//evil.example&next=/settings/subscription`)).toBe("/dashboard");
+    expect(await open(`?studio=${B}&next=/settings/subscription&next=//evil.example`)).toBe("/settings/subscription");
+  });
+
+  it("next takes effect only for the owner: a non-owner, a pending owner and a signed-out visitor get the default", async () => {
+    S.ownerRows = [{ studio_id: A, role: "owner" }];
+    S.selected.push(A);
+    expect(await open(`?studio=${B}&next=/settings/subscription`)).toBe("/dashboard");
+    S.pending = { status: "ok" };
+    expect(await open(`?studio=${B}&next=/settings/subscription`)).toBe("/accept-invitation?studio=" + B);
+    S.user = null;
+    expect(await open(`?studio=${B}&next=/settings/subscription`)).toBe("/login");
+    expect(S.selected).toEqual([A]);
+  });
+
   it("a non-owner is refused: the Dashboard, with the selection unchanged", async () => {
     S.ownerRows = [{ studio_id: A, role: "owner" }, { studio_id: B, role: "practitioner" }];
     S.selected.push(A);

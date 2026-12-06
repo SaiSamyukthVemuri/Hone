@@ -23,20 +23,71 @@ export const RETURN_TARGETS: ReadonlyArray<Target> = [
   { key: "waitlist", pathname: WAITLIST_PATH, query: "", destination: WAITLIST_PATH },
 ];
 
+// #1878 (Sam): the Welcome to Hone link opens its studio on the first click, signed out included. ONE further shape may
+// survive the sign-in: an exact path below with exactly one query parameter, `studio`, matching a strict UUID. Its key is
+// the entry's prefix plus the lower-case UUID, and its destination is rebuilt from the table's path and that UUID alone,
+// so nothing the visitor typed is ever used as a path. The UUID grants nothing: /open-studio re-checks ownership after
+// sign-in, and the acceptance page acts only for the session's own invitation.
+//
+// #1878 (Codex P2 4819147929): a subscription email opens the billed studio's subscription page. An entry may name ONE
+// `next` page, which must then follow `studio` exactly as openStudioPath writes it (literal slashes, this order, nothing
+// after). `next` is never read from the visitor: the entry's own constant is the page, so it cannot point anywhere else.
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+/** The pages /open-studio may land on after opening a studio, besides the default (the Dashboard). Exactly these. */
+export const OPEN_STUDIO_NEXT = ["/settings/subscription"] as const;
+export type OpenStudioNext = (typeof OPEN_STUDIO_NEXT)[number];
+type StudioTarget = { prefix: string; pathname: string; next?: OpenStudioNext };
+export const STUDIO_RETURN_TARGETS: ReadonlyArray<StudioTarget> = [
+  { prefix: "open_studio_", pathname: "/open-studio" },
+  { prefix: "open_studio_subscription_", pathname: "/open-studio", next: "/settings/subscription" },
+  { prefix: "accept_invitation_", pathname: "/accept-invitation" },
+];
+const after = (t: StudioTarget) => (t.next ? "&next=" + t.next : "");
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+// The parameter names are case sensitive; the UUID's hex digits may arrive in either case and are carried in lower case.
+const queryFor = (t: StudioTarget) => new RegExp(`^\\?studio=(${UUID.replace(/a-f/g, "a-fA-F")})${escape(after(t))}$`);
+const keyFor = (t: StudioTarget) => new RegExp(`^${escape(t.prefix)}(${UUID})$`);
+const destinationFor = (t: StudioTarget) => new RegExp(`^${escape(t.pathname)}\\?studio=(${UUID})${escape(after(t))}$`);
+
+/** The link that opens a studio for its owner, optionally on one allowlisted page: the only spelling the sign-in carries. */
+export function openStudioPath(studioId: string, next?: OpenStudioNext): string {
+  return "/open-studio?studio=" + studioId + (next && OPEN_STUDIO_NEXT.includes(next) ? "&next=" + next : "");
+}
+
 /** The target key for a signed-out request, or null. `search` is the raw query string including the leading "?" (or ""). */
 export function returnToKeyFor(pathname: string, search: string): string | null {
   if (typeof pathname !== "string" || typeof search !== "string") return null;
   // A trailing slash is the same page; nothing else is normalised.
   const p = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
   const hit = RETURN_TARGETS.find((t) => t.pathname === p && t.query === search);
-  return hit ? hit.key : null;
+  if (hit) return hit.key;
+  for (const t of STUDIO_RETURN_TARGETS) {
+    const m = t.pathname === p ? queryFor(t).exec(search) : null;
+    if (m) return t.prefix + m[1].toLowerCase();
+  }
+  return null;
 }
 
 /** The internal destination for a stored key, or null for anything that is not exactly one of the table's keys. */
 export function returnToDestination(key: unknown): string | null {
   if (typeof key !== "string") return null;
   const hit = RETURN_TARGETS.find((t) => t.key === key);
-  return hit ? hit.destination : null;
+  if (hit) return hit.destination;
+  for (const t of STUDIO_RETURN_TARGETS) {
+    const m = keyFor(t).exec(key);
+    if (m) return `${t.pathname}?studio=${m[1]}${after(t)}`;
+  }
+  return null;
+}
+
+/** The studio a studio destination names (exactly one of the destinations returnToDestination gives), else null. */
+export function returnToStudio(destination: unknown): string | null {
+  if (typeof destination !== "string") return null;
+  for (const t of STUDIO_RETURN_TARGETS) {
+    const m = destinationFor(t).exec(destination);
+    if (m) return m[1];
+  }
+  return null;
 }
 
 /** Read the return-to key from a Cookie header without any framework dependency. Returns the raw value only if it is a known key. */
