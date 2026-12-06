@@ -1,0 +1,49 @@
+import { describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readClientTextConsentState } from "@/lib/sms/client-consent-state";
+import type { SmsPermissionFacts } from "@/lib/sms/consent-ledger";
+
+vi.mock("@/app/(app)/clients/[id]/sms-consent-request-actions", () => ({ requestSmsConsentAction: async () => ({ ok: true }) }));
+const { TextConsentRequestCard } = await import("@/app/(app)/clients/[id]/TextConsentRequestCard");
+
+// HON-93: the chart shows "Request text consent" only while texts are paused for want of a current agreement.
+const A = "+16045550100";
+const base: SmsPermissionFacts = { phone: "+16045550123", purposes: ["appointment_reminders"], unwordedConsent: false, keywords: [] };
+const deps = (facts: SmsPermissionFacts | null, senderOk = true) => ({
+  sender: (async () => (senderOk ? { ok: true, messagingServiceSid: "MG1", senderE164: A } : { ok: false, reason: "no_active_sender" })) as never,
+  facts: (async () => (facts ? { ok: true, facts } : { ok: false })) as never,
+});
+const state = (facts: SmsPermissionFacts | null, senderOk = true) =>
+  readClientTextConsentState({} as never, "s", { phone: "(604) 555-0123" }, deps(facts, senderOk));
+
+describe("the chart's text-consent state", () => {
+  it("a consent under renewal wording: needs_renewed_consent", async () => {
+    expect(await state({ ...base, consentVersion: { appointment_reminders: "appointment_sms_consent_v2" } })).toBe("needs_renewed_consent");
+  });
+  it("a row-only consent: needs_fresh_consent", async () => {
+    expect(await state({ ...base, purposes: [], unwordedConsent: true })).toBe("needs_fresh_consent");
+  });
+  it("current consent, a STOP, never agreed, no approved sender, or a failed read: nothing shown", async () => {
+    expect(await state({ ...base, consentVersion: { appointment_reminders: "appointment_sms_consent_v3" } })).toBeNull();
+    expect(await state({ ...base, consentVersion: { appointment_reminders: "appointment_sms_consent_v2" }, keywords: [{ sender: A, lastStopAt: "2026-12-01T00:00:00Z", lastStartAt: null }] })).toBeNull();
+    expect(await state({ ...base, purposes: [] })).toBeNull();
+    expect(await state({ ...base, purposes: [], unwordedConsent: true }, false)).toBeNull();
+    expect(await state(null)).toBeNull();
+  });
+});
+
+describe("the chart card", () => {
+  const html = (state: "needs_renewed_consent" | "needs_fresh_consent" | null, clientHasEmail = true) =>
+    renderToStaticMarkup(createElement(TextConsentRequestCard, { clientId: "c1", state, clientHasEmail }));
+  it("offers Request text consent with the paused state, and nothing when there is no state", () => {
+    expect(html("needs_renewed_consent")).toContain("Texts paused: this client agreed to an earlier texting wording");
+    expect(html("needs_renewed_consent")).toContain("Request text consent");
+    expect(html("needs_fresh_consent")).toContain("has no recorded wording");
+    expect(html(null)).toBe("");
+  });
+  it("without an email it explains instead of offering a button that cannot work", () => {
+    expect(html("needs_renewed_consent", false)).not.toContain("Request text consent</button>");
+    expect(html("needs_renewed_consent", false)).toContain("Add an email address");
+  });
+});

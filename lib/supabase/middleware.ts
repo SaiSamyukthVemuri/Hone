@@ -110,6 +110,9 @@ export async function updateSession(request: NextRequest) {
     // command. The token path is registered in TOKEN_ROUTE_PREFIXES so it is
     // kept out of Referer headers and scrubbed from observability payloads.
     pathname.startsWith("/invitation/") ||
+    // HON-93 /text-consent/<token>: a client agrees to their studio's texts from an emailed link, without an account. The page verifies
+    // the signed token itself and shows nothing without it; registered in TOKEN_ROUTE_PREFIXES.
+    pathname.startsWith("/text-consent/") ||
     // Client portal lives in a separate auth realm: email magic
     // links + an httpOnly cookie session (client_portal_sessions,
     // migration 0052). The portal pages handle their own session

@@ -37,6 +37,8 @@ export const TOKEN_ROUTE_PREFIXES = [
   // needs the second secret -- but the URL is still credential material, so it
   // gets the same no-referrer, no-index headers and the same telemetry scrubbing.
   "/invitation",
+  // HON-93. A client's "may we text you?" link: possession shows the request and lets the holder agree for the number already on file.
+  "/text-consent",
 ] as const;
 
 export type TokenRoutePrefix = (typeof TOKEN_ROUTE_PREFIXES)[number];

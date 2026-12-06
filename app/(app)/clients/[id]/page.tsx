@@ -160,6 +160,8 @@ import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { profileNameLines } from "@/lib/clients/profile-name";
 import { loadStudioLegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
 import { LegacyGraceBadge } from "@/components/sms-legacy-grace";
+import { loadClientTextConsentState } from "@/lib/sms/client-consent-state";
+import { TextConsentRequestCard } from "./TextConsentRequestCard";
 import { getOverviewVisitAppointments } from "@/lib/clients/profile-appointments";
 import { pickLastVisit, pickNextAppointment } from "@/lib/clients/profile-visits";
 import { VisitSummary } from "./_profile/VisitSummary";
@@ -388,6 +390,7 @@ export default async function ClientCheatSheetPage({
     cardSetupKeyOk,
     noteDraftLoad,
     graceRoster,
+    textConsentState,
   ] = await Promise.all([
     // PR #157: full appointment history joined to the linked session via the
     // PR #156 appointment_id FK. Rendered only by <ClientAppointmentTimeline>
@@ -486,6 +489,8 @@ export default async function ClientCheatSheetPage({
     // HON-93 legacy-consent grace: whether this client's texts continue only under their earlier consent (header badge, every tab).
     // Nothing is read unless the studio has a current grace.
     loadStudioLegacyGraceRoster(studio.id, async () => [client]),
+    // HON-93: texts paused for want of a current agreement (renewal, or wording never recorded) -> "Request text consent". Read-only.
+    loadClientTextConsentState(studio.id, client),
   ]);
   const graceUntil = graceRoster?.onGrace.some((c) => c.clientId === client.id) ? graceRoster.until : null;
 
@@ -1416,6 +1421,12 @@ export default async function ClientCheatSheetPage({
         <>
           {/* PR #197 (Chloe round 3): portal messages moved to the
               dedicated Messages tab; Overview stays clinical-first. */}
+
+          <TextConsentRequestCard
+            clientId={client.id}
+            state={textConsentState}
+            clientHasEmail={!!client.email && client.email.length > 0}
+          />
 
           {/* Client portal access (Send/Copy portal link). Reuses the existing
               secure magic-link issuance; studio-scoped + rate-limited. */}

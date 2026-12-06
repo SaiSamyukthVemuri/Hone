@@ -3,10 +3,11 @@ import { studioLinkStopLine } from "@/lib/sms/appointment-sms-copy";
 // HON-93 (Sam, 6 Dec; Privacy addendum B.2): the top of every page a studio's text links to (/manage, /intake, /invitation). The texts are
 // the studio's, so the page names the studio, as the SAME string the texts carry (lib/sms/studio-display-name.ts), says what the page is
 // and how to stop texts (the exact enforced scope, from lib/sms/appointment-sms-copy.ts). Hone is never named as the sender here. Rendered only for a token that resolved.
-const PURPOSE: Record<"appointment" | "intake" | "invitation", (studio: string) => string> = {
+const PURPOSE: Record<"appointment" | "intake" | "invitation" | "consent", (studio: string) => string> = {
   appointment: (s) => `Your appointment with ${s}`,
   intake: (s) => `Your intake form for ${s}`,
   invitation: (s) => `Your waitlist invitation from ${s}`,
+  consent: (s) => `Text messages from ${s}`,
 };
 
 export function StudioLinkHeader({ studioName, purpose }: { studioName: string; purpose: keyof typeof PURPOSE }) {

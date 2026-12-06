@@ -52,6 +52,7 @@ describe("studio-session code writes no SMS consent or opt-out evidence", () => 
       .filter((path) => /from "@\/lib\/sms\/consent-ledger-store"/.test(readFileSync(path, "utf8")))
       .filter((path) => /\b(recordSmsConsent|recordSmsKeyword)\b/.test(readFileSync(path, "utf8")))
       .sort();
-    expect(storeUsers).toEqual(["app/api/twilio/inbound-sms/route.ts", "app/book/[slug]/actions.ts"]);
+    // HON-93: the client's own submit on a renewal link is the third writer; it is public (no studio session) and lives outside app/(app).
+    expect(storeUsers).toEqual(["app/api/twilio/inbound-sms/route.ts", "app/book/[slug]/actions.ts", "app/text-consent/[token]/actions.ts"]);
   });
 });
