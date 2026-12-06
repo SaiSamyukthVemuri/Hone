@@ -194,6 +194,15 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAuthorizedCronRequest",
   },
   {
+    path: "app/api/cron/sms-test-verification-purge/route.ts",
+    purpose: "HON-93 0429: purges owner test-number verifications an hour past their start, on a clock as well as by each new start.",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client. It calls one command, " +
+      "purge_expired_studio_sms_test_verifications (security definer, EXECUTE for service_role only), which deletes rows an hour past their start " +
+      "and returns a COUNT. It reads no row, no number hash and no studio, and answers only that count.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
     path: "app/api/cron/sms-campaign-binding-sync/route.ts",
     purpose: "HON-93 slice 3: records each active studio sender's carrier-campaign status through 0229, so 0423 can tell an approved sender from a waiting one.",
     why:

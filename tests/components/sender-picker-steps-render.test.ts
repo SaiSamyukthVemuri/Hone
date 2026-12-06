@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ReactNode } from "react";
 import { PICKER_CONSENT_WORDING, pickerVisibility } from "@/lib/sms/sender-picker-copy";
@@ -150,6 +151,24 @@ describe("the texting name and support contact (Sam, 6 Dec, option A)", () => {
     expect(box).toMatch(/required=""/);
     expect(box).toMatch(/value="yes"/);
     expect(html).not.toMatch(/name="confirmIdentity"[^>]*checked/);
+  });
+
+  it("tells the owner the contact is shown to ANYONE who texts HELP, and warns against a personal mobile, in the hint and the tick line", async () => {
+    const { PickerIdentityFields } = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const html = renderToStaticMarkup(createElement(PickerIdentityFields, { helpContactPrefill: null, displayNamePrefill: null }))
+      .replace(/&#x27;|&apos;/g, "'");
+    expect(html).toContain("An email address or phone number. Anyone who texts HELP to your studio's number is shown it.");
+    expect(html).toContain("Don't use a personal mobile number: it would be shown publicly.");
+    expect(html).toContain("Use this name in my studio's texts, and show this support contact to anyone who texts HELP.");
+  });
+
+  it("the page prefills the contact from the post-care email only, never the owner's or the account's address", () => {
+    const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");
+    const prefill = page.slice(page.indexOf("identityPrefill={{"), page.indexOf("}}", page.indexOf("identityPrefill={{")));
+    expect(prefill).toContain("helpContact: studio.postcare_contact_email ?? null,");
+    expect(prefill).not.toMatch(/practitioner|user|owner|auth|account|\.email\b/i);
   });
 
   it("no prefill means empty fields, never another studio value", async () => {

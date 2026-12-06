@@ -175,6 +175,20 @@ describe("the test-number verification commands", () => {
     expect((await adminQuery(`select count(*)::int as n from public.studio_sms_sender_test_verifications where studio_id = $1`, [S.studioId])).rows[0].n).toBe(1);
   });
 
+  it("the clock purge deletes rows an hour past their start, keeps newer ones, returns a count, and is service_role only", async () => {
+    await reset();
+    const old = await start(S.studioId, S.userId, h("a"));
+    const fresh = await start(S.studioId, S.userId, h("b"));
+    await adminQuery(`update public.studio_sms_sender_test_verifications set created_at = created_at - interval '61 minutes', expires_at = expires_at - interval '61 minutes' where id = $1`, [old.verification_id]);
+    const n = await asRole("service_role", (q) => q(`select public.purge_expired_studio_sms_test_verifications() as n`)).then((r) => r.rows[0].n);
+    expect(n).toBeGreaterThanOrEqual(1);
+    const left = (await adminQuery(`select id from public.studio_sms_sender_test_verifications where studio_id = $1`, [S.studioId])).rows.map((r) => r.id);
+    expect(left).toEqual([fresh.verification_id]);
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, (q) => q(`select public.purge_expired_studio_sms_test_verifications()`))).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+
   it("no API role reaches the table or the commands", async () => {
     for (const role of ["anon", "authenticated"] as const) {
       await expect(asRole(role, (q) => q(`select * from public.studio_sms_sender_test_verifications`))).rejects.toMatchObject({ code: "42501" });

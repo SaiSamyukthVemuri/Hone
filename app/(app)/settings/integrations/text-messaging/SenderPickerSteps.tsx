@@ -70,12 +70,12 @@ export function PickerIdentityFields({
           className={fieldControlClass()}
         />
       </FieldLabel>
-      <FieldLabel label="Support contact for texts" required hint="An email address or phone number. Clients get it when they reply HELP.">
+      <FieldLabel label="Support contact for texts" required hint="An email address or phone number. Anyone who texts HELP to your studio's number is shown it. Don't use a personal mobile number: it would be shown publicly.">
         <input name="helpContact" required defaultValue={helpContactPrefill ?? undefined} className={fieldControlClass()} />
       </FieldLabel>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="confirmIdentity" value="yes" required />
-        <span>Use this name and this support contact in my studio&apos;s texts.</span>
+        <span>Use this name in my studio&apos;s texts, and show this support contact to anyone who texts HELP.</span>
       </label>
     </fieldset>
   );

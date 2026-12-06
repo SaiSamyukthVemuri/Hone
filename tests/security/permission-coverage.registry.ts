@@ -501,6 +501,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/cron/sms-campaign-binding-sync/route.ts": {
     GET: "not_staff(cron)+admin",
   },
+  "app/api/cron/sms-test-verification-purge/route.ts": {
+    GET: "not_staff(cron)+admin",
+  },
   "app/api/cron/stuck-fee-sweep/route.ts": {
     GET: "not_staff(cron)+admin",
   },
@@ -784,6 +787,8 @@ export const RPC_NAMES: readonly string[] = [
   "pending_studio_sms_test_verification",
   "approve_studio_sms_test_verification",
   "consume_studio_sms_test_verification",
+  // HON-93 0429: the clock purge of expired test-number verifications, from app/api/cron/sms-test-verification-purge/route.ts.
+  "purge_expired_studio_sms_test_verifications",
   "resolve_new_client_waitlist_invitation",
   "resolve_waitlist_invitation_followup",
   "resolve_waitlist_invitation_recipient_identity",

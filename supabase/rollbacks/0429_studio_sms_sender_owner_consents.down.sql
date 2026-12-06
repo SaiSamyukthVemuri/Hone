@@ -55,6 +55,7 @@ drop function if exists public.start_studio_sms_test_verification(uuid, uuid, te
 drop function if exists public.pending_studio_sms_test_verification(uuid, uuid, uuid, text);
 drop function if exists public.approve_studio_sms_test_verification(uuid, uuid, uuid, text);
 drop function if exists public.consume_studio_sms_test_verification(uuid, uuid, uuid, text);
+drop function if exists public.purge_expired_studio_sms_test_verifications();
 drop table if exists public.studio_sms_sender_test_verifications;
 drop function if exists public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text, text, text);
 drop table if exists public.studio_sms_identities;

@@ -98,6 +98,7 @@ describe("the owner number-setup consent has one writer of its own", () => {
       expect.stringMatching(/^grant execute on function public\.pending_studio_sms_test_verification\([^)]*\) to service_role;$/),
       expect.stringMatching(/^grant execute on function public\.approve_studio_sms_test_verification\([^)]*\) to service_role;$/),
       expect.stringMatching(/^grant execute on function public\.consume_studio_sms_test_verification\([^)]*\) to service_role;$/),
+      expect.stringMatching(/^grant execute on function public\.purge_expired_studio_sms_test_verifications\(\) to service_role;$/),
       expect.stringMatching(/^grant execute on function public\.sms_help_studio_for_number\(text\) to service_role;$/),
     ]);
     expect(code).toMatch(/security definer/);
@@ -110,6 +111,27 @@ describe("the owner number-setup consent has one writer of its own", () => {
     for (const col of ["studio_id", "owner_user_id", "consented_at", "consent_version", "text_test_text", "text_clients_opt_in", "accepted_test_text", "accepted_clients_opt_in", "action", "sms_display_name", "help_contact"]) {
       expect(table).toContain(col);
     }
+  });
+
+  it("0429 says what it stores: the owner's test number is never stored, and the HELP contact may be a phone number shown to clients", () => {
+    expect(SQL).toContain("the owner's test number is never stored");
+    expect(SQL).not.toContain("No phone number of any kind is stored");
+  });
+
+  it("0429: expired test verifications are purged on a clock too, by a service_role-only command the daily cron calls", () => {
+    const start = code.indexOf("create or replace function public.purge_expired_studio_sms_test_verifications()");
+    expect(start).toBeGreaterThan(-1);
+    const body = code.slice(start, code.indexOf("$$;", code.indexOf("as $$", start)));
+    expect(body).toMatch(/returns integer/);
+    expect(body).toMatch(/security definer/);
+    expect(body).toMatch(/delete from public\.studio_sms_sender_test_verifications v\s+where v\.created_at <= pg_catalog\.clock_timestamp\(\) - interval '1 hour'/);
+    for (const role of ["public", "anon", "authenticated", "service_role"]) {
+      expect(code).toMatch(new RegExp(`revoke execute on function public\\.purge_expired_studio_sms_test_verifications\\(\\) from ${role};`));
+    }
+    const route = readFileSync("app/api/cron/sms-test-verification-purge/route.ts", "utf8");
+    expect(route).toContain('.rpc("purge_expired_studio_sms_test_verifications")');
+    const crons = (JSON.parse(readFileSync("vercel.json", "utf8")) as { crons: { path: string; schedule: string }[] }).crons;
+    expect(crons.find((c) => c.path === "/api/cron/sms-test-verification-purge")?.schedule).toMatch(/^\d+ \d+ \* \* \*$/);
   });
 
   it("0429 redefines 0426's HELP lookup: same signature and columns, the confirmed name, ONLY a confirmed contact, never another studio field", () => {

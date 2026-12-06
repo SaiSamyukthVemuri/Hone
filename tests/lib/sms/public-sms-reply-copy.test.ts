@@ -104,8 +104,8 @@ describe("the printed replies are the replies the route sends", () => {
     const start = PUBLIC_SMS_START_LINES.join(" ");
     expect(start).toContain(`"${START_RESUMED_REPLY}"`);
     expect(start).toContain(`"${START_STILL_BLOCKED_REPLY}"`);
-    expect(PUBLIC_SMS_HELP_LINE).toContain(`"${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: "hello@glow.example" })}"`);
-    expect(PUBLIC_SMS_HELP_LINE).toContain(`"${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: null })}"`);
+    expect(PUBLIC_SMS_HELP_LINE).toContain(`"${appointmentSmsHelpReply({ studioName: "Glow Studio", contact: "hello@glow.example" })}"`);
+    expect(PUBLIC_SMS_HELP_LINE).toContain(`"${appointmentSmsHelpReply({ studioName: "Glow Studio", contact: null })}"`);
   });
   it("the route sends those same constants, imported, never a literal of its own", () => {
     const route = read("app/api/twilio/inbound-sms/route.ts");

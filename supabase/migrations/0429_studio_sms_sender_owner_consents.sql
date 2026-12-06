@@ -5,8 +5,9 @@
 -- connected one. The picker claims nothing unless this row was written in the same server action, before any provider call.
 --
 -- WHAT IT IS NOT. Not a client's SMS consent: no shared table, type or command with 0409's sms_consent_events or 0410's STOP/START
--- ledger (privacy review 2.1.4). No phone number of any kind is stored: not the studio's number and never the owner's test number
--- (privacy review 2.1.5). It does not authorize registering the studio's business details with the carriers; that is a separate
+-- ledger (privacy review 2.1.4). The studio's number is not stored here, and the owner's test number is never stored (only its HMAC,
+-- for at most an hour past its start; privacy review 2.1.5). The HELP contact the owner confirms may be a phone number: it is stored
+-- because anyone who texts HELP is shown it. It does not authorize registering the studio's business details with the carriers; that is a separate
 -- consent, not built here (privacy review 2.3 / 3.3).
 --
 -- ONE WRITER. record_studio_sms_sender_owner_consent, security definer, EXECUTE for service_role only. It re-derives that the user is an
@@ -217,7 +218,8 @@ comment on function public.record_studio_sms_sender_owner_consent(uuid, uuid, te
 -- Twilio Verify sends and checks the code; it owns the code, its expiry and its retries. Hone stores NO code and no attempt count: only
 -- the RESULT, short-lived. One row per start: the number as an HMAC under SMS_PHONE_HASH_KEYS (computed by the app in its own domain,
 -- never the keyword ledger's), the key id, the studio, the owner, a ten-minute window, and the proved/used stamps. Rows are purged an hour
--- after they start (the window the per-studio and per-number limits count), by start itself.
+-- after they start (the window the per-studio and per-number limits count): by start itself, and on a clock by
+-- purge_expired_studio_sms_test_verifications, which the daily cron /api/cron/sms-test-verification-purge calls.
 create table public.studio_sms_sender_test_verifications (
   id             uuid primary key default gen_random_uuid(),
   studio_id      uuid not null references public.studios (id) on delete cascade,
@@ -374,6 +376,23 @@ begin
 end;
 $$;
 
+-- The clock purge: rows an hour past their start, whatever happened to them. Returns a count only.
+create or replace function public.purge_expired_studio_sms_test_verifications()
+returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_purged integer;
+begin
+  delete from public.studio_sms_sender_test_verifications v
+   where v.created_at <= pg_catalog.clock_timestamp() - interval '1 hour';
+  get diagnostics v_purged = row_count;
+  return v_purged;
+end;
+$$;
+
 revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text) from public;
 revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text) from anon;
 revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text) from authenticated;
@@ -394,6 +413,11 @@ revoke execute on function public.consume_studio_sms_test_verification(uuid, uui
 revoke execute on function public.consume_studio_sms_test_verification(uuid, uuid, uuid, text) from authenticated;
 revoke execute on function public.consume_studio_sms_test_verification(uuid, uuid, uuid, text) from service_role;
 grant execute on function public.consume_studio_sms_test_verification(uuid, uuid, uuid, text) to service_role;
+revoke execute on function public.purge_expired_studio_sms_test_verifications() from public;
+revoke execute on function public.purge_expired_studio_sms_test_verifications() from anon;
+revoke execute on function public.purge_expired_studio_sms_test_verifications() from authenticated;
+revoke execute on function public.purge_expired_studio_sms_test_verifications() from service_role;
+grant execute on function public.purge_expired_studio_sms_test_verifications() to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 3c. The HELP lookup (0426 section 4) reads the confirmed identity
@@ -468,7 +492,8 @@ begin
     'public.start_studio_sms_test_verification(uuid, uuid, text, text)',
     'public.pending_studio_sms_test_verification(uuid, uuid, uuid, text)',
     'public.approve_studio_sms_test_verification(uuid, uuid, uuid, text)',
-    'public.consume_studio_sms_test_verification(uuid, uuid, uuid, text)'
+    'public.consume_studio_sms_test_verification(uuid, uuid, uuid, text)',
+    'public.purge_expired_studio_sms_test_verifications()'
   ] loop
     if has_function_privilege('anon', v_fn_v, 'execute') or has_function_privilege('authenticated', v_fn_v, 'execute')
        or not has_function_privilege('service_role', v_fn_v, 'execute') then

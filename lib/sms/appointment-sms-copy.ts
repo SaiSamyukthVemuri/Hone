@@ -129,22 +129,31 @@ const fitsOneSegment = (t: string) => {
   const u = gsm7Units(t);
   return u !== null && u <= GSM7_SEGMENT_UNITS;
 };
+const HELP_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** E.164, as 0429's studio_sms_identities check allows it. */
+const HELP_E164 = /^\+[1-9]\d{7,14}$/;
+
+/** A contact as the HELP reply prints it: an email as is; an E.164 number grouped when North American, otherwise as confirmed. */
 const usableContact = (v: string | null | undefined) => {
   const t = (v ?? "").trim();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) ? t : null;
+  if (HELP_EMAIL.test(t)) return t;
+  if (!HELP_E164.test(t)) return null;
+  const nanp = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(t);
+  return nanp ? `+1 ${nanp[1]}-${nanp[2]}-${nanp[3]}` : t;
 };
 
 /**
  * Reply to HELP and INFO sent from a studio's own number (Sam's decisions 2 and 3, 6 Dec 2026): the studio's display name, the rates, how to
- * opt out, and the studio's PUBLISHED contact email (its client-facing postcare contact) or, without one, Hone support said plainly. ALWAYS
+ * opt out, and the texting contact the studio's owner CONFIRMED (an email address or an E.164 phone number, 0429) or, without one, Hone
+ * support said plainly. ALWAYS
  * one GSM-7 segment: a contact that does not fit falls back to Hone support, and a name that still does not fit (or is not GSM-7) gives the
  * reply that names no studio. Never truncates a name or an address.
  */
-export function appointmentSmsHelpReply(input: { studioName: string; contactEmail: string | null }): string {
+export function appointmentSmsHelpReply(input: { studioName: string; contact: string | null }): string {
   const studio = input.studioName.trim();
   if (!studio) return APPOINTMENT_SMS_HELP_REPLY;
   const head = `${appointmentSmsProgramName(studio)}. ${HELP_BODY}`;
-  const contact = usableContact(input.contactEmail);
+  const contact = usableContact(input.contact);
   if (contact) {
     const withContact = `${head} Help: ${contact}`;
     if (fitsOneSegment(withContact)) return withContact;
@@ -236,7 +245,8 @@ export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
 
 /** HELP / INFO, with one example of each reply a studio's number can send. */
 export const PUBLIC_SMS_HELP_LINE =
-  `Reply ${PUBLIC_SMS_HELP_WORDS} and the studio's number replies with the studio's name, the rates, how to opt out and the studio's ` +
-  `contact email, for example: "${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: "hello@glow.example" })}" A studio ` +
-  `that has not published a contact email points you to Hone's support address instead: ` +
-  `"${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: null })}"`;
+  `Reply ${PUBLIC_SMS_HELP_WORDS} and the studio's number replies with the studio's name, the rates, how to opt out and the contact ` +
+  `the studio confirmed for its texts (an email address or a phone number), for example: ` +
+  `"${appointmentSmsHelpReply({ studioName: "Glow Studio", contact: "hello@glow.example" })}" A studio ` +
+  `that has not confirmed a texting contact points you to Hone's support address instead: ` +
+  `"${appointmentSmsHelpReply({ studioName: "Glow Studio", contact: null })}"`;
