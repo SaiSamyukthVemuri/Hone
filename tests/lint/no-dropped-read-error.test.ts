@@ -72,77 +72,95 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
     expect(messages, "fix the new site; READS_RATCHET_WRITE=1 only removes stale entries, it never records a new one").toEqual([]);
   }, 60_000);
 
+  // Fixture sources and records, so production debt can shrink without touching these tests.
+  const fixtureLint = (recorded: Record<string, string[]>) =>
+    new ESLint({
+      cwd: ROOT,
+      overrideConfigFile: true,
+      overrideConfig: [
+        {
+          files: ["**/*.ts"],
+          languageOptions: { parser: tsParser },
+          plugins: { "hone-reads": readsPlugin },
+          rules: { "hone-reads/no-dropped-read-error": ["error", { recorded }] },
+        },
+      ],
+    });
+  const lintFixture = async (recorded: Record<string, string[]>, file: string, text: string) =>
+    (await fixtureLint(recorded).lintText(text, { filePath: path.join(ROOT, file) }))[0];
+
   it("fixing one recorded site and adding a new read in the same file fails", async () => {
-    const file = "app/(app)/settings/payments/fee-amounts-actions.ts";
-    expect(baseline[file]).toEqual(['updateStudioFeeAmountsAction { data: current } from("studios")']);
+    const file = "fixtures/reads/fees.ts";
+    const recorded = { [file]: ['updateFees { data: current } from("studios")'] };
+    const before = `export async function updateFees(supabase: any) {
+  const { data: current } = await supabase.from("studios").select("id");
+  return current;
+}
+`;
+    expect(ruleMessages([await lintFixture(recorded, file, before)])).toEqual([]);
+
     const swapped =
-      readFileSync(path.join(ROOT, file), "utf8").replace(
-        "const { data: current } = await supabase",
-        "const { data: current, error: currentError } = await supabase",
-      ) +
-      '\nexport async function readFees(supabase: any) {\n  const { data: fees } = await supabase.from("studio_fees").select("id");\n  return fees;\n}\n';
-    const [result] = await repoLint.lintText(swapped, { filePath: path.join(ROOT, file) });
-    const reports = ruleMessages([result]).map((m) => [m.includes("no longer has") ? "stale" : "new", m.split("Site: ")[1]]);
+      before.replace("const { data: current }", "const { data: current, error: currentError }") +
+      `export async function readFees(supabase: any) {
+  const { data: fees } = await supabase.from("studio_fees").select("id");
+  return fees;
+}
+`;
+    const reports = ruleMessages([await lintFixture(recorded, file, swapped)]).map((m) => [
+      m.includes("no longer has") ? "stale" : "new",
+      m.split("Site: ")[1],
+    ]);
     expect(reports.sort()).toEqual([
       ["new", 'readFees { data: fees } from("studio_fees")'],
-      ["stale", 'updateStudioFeeAmountsAction { data: current } from("studios")'],
+      ["stale", 'updateFees { data: current } from("studios")'],
     ]);
   }, 60_000);
 
   it("removing a fixed site consumes only that file's occurrences, so untouched debt is never reported as new", async () => {
-    const cancel = "app/cancel/[token]/actions.ts";
-    const manage = "app/manage/[token]/actions.ts";
-    const images = "app/(app)/clients/[id]/images/page.tsx";
-    const photos = "app/(app)/clients/[id]/sessions/[sessionId]/session-photos.ts";
-    const shared = 'resolveAppointmentIdFromToken { data: byColumn } from("appointments")';
-    const storage = "<anonymous> { data } from(?)";
-    // The two collisions: one site string recorded in two files, and two identical sites in one file.
-    expect(baseline[cancel].filter((s) => s === shared)).toHaveLength(1);
-    expect(baseline[manage]).toEqual([shared]);
-    expect(baseline[images]).toEqual([storage, storage]);
-    expect(baseline[photos]).toEqual([storage]);
+    const cancel = "fixtures/reads/cancel.ts";
+    const manage = "fixtures/reads/manage.ts";
+    const images = "fixtures/reads/images.ts";
+    const shared = 'resolve { data: byColumn } from("appointments")';
+    const twin = 'load { data } from("photos")';
+    const resolveSource = `export async function resolve(admin: any) {
+  const { data: byColumn } = await admin.from("appointments").select("id");
+  return byColumn;
+}
+`;
+    const imagesSource = `export async function load(admin: any) {
+  const { data } = await admin.from("photos").select("id");
+  const again = async () => {
+    return 0;
+  };
+  {
+    const { data } = await admin.from("photos").select("id");
+    return [data, again];
+  }
+}
+`;
+    // The two collisions: one site recorded in two files, and two identical sites in one file.
+    const recorded = { [cancel]: [shared], [manage]: [shared], [images]: [twin, twin] };
+    for (const [file, text] of [[cancel, resolveSource], [manage, resolveSource], [images, imagesSource]] as const) {
+      expect(ruleMessages([await lintFixture(recorded, file, text)]), file).toEqual([]);
+    }
 
-    const cancelText = readFileSync(path.join(ROOT, cancel), "utf8");
-    const imagesText = readFileSync(path.join(ROOT, images), "utf8");
-    const fixedCancel = cancelText.replace(
-      "const { data: byColumn } = await admin",
-      "const { data: byColumn, error: byColumnError } = await admin",
-    );
-    // Fix only the first of the two identical storage reads.
-    const fixedImages = imagesText.replace(
-      "const { data } = await admin.storage",
-      "const { data, error: signError } = await admin.storage",
-    );
-    expect(fixedCancel).not.toBe(cancelText);
-    expect(fixedImages).not.toBe(imagesText);
-
-    const [cancelResult] = await repoLint.lintText(fixedCancel, { filePath: path.join(ROOT, cancel) });
-    const [imagesResult] = await repoLint.lintText(fixedImages, { filePath: path.join(ROOT, images) });
-    const stale = staleSites([cancelResult, imagesResult]);
+    const fixedCancel = resolveSource.replace("{ data: byColumn }", "{ data: byColumn, error: byColumnError }");
+    const fixedImages = imagesSource.replace("const { data } =", "const { data, error: firstError } =");
+    const stale = staleSites([await lintFixture(recorded, cancel, fixedCancel), await lintFixture(recorded, images, fixedImages)]);
     expect(stale).toEqual([
       { file: cancel, site: shared },
-      { file: images, site: storage },
+      { file: images, site: twin },
     ]);
 
-    const next = pruneRecorded(baseline, stale);
-    expect(next[cancel]).toEqual(baseline[cancel].filter((s) => s !== shared));
-    expect(next[manage]).toEqual([shared]);
-    expect(next[images]).toEqual([storage]);
-    expect(next[photos]).toEqual([storage]);
-    const total = (record: Record<string, string[]>) => Object.values(record).reduce((n, sites) => n + sites.length, 0);
-    expect(total(next)).toBe(total(baseline) - 2);
+    const next = pruneRecorded(recorded, stale);
+    expect(next).toEqual({ [manage]: [shared], [images]: [twin] });
 
-    // Linting against the pruned record reports nothing: no untouched site reads as new.
-    const prunedLint = new ESLint({
-      cwd: ROOT,
-      overrideConfig: { rules: { "hone-reads/no-dropped-read-error": ["error", { recorded: next }] } },
-    });
     const after = [
-      ...(await prunedLint.lintText(fixedCancel, { filePath: path.join(ROOT, cancel) })),
-      ...(await prunedLint.lintText(fixedImages, { filePath: path.join(ROOT, images) })),
-      ...(await prunedLint.lintFiles([manage, photos])),
+      await lintFixture(next, cancel, fixedCancel),
+      await lintFixture(next, manage, resolveSource),
+      await lintFixture(next, images, fixedImages),
     ];
-    expect(ruleMessages(after)).toEqual([]);
+    expect(ruleMessages(after), "no untouched site reads as new after pruning").toEqual([]);
   }, 60_000);
 
   it("a file outside the record gets the rule as an error with no recorded sites", async () => {
