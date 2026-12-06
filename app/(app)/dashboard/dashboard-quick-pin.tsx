@@ -6,7 +6,7 @@ import type { ClientPinnedNote } from "@/lib/types/database";
 import { addClientPinnedNoteAction, editClientPinnedNoteAction, removeClientPinnedNoteAction } from "../clients/[id]/pinned-notes-actions";
 import { RowPinnedNotes } from "./row-safety-lines";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { isActionFailure } from "@/lib/actions/action-result";
 
 type DashboardPin = Pick<ClientPinnedNote, "id" | "text" | "created_by_practitioner_id">;
@@ -170,16 +170,16 @@ function DashboardPinEditor({ clientId, clientName, note, onSaved, onRemove }: C
     <div className="flex flex-wrap items-center justify-between gap-x-2">
       <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{note.text}</span>
       <div className="flex shrink-0 items-center gap-0.5">
-        <Button type="button" ref={trigger} size="sm" variant="quiet" onClick={open}
-          aria-label={`Edit pinned note for ${clientName}: ${note.text}`}>Edit</Button>
+        <button type="button" ref={trigger} className={buttonClasses({ size: "sm", variant: "quiet" })} onClick={open}
+          aria-label={`Edit pinned note for ${clientName}: ${note.text}`}>Edit</button>
         {onRemove && <Button type="button" size="sm" variant="quiet" onClick={onRemove}
           aria-label={`Delete pinned note for ${clientName}: ${note.text}`} className="text-rose-700 dark:text-rose-300">Delete</Button>}
       </div>
     </div>
   ) : (
-    <Button type="button" ref={trigger} size="sm" variant="quiet" data-add-pin onClick={open}
+    <button type="button" ref={trigger} className={buttonClasses({ size: "sm", variant: "quiet" })} data-add-pin onClick={open}
       aria-label={`Add pinned note for ${clientName}`}>
       + Add pinned note
-    </Button>
+    </button>
   );
 }
