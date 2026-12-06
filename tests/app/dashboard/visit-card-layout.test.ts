@@ -91,6 +91,21 @@ describe("1. ONE action row, one size", () => {
     expect(attr(checkout!, "class")).toBe(VISIT_ACTION_CLASS);
   });
 
+  // One action per destination: the always-on Open client link must not repeat a next action that already opens the client.
+  it("Open client appears once, and only when the next action goes somewhere else", () => {
+    const openClient = (html: string) => html.match(/>Open client</g)?.length ?? 0;
+    for (const nextAction of [{ href: "/clients/c1", label: "Open client" }, { href: "/clients/c1", label: "Review Before Today" }]) {
+      const html = actionRow(null, { clientHref: "/clients/c1", nextAction });
+      expect(html, nextAction.label).not.toContain("today-open-client");
+      expect(html, nextAction.label).toContain("today-next-action");
+      expect(openClient(html) + (html.match(/>Review Before Today</g)?.length ?? 0), nextAction.label).toBe(1);
+    }
+    const toSession = actionRow(null, { clientHref: "/clients/c1", nextAction: { href: "/clients/c1/sessions/s1", label: "Finish visit" } });
+    expect(toSession).toContain("today-open-client");
+    expect(openClient(toSession)).toBe(1);
+    expect(actionRow(null, { clientHref: "/clients/c1", nextAction: null })).toContain("today-open-client");
+  });
+
   it("only the actions that are available render, in the same group", () => {
     const html = actionRow(null, { chartHref: null, nextAction: null, intake: null });
     expect(html).toContain("today-rebook");

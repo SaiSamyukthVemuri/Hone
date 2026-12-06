@@ -42,7 +42,8 @@ export function VisitActionRow({
             {nextAction.label}
           </PendingLink>
         )}
-        {clientHref && (
+        {/* One link per destination: skipped when the next action already opens the client ("Open client", "Review Before Today"). */}
+        {clientHref && nextAction?.href !== clientHref && (
           <PendingLink href={clientHref} data-testid="today-open-client" pendingLabel="Opening client…" className={QUIET_ACTION_CLASS}>
             Open client
           </PendingLink>
