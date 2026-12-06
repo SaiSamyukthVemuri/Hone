@@ -19,6 +19,7 @@ const VALID_SLUG_SENTINEL = "willowlike-studio-must-never-be-printed";
 const DURABLE_SLUG_SENTINEL_2 = "second-studio-must-never-be-printed";
 const DUP_A = "studio-alpha-must-never-be-printed";
 const DUP_A_MIXED_CASE = "Studio-Alpha-Must-Never-Be-Printed";
+const UNCONVENTIONAL_SENTINEL = "*";
 const UPSTASH = {
   VERCEL_ENV: "production",
   UPSTASH_REDIS_REST_URL: URL_SENTINEL,
@@ -134,7 +135,7 @@ describe("check-production-env-gates script (PR #262)", () => {
     ],
     [
       "SKIPS every report off-production: no Upstash, no OPS_ALERT_EMAILS, unconventional allowlist",
-      { VERCEL_ENV: "preview", NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS: "*" },
+      { VERCEL_ENV: "preview", NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS: UNCONVENTIONAL_SENTINEL },
       {
         stdout: [
           /^SKIP public-rate-limit-env/m,
