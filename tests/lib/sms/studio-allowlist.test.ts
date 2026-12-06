@@ -43,6 +43,11 @@ vi.mock("@/lib/sms/consent-ledger-store", async (importOriginal) => ({
   noteProviderOptOut: () => Promise.resolve(),
 }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
+// 0423: an allowlisted studio still texts only from its own approved sender; this suite is about the allowlist, so it has one.
+vi.mock("@/lib/sms/studio-sender", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/sms/studio-sender")>()),
+  resolveStudioSmsSender: () => Promise.resolve({ ok: true, senderE164: "+15550001111", messagingServiceSid: `MG${"7".repeat(32)}` }),
+}));
 
 import {
   SMS_STUDIO_ALLOWLIST_ENV,

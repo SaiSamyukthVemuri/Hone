@@ -6,6 +6,7 @@ import {
 import {
   checkMobileVerification,
   startMobileVerification,
+  type MobileVerificationPromote,
   type VerificationRefusal,
 } from "@/lib/waitlist/mobile-verification-server";
 import type { MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
@@ -322,6 +323,8 @@ export async function runCheckMobileVerification(
   resolve: VerificationContextResolver,
   headers: Headers,
   provider?: MobileVerificationProvider,
+  /** HON-93 / 0428: record an approved code as something other than "number verified" (the waitlist re-consent page). */
+  promote?: MobileVerificationPromote,
 ): Promise<FlowOutcome> {
   // STAGE 1, before the resolver — same reasoning as `start` above.
   const ipGate = await limitMobileVerificationIp("check", { headers });
@@ -347,9 +350,8 @@ export async function runCheckMobileVerification(
     storedPhone: context.storedPhone,
     code,
   };
-  const outcome = provider
-    ? await checkMobileVerification(target, provider)
-    : await checkMobileVerification(target);
+  // `undefined` takes the server's default provider, exactly as the one-argument call did.
+  const outcome = await checkMobileVerification(target, provider, promote);
 
   // Through the funnel, so a rejection, a provider rate limit, an outage, a missing
   // destination and a promotion refusal after an otherwise valid proof are one

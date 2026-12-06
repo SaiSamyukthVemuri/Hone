@@ -33,9 +33,18 @@ import {
 
 export type PhoneSuppressionAnswer = { ok: true; suppressed: boolean } | { ok: false };
 
+/**
+ * HON-93 / 0428: a client's verified waitlist re-consent at ONE studio, as SQL decided it (waitlist_sms_reconsent_state). `lifted` means
+ * the re-consent is later, by ledger sequence, than every STOP for the number, and every one of those STOPs was to a studio's own number.
+ * `clearedRowIds` are the opted-out client and entry rows whose Twilio-STOP stamps it outranks; nothing else may be discounted.
+ */
+export type WaitlistLift = { ok: true; lifted: boolean; clearedRowIds: readonly string[] } | { ok: false };
+
 export async function lookupPhoneWideSuppression(
   admin: SupabaseClient,
   phone: string,
+  /** Waitlist paths only (invitation and join-acknowledgement texts). Never passed for appointment texts. */
+  opts: { lift?: () => Promise<WaitlistLift> } = {},
 ): Promise<PhoneSuppressionAnswer> {
   const [clients, prospects, ledger] = await Promise.all([
     readClientSuppressionCandidates(admin, { optedOutOnly: true }),
@@ -43,15 +52,24 @@ export async function lookupPhoneWideSuppression(
     ledgerAnyStopExists(admin, phone),
   ]);
   if (!clients.ok || !prospects.ok || !ledger.ok) return { ok: false };
+  const candidates = [...clients.candidates, ...prospects.candidates];
+  // 0410 / HON-93: ANY STOP the keyword ledger holds for this phone, at any number and even one a START later lifted (including one from
+  // a phone no row carried yet), also suppresses. Waitlist texts are terminal like the row stamps: START does not restore them.
+  const suppressed = ledger.stopped || isPhoneSuppressedPhoneWide({ candidates, phone });
+  if (!suppressed || !opts.lift) return { ok: true, suppressed };
+
+  // 0428: only the client's own verified re-consent at this studio lifts it, and only what SQL vouched for is subtracted: every other
+  // matched stamp still suppresses. A failed or thrown lift read leaves the number suppressed.
+  let lift: WaitlistLift;
+  try {
+    lift = await opts.lift();
+  } catch {
+    return { ok: true, suppressed: true };
+  }
+  if (!lift.ok || !lift.lifted) return { ok: true, suppressed: true };
+  const cleared = new Set(lift.clearedRowIds);
   return {
     ok: true,
-    // 0410 / HON-93: ANY STOP the keyword ledger holds for this phone, at any number and even one a START later lifted (including one from
-    // a phone no row carried yet), also suppresses. Waitlist texts are terminal like the row stamps: START does not restore them.
-    suppressed:
-      ledger.stopped ||
-      isPhoneSuppressedPhoneWide({
-        candidates: [...clients.candidates, ...prospects.candidates],
-        phone,
-      }),
+    suppressed: isPhoneSuppressedPhoneWide({ candidates: candidates.filter((c) => !cleared.has(c.id)), phone }),
   };
 }

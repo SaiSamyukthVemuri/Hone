@@ -19,6 +19,7 @@ import {
   type PhoneSuppressionAnswer,
 } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { waitlistLiftReader, type WaitlistEntryLift } from "@/lib/sms/waitlist-reconsent-store";
 
 // SMS-04 — the ONE text a genuinely new waitlist join gets.
 //
@@ -100,6 +101,8 @@ export async function sendWaitlistJoinAckSms(args: {
   sleep?: (ms: number) => Promise<void>;
   /** The phone-wide STOP read. Defaults to the database lookup. */
   phoneSuppression?: (phone: string) => Promise<PhoneSuppressionAnswer>;
+  /** HON-93 / 0428: the client's verified re-consent at this studio, read once and only when something suppresses. Defaults to SQL. */
+  reconsentLift?: () => Promise<WaitlistEntryLift>;
 }): Promise<WaitlistJoinAckSmsOutcome> {
 
   const claim = await claimWaitlistJoinAckSms(args.admin, {
@@ -111,10 +114,16 @@ export async function sendWaitlistJoinAckSms(args: {
     return { state: "not_claimed", reason: claim.result };
   }
 
+  // HON-93 / 0428: a verified re-consent at THIS studio may outrank the entry's own Twilio-STOP stamp, and SQL says which stamps it
+  // outranks. Read only when the entry is stamped; a practitioner's withdrawal is never among them.
+  const lift = args.reconsentLift ?? waitlistLiftReader(args.admin, { studioId: args.studio.id, entryId: args.entryId });
+  const allowlisted = studioMaySendSms(args.studio.id);
+  const ownStampLifted = allowlisted && Boolean(claim.target.smsOptedOutAt) && (await lift()).entryStampCleared;
+
   // HON-93: a studio outside HONE_SMS_STUDIO_ALLOWLIST sends nothing on the shared sender; the claimed row is settled as skipped.
   const skip =
-    (studioMaySendSms(args.studio.id) ? null : STUDIO_NOT_ALLOWLISTED) ??
-    eligibilitySkip(claim.target) ??
+    (allowlisted ? null : STUDIO_NOT_ALLOWLISTED) ??
+    eligibilitySkip(ownStampLifted ? { ...claim.target, smsOptedOutAt: null } : claim.target) ??
     (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null);
   if (skip) {
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: skip });
@@ -138,7 +147,7 @@ export async function sendWaitlistJoinAckSms(args: {
   // Waitlist texts are suppressed by ANY STOP at ANY number, lifted or not (Sam, 5 Dec 2026); the studio's own sender is still the one the
   // text leaves from.
   const suppression = await (args.phoneSuppression ??
-    ((p: string) => lookupPhoneWideSuppression(args.admin, p)))(phone);
+    ((p: string) => lookupPhoneWideSuppression(args.admin, p, { lift })))(phone);
   const suppressionSkip: SmsSkipReason | null = !suppression.ok
     ? "suppression_check_failed"
     : suppression.suppressed

@@ -79,7 +79,8 @@ describe("HON-93 STOP/START scope: the seven behaviours", () => {
     });
     it("the waitlist never narrows the read to its own number", () => {
       for (const f of ["lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
-        expect(readFileSync(f, "utf8")).toContain("lookupPhoneWideSuppression(args.admin, p)");
+        // 0428: the only option a waitlist path passes is its own verified re-consent lift; the number read stays phone-wide.
+        expect(readFileSync(f, "utf8")).toContain("lookupPhoneWideSuppression(args.admin, p, { lift })");
       }
     });
     it("a STOP to A that a START to A later lifted, with NO row stamp anywhere, still suppresses waitlist texts", async () => {

@@ -124,9 +124,17 @@ export async function startMobileVerification(
  * exists to make. A client-submitted value therefore cannot construct verified
  * evidence — it can only be handed to the provider and rejected.
  */
+/**
+ * HON-93 / 0428: what an approved code is recorded AS. The default marks the entry's number verified (0203 mark_waitlist_mobile_verified);
+ * the waitlist re-consent page records the client's agreement instead (lib/waitlist/sms-reconsent.ts) and never marks anything verified.
+ * Runs only AFTER the provider approved the code and the destination still matches the stored number.
+ */
+export type MobileVerificationPromote = (target: MobileVerificationTarget) => Promise<"verified" | "refused" | "unavailable">;
+
 export async function checkMobileVerification(
   target: MobileVerificationTarget & { code: string },
   provider: MobileVerificationProvider = resolveMobileVerificationProvider(),
+  promote?: MobileVerificationPromote,
 ): Promise<CheckOutcome> {
   const e164 = destinationFor(target.storedPhone);
   if (!e164) return { ok: false, code: "no_destination" };
@@ -175,6 +183,16 @@ export async function checkMobileVerification(
     normalizePhoneForMatch(e164).length === 0
   ) {
     return { ok: false, code: "no_destination" };
+  }
+
+  if (promote) {
+    try {
+      const promoted = await promote({ entryId: target.entryId, storedPhone: target.storedPhone });
+      if (promoted === "verified") return { ok: true, verified: true };
+      return { ok: false, code: promoted === "refused" ? "no_destination" : "unavailable" };
+    } catch {
+      return { ok: false, code: "unavailable" };
+    }
   }
 
   try {
