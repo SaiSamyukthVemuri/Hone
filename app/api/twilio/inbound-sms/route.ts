@@ -234,7 +234,7 @@ export async function POST(req: Request): Promise<Response> {
     }
     // THE REPLY TELLS ONLY WHAT IS TRUE (Sam, 4 Dec 2026): "back on" only after the send verdict is read back ok for an agreed purpose;
     // "can't turn texts back on" while another block stands; nothing when nothing was stopped or the read-back failed.
-    const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from) : null;
+    const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from, normalizePhoneForSms(to)) : null;
     const reply = chooseStartReply({
       outcome: recorded === "restored" ? "restored" : recorded === "duplicate" ? "duplicate" : "noop",
       readBack: readBack && readBack.ok ? { resumes: readBack.resumes, stillBlocked: readBack.stillBlocked } : null,
@@ -344,7 +344,7 @@ export async function POST(req: Request): Promise<Response> {
   // event (no usable number, no MessageSid) keeps the request time.
   let optedAt = new Date().toISOString();
   if (messageSid && (stopRecorded === "recorded" || stopRecorded === "duplicate")) {
-    const event = await readStopEventState(admin, messageSid);
+    const event = await readStopEventState(admin, messageSid, from);
     if (!event.ok) {
       logError("twilio_inbound_stop_state_read_failed", { messageSid });
       return NextResponse.json({ ok: false }, { status: 500 });

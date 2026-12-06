@@ -260,7 +260,7 @@ describe("0232 at upload: the panel choice", () => {
 
   it("sends the stage only for a visit photo, and reports an unsaved label honestly", () => {
     expect(mgr).toMatch(/if \(canLabelUpload && captureStage\) fd\.set\("captureStage", captureStage\);/);
-    expect(mgr).toMatch(/"label not saved; set it on the photo"/);
+    expect(readFileSync(join(ROOT, "lib/images/upload-batch.ts"), "utf8")).toMatch(/"label not saved; set it on the photo"/);
     expect(mgr).toMatch(/f\.note \? `✓ Uploaded \(\$\{f\.note\}\)` : "✓ Uploaded"/);
   });
 });

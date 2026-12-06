@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistInvitationSms } from "@/lib/sms/templates";
 import { normalizePhoneForSms, sendSmsSafely, type SendSmsResult } from "@/lib/sms/twilio";
 import { noteProviderOptOut } from "@/lib/sms/consent-ledger-store";
+import { resolveStudioSmsSender, skipReasonForSenderRefusal } from "@/lib/sms/studio-sender";
 import {
   claimWaitlistInvitationSms,
   settleOutcomeForSend,
@@ -121,11 +122,22 @@ export async function sendWaitlistInvitationSms(args: {
     return { state: "skipped", reason: skip };
   }
 
+  // HON-93 / 0423: the studio's own APPROVED sender, or no text (a recorded skip, never a fallback to Hone's number). The email is unaffected.
+  const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
+  if (!sender.ok) {
+    const noSender = skipReasonForSenderRefusal(sender.reason);
+    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: noSender });
+    log({ outcome: "skipped", reason: noSender });
+    return { state: "skipped", reason: noSender };
+  }
+
   // 0208 — STOP IS PHONE-WIDE, AND IT IS READ AT THE MOMENT OF SENDING. The
   // entry's own opt-out is already decided above; this asks whether the NUMBER
   // said STOP anywhere, including on a row created before this entry existed
   // or before this consent was recorded. A read that fails does not send.
   const phone = claim.target.phone as string;
+  // Waitlist texts are suppressed by ANY STOP at ANY number, lifted or not (Sam, 5 Dec 2026); the studio's own sender is still the one the
+  // text leaves from.
   const suppression = await (args.phoneSuppression ??
     ((p: string) => lookupPhoneWideSuppression(args.admin, p)))(phone);
   const suppressionSkip: SmsSkipReason | null = !suppression.ok
@@ -152,16 +164,16 @@ export async function sendWaitlistInvitationSms(args: {
   });
   const statusCallbackUrl = smsStatusCallbackUrl(claim.messageId);
 
-  let result: SendSmsResult = await sendSmsSafely({ to, body, statusCallbackUrl });
+  let result: SendSmsResult = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164 });
   if (!result.ok && result.attempt === "refused" && result.retryable) {
     // Definitely not sent, and worth one more try: nothing can be duplicated.
     await (args.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))))(
       WAITLIST_SMS_RETRY_DELAY_MS,
     );
-    result = await sendSmsSafely({ to, body, statusCallbackUrl });
+    result = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164 });
   }
   // 21610: the provider already blocks this pair; Hone records it as a STOP on this sender (lib/sms/consent-ledger-store.ts).
-  await noteProviderOptOut(args.admin, to, result);
+  await noteProviderOptOut(args.admin, to, result, sender.senderE164);
 
   const settle = settleOutcomeForSend(result);
   log({

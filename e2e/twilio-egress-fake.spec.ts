@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { markTwilioEgress, readTwilioEgress, type TwilioEgressRecord } from "./helpers/twilio-egress";
@@ -38,9 +39,38 @@ async function bookWithSmsConsent(page: Page, s: E2eSeed, phone: string): Promis
   });
 }
 
+// HON-93: a studio texts only from its own APPROVED sender (active, with a verified campaign binding for the same number and Messaging
+// Service); with none it sends nothing and there is no fallback to Hone's number. A synthetic one, so the confirmation SMS is attempted
+// and reaches the egress fake.
+async function seedApprovedSender(studioId: string): Promise<void> {
+  const hex = (n: number) => randomUUID().replace(/-/g, "").slice(0, n);
+  const number = `+1604${String(Math.floor(Math.random() * 9_000_000) + 1_000_000)}`;
+  const messagingServiceSid = `MG${hex(32)}`;
+  const [{ id: practitionerId }] = await sql<{ id: string }>(
+    `select id::text as id from public.practitioners where studio_id = $1 and role = 'owner' and active limit 1`,
+    [studioId],
+  );
+  const [{ id: senderId }] = await sql<{ id: string }>(
+    `insert into public.studio_sms_senders
+       (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
+        messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
+        provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at)
+     values ($1,'twilio','active','CA',$2,$2,$3,$4,$5,now(),$6,1, now(), now())
+     returning id::text as id`,
+    [studioId, number, `PN${hex(32)}`, messagingServiceSid, `hone-sms-${hex(32)}`, practitionerId],
+  );
+  await sql(
+    `insert into public.studio_sms_sender_campaign_bindings
+       (studio_id, sender_id, phone_number, messaging_service_sid, campaign_sid, campaign_status, context, checked_at, verified_at)
+     values ($1,$2,$3,$4,$5,'verified','evidence', now(), now())`,
+    [studioId, senderId, number, messagingServiceSid, `QE${"9".repeat(32)}`],
+  );
+}
+
 async function seedSmsStudio(): Promise<E2eSeed> {
   const seed = await seedE2eStudio();
   await sql(`update public.studios set send_confirmation_sms = true where id = $1`, [seed.studioId]);
+  await seedApprovedSender(seed.studioId);
   return seed;
 }
 

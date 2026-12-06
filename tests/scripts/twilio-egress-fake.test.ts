@@ -166,7 +166,7 @@ describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", (
 
   it("DEFAULT: a refusal before connecting is twilio_unreachable, retryable, attempt 'refused' (a definite non-send)", async () => {
     const from = logSize();
-    expect(await sendSmsSafely({ to: "+16045550199", body: "probe" })).toEqual({
+    expect(await sendSmsSafely({ to: "+16045550199", body: "probe", messagingServiceSid: `MG${"3".repeat(32)}`, from: "+16045550100" })).toEqual({
       ok: false,
       error: "twilio_unreachable",
       retryable: true,
@@ -187,7 +187,7 @@ describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", (
 
   it("...0153: a 503 is retryable but 'ambiguous' (the control: the message may exist)", async () => {
     const from = logSize();
-    expect(await sendSmsSafely({ to: `+1604555${config.TWILIO_FAKE_AMBIGUOUS_503_LAST4}`, body: "probe" })).toMatchObject({
+    expect(await sendSmsSafely({ to: `+1604555${config.TWILIO_FAKE_AMBIGUOUS_503_LAST4}`, body: "probe", messagingServiceSid: `MG${"3".repeat(32)}`, from: "+16045550100" })).toMatchObject({
       ok: false,
       error: "twilio_http_503",
       retryable: true,
@@ -199,7 +199,7 @@ describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", (
 
   it("...0150: accepted, with a well-formed message SID", async () => {
     const from = logSize();
-    expect(await sendSmsSafely({ to: `+1604555${config.TWILIO_FAKE_ACCEPT_LAST4}`, body: "probe" })).toEqual({
+    expect(await sendSmsSafely({ to: `+1604555${config.TWILIO_FAKE_ACCEPT_LAST4}`, body: "probe", messagingServiceSid: `MG${"3".repeat(32)}`, from: "+16045550100" })).toEqual({
       ok: true,
       messageSid: expect.stringMatching(/^SM[0-9a-f]{32}$/),
     });

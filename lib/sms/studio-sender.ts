@@ -3,8 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 // WAIT S3 — WHICH IDENTITY DOES A STUDIO'S SMS LEAVE FROM?
 //
-// Resolves the messaging service a studio's OUTBOUND SMS must send from, by
-// calling migration 0194's `resolve_active_studio_sms_sender`. Thin by design,
+// Resolves the APPROVED sender (messaging service AND number) a studio's OUTBOUND SMS must send
+// from, by calling migration 0423's `resolve_approved_studio_sms_sender`: active and A2P-verified. Thin by design,
 // in the same shape as `provisioning-store.ts`: every decision about which
 // sender is active belongs to 0191/0194's commands. This file translates and
 // refuses; it never decides, and it never sends.
@@ -60,7 +60,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 /** Why a studio has no usable sending identity. Every value is a refusal. */
 export type StudioSenderRefusal =
-  /** No ACTIVE sender row. A configuration fact, not a failure. */
+  /** No APPROVED sender (active and campaign-verified). A configuration fact, not a failure. */
   | "no_active_sender"
   /** More than one ACTIVE sender: a violated invariant. Never guess. */
   | "ambiguous_active_sender"
@@ -68,10 +68,12 @@ export type StudioSenderRefusal =
   | "read_failed";
 
 export type StudioSenderResolution =
-  | { ok: true; messagingServiceSid: string }
+  | { ok: true; messagingServiceSid: string; senderE164: string }
   | { ok: false; reason: StudioSenderRefusal };
 
-type SenderRow = { messaging_service_sid: string | null };
+type SenderRow = { messaging_service_sid: string | null; phone_number: string | null };
+
+const E164 = /^\+[1-9][0-9]{7,14}$/;
 
 /**
  * Resolve the messaging service this studio's outbound SMS must leave from.
@@ -91,7 +93,7 @@ export async function resolveStudioSmsSender(
     return { ok: false, reason: "read_failed" };
   }
 
-  const { data, error } = await admin.rpc("resolve_active_studio_sms_sender", {
+  const { data, error } = await admin.rpc("resolve_approved_studio_sms_sender", {
     p_studio_id: studioId,
   });
 
@@ -116,7 +118,24 @@ export async function resolveStudioSmsSender(
     return { ok: false, reason: "read_failed" };
   }
 
-  return { ok: true, messagingServiceSid: sid };
+  // The number is half of the identity: 0410 scopes STOP and START to it, so a
+  // sender without a usable one cannot be sent from.
+  const number = (data[0] as SenderRow | null)?.phone_number;
+  if (typeof number !== "string" || !E164.test(number)) {
+    return { ok: false, reason: "read_failed" };
+  }
+
+  return { ok: true, messagingServiceSid: sid, senderE164: number };
+}
+
+/**
+ * The recorded skip reason for a refusal. A studio with no approved sender sends no SMS (no fallback to
+ * Hone's number); an unreadable or ambiguous sender is a different, louder reason for the operator.
+ */
+export function skipReasonForSenderRefusal(
+  reason: StudioSenderRefusal,
+): "no_approved_sender" | "sender_read_failed" {
+  return reason === "no_active_sender" ? "no_approved_sender" : "sender_read_failed";
 }
 
 /**
@@ -128,6 +147,6 @@ export async function resolveStudioSmsSender(
  */
 export function studioSenderAllowsSend(
   resolution: StudioSenderResolution,
-): resolution is { ok: true; messagingServiceSid: string } {
+): resolution is { ok: true; messagingServiceSid: string; senderE164: string } {
   return resolution.ok === true;
 }

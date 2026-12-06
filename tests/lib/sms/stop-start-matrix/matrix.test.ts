@@ -219,10 +219,11 @@ describe("queue", () => {
       return lookupPhoneWideSuppression(adminWith(keywords), P);
     };
 
-    row("Q3", "suppressed by a STOP on the sending number, lifted by START, untouched by a STOP elsewhere, unknown when unreadable", async () => {
+    row("Q3", "suppressed by a STOP at ANY number, even one a START lifted (waitlist is terminal), unknown when unreadable", async () => {
       expect(await ask([stoppedAt(A)])).toEqual({ ok: true, suppressed: true });
-      expect(await ask([stoppedAt(A, T0, at(1000))])).toEqual({ ok: true, suppressed: false });
-      expect(await ask([stoppedAt(B)])).toEqual({ ok: true, suppressed: false });
+      expect(await ask([stoppedAt(A, T0, at(1000))])).toEqual({ ok: true, suppressed: true });
+      expect(await ask([stoppedAt(B)])).toEqual({ ok: true, suppressed: true });
+      expect(await ask([])).toEqual({ ok: true, suppressed: false });
       expect(await ask("error")).toEqual({ ok: false });
     });
   });
@@ -411,24 +412,27 @@ describe("legacy and carrier STOPs", () => {
       delete process.env.TWILIO_MESSAGING_SERVICE_SID;
       const rpc = vi.fn(async () => ({ data: "recorded", error: null }));
       const admin = { rpc } as never;
-      await noteProviderOptOut(admin, P, { ok: false, providerErrorCode: 21610 });
+      await noteProviderOptOut(admin, P, { ok: false, providerErrorCode: 21610 }, A);
       expect(rpc).toHaveBeenCalledTimes(1);
-      expect(rpc).toHaveBeenCalledWith("record_sms_provider_stop", { p_sender: A, p_phone: P });
+      expect(rpc).toHaveBeenCalledWith("record_sms_provider_stop", expect.objectContaining({ p_sender: A, p_phone: P }));
 
       rpc.mockClear();
-      await noteProviderOptOut(admin, P, { ok: true });
-      await noteProviderOptOut(admin, P, { ok: false, providerErrorCode: 21211 });
-      await noteProviderOptOut(admin, P, { ok: false });
+      await noteProviderOptOut(admin, P, { ok: true }, A);
+      await noteProviderOptOut(admin, P, { ok: false, providerErrorCode: 21211 }, A);
+      await noteProviderOptOut(admin, P, { ok: false }, A);
       expect(rpc).not.toHaveBeenCalled();
 
       const failing = { rpc: async () => { throw new Error("db down"); } } as never;
-      await expect(noteProviderOptOut(failing, P, { ok: false, providerErrorCode: 21610 })).resolves.toBeUndefined();
+      await expect(noteProviderOptOut(failing, P, { ok: false, providerErrorCode: 21610 }, A)).resolves.toBeUndefined();
 
-      // With a Messaging Service the sender is unknown, and the STOP is recorded without one (it blocks every sender).
+      // The sender is the studio's own number, never the environment's. An unknown sender is recorded without one (it blocks every sender).
       process.env.TWILIO_MESSAGING_SERVICE_SID = "MG1";
       rpc.mockClear();
-      await noteProviderOptOut(admin, P, { ok: false, providerErrorCode: 21610 });
-      expect(rpc).toHaveBeenCalledWith("record_sms_provider_stop", { p_sender: null, p_phone: P });
+      await noteProviderOptOut(admin, P, { ok: false, providerErrorCode: 21610 }, B);
+      expect(rpc).toHaveBeenCalledWith("record_sms_provider_stop", expect.objectContaining({ p_sender: B, p_phone: P }));
+      rpc.mockClear();
+      await noteProviderOptOut(admin, P, { ok: false, providerErrorCode: 21610 }, null);
+      expect(rpc).toHaveBeenCalledWith("record_sms_provider_stop", expect.objectContaining({ p_sender: null, p_phone: P }));
 
       // Once recorded: X blocked, another number unaffected, START to X lifts it.
       const recorded = facts({ keywords: [stoppedAt(A)] });

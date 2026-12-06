@@ -72,6 +72,13 @@ export type SmsPermissionFacts = {
   verifiedAfterRowStamp?: Partial<Record<SmsConsentPurpose, boolean>>;
   /** A client of the studio at this number holds a consent only on its row (no phone, wording or version recorded with it). */
   unwordedConsent: boolean;
+  /**
+   * From SQL (0423), when the facts were read with a row stamp: a ledger STOP for this phone carries exactly that stamp's time
+   * (millisecond precision, the route stamps the event's own time). Absent or false = the ledger cannot explain the stamp.
+   */
+  stampExplained?: boolean;
+  /** From SQL: the keyword ledger holds a hash under a key the caller does not have (or no key list was sent). The read is unusable: fail closed. */
+  keyringGap?: boolean;
   keywords: ReadonlyArray<SenderKeywordFacts>;
 };
 
@@ -135,8 +142,15 @@ export function rowStopStands(
   sender: string | null,
   rowStopAt: string | null,
   freshConsentAt: number | boolean | null = null,
+  stampExplained = false,
 ): boolean {
   if (rowStopAt === null) return false;
+  // HON-93: the STOP route stamps every matching client row phone-wide, whichever studio number the person texted, with the ledger STOP's
+  // own time. A stamp the ledger EXPLAINS (SQL found a STOP for this phone at exactly that time) defers to the ledger's per-number
+  // decision, this sender's own STOP included (stopBlocks), so a START on this number lifts it and a STOP on another number does not
+  // block here. A stamp the ledger cannot explain (the pre-0410 deploy window, an unusable To, a STOP with no MessageSid stamped at request
+  // time) ALWAYS stands, whatever else the ledger holds for other numbers; only a later START or a verified consent lifts it, as below.
+  if (stampExplained) return false;
   // The stamp's sender is unknown, so (as for any unknown-sender STOP) a later VERIFIED worded consent to this studio also lifts it here.
   if (freshConsentAt === true) return false;
   const stamped = ms(rowStopAt);
@@ -163,7 +177,7 @@ export function smsSendVerdict(
   const liftsUnknown = facts.verifiedAfterUnknownStop ? (facts.verifiedAfterUnknownStop[input.purpose] ?? false) : consentAt;
   const liftsStamp = facts.verifiedAfterRowStamp ? (facts.verifiedAfterRowStamp[input.purpose] ?? false) : consentAt;
   if (stopBlocks(facts.keywords, input.sender, liftsUnknown)) return { ok: false, reason: "stopped" };
-  if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, liftsStamp)) return { ok: false, reason: "stopped" };
+  if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, liftsStamp, facts.stampExplained === true)) return { ok: false, reason: "stopped" };
   if (facts.purposes.includes(input.purpose)) return { ok: true };
   // No worded consent for this purpose. An old row-only consent means "ask again", not "never agreed".
   if (facts.purposes.length === 0 && facts.unwordedConsent) return { ok: false, reason: "needs_fresh_consent" };
@@ -171,11 +185,9 @@ export function smsSendVerdict(
 }
 
 /**
- * The number every studio's texts are sent from today (the Hone-wide sender), as E.164, or null when it cannot be named. sendSmsSafely
- * sends through TWILIO_MESSAGING_SERVICE_SID whenever it is set and uses TWILIO_FROM_NUMBER only otherwise, so with a Messaging Service
- * the number is unknown here (the service picks it) and this is null. Null fails closed: ANY standing STOP on that phone blocks; once a
- * START has lifted the STOP on the number the client wrote to, nothing stands and texting resumes. Per-studio senders (a later PR)
- * replace this; no new studio send path is added here.
+ * LEGACY (HON-93): the Hone-wide number from the environment. No send path uses it any more (sendSmsSafely takes the studio's own
+ * approved sender, and a studio without one sends nothing). It remains only for a caller that has no studio in hand, where null fails
+ * closed: ANY standing STOP on that phone blocks.
  */
 export function currentSmsSender(env: Record<string, string | undefined> = process.env): string | null {
   if (env.TWILIO_MESSAGING_SERVICE_SID) return null;
@@ -241,6 +253,8 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
     ...(verifiedAfterUnknownStop ? { verifiedAfterUnknownStop } : {}),
     ...(verifiedAfterRowStamp ? { verifiedAfterRowStamp } : {}),
     unwordedConsent: r.unworded_consent,
+    ...(typeof r.stamp_explained === "boolean" ? { stampExplained: r.stamp_explained } : {}),
+    ...(r.keyring_gap === true ? { keyringGap: true } : {}),
     keywords,
   };
 }

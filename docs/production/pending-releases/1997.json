@@ -1,0 +1,6 @@
+{
+  "pr": 1997,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0423_studio_sms_sender_for_send.sql"],
+  "release_receipt": "01-ops/1997-release-receipt.json"
+}
