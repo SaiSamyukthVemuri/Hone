@@ -484,7 +484,7 @@ describe("PR CI — path-aware lane selection", () => {
     expect(CI).toMatch(/browser shard\(s\) passed/);
   });
 
-  it("extended coverage creates exactly FOUR shards", () => {
+  it("extended coverage creates EXTENDED_SHARDS shards from the derived total", () => {
     // Run 30767725631 cancelled both 2-shard jobs at the 10-minute hard
     // timeout with ZERO test failures (shard 2 reached 72/90). Four shards
     // halve the per-shard load to ~45 tests.
@@ -494,7 +494,8 @@ describe("PR CI — path-aware lane selection", () => {
     // `[1,2,3]` could no longer be true. Extended is unchanged at four and is
     // still asserted -- from the expression that produces it.
     expect(CI).toContain("const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });");
-    expect(CI).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/4/);
+    // 4 -> 8 (HON-144): the divisor is the published total on both lanes.
+    expect(CI).not.toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/\d/);
     expect(CI).toMatch(/fromJson\(needs\.changes\.outputs\.browser_shards\)/);
   });
 
@@ -538,9 +539,14 @@ describe("PR CI — path-aware lane selection", () => {
     // than by a regex over this file: tests/ci/browser-shard-coverage.test.ts.
   });
 
-  it("the aggregator requires all four extended shards", () => {
+  it("the aggregator requires all EXTENDED_SHARDS extended shards", async () => {
+    // The aggregator has no checkout, so its width is a literal. It must be
+    // the planner's, or a correct extended run fails the required check.
+    // @ts-expect-error - .mjs utilities ship without type declarations
+    const { EXTENDED_SHARDS } = await import("../../scripts/browser-groups.mjs");
     expect(CI).toMatch(/EXPECTED=\$\(node -e/);
-    expect(CI).toMatch(/must run exactly 4 shards/);
+    expect(CI).toContain(`[ "$EXPECTED" -ne ${EXTENDED_SHARDS} ]`);
+    expect(CI).toContain(`must run exactly ${EXTENDED_SHARDS} shards`);
   });
 
   it("a CANCELLED shard fails the aggregator", () => {

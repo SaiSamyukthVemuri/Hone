@@ -97,7 +97,7 @@ const HEALTHY_EXTENDED: GateEnv = {
   BROWSER_RUN: "true",
   FULL_MATRIX: "true",
   EXTENDED: "true",
-  SHARDS: "[1,2,3,4]",
+  SHARDS: "[1,2,3,4,5,6,7,8]",
 };
 
 describe("the extracted script is the real one", () => {
@@ -232,20 +232,22 @@ describe("gate SUCCESS behaviour is unchanged", () => {
     expect(r.code).toBe(0);
   });
 
-  it("extended coverage must declare exactly four shards", () => {
+  it("extended coverage must declare exactly eight shards", () => {
     expect(runAggregate(HEALTHY_EXTENDED).code).toBe(0);
     const short = runAggregate({ ...HEALTHY_EXTENDED, SHARDS: "[1]" });
     expect(short.code).not.toBe(0);
-    expect(short.out).toContain("exactly 4 shards");
+    expect(short.out).toContain("exactly 8 shards");
+    // The old width is refused too: a run planned before the change cannot pass.
+    expect(runAggregate({ ...HEALTHY_EXTENDED, SHARDS: "[1,2,3,4]" }).code).not.toBe(0);
   });
 
   it("reproduces the healthy attempt-2 verdict of run 31123533948", () => {
-    // gate success · required true · extended true · 4 shards → real-plan pass.
+    // gate success · required true · extended true · 8 shards → real-plan pass.
     const r = runAggregate(HEALTHY_EXTENDED);
     expect(r.code).toBe(0);
     expect(r.out).toContain("gate result      : success");
     expect(r.out).toContain("browser required : true");
-    expect(r.out).toContain("expected shards  : 4");
-    expect(r.out).toContain("all 4 browser shard(s) passed");
+    expect(r.out).toContain("expected shards  : 8");
+    expect(r.out).toContain("all 8 browser shard(s) passed");
   });
 });

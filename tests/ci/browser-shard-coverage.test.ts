@@ -4,7 +4,9 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
-import { specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, BROWSER_GROUPS } from "../../scripts/browser-groups.mjs";
+import { specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, BROWSER_GROUPS, EXTENDED_SHARDS, TARGETED_MAX_SHARDS } from "../../scripts/browser-groups.mjs";
+
+const ALL_EXTENDED = `[${Array.from({ length: EXTENDED_SHARDS }, (_: unknown, i: number) => i + 1).join(",")}]`;
 
 // ===========================================================================
 // THE TARGETED BROWSER LANE IS SPLIT, AND THE SPLIT LOSES NOTHING
@@ -115,12 +117,15 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
       CI_YML,
       "a step output not surfaced on the job resolves empty downstream",
     ).toContain("browser_shard_total: ${{ steps.browser.outputs.browser_shard_total }}");
-    // The TARGETED divisor is that same published value, never a number.
-    //
-    // SCOPED TO THE TARGETED COMMAND ON PURPOSE. A blanket ban on a literal
-    // divisor fires on the EXTENDED lane, which legitimately runs `/4` because
-    // the whole suite is always more files than shards. The targeted command is
-    // the one that consumes `browser_specs`.
+    // BOTH divisors are that same published value, never a number. Extended
+    // used to run a literal `/4`; it now reads the published total too, so the
+    // matrix width and the divisor cannot disagree on either lane.
+    const extendedCmd = CI_YML.slice(CI_YML.indexOf("npx playwright test --shard="));
+    const extendedLine = extendedCmd.slice(0, extendedCmd.indexOf("\n"));
+    expect(extendedLine, "the extended divisor is not the derived total").toContain(
+      "--shard=${{ matrix.shard }}/${SHARD_TOTAL}",
+    );
+    expect(extendedLine, "the extended divisor is a literal again").not.toMatch(/\/\d+\s*$/);
     const targetedCmd = CI_YML.slice(CI_YML.indexOf("npx playwright test ${{ needs.changes.outputs.browser_specs }}"));
     const targetedLine = targetedCmd.slice(0, targetedCmd.indexOf("\n"));
     expect(targetedLine, "the targeted divisor is not the derived total").toContain(
@@ -158,7 +163,7 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     }
   });
 
-  it("a large targeted selection gets a fourth shard, never more than extended's four", () => {
+  it("a large targeted selection gets a fourth shard, never more than TARGETED_MAX_SHARDS", () => {
     // Run 47455959776 (#1563): 111 specs on three shards, ~37 each. Shard 1 was
     // cut at its 19 min ceiling on both attempts with all 134 of its tests
     // passed. The ceiling did not move; the work did.
@@ -169,12 +174,14 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     // Ordinary selections keep the three they had: no new runner for them.
     for (const files of [3, 28, 52, 55, 75]) expect(shards(files)).toBe(3);
     for (let files = 1; files <= 400; files++) {
-      // Never more runners than the whole suite gets.
+      // Never more runners than the whole suite gets, and never past the
+      // targeted cap: raising EXTENDED_SHARDS must not widen a targeted run.
       expect(shards(files), `${files} specs`).toBeLessThanOrEqual(
         browserShardTotal({ extended: true, specCount: files }),
       );
+      expect(shards(files), `${files} specs`).toBeLessThanOrEqual(TARGETED_MAX_SHARDS);
       // Within that cap, no shard carries more than its per-shard budget.
-      if (files <= 4 * TARGETED_SPECS_PER_SHARD) {
+      if (files <= TARGETED_MAX_SHARDS * TARGETED_SPECS_PER_SHARD) {
         expect(
           files / shards(files),
           `${files} specs put more than ${TARGETED_SPECS_PER_SHARD} on a shard`,
@@ -183,15 +190,23 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     }
   });
 
-  it("the extended lane still runs exactly four, untouched", () => {
+  it("the extended lane runs EXTENDED_SHARDS (8), and targeted keeps its cap of 4", () => {
+    // 4 -> 8 (HON-144, private-runner release run 47660455869). On a private
+    // 2-vCPU runner two of the four extended shards were cut at the 35 min
+    // ceiling with zero failures (one mid-suite at 212/299 tests). Each shard
+    // spends about 11.5 min before and after its tests (setup, the webServer
+    // build, the native 3G cases), so the work had to move, not the ceiling:
+    // the replayed Playwright file split puts the slowest of 8 at about 27-29
+    // min on that runner, and about 15 on the public one.
+    //
     // Extended runs the whole suite, which is never fewer files than shards, so
-    // the cap cannot reduce it. Pinned so the repair to targeted cannot quietly
-    // change the lane it was not about.
+    // the file-count cap cannot reduce it.
+    expect(EXTENDED_SHARDS).toBe(8);
+    expect(TARGETED_MAX_SHARDS).toBe(4);
     for (const specCount of [0, 1, 111, 500]) {
-      expect(browserShardTotal({ extended: true, specCount })).toBe(4);
+      expect(browserShardTotal({ extended: true, specCount })).toBe(EXTENDED_SHARDS);
     }
-    expect(CI_YML).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/4/);
-    expect(specsForGroups(Object.keys(BROWSER_GROUPS)).length).toBeGreaterThanOrEqual(4);
+    expect(specsForGroups(Object.keys(BROWSER_GROUPS)).length).toBeGreaterThanOrEqual(EXTENDED_SHARDS);
   });
 
   it("measured cold setup and augmented native ceilings keep targeted coverage unchanged", () => {
@@ -270,7 +285,8 @@ describe("the step that emits the matrix actually RUNS", () => {
         /browser_specs=\s*$/m,
       );
       expect(emitted).toContain("browser_extended=true");
-      expect(emitted).toContain("browser_shards=[1,2,3,4]");
+      expect(emitted).toContain(`browser_shards=${ALL_EXTENDED}`);
+      expect(emitted).toContain(`browser_shard_total=${EXTENDED_SHARDS}`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -478,11 +494,11 @@ describe("the split covers the same specs, once and only once", () => {
 
 
 describe("native-only case-level sharding preserves both 3G models", () => {
-  it("all24 native cases are disjoint and exhaustive across the four existing runners", { timeout: 120_000 }, () => {
+  it("all24 native cases are disjoint and exhaustive across the extended runners", { timeout: 120_000 }, () => {
     const specs = ["e2e/machine-create-mode-journey.spec.ts"];
     const args = ["--grep=native 3G (durability|text durability|uncommitted recovery)", "--fully-parallel", "--workers=1"];
     const all = listTests(specs, undefined, args);
-    const shards = ["1/4", "2/4", "3/4", "4/4"].map((shard) => listTests(specs, shard, args));
+    const shards = Array.from({ length: EXTENDED_SHARDS }, (_: unknown, i: number) => `${i + 1}/${EXTENDED_SHARDS}`).map((shard) => listTests(specs, shard, args));
     expect(all).toHaveLength(24);
     expect(all.some((name) => name.includes("Senior 3G"))).toBe(true);
     expect(all.some((name) => name.includes("Junior 3G"))).toBe(true);
@@ -490,7 +506,8 @@ describe("native-only case-level sharding preserves both 3G models", () => {
     expect(desktopReload).toHaveLength(2);
     expect(desktopReload.filter((name) => name.includes("Senior 3G") && name.includes(" / blend:"))).toHaveLength(1);
     expect(desktopReload.filter((name) => name.includes("Junior 3G") && name.includes(" / blend:"))).toHaveLength(1);
-    expect(shards.map((shard) => shard.length)).toEqual([6, 6, 6, 6]);
+    // 24 cases over 8 runners: 3 each, none empty (the step rejects an empty one).
+    expect(shards.map((shard) => shard.length)).toEqual(Array(EXTENDED_SHARDS).fill(24 / EXTENDED_SHARDS));
     expect(shards.flat().sort()).toEqual(all);
     expect(new Set(shards.flat()).size).toBe(all.length);
   });

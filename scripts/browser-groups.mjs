@@ -787,25 +787,43 @@ export function specsForGroups(groups) {
  */
 export const TARGETED_SPECS_PER_SHARD = 25;
 
-/** Extended runs the whole suite on this many shards. */
-export const EXTENDED_SHARDS = 4;
+/**
+ * Extended runs the whole suite on this many shards.
+ *
+ * 4 -> 8 (HON-144). The private-runner release run 47660455869 (2 vCPU, about
+ * 7.9 GB) cut two of four extended shards at the 35 min ceiling with zero
+ * failures; shard 2 had run 212 of 299 tests. About 11.5 min of every shard is
+ * fixed (setup, the webServer `next build`, the native 3G cases), and the rest
+ * scales about 1.7x from the public 4-vCPU runner. Replaying Playwright's own
+ * file split with the public run's per-file JUnit times puts the slowest of 8
+ * shards at about 27-29 min there, inside the unchanged 35 min ceiling, and
+ * about 15 min on the public runner. Six would leave the slowest at about 33.
+ */
+export const EXTENDED_SHARDS = 8;
+
+/**
+ * Most shards a TARGETED selection gets. Kept at the old extended width so the
+ * extended change above does not widen targeted runs.
+ */
+export const TARGETED_MAX_SHARDS = 4;
 
 /**
  * Shard count for the browser lane. Extended is always EXTENDED_SHARDS.
  * Targeted keeps its three for ordinary selections and adds a shard per
  * TARGETED_SPECS_PER_SHARD specs for large ones, but:
- *  - never more than EXTENDED_SHARDS: a targeted subset must not cost more
- *    runners than the whole suite does;
+ *  - never more than TARGETED_MAX_SHARDS (and so never more than
+ *    EXTENDED_SHARDS): a targeted subset must not cost more runners than the
+ *    whole suite does;
  *  - never more than the selected file count: `fullyParallel: false` shards
  *    by file, and an empty shard fails "No tests found".
- * Above EXTENDED_SHARDS * TARGETED_SPECS_PER_SHARD specs a shard again
+ * Above TARGETED_MAX_SHARDS * TARGETED_SPECS_PER_SHARD specs a shard again
  * carries more than its budget; that is a selection-breadth problem, not a
  * shard-count one.
  */
 export function browserShardTotal({ extended, specCount }) {
   if (extended) return EXTENDED_SHARDS;
   const wanted = Math.max(3, Math.ceil(specCount / TARGETED_SPECS_PER_SHARD));
-  return Math.max(1, Math.min(specCount, EXTENDED_SHARDS, wanted));
+  return Math.max(1, Math.min(specCount, TARGETED_MAX_SHARDS, EXTENDED_SHARDS, wanted));
 }
 
 /**
