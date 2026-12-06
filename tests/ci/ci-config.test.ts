@@ -3020,7 +3020,7 @@ function docsConsistencyWiringFaults(doc: unknown): string[] {
 
   const record = jobs["canonical-record"];
   if (!record) return [...faults, "canonical-record job is missing"];
-  // Branch protection, the aggregator and ENG-LOOP tables pin these.
+  // Branch protection and the aggregator pin these.
   if (record.name !== "canonical production record (docs-only)") faults.push("canonical-record display name changed");
   const cond = record.if ?? "";
   for (const k of ["docs_only", "production_record", "docs_consistency"]) {

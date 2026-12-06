@@ -566,7 +566,7 @@ describe("dependency-aware selection — G4: documents read by unit tests", () =
     expect(r.docs_consistency).toBe(true);
     // Its named readers, plus the tests that enumerate documentation.
     for (const t of scanned.docReaders["AGENTS.md"]) expect(r.docs_reader_tests).toContain(t);
-    expect((r.docs_reader_tests as string[]).some((t) => t.startsWith("tests/openwiki/"))).toBe(true);
+    expect(r.docs_reader_tests).toContain("tests/docs/pstack-hook.test.ts");
   });
 
   it("GAP: a ledger wording change selects the migration test that pins it", () => {

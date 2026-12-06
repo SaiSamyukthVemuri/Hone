@@ -16,8 +16,7 @@
 // tree, so the classifier also takes a dependency map derived from the tests
 // themselves (scripts/test-dependencies.mjs), computed from the checkout being
 // classified. Every caller that passes only `files` gets that scan, so CI,
-// `npm run ci:plan`, `verify:changed` and ENG-LOOP's local model all select
-// identically, and nothing committed can go stale.
+// `npm run ci:plan` and `verify:changed` all select identically, and nothing committed can go stale.
 // ---------------------------------------------------------------------------
 
 import { readFileSync, readdirSync, appendFileSync } from "node:fs";
@@ -297,8 +296,8 @@ export function classify(files, deps = dependenciesFor()) {
     storage_photos: false,
     webkit_surface: false,
     // G4. A docs-only diff runs no unit lane, so a document READ BY A UNIT TEST
-    // (the ledger wording 0179 pins, the AGENTS.md text the OpenWiki guards
-    // read) broke first on the production push. True when any changed file is
+    // (the ledger wording 0179 pins, the AGENTS.md text pstack-hook reads)
+    // broke first on the production push. True when any changed file is
     // such a document; `docs_reader_tests` names exactly those tests, so the
     // consuming job runs them and nothing else. Computed for every diff -
     // outside docs-only the unit lane already runs them, and ci.yml gates the

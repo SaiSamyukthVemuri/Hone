@@ -53,8 +53,7 @@
 //     repository path under a real top-level directory (or is a root document
 //     such as AGENTS.md), so deleting a file a test still reads stays
 //     attributable (Codex, #1053 4355376850). The price: paths a test creates
-//     inside a throwaway fixture repository (openwiki/topic/kept-page.md,
-//     docs/x.md) are kept too. They are inert unless that exact path changes
+//     inside a throwaway fixture repository (docs/x.md) are kept too. They are inert unless that exact path changes
 //     here, and then they add a cheap unit test - over-selection, never a
 //     missed lane.
 //
@@ -409,7 +408,7 @@ export function scanTestDependencies(root, isDoc) {
         if (isDoc(target) && !target.startsWith("tests/")) addEdge(docReaders, target, file);
       }
       // A directory holds documentation when the classifier would call a file
-      // in it documentation by location (docs/, openwiki/...).
+      // in it documentation by location (docs/...).
       for (const dir of listedDirs) if (isDoc(`${dir}/x`)) addEdge(docReaderDirs, dir, file);
       if (enumerates && TOUCHES_DOCS.test(code)) docWildcard.add(file);
     }
