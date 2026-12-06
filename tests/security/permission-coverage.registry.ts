@@ -345,6 +345,13 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     moveServiceAction: "owner?(assertOwner)",
     toggleServiceActiveAction: "owner?(assertOwner)",
   },
+  // HON-93 (e): the owner's number picker. context() refuses a non-owner before any provider or database call; 0191's claim re-derives
+  // the owner role from the signed-in user in the database (see the allowlist entry).
+  "app/(app)/settings/integrations/text-messaging/actions.ts": {
+    searchSenderNumbersAction: "owner?(context)",
+    selectSenderNumberAction: "owner?(context)",
+    connectSenderNumberAction: "owner?(context)",
+  },
   "app/(app)/settings/studio/actions.ts": {
     setStudioManagedAppointmentsAction: "owner(self)",
     updateStudioAction: "owner(self)",

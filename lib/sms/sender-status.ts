@@ -252,7 +252,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
       tone: "none",
       headline: "No sender configured",
       detail:
-        "This studio has no SMS sender of its own. Messages are sent using Hone's shared sender.",
+        "This studio has no SMS sender of its own. This studio sends no texts until it has an approved number.",
       phoneNumber: null,
       recovery: "none",
       errorCode: null,
@@ -276,7 +276,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
         tone: "none",
         headline: "No sender configured",
         detail:
-          "This studio has no SMS sender of its own. Messages are sent using Hone's shared sender.",
+          "This studio has no SMS sender of its own. This studio sends no texts until it has an approved number.",
         phoneNumber: null,
         recovery: "none",
         errorCode: null,
@@ -390,7 +390,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
       // a provider resource was ever bought, and whether one still exists, are
       // both outside what this row can answer.
       //
-      // Both shapes keep the shared-sender sentence. It is the CURRENT-STATE
+      // Both shapes keep the no-texts sentence (HON-93: no Hone-wide fallback). It is the CURRENT-STATE
       // half of the answer and it is true either way — an owner reading only
       // what happened to the setup would be left with the same "are my texts
       // going out?" question the empty state exists to answer.
@@ -400,7 +400,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
             tone: "retired",
             headline: "Number released",
             detail:
-              "This number was given up and is never reused. Messages are sent using Hone's shared sender.",
+              "This number was given up and is never reused. This studio sends no texts until it has an approved number.",
             phoneNumber: row.phone_number,
             recovery: "none",
             errorCode: null,
@@ -411,7 +411,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
             tone: "retired",
             headline: "Sender setup closed",
             detail:
-              "This studio's previous sender setup was closed. Messages are sent using Hone's shared sender.",
+              "This studio's previous sender setup was closed. This studio sends no texts until it has an approved number.",
             phoneNumber: null,
             recovery: "none",
             errorCode: null,
