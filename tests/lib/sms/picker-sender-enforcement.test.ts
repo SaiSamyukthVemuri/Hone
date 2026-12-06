@@ -116,6 +116,7 @@ beforeEach(async () => {
     phoneNumber: CHOSEN,
     testDestination: "+14165559999",
     testVerificationId: await verified(),
+    identity: { displayName: "Willow", helpContact: "help@willow.example", confirmed: true },
     consent: { testText: true, clientsOptIn: true },
   });
   expect(out).toMatchObject({ ok: true, result: "activated", phoneNumber: CHOSEN });
@@ -171,6 +172,7 @@ describe("one approved sender per studio", () => {
       phoneNumber: "+12125550456",
       testDestination: "+14165559999",
       testVerificationId: await verified(),
+      identity: { displayName: "Willow", helpContact: "help@willow.example", confirmed: true },
       consent: { testText: true, clientsOptIn: true },
     });
     expect(again).toMatchObject({ ok: false, result: "refused", reason: "number_mismatch" });

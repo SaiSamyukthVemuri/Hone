@@ -15,6 +15,7 @@ import {
   PickerCandidates,
   PickerConfirm,
   PickerConsentFields,
+  PickerIdentityFields,
   PickerCosts,
   PickerResult,
   PickerSubmit,
@@ -35,7 +36,17 @@ function CountrySelect() {
   );
 }
 
-export function SenderPicker({ pricing }: { pricing: SenderPricing }) {
+export function SenderPicker({
+  pricing,
+  identityPrefill,
+}: {
+  pricing: SenderPricing;
+  /** Suggestions only (studio name if short enough, aftercare email); the owner must confirm. */
+  identityPrefill: { displayName: string | null; helpContact: string | null };
+}) {
+  const identityFields = (
+    <PickerIdentityFields displayNamePrefill={identityPrefill.displayName} helpContactPrefill={identityPrefill.helpContact} />
+  );
   const [mode, setMode] = useState<"select" | "connect">("select");
   const [chosen, setChosen] = useState<PickerCandidate | null>(null);
   const [found, search, searching] = useActionState(searchSenderNumbersAction, PICKER_IDLE);
@@ -91,6 +102,7 @@ export function SenderPicker({ pricing }: { pricing: SenderPricing }) {
             pricing={pricing}
             onBack={() => setChosen(null)}
             testNumber={<TestNumberVerification />}
+            identity={identityFields}
           />
           <PickerResult state={selected} />
         </form>
@@ -106,6 +118,7 @@ export function SenderPicker({ pricing }: { pricing: SenderPricing }) {
             <input name="messagingServiceSid" required pattern="MG[0-9a-fA-F]{32}" className={fieldControlClass()} />
           </FieldLabel>
           <PickerCosts pricing={pricing} />
+          {identityFields}
           <PickerConsentFields />
           <TestNumberVerification />
           <PickerSubmit pricing={pricing} pending={connecting} label="Connect this number" busyLabel="Connecting…" />

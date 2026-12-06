@@ -135,3 +135,29 @@ describe("costs before the owner confirms (Sam, 6 Dec)", () => {
     }
   });
 });
+
+describe("the texting name and support contact (Sam, 6 Dec, option A)", () => {
+  it("prefills the contact from the studio's aftercare email but leaves the confirmation UNTICKED", async () => {
+    const { PickerIdentityFields } = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const html = renderToStaticMarkup(createElement(PickerIdentityFields, { helpContactPrefill: "care@willow.example", displayNamePrefill: "Willow Studio" }));
+    expect(html).toMatch(/name="smsDisplayName"[^>]*maxLength="30"|maxLength="30"[^>]*name="smsDisplayName"/);
+    expect(html).toMatch(/value="Willow Studio"/);
+    expect(html).toMatch(/name="helpContact"[^>]*value="care@willow.example"|value="care@willow.example"[^>]*name="helpContact"/);
+    const box = html.match(/<input[^>]*name="confirmIdentity"[^>]*\/>/)![0];
+    expect(box).toMatch(/type="checkbox"/);
+    expect(box).toMatch(/required=""/);
+    expect(box).toMatch(/value="yes"/);
+    expect(html).not.toMatch(/name="confirmIdentity"[^>]*checked/);
+  });
+
+  it("no prefill means empty fields, never another studio value", async () => {
+    const { PickerIdentityFields } = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const html = renderToStaticMarkup(createElement(PickerIdentityFields, { helpContactPrefill: null, displayNamePrefill: null }));
+    expect(html).not.toMatch(/name="helpContact"[^>]*value="[^"]+"/);
+    expect(html).not.toMatch(/name="smsDisplayName"[^>]*value="[^"]+"/);
+  });
+});

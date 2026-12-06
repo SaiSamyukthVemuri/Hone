@@ -51,6 +51,13 @@ const consent = (form: FormData) => ({
   clientsOptIn: text(form, "consentClientsOptIn") === "yes",
 });
 
+/** The texting name and HELP contact, and exactly "yes" for their explicit confirmation. */
+const identity = (form: FormData) => ({
+  displayName: text(form, "smsDisplayName"),
+  helpContact: text(form, "helpContact"),
+  confirmed: text(form, "confirmIdentity") === "yes",
+});
+
 /**
  * HON-93 slice 3 (b): one carrier-approval check right after a number is set up, so the page can say "waiting for carrier approval"
  * at once instead of after the daily sweep. LIVE provider only: the fake would record "no campaign". Best effort: the owner's action has
@@ -89,6 +96,7 @@ export async function selectSenderNumberAction(_prev: PickerActionState, form: F
     testDestination: text(form, "testDestination"),
     testVerificationId: text(form, "testVerificationId"),
     consent: consent(form),
+    identity: identity(form),
   });
   if (out.ok) await checkCampaignAfterSetup(ctx.actor.studioId);
   revalidatePath("/settings/integrations/text-messaging");
@@ -105,6 +113,7 @@ export async function connectSenderNumberAction(_prev: PickerActionState, form: 
     testDestination: text(form, "testDestination"),
     testVerificationId: text(form, "testVerificationId"),
     consent: consent(form),
+    identity: identity(form),
   });
   if (out.ok) await checkCampaignAfterSetup(ctx.actor.studioId);
   revalidatePath("/settings/integrations/text-messaging");

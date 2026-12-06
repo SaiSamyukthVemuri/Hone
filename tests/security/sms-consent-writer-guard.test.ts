@@ -91,6 +91,7 @@ describe("the owner number-setup consent has one writer of its own", () => {
       expect(code).toMatch(new RegExp(`revoke execute on function public\\.record_studio_sms_sender_owner_consent\\([^)]*\\) from ${role};`));
     }
     expect(code.match(/grant [^;]*;/g)).toEqual([
+      expect.stringMatching(/^grant select on table public\.studio_sms_identities to service_role;$/),
       expect.stringMatching(/^grant execute on function public\.record_studio_sms_sender_owner_consent\([^)]*\) to service_role;$/),
       expect.stringMatching(/^grant execute on function public\.start_studio_sms_test_verification\([^)]*\) to service_role;$/),
       expect.stringMatching(/^grant execute on function public\.check_studio_sms_test_verification\([^)]*\) to service_role;$/),
@@ -103,9 +104,31 @@ describe("the owner number-setup consent has one writer of its own", () => {
     expect(code).toMatch(/p\.active\s*=\s*true/);
     const table = code.slice(code.indexOf("create table public.studio_sms_sender_owner_consents"), code.indexOf(");", code.indexOf("create table public.studio_sms_sender_owner_consents")));
     expect(table).not.toMatch(/phone|e164|destination/i);
-    for (const col of ["studio_id", "owner_user_id", "consented_at", "consent_version", "text_test_text", "text_clients_opt_in", "accepted_test_text", "accepted_clients_opt_in", "action"]) {
+    for (const col of ["studio_id", "owner_user_id", "consented_at", "consent_version", "text_test_text", "text_clients_opt_in", "accepted_test_text", "accepted_clients_opt_in", "action", "sms_display_name", "help_contact"]) {
       expect(table).toContain(col);
     }
+  });
+
+  it("0425: the confirmed texting name and HELP contact live in their own table, written only by the consent writer, read only by service_role", () => {
+    const start = code.indexOf("create table public.studio_sms_identities");
+    expect(start).toBeGreaterThan(-1);
+    const table = code.slice(start, code.indexOf(");", start));
+    for (const col of ["studio_id", "sms_display_name", "sms_help_contact", "sms_help_contact_confirmed_at", "sms_help_contact_confirmed_by", "consent_id"]) {
+      expect(table).toContain(col);
+    }
+    expect(code).toMatch(/alter table public\.studio_sms_identities enable row level security/);
+    expect(code).toMatch(/alter table public\.studio_sms_identities force row level security/);
+    for (const role of ["public", "anon", "authenticated", "service_role"]) {
+      expect(code).toMatch(new RegExp(`revoke all on table public\\.studio_sms_identities from ${role};`));
+    }
+    // The only writes to it are inside the consent writer, in the same transaction as the consent row.
+    const writes = [...code.matchAll(/(insert into|update|delete from)\s+public\.studio_sms_identities\b/g)].map((m) => m.index!);
+    const writer = code.indexOf("create or replace function public.record_studio_sms_sender_owner_consent(");
+    const writerEnd = code.indexOf("$$;", writer);
+    expect(writes.length).toBeGreaterThan(0);
+    for (const w of writes) expect(w > writer && w < writerEnd).toBe(true);
+    // Never defaulted from another studio field.
+    expect(code).not.toMatch(/postcare_contact_email|owner_email/);
   });
 
   it("0425: the test-number verifications hold only HMACs, live ten minutes, are purged within the hour, and are service_role only", () => {

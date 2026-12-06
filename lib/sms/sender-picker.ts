@@ -1,4 +1,5 @@
 import "server-only";
+import { parseHelpContact, parseSmsDisplayName } from "./sms-identity";
 import { consumeOwnerTestVerification, type TestVerificationStore, type VerificationCodeSender } from "./test-phone-verification";
 import {
   provisionStudioSmsSender,
@@ -54,12 +55,16 @@ export type PickerContext = {
 
 export { PICKER_CONSENT_VERSION, PICKER_CONSENT_WORDING } from "./sender-picker-copy";
 export type PickerConsent = { testText: boolean; clientsOptIn: boolean };
+/** Sam, 6 Dec (option A): the short name texts carry and the HELP contact, each typed or prefilled, and explicitly confirmed. */
+export type PickerIdentity = { displayName: string; helpContact: string; confirmed: boolean };
 
 export type PickerRefusal =
   | "not_owner"
   | "consent_required"
   | "consent_record_failed"
   | "test_number_not_verified"
+  | "identity_invalid"
+  | "identity_not_confirmed"
   | "pricing_not_confirmed"
   | "not_available"
   | "webhook_base_missing"
@@ -131,9 +136,15 @@ async function preClaimGate(
   consent: PickerConsent | undefined,
   action: "select" | "connect",
   test: { destination: string; verificationId: string },
+  identity: PickerIdentity | undefined,
 ): Promise<PickerRefusal | null> {
   if (!senderPricing(ctx.env).payer) return "pricing_not_confirmed";
   if (!consent || consent.testText !== true || consent.clientsOptIn !== true) return "consent_required";
+  // Checked before the verification is spent, so a correctable mistake costs the owner no new code.
+  const name = parseSmsDisplayName(identity?.displayName ?? "");
+  const contact = parseHelpContact(identity?.helpContact ?? "");
+  if (!name.ok || !contact.ok) return "identity_invalid";
+  if (identity?.confirmed !== true) return "identity_not_confirmed";
   // Sam, 6 Dec: the number the test text goes to was proved by a one-time code, for this owner and studio, within ten minutes, and the
   // proof is spent here. Before the consent record, so an unverified attempt leaves nothing behind.
   const proved = await consumeOwnerTestVerification({
@@ -153,6 +164,8 @@ async function preClaimGate(
     acceptedTestText: consent.testText,
     acceptedClientsOptIn: consent.clientsOptIn,
     action,
+    smsDisplayName: name.value,
+    helpContact: contact.value,
   });
   return written.ok ? null : "consent_record_failed";
 }
@@ -172,7 +185,7 @@ export async function pickerSearch(
 /** Select one searched number: 0191's claim, then purchase, service, webhooks and a real test, then `active` only on proof. */
 export async function pickerSelect(
   ctx: PickerContext,
-  input: { country: string; areaCode: string | null; phoneNumber: string; testDestination: string; testVerificationId: string; consent: PickerConsent },
+  input: { country: string; areaCode: string | null; phoneNumber: string; testDestination: string; testVerificationId: string; consent: PickerConsent; identity: PickerIdentity },
 ): Promise<PickerSelectResult> {
   const refused = gate(ctx);
   if (refused) return { ok: false, result: "refused", reason: refused };
@@ -181,7 +194,7 @@ export async function pickerSelect(
   const country = input.country.trim().toUpperCase();
   const testDestination = normalizePhoneForSms(input.testDestination);
   if (!isCountry(country) || !testDestination) return { ok: false, result: "refused", reason: "invalid_input" };
-  const noConsent = await preClaimGate(ctx, input.consent, "select", { destination: testDestination, verificationId: input.testVerificationId });
+  const noConsent = await preClaimGate(ctx, input.consent, "select", { destination: testDestination, verificationId: input.testVerificationId }, input.identity);
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
   return provisionStudioSmsSender({
     store: ctx.store,
@@ -202,7 +215,7 @@ export async function pickerSelect(
 /** Connect a number and Messaging Service the studio already holds. Proves ownership and membership; never buys, never reconfigures. */
 export async function pickerConnect(
   ctx: PickerContext,
-  input: { country: string; phoneNumber: string; messagingServiceSid: string; testDestination: string; testVerificationId: string; consent: PickerConsent },
+  input: { country: string; phoneNumber: string; messagingServiceSid: string; testDestination: string; testVerificationId: string; consent: PickerConsent; identity: PickerIdentity },
 ): Promise<PickerConnectResult> {
   const refused = gate(ctx);
   if (refused) return { ok: false, result: "refused", reason: refused };
@@ -215,7 +228,7 @@ export async function pickerConnect(
   if (!isCountry(country) || !phoneNumber || !testDestination || !MESSAGING_SERVICE_SID.test(service)) {
     return { ok: false, result: "refused", reason: "invalid_input" };
   }
-  const noConsent = await preClaimGate(ctx, input.consent, "connect", { destination: testDestination, verificationId: input.testVerificationId });
+  const noConsent = await preClaimGate(ctx, input.consent, "connect", { destination: testDestination, verificationId: input.testVerificationId }, input.identity);
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
   return adoptExistingStudioSmsSender({
     store: ctx.store,

@@ -48,6 +48,10 @@ export function pickerMessage(outcome: AnyOutcome): string {
       return "Pricing is not yet confirmed, so numbers cannot be set up yet. Nothing was set up.";
     case "consent_record_failed":
       return "Your confirmation could not be saved, so nothing was set up. Try again.";
+    case "identity_invalid":
+      return "Enter a short name of up to 30 characters, and an email address or phone number clients can use for help. Nothing was set up.";
+    case "identity_not_confirmed":
+      return "Confirm the name and support contact your texts will use. Nothing was set up.";
     case "test_number_not_verified":
       return "Verify your mobile number with the code we text it first. Codes last 10 minutes and work once. Nothing was set up.";
     case "consent_required":

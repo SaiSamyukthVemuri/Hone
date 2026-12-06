@@ -8,15 +8,23 @@ import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./
 const V = "sms_sender_owner_consent_v2";
 const T1 = "Send one test text from this number to the mobile number I entered, which is my own. Message and data rates may apply.";
 const T2 = "My studio is the sender of these texts.";
-const FN = "public.record_studio_sms_sender_owner_consent($1, $2, $3, $4, $5, $6, $7, $8)";
+const FN = "public.record_studio_sms_sender_owner_consent($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)";
 
 let S: SeededStudio;
 let other: SeededStudio;
 let staffUserId: string;
 
-const record = (studio: string, user: string, over: { a1?: boolean | null; a2?: boolean | null; action?: string; version?: string } = {}) =>
+const record = (
+  studio: string,
+  user: string,
+  over: { a1?: boolean | null; a2?: boolean | null; action?: string; version?: string; name?: string; contact?: string } = {},
+) =>
   asRole("service_role", (q) =>
-    q(`select * from ${FN}`, [studio, user, over.version ?? V, T1, T2, over.a1 === undefined ? true : over.a1, over.a2 === undefined ? true : over.a2, over.action ?? "select"]),
+    q(`select * from ${FN}`, [
+      studio, user, over.version ?? V, T1, T2,
+      over.a1 === undefined ? true : over.a1, over.a2 === undefined ? true : over.a2, over.action ?? "select",
+      over.name ?? "Willow Studio", over.contact ?? "help@willow.example",
+    ]),
   ).then((r) => r.rows[0] as { result: string; consent_id: string | null });
 
 const rows = async (studio: string) =>
@@ -169,5 +177,53 @@ describe("the test-number verification commands", () => {
       await expect(asRole(role, (q) => q(`select * from ${START}`, [S.studioId, S.userId, h("a"), "k1", h("c")]))).rejects.toMatchObject({ code: "42501" });
     }
     await expect(asRole("service_role", (q) => q(`select * from public.studio_sms_sender_test_verifications`))).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
+describe("the confirmed texting name and HELP contact", () => {
+  const identity = async (studio: string) =>
+    (await adminQuery(`select * from public.studio_sms_identities where studio_id = $1`, [studio])).rows[0];
+
+  it("the writer records them on the consent row and makes them the studio's current ones, with who and when", async () => {
+    const out = await record(S.studioId, S.userId, { name: "Willow", contact: "+14165550100" });
+    expect(out.result).toBe("recorded");
+    const consent = (await adminQuery(`select * from public.studio_sms_sender_owner_consents where id = $1`, [out.consent_id])).rows[0];
+    expect(consent).toMatchObject({ sms_display_name: "Willow", help_contact: "+14165550100" });
+    expect(await identity(S.studioId)).toMatchObject({
+      sms_display_name: "Willow",
+      sms_help_contact: "+14165550100",
+      sms_help_contact_confirmed_by: S.userId,
+      sms_help_contact_confirmed_at: consent.consented_at,
+      consent_id: out.consent_id,
+    });
+    // A later confirmation replaces the current values; the history stays on the consent rows.
+    const again = await record(S.studioId, S.userId, { name: "Willow Spa", contact: "help@willow.example" });
+    expect((await identity(S.studioId)).consent_id).toBe(again.consent_id);
+    expect((await identity(S.studioId)).sms_help_contact).toBe("help@willow.example");
+  });
+
+  it.each([
+    ["an untrimmed name", { name: " Willow" }],
+    ["a long name", { name: "x".repeat(31) }],
+    ["a contact that is neither email nor E.164", { contact: "front desk" }],
+    ["an upper-case email (the app lower-cases)", { contact: "Help@Willow.example" }],
+  ])("%s is invalid_input and writes nothing", async (_n, over) => {
+    const before = await identity(other.studioId);
+    expect((await record(other.studioId, other.userId, over)).result).toBe("invalid_input");
+    expect(await identity(other.studioId)).toEqual(before);
+  });
+
+  it("a non-owner sets nothing", async () => {
+    const before = await identity(S.studioId);
+    expect((await record(S.studioId, staffUserId, { name: "Hijack", contact: "x@evil.example" })).result).toBe("not_owner");
+    expect(await identity(S.studioId)).toEqual(before);
+  });
+
+  it("service_role may only read it; no API role reads or writes it", async () => {
+    await expect(asRole("service_role", (q) => q(`select sms_help_contact from public.studio_sms_identities where studio_id = $1`, [S.studioId]))).resolves.toBeTruthy();
+    await expect(asRole("service_role", (q) => q(`update public.studio_sms_identities set sms_help_contact = 'x@y.zz'`))).rejects.toMatchObject({ code: "42501" });
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, (q) => q(`select * from public.studio_sms_identities`))).rejects.toMatchObject({ code: "42501" });
+    }
   });
 });

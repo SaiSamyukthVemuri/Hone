@@ -59,7 +59,13 @@ export default async function TextMessagingSetupPage() {
       </SettingsViewHeading>
       <SmsSenderStatusCard view={view} />
       {/* HON-93 (e): offered only while the studio has no live sender; 0191 keeps one per studio either way. */}
-      {visibility === "picker" ? <SenderPicker pricing={senderPricing(process.env)} /> : <PickerUnavailableNotice visibility={visibility} />}
+      {visibility === "picker" ? <SenderPicker
+          pricing={senderPricing(process.env)}
+          identityPrefill={{
+            displayName: studio.name && studio.name.trim().length <= 30 ? studio.name.trim() : null,
+            helpContact: studio.postcare_contact_email ?? null,
+          }}
+        /> : <PickerUnavailableNotice visibility={visibility} />}
     </section>
   );
 }

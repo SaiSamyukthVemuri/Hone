@@ -15,6 +15,13 @@
 -- ACCESS. RLS forced, no policy, every table privilege revoked from every API role including service_role: nothing reads or writes the
 -- table except the writer. Deleted only with its studio (the 0409 guard pattern).
 --
+-- THE TEXTING NAME AND HELP CONTACT (Sam, 6 Dec, option A). In the same step the owner EXPLICITLY confirms the short name the studio's
+-- texts carry and the contact a client reaches by replying HELP (an email address or a phone number). Both are kept on the consent row
+-- (the history: who confirmed what, when) and, in the same transaction, as the studio's CURRENT values in studio_sms_identities with the
+-- confirming user and time. They are deliberately NOT columns on public.studios: owners may update studios rows directly (0001's
+-- "studios: owners update" policy and table-level grants), which would let a value appear without this confirmation. Nothing here defaults
+-- them from any other studio field. Until a row exists, HELP answers with Hone support.
+--
 -- DEPENDS ON: public.studios, public.practitioners (0001 and later). No dependency on 0191, 0229, 0409, 0410 or 0423.
 
 begin;
@@ -36,7 +43,12 @@ create table public.studio_sms_sender_owner_consents (
   -- The choices, named. A row is written only when both were accepted; they are stored so a later statement is never read as accepted.
   accepted_test_text       boolean     not null check (accepted_test_text),
   accepted_clients_opt_in  boolean     not null check (accepted_clients_opt_in),
-  action                   text        not null check (action in ('select', 'connect'))
+  action                   text        not null check (action in ('select', 'connect')),
+  -- Confirmed by the owner in the same step: the short name texts carry, and the HELP contact (email or E.164).
+  sms_display_name         text        not null check (char_length(sms_display_name) between 1 and 30 and sms_display_name = btrim(sms_display_name) and sms_display_name !~ '[[:cntrl:]]'),
+  help_contact             text        not null check (
+    char_length(help_contact) <= 254
+    and (help_contact ~ '^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$' or help_contact ~ '^\+[1-9][0-9]{7,14}$'))
 );
 
 create index studio_sms_sender_owner_consents_studio_idx
@@ -52,6 +64,35 @@ revoke all on table public.studio_sms_sender_owner_consents from service_role;
 
 comment on table public.studio_sms_sender_owner_consents is
   'HON-93 (0425): append-only record of a studio owner confirming sending-number setup: studio, owner user id, time, exact wording and version of each statement, the two choices, and select/connect. No phone number. Written only by record_studio_sms_sender_owner_consent (service_role). Not client SMS consent. Deleted only with its studio.';
+
+-- ---------------------------------------------------------------------------
+-- 1b. The studio's CURRENT confirmed texting name and HELP contact
+-- ---------------------------------------------------------------------------
+create table public.studio_sms_identities (
+  studio_id                      uuid        primary key references public.studios (id) on delete cascade,
+  sms_display_name               text        not null check (char_length(sms_display_name) between 1 and 30 and sms_display_name = btrim(sms_display_name) and sms_display_name !~ '[[:cntrl:]]'),
+  sms_help_contact               text        not null check (
+    char_length(sms_help_contact) <= 254
+    and (sms_help_contact ~ '^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$' or sms_help_contact ~ '^\+[1-9][0-9]{7,14}$')),
+  sms_help_contact_confirmed_at  timestamptz not null,
+  -- The auth user (an active owner at the time) who confirmed. No FK, as on the consent row.
+  sms_help_contact_confirmed_by  uuid        not null,
+  -- The consent row this confirmation was made in.
+  consent_id                     uuid        not null references public.studio_sms_sender_owner_consents (id)
+);
+
+alter table public.studio_sms_identities enable row level security;
+alter table public.studio_sms_identities force row level security;
+
+revoke all on table public.studio_sms_identities from public;
+revoke all on table public.studio_sms_identities from anon;
+revoke all on table public.studio_sms_identities from authenticated;
+revoke all on table public.studio_sms_identities from service_role;
+-- The HELP reply and the sms-copy lane read it server-side. No API role may write it; only the consent writer does.
+grant select on table public.studio_sms_identities to service_role;
+
+comment on table public.studio_sms_identities is
+  'HON-93 (0425): a studio''s current owner-confirmed texting name and HELP contact, with who confirmed and when. Written only by record_studio_sms_sender_owner_consent in the same transaction as its consent row. service_role may read; no role may write. No row: HELP answers with Hone support.';
 
 -- ---------------------------------------------------------------------------
 -- 2. Append-only: the one allowed delete is the cascade from the studio row (its parent is already gone)
@@ -90,7 +131,9 @@ create or replace function public.record_studio_sms_sender_owner_consent(
   p_text_clients_opt_in      text,
   p_accepted_test_text       boolean,
   p_accepted_clients_opt_in  boolean,
-  p_action                   text
+  p_action                   text,
+  p_sms_display_name         text,
+  p_help_contact             text
 ) returns table (result text, consent_id uuid)
 language plpgsql
 security definer
@@ -99,12 +142,17 @@ set lock_timeout = '5s'
 as $$
 declare
   v_id uuid;
+  v_at timestamptz;
 begin
   if p_studio_id is null or p_owner_user_id is null
      or p_consent_version is null or p_consent_version !~ '^sms_sender_owner_consent_v[0-9]{1,4}$'
      or p_text_test_text is null or char_length(p_text_test_text) not between 1 and 2000
      or p_text_clients_opt_in is null or char_length(p_text_clients_opt_in) not between 1 and 2000
-     or p_action is null or p_action not in ('select', 'connect') then
+     or p_action is null or p_action not in ('select', 'connect')
+     or p_sms_display_name is null or char_length(p_sms_display_name) not between 1 and 30
+     or p_sms_display_name <> btrim(p_sms_display_name) or p_sms_display_name ~ '[[:cntrl:]]'
+     or p_help_contact is null or char_length(p_help_contact) > 254
+     or not (p_help_contact ~ '^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$' or p_help_contact ~ '^\+[1-9][0-9]{7,14}$') then
     return query select 'invalid_input'::text, null::uuid;
     return;
   end if;
@@ -128,24 +176,36 @@ begin
 
   insert into public.studio_sms_sender_owner_consents
     (studio_id, owner_user_id, consent_version, text_test_text, text_clients_opt_in,
-     accepted_test_text, accepted_clients_opt_in, action)
+     accepted_test_text, accepted_clients_opt_in, action, sms_display_name, help_contact)
   values
     (p_studio_id, p_owner_user_id, p_consent_version, p_text_test_text, p_text_clients_opt_in,
-     p_accepted_test_text, p_accepted_clients_opt_in, p_action)
-  returning id into v_id;
+     p_accepted_test_text, p_accepted_clients_opt_in, p_action, p_sms_display_name, p_help_contact)
+  returning id, consented_at into v_id, v_at;
+
+  -- The studio's current confirmed name and HELP contact: exactly what this owner just confirmed, at this consent's time.
+  insert into public.studio_sms_identities
+    (studio_id, sms_display_name, sms_help_contact, sms_help_contact_confirmed_at, sms_help_contact_confirmed_by, consent_id)
+  values
+    (p_studio_id, p_sms_display_name, p_help_contact, v_at, p_owner_user_id, v_id)
+  on conflict (studio_id) do update
+    set sms_display_name              = excluded.sms_display_name,
+        sms_help_contact              = excluded.sms_help_contact,
+        sms_help_contact_confirmed_at = excluded.sms_help_contact_confirmed_at,
+        sms_help_contact_confirmed_by = excluded.sms_help_contact_confirmed_by,
+        consent_id                    = excluded.consent_id;
 
   return query select 'recorded'::text, v_id;
 end;
 $$;
 
-revoke execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text) from public;
-revoke execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text) from anon;
-revoke execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text) from authenticated;
-revoke execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text) from service_role;
-grant execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text) to service_role;
+revoke execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text, text, text) from public;
+revoke execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text, text, text) from anon;
+revoke execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text, text, text) from authenticated;
+revoke execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text, text, text) from service_role;
+grant execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text, text, text) to service_role;
 
-comment on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text) is
-  'HON-93 (0425): the only writer of studio_sms_sender_owner_consents. service_role only. Refuses unless both statements were accepted and the user is an active owner of the studio. Stores no phone number.';
+comment on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text, text, text) is
+  'HON-93 (0425): the only writer of studio_sms_sender_owner_consents. service_role only. Refuses unless both statements were accepted and the user is an active owner of the studio. Also sets the studio''s current confirmed texting name and HELP contact (studio_sms_identities). Never stores the owner''s test number.';
 
 -- ---------------------------------------------------------------------------
 -- 3b. The owner's test number: a one-time code before any test text (Sam, 6 Dec)
@@ -323,7 +383,7 @@ grant execute on function public.consume_studio_sms_test_verification(uuid, uuid
 do $$
 declare
   v_role text;
-  v_fn constant text := 'public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text)';
+  v_fn constant text := 'public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text, text, text)';
   v_fn_v text;
 begin
   foreach v_role in array array['anon', 'authenticated'] loop
@@ -337,6 +397,10 @@ begin
   foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
     if has_table_privilege(v_role, 'public.studio_sms_sender_owner_consents', 'select, insert, update, delete, truncate, references, trigger') then
       raise exception '0425 self-check: % holds a privilege on studio_sms_sender_owner_consents', v_role using errcode = 'check_violation';
+    end if;
+    if has_table_privilege(v_role, 'public.studio_sms_identities', 'insert, update, delete, truncate, references, trigger')
+       or (v_role <> 'service_role' and has_table_privilege(v_role, 'public.studio_sms_identities', 'select')) then
+      raise exception '0425 self-check: % holds a privilege on studio_sms_identities', v_role using errcode = 'check_violation';
     end if;
     if has_table_privilege(v_role, 'public.studio_sms_sender_test_verifications', 'select, insert, update, delete, truncate, references, trigger') then
       raise exception '0425 self-check: % holds a privilege on studio_sms_sender_test_verifications', v_role using errcode = 'check_violation';

@@ -47,6 +47,40 @@ export function PickerConsentFields() {
   );
 }
 
+/**
+ * Sam, 6 Dec (option A): the short name texts carry and the contact a client reaches by replying HELP. Prefills (the studio name, the
+ * aftercare email) are suggestions only: the owner must tick the confirmation, and the server refuses without it.
+ */
+export function PickerIdentityFields({
+  displayNamePrefill,
+  helpContactPrefill,
+}: {
+  displayNamePrefill: string | null;
+  helpContactPrefill: string | null;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-2" data-picker-identity>
+      <legend className="text-sm font-medium">How your texts introduce your studio</legend>
+      <FieldLabel label="Short name for texts" required hint="Up to 30 characters. Clients see it at the start of every text.">
+        <input
+          name="smsDisplayName"
+          required
+          maxLength={30}
+          defaultValue={displayNamePrefill ?? undefined}
+          className={fieldControlClass()}
+        />
+      </FieldLabel>
+      <FieldLabel label="Support contact for texts" required hint="An email address or phone number. Clients get it when they reply HELP.">
+        <input name="helpContact" required defaultValue={helpContactPrefill ?? undefined} className={fieldControlClass()} />
+      </FieldLabel>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" name="confirmIdentity" value="yes" required />
+        <span>Use this name and this support contact in my studio&apos;s texts.</span>
+      </label>
+    </fieldset>
+  );
+}
+
 /** What setting up the number costs, one line per charge, from server config (lib/sms/sender-pricing.ts). Shown before confirming. */
 export function PickerCosts({ pricing }: { pricing: SenderPricing }) {
   return (
@@ -99,7 +133,10 @@ export function PickerConfirm({
   pricing,
   onBack,
   testNumber,
+  identity,
 }: {
+  /** The name and HELP contact step (PickerIdentityFields). */
+  identity?: ReactNode;
   /** The test-number step; the code-verified one in the app (TestNumberVerification). */
   testNumber?: ReactNode;
   candidate: PickerCandidate;
@@ -120,6 +157,7 @@ export function PickerConfirm({
         carrier approves it.
       </p>
       <PickerCosts pricing={pricing} />
+      {identity ?? null}
       <PickerConsentFields />
       {testNumber ?? <PickerTestDestination />}
       <div className="flex flex-wrap gap-2">
