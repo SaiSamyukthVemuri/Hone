@@ -105,7 +105,7 @@ describe("every status presents, including the one production is actually in", (
     expect(view.headline).toBe("No sender configured");
     // It must say what DOES happen, or an operator reads this as "my texts are
     // not going out" — which would be false.
-    expect(view.detail).toMatch(/shared sender/i);
+    expect(view.detail).toMatch(/sends no texts until it has an approved number/i);
     expect(view.phoneNumber).toBeNull();
     expect(view.recovery).toBe("none");
   });
@@ -157,7 +157,7 @@ describe("every status presents, including the one production is actually in", (
     // It is a CURRENT-state answer, not only a history note: an owner reading
     // "this number was given up" alone is left with the same "are my texts
     // going out?" question the empty state exists to answer.
-    expect(view.detail).toMatch(/shared sender/i);
+    expect(view.detail).toMatch(/sends no texts until it has an approved number/i);
   });
 
   it("never offers a route 0191's transition guard forbids", () => {
@@ -331,7 +331,7 @@ describe("a failed read is never reported as an absent sender (#749 review)", ()
 
   it("it claims NOTHING about whether a sender exists or how messages are sent", () => {
     const view = presentSenderStatus(unavailable);
-    expect(view.detail).not.toMatch(/shared sender/i);
+    expect(view.detail).not.toMatch(/sends no texts until it has an approved number/i);
     expect(view.detail).not.toMatch(/no sender/i);
     expect(view.phoneNumber).toBeNull();
     expect(view.recovery).toBe("none");
@@ -343,7 +343,7 @@ describe("a failed read is never reported as an absent sender (#749 review)", ()
     const view = presentSenderStatus(ok(null));
     expect(view.tone).toBe("none");
     expect(view.headline).toBe("No sender configured");
-    expect(view.detail).toMatch(/shared sender/i);
+    expect(view.detail).toMatch(/sends no texts until it has an approved number/i);
   });
 
   it("the reader returns the two outcomes distinguishably", async () => {
@@ -567,7 +567,7 @@ describe("the null branches claim only what the row proves", () => {
     const v = presentSenderStatus(
       ok(row({ status: "released", released_at: "2026-09-20T00:00:00Z" })),
     );
-    expect(v.detail).toMatch(/shared sender/i);
+    expect(v.detail).toMatch(/sends no texts until it has an approved number/i);
   });
 
   it("no null-number release renders a number to the card", () => {
@@ -584,7 +584,7 @@ describe("the null branches claim only what the row proves", () => {
       const original = {
         headline: "Number released",
         detail:
-          "This number was given up and is never reused. Messages are sent using Hone's shared sender.",
+          "This number was given up and is never reused. This studio sends no texts until it has an approved number.",
       };
       expect(CLAIMS_A_NUMBER.filter((c) => c.test(sentence(original))).length)
         .toBeGreaterThan(0);
@@ -594,7 +594,7 @@ describe("the null branches claim only what the row proves", () => {
       const overCorrected = {
         headline: "Setup attempt closed",
         detail:
-          "An earlier attempt to set up a sender ended before a number was bought. Messages are sent using Hone's shared sender.",
+          "An earlier attempt to set up a sender ended before a number was bought. This studio sends no texts until it has an approved number.",
       };
       expect(
         CLAIMS_NO_PURCHASE.filter((c) => c.test(sentence(overCorrected))).length,

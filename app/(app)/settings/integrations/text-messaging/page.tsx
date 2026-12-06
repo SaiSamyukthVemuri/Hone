@@ -7,20 +7,19 @@ import {
   STUDIO_WIDE_SCOPE,
 } from "@/components/settings/view-heading";
 import { SmsSenderStatusCard } from "../SmsSenderStatusCard";
+import { SenderPicker } from "./SenderPicker";
 import {
   presentSenderStatus,
   readOwnStudioSmsSender,
 } from "@/lib/sms/sender-status";
 
-// Integrations > Text-message setup. Owner-only, REPORT ONLY. Hone ships a
-// complete per-studio sender lifecycle (0191/0194, provision, adopt) that no
-// product path can currently reach, so a studio owner has never been able to see
-// whether their studio has a sender at all. This view is that status and nothing
-// more: it starts no provisioning, constructs no provider, offers no control and
-// activates nothing. The read goes through the CALLER'S OWN session client,
-// deliberately: 0191's owner policy and column grant decide whether a row comes
-// back and which columns it carries. Which messages the studio sends is a
-// separate page (Studio > Text-message preferences), linked both ways.
+// Integrations > Text-message setup. Owner-only. The status card is a READ through the CALLER'S OWN session client, deliberately: 0191's
+// owner policy and column grant decide whether a row comes back and which columns it carries. While the studio has no live sender, the
+// owner can choose a new number or connect an existing one (SenderPicker -> ./actions.ts, HON-93 (e)); that path is owner-only in the
+// database too, and this page itself constructs no provider and calls no orchestration. Which messages the studio sends is a separate
+// page (Studio > Text-message preferences), linked both ways.
+const PICKER_TONES: ReadonlySet<string> = new Set(["none", "retired", "attention"]);
+
 export default async function TextMessagingSetupPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") {
@@ -30,6 +29,8 @@ export default async function TextMessagingSetupPage() {
   const smsRead = await createClient().then((supabase) =>
     readOwnStudioSmsSender(supabase, studio.id),
   );
+
+  const view = presentSenderStatus(smsRead);
 
   return (
     <section className="flex flex-col gap-8">
@@ -45,7 +46,9 @@ export default async function TextMessagingSetupPage() {
         </PendingLink>
         .
       </SettingsViewHeading>
-      <SmsSenderStatusCard view={presentSenderStatus(smsRead)} />
+      <SmsSenderStatusCard view={view} />
+      {/* HON-93 (e): offered only while the studio has no live sender; 0191 keeps one per studio either way. */}
+      {PICKER_TONES.has(view.tone) ? <SenderPicker /> : null}
     </section>
   );
 }

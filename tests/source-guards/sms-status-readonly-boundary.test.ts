@@ -155,3 +155,36 @@ describe("the card is a server component with nothing to press", () => {
     expect(code).toContain("{view.headline}");
   });
 });
+
+// HON-93 (e): the owner's number picker is a SEPARATE surface beside the read-only card. Its boundary is pinned here so the card's
+// guarantees above stay true and the picker cannot grow a second route to the provider.
+describe("the number picker: owner-only, one provider gate, no send of its own", () => {
+  const ACTIONS = "app/(app)/settings/integrations/text-messaging/actions.ts";
+  const FORM = "app/(app)/settings/integrations/text-messaging/SenderPicker.tsx";
+  const PICKER = "lib/sms/sender-picker.ts";
+
+  it("the actions check the owner role before anything else and choose the provider only through pickerProviderKind", () => {
+    const code = codeOnly(read(ACTIONS));
+    expect(code).toMatch(/^"use server";/m);
+    expect(code).toMatch(/practitioner\.role !== "owner"/);
+    expect(code).toContain("pickerProviderKind(process.env)");
+    expect(code).not.toContain("resolveProvisioningProvider");
+    expect(code).not.toContain("liveProvisioningArmed");
+    expect(code).not.toContain("provisionStudioSmsSender");
+    expect(code).not.toContain("adoptExistingStudioSmsSender");
+  });
+
+  it("the client form holds no provider, no service-role client and no orchestration", () => {
+    const code = codeOnly(read(FORM));
+    for (const symbol of ["createAdminClient", "createProvisioningStore", "twilioProvisioningProvider", "fakeSmsProvisioningProvider", "provisionStudioSmsSender", "adoptExistingStudioSmsSender", "@/lib/sms/sender-picker\""]) {
+      expect(code).not.toContain(symbol);
+    }
+  });
+
+  it("the picker sends nothing itself: its only test text is the provisioning test inside provision/adopt", () => {
+    const code = codeOnly(read(PICKER));
+    expect(code).not.toContain("sendSmsSafely");
+    expect(code).not.toContain("sendProvisioningTest");
+    expect(code).not.toMatch(/\.rpc\(/);
+  });
+});

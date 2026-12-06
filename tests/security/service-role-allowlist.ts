@@ -32,6 +32,13 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "freshAuditMembership",
   },
   {
+    path: "app/(app)/settings/integrations/text-messaging/actions.ts",
+    purpose:
+      "HON-93 (e) owner number picker: the sole application caller of 0191's claim / lease / finalize / fail commands, through createProvisioningStore.",
+    why: "0191's provisioning commands are `security definer` with EXECUTE granted to service_role ALONE, so no browser role reaches them. Every action resolves the studio and the acting practitioner server-side via getCurrentPractitionerWithStudio() and refuses a non-owner before any provider or database call; the form supplies a country, an area code, a number, a Messaging Service id and the owner's own test number, never a studio_id, user_id or role. The claim re-derives membership AND owner role from (studio_id, user_id) and keeps one live sender per studio. The admin client is passed only to createProvisioningStore and never returned. This file performs no table DML.",
+    scopeGuard: "getCurrentPractitionerWithStudio",
+  },
+  {
     path: "app/(app)/settings/waitlist/profile-actions.ts",
     purpose:
       "WAIT-04A owner surface — the sole caller of set_waitlist_entry_availability, create_practitioner_waitlist_entry and import_legacy_waitlist_entry (all migration 0193).",

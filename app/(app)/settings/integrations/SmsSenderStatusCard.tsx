@@ -8,11 +8,8 @@ import type { SenderStatusView } from "@/lib/sms/sender-status";
 // the controls belong to their own slices, each with its own authority and its
 // own proof, and this card is the surface they will render into.
 //
-// It also names Hone's shared sender in the empty state ON PURPOSE. Every
-// studio is in that state today, and an operator reading "no sender configured"
-// without being told what happens instead would reasonably conclude their
-// appointment texts are not going out. They are — from the deployment-global
-// sender, which is a different fact from this studio owning a number.
+// The empty state says the studio sends no texts ON PURPOSE (HON-93): there is no Hone-wide fallback sender, so an owner reading
+// "not configured" must not assume their appointment texts are going out from somewhere else.
 
 const TONE_CLASSES: Record<SenderStatusView["tone"], string> = {
   none: "border-neutral-300 dark:border-neutral-700",
