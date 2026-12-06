@@ -100,16 +100,17 @@ describe("1 — the roster does not wait for the secondary stack", () => {
     // this boundary exists to take it out from behind, and
     // e2e/perceived-speed.spec.ts timed out waiting for the day to arrive.
     //
+    // HON-48 B1: and on the Mine / Everyone scope, which is query-only too.
     // Keying on the values that change what the stack renders makes React treat
     // each day/period as a new boundary, so the fallback shows and the roster
     // commits at once.
     expect(PAGE_CODE).toMatch(
-      /<Suspense\s+key=\{`\$\{selectedDayLocal\}:\$\{period\}`\}/,
+      /<Suspense\s+key=\{`\$\{selectedDayLocal\}:\$\{period\}:\$\{rosterScope\}`\}/,
     );
     // The Needs attention boundary is keyed on the same values for the same
     // reason, with its own prefix so the two keys can never collide.
     expect(PAGE_CODE).toMatch(
-      /<Suspense\s+key=\{`needs:\$\{selectedDayLocal\}:\$\{period\}`\}/,
+      /<Suspense\s+key=\{`needs:\$\{selectedDayLocal\}:\$\{period\}:\$\{rosterScope\}`\}/,
     );
   });
 
