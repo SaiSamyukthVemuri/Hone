@@ -54,11 +54,16 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
     ).toBeVisible();
   });
 
+  // Each clinical-notes card, by its own heading. The Notes section also holds the pinned-note and personal-notes editors ABOVE these
+  // cards (Treatment merged into Notes, #2016), so a page-wide "first textbox" is no longer the revision editor: every action below is
+  // scoped to the card it belongs to.
+  const consultCard = page.locator("section").filter({ has: page.getByRole("heading", { name: /consultation notes/i }) });
+  const skinCard = page.locator("section").filter({ has: page.getByRole("heading", { name: /skin & hair analysis/i }) });
+
   await test.step("add a consultation note and see it appear with a success path", async () => {
-    // Two "Add note" buttons (one per card); the first is Consultation.
-    await page.getByRole("button", { name: /add note/i }).first().click();
-    await page.getByPlaceholder(/goals set|plan discussed|next steps/i).fill(consultBody);
-    await page.getByRole("button", { name: /save note/i }).click();
+    await consultCard.getByRole("button", { name: /add note/i }).click();
+    await consultCard.getByPlaceholder(/goals set|plan discussed|next steps/i).fill(consultBody);
+    await consultCard.getByRole("button", { name: /save note/i }).click();
     await expect(page.getByText(consultBody)).toBeVisible({ timeout: 20_000 });
   });
 
@@ -68,11 +73,10 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
   });
 
   await test.step("add a skin/hair analysis note with area tags", async () => {
-    // The second "Add note" button belongs to the Skin & hair card.
-    await page.getByRole("button", { name: /add note/i }).nth(1).click();
-    await page.getByPlaceholder(/hair type|growth pattern|area-specific/i).fill(skinBody);
-    await page.getByPlaceholder(/chin, upper lip/i).fill("chin, upper lip");
-    await page.getByRole("button", { name: /save note/i }).click();
+    await skinCard.getByRole("button", { name: /add note/i }).click();
+    await skinCard.getByPlaceholder(/hair type|growth pattern|area-specific/i).fill(skinBody);
+    await skinCard.getByPlaceholder(/chin, upper lip/i).fill("chin, upper lip");
+    await skinCard.getByRole("button", { name: /save note/i }).click();
     await expect(page.getByText(skinBody)).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("chin", { exact: true })).toBeVisible();
   });
@@ -83,18 +87,22 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
   });
 
   await test.step("revise the consultation note (append-only correction)", async () => {
-    await page.getByRole("button", { name: /revise current/i }).first().click();
-    const editor = page.getByRole("textbox").first();
+    await consultCard.getByRole("button", { name: /revise current/i }).click();
+    // The revision editor opens pre-filled with the current note's text.
+    const editor = consultCard.getByRole("textbox");
+    await expect(editor).toHaveValue(consultBody);
     await editor.fill(revisedBody);
-    await page.getByRole("button", { name: /save revision/i }).click();
-    await expect(page.getByText(revisedBody)).toBeVisible({ timeout: 20_000 });
+    await consultCard.getByRole("button", { name: /save revision/i }).click();
+    await expect(consultCard.getByText(revisedBody)).toBeVisible({ timeout: 20_000 });
   });
 
   await test.step("the original consultation text is preserved in history, not overwritten", async () => {
     // On the full profile view history is expanded by default; the original body
     // stays present alongside the revision (append-only — nothing overwritten).
-    await expect(page.getByText(consultBody)).toBeVisible();
-    await expect(page.getByText(revisedBody)).toBeVisible();
+    // Exactly once each in the consultation card: the original in history, the revision as current.
+    await expect(consultCard.getByText(consultBody)).toHaveCount(1);
+    await expect(consultCard.getByText(consultBody)).toBeVisible();
+    await expect(consultCard.getByText(revisedBody)).toHaveCount(1);
   });
 
   await test.step("DB ground truth: two consultation rows; current = revision; original intact", async () => {
@@ -256,13 +264,13 @@ test("legacy skin notes are read-only and the canonical record outranks them", a
 
   // 5. Add a real skin/hair analysis note through the canonical flow.
   const before = await getClinicalNoteCount(clientId, "skin_hair_analysis");
-  // Same real-UI interaction the suite above uses: the SECOND "Add note" button
-  // belongs to the Skin & hair card.
-  await page.getByRole("button", { name: /add note/i }).nth(1).click();
-  await page
+  // Scoped to the Skin & hair card by its heading (the Notes section holds other editors too).
+  const skinCard = page.locator("section").filter({ has: page.getByRole("heading", { name: /skin & hair analysis/i }) });
+  await skinCard.getByRole("button", { name: /add note/i }).click();
+  await skinCard
     .getByPlaceholder(/hair type|growth pattern|area-specific/i)
     .fill(canonicalBody);
-  await page.getByRole("button", { name: /save note/i }).click();
+  await skinCard.getByRole("button", { name: /save note/i }).click();
   await expect(page.getByText(canonicalBody)).toBeVisible({ timeout: 20_000 });
 
   // 6. Reload: the append-only note persisted; the legacy text is untouched.
