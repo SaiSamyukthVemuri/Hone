@@ -28,9 +28,14 @@ import {
 export function OnboardingSurface({
   model,
   initialOpen,
+  studioName,
+  ownerName,
 }: {
   model: OnboardingModel;
   initialOpen: boolean;
+  // The welcome step's studio details (Sam, 6 Dec: a paid signup gives them after Checkout).
+  studioName?: string;
+  ownerName?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(initialOpen);
@@ -130,6 +135,8 @@ export function OnboardingSurface({
       )}
       <OnboardingWizard
         model={model}
+        studioName={studioName}
+        ownerName={ownerName}
         open={open}
         onDismiss={handleDismiss}
         onComplete={handleComplete}

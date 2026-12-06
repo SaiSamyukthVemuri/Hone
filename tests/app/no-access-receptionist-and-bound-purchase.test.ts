@@ -17,6 +17,7 @@ const S = vi.hoisted(() => ({
   readFails: false,
   paid: false,
   paidAsked: [] as string[],
+  memberships: [] as { studioId: string; studioName: string; role: string }[],
 }));
 
 vi.mock("server-only", () => ({}));
@@ -26,7 +27,7 @@ vi.mock("next/navigation", () => ({
   },
   useRouter: () => ({ refresh: () => {} }),
 }));
-vi.mock("@/lib/supabase/queries", () => ({ listActiveStudioMemberships: async () => [] }));
+vi.mock("@/lib/supabase/queries", () => ({ listActiveStudioMemberships: async () => S.memberships }));
 vi.mock("@/app/(auth)/no-access/actions", () => ({ signOutFromGate: async () => {}, switchStudioAction: async () => {} }));
 vi.mock("@/app/(auth)/no-access/checkout-action", () => ({ beginStudioCheckout: async () => {} }));
 vi.mock("@/components/billing/payment-confirmation", () => ({ PaymentConfirmation: () => "PAYMENT-CONFIRMATION-POLLING" }));
@@ -69,7 +70,7 @@ import NoAccessPage from "@/app/(auth)/no-access/page";
 
 const render = async (params: Record<string, string> = {}) =>
   renderToStaticMarkup(await NoAccessPage({ searchParams: Promise.resolve(params) }));
-const PURCHASE = /Start your studio|name="studio"|Continue to Stripe/;
+const PURCHASE = /Start your studio|Continue to Stripe/;
 const row = (active: boolean): Row => ({ id: "r1", user_id: "u1", active });
 
 beforeEach(() => {
@@ -78,6 +79,7 @@ beforeEach(() => {
   S.readFails = false;
   S.paid = false;
   S.paidAsked = [];
+  S.memberships = [];
   vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
   vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "true");
 });
@@ -124,7 +126,7 @@ describe("with self-serve checkout on, a receptionist never sees the paid-signup
   it("a user with no studio, no receptionist row and no invitation still gets the form", async () => {
     const html = await render({ plan: "solo" });
     expect(html).toMatch(/Start your studio/);
-    expect(html).toContain('name="studio"');
+    expect(html).toContain("Continue to Stripe");
     expect(S.paidAsked).toEqual([]);
   });
 });
@@ -165,5 +167,45 @@ describe("a payment bound to the studio the operator made first (0424): the page
     const html = await render({ reason: "confirming-payment" });
     expect(html).toContain("Confirming your payment");
     expect(S.paidAsked).toEqual([]);
+  });
+});
+
+// Sam (6 Dec): an owner who chose a plan (for example, signing in from /signup?plan=studio) is never returned to their
+// studio silently: the plan sends them to the explicit choice on /signup. Without a plan, membership still means /dashboard.
+describe("an existing owner arriving with a plan", () => {
+  const redirectOf = async (params: Record<string, string>) => {
+    try {
+      await render(params);
+    } catch (e) {
+      if (e instanceof Redirected) return e.message;
+      throw e;
+    }
+    return null;
+  };
+  it("goes to the explicit choice with the plan, not to the dashboard", async () => {
+    S.memberships = [{ studioId: "s1", studioName: "Twin Solo Studio", role: "owner" }];
+    expect(await redirectOf({ plan: "studio" })).toBe("/signup?plan=studio");
+    S.memberships.push({ studioId: "s2", studioName: "Twin Other", role: "practitioner" });
+    expect(await redirectOf({ plan: "solo" })).toBe("/signup?plan=solo");
+  });
+  it("keeps today's routing without a plan, or for a member who owns no studio", async () => {
+    S.memberships = [{ studioId: "s1", studioName: "Twin Solo Studio", role: "owner" }];
+    expect(await redirectOf({})).toBe("/dashboard");
+    S.memberships = [{ studioId: "s3", studioName: "Twin Other", role: "practitioner" }];
+    expect(await redirectOf({ plan: "studio" })).toBe("/dashboard");
+  });
+});
+
+// Sam (6 Dec): the purchase step asks only for the plan; the studio details come after payment, in onboarding.
+describe("the purchase form", () => {
+  it("asks for no names and offers both plans in place, with the chosen one selected", async () => {
+    const html = await render({ plan: "studio" });
+    expect(html).toContain("Continue to Stripe");
+    expect(html).not.toMatch(/name="owner"|name="studio"/);
+    const radio = (plan: string) => html.match(new RegExp(`<input[^>]*type="radio"[^>]*value="${plan}"[^>]*>`))?.[0] ?? "";
+    expect(radio("studio")).toContain('checked=""');
+    expect(radio("solo")).not.toBe("");
+    expect(radio("solo")).not.toContain("checked");
+    expect(html).toContain("You add your studio details after payment.");
   });
 });

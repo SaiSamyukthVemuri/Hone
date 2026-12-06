@@ -152,7 +152,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
   {
     id: "subscription",
     group: "studio",
-    label: "Billing",
+    label: "Subscription",
     href: "/settings/subscription",
     roles: OWNER,
     visibleWhen: async ({ studio }) => {

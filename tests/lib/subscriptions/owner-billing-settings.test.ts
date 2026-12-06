@@ -56,8 +56,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-it("lists Billing for subscribed owners, including paused owners, and shows local deadlines", async () => {
-  expect((await nav("owner")).items.map(i => i.label)).toEqual(["Billing"]);
+it("lists Subscription for subscribed owners, including paused owners, and shows local deadlines", async () => {
+  expect((await nav("owner")).items.map(i => i.label)).toEqual(["Subscription"]);
   const overdue = await page();
   for (const label of ["Studio plan", "US$99 per month", "Payment overdue", "10:00", "EST", "Update card", "Pay outstanding invoice", "View invoices and receipts"]) {
     expect(overdue).toContain(label);

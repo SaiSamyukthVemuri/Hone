@@ -855,6 +855,8 @@ export default async function DashboardPage({
           <OnboardingSurface
             model={onboarding.model}
             initialOpen={onboarding.initialOpen}
+            studioName={studio.name}
+            ownerName={practitioner.display_name ?? ""}
           />
         </div>
       )}

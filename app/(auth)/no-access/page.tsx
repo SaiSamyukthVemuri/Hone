@@ -66,6 +66,10 @@ export default async function NoAccessPage({
   // studio -> they have access, send to /dashboard. Zero -> invite-only gate.
   // Two or more -> the studio chooser below.
   const memberships = await listActiveStudioMemberships();
+  // Sam (6 Dec): an owner who chose a plan is never returned to their studio silently. /signup shows the choice.
+  if (plan && isSelfServeCheckoutEnabled(process.env) && memberships.some((m) => m.role === "owner")) {
+    redirect("/signup?plan=" + plan);
+  }
   if (memberships.length === 1) {
     // They have studio access; the gate is not for them.
     redirect("/dashboard");
@@ -114,7 +118,7 @@ export default async function NoAccessPage({
         ? "You have a front desk invitation from a studio. Your studio owner manages your access."
         : null;
   const checkoutMessage: Record<string, string> = {
-    "checkout-input": "Enter your name and studio name.",
+    "checkout-input": "Choose Solo or Studio.",
     "checkout-open":
       "Another plan already has an open checkout. Resume that plan or try again after it expires.",
     "checkout-expired":
@@ -162,7 +166,7 @@ export default async function NoAccessPage({
             : pending
               ? "Once Stripe confirms your payment, Hone will open your studio setup automatically."
               : purchase
-                ? "Enter your name and studio name. After payment, Hone will guide you through setup."
+                ? "Choose your plan and pay with Stripe. You add your studio details after payment."
                 : (receptionistBody ?? body)}
         </p>
 
@@ -189,48 +193,20 @@ export default async function NoAccessPage({
             action={beginStudioCheckout}
             className="mb-8 grid gap-4 text-left"
           >
-            <label>
-              Your name
-              <input
-                className="block w-full rounded border p-2"
-                name="owner"
-                required
-                maxLength={100}
-                autoComplete="name"
-              />
-            </label>
-            <label>
-              Studio name
-              <input
-                className="block w-full rounded border p-2"
-                name="studio"
-                required
-                maxLength={100}
-                autoComplete="organization"
-              />
-            </label>
-            {plan ? <div><input type="hidden" name="plan" value={plan} />
-              <strong>{PLANS[plan].label} · US${PLANS[plan].unitAmount / 100}/month</strong>
-              <p>{teamAllowance(plan)}</p><a href="/pricing" className="underline">Change plan</a>
-            </div> : <label>
-              Monthly plan
-              <select
-                className="block w-full rounded border p-2"
-                name="plan"
-                defaultValue=""
-                required
-              >
-                <option value="" disabled>
-                  Choose a plan
-                </option>
-                {PLAN_KEYS.map((key) => (
-                  <option key={key} value={key}>
-                    {PLANS[key].label} · US${PLANS[key].unitAmount / 100}/month
-                    · {teamAllowance(key)}
-                  </option>
-                ))}
-              </select>
-            </label>}
+            <fieldset className="grid gap-2">
+              <legend className="font-medium">Your plan</legend>
+              {PLAN_KEYS.map((key) => (
+                <label key={key} className="flex items-start gap-2 rounded border p-3">
+                  <input type="radio" name="plan" value={key} defaultChecked={plan === key} required />
+                  <span>
+                    <strong>
+                      {PLANS[key].label} · US${PLANS[key].unitAmount / 100}/month
+                    </strong>
+                    <span className="block text-sm">{teamAllowance(key)}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
             {reason && checkoutMessage[reason] && (
               <p role="alert">{checkoutMessage[reason]}</p>
             )}

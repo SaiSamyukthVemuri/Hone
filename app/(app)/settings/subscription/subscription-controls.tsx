@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { PLANS, PLAN_KEYS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
@@ -12,11 +12,20 @@ function Confirm({ cancel, disabled, label }: { cancel: boolean; disabled: boole
   return <Button variant={cancel ? "danger" : "primary"} type="submit" pending={pending} disabled={disabled}>{label}</Button>;
 }
 
-export function SubscriptionControls({ kind, studioId, studioName, current, version, soloImpact }: {
+export function SubscriptionControls({ kind, studioId, studioName, current, version, soloImpact, proposed }: {
   kind: "tier" | "cancel"; studioId: string; studioName: string; current: PlanKey; version: string | null; soloImpact: SoloImpact | null;
+  // A plan the owner chose before signing in (/signup's "Change its plan"): opens the tier change with it selected, for review.
+  proposed?: PlanKey | null;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState(current);
+  useEffect(() => {
+    if (kind !== "tier" || !proposed || proposed === current) return;
+    setSelected(proposed);
+    dialog.current?.showModal();
+    // Once, on arrival: the owner can close it and the page stays as it is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const title = useId();
   const cancel = kind === "cancel";
   const downgrading = !cancel && current === "studio" && selected === "solo";
@@ -53,7 +62,7 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
             {soloImpact.members.length + soloImpact.invitations.length === 0 ? <p>There are no other active members or pending invitations.</p> :
               <p>Hone makes these changes automatically when the switch succeeds. Existing appointments and charts stay in the studio.</p>}
             {!soloImpact.can_confirm && <p>Only the subscription owner can confirm this change.</p>}
-          </> : <p>Refresh Billing to load the team affected by this change.</p>}
+          </> : <p>Refresh this page to load the team affected by this change.</p>}
         </div>}
         <p className="text-sm text-fg-muted">{cancel ? "Future monthly renewals stop." : "Seat limits change when the tier switch succeeds. The new monthly price starts at your next renewal. There is no charge or credit today."}</p>
         <div className="flex flex-wrap justify-end gap-2">

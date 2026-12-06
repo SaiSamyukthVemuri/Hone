@@ -2,15 +2,31 @@
 import { useState } from "react";
 import Link from "next/link";
 import { startOwnerSignIn, confirmOwnerCode } from "./actions";
-import { PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
+import { PLAN_KEYS, PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
 
-export function SignupForm({ plan }: { plan: PlanKey | null }) {
+// Sam (6 Dec): the plan is chosen IN this form. "Change plan" opens the choice in place; the email and any code already
+// typed stay, and the plan selected when the owner submits is the one carried to Checkout. Sign-in mode has no plan.
+export function SignupForm({
+  plan: initialPlan,
+  mode = initialPlan ? "start" : "signin",
+}: {
+  plan: PlanKey | null;
+  mode?: "start" | "signin";
+}) {
+  const starting = mode === "start";
+  const [plan, setPlan] = useState<PlanKey | null>(starting ? initialPlan : null);
+  const [choosing, setChoosing] = useState(starting && !initialPlan);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   async function submit(method: "google" | "email" | "code") {
+    if (starting && !plan) {
+      setChoosing(true);
+      setMessage("Choose Solo or Studio to continue.");
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
@@ -37,22 +53,55 @@ export function SignupForm({ plan }: { plan: PlanKey | null }) {
   return (
     <main className="mx-auto grid min-h-screen max-w-md content-center gap-5 px-6">
       <h1 className="text-3xl font-semibold">
-        {plan ? "Start your studio" : "Sign in to your studio"}
+        {starting ? "Start your studio" : "Sign in to your studio"}
       </h1>
-      {plan && (
+      {starting && plan && !choosing && (
         <div>
           <strong>
             {PLANS[plan].label} · US${PLANS[plan].unitAmount / 100}/month
           </strong>
           <p>{teamAllowance(plan)}</p>
-          <Link href="/pricing" className="underline">
+          <button
+            type="button"
+            className="underline"
+            disabled={busy}
+            onClick={() => setChoosing(true)}
+          >
             Change plan
-          </Link>
+          </button>
         </div>
       )}
-      {plan && (
+      {starting && choosing && (
+        <fieldset className="grid gap-2">
+          <legend className="font-medium">Choose your plan</legend>
+          {PLAN_KEYS.map((key) => (
+            <label key={key} className="flex items-start gap-2 rounded border p-3">
+              <input
+                type="radio"
+                name="plan"
+                value={key}
+                checked={plan === key}
+                disabled={busy}
+                onChange={() => {
+                  setPlan(key);
+                  setChoosing(false);
+                  setMessage("");
+                }}
+              />
+              <span>
+                <strong>
+                  {PLANS[key].label} · US${PLANS[key].unitAmount / 100}/month
+                </strong>
+                <span className="block text-sm">{teamAllowance(key)}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {starting && (
         <p>
-          Sign in to manage your studio. Your subscription starts when you pay.
+          Sign in, then pay with Stripe. You add your studio details after
+          payment. Your subscription starts when you pay.
         </p>
       )}
       <button

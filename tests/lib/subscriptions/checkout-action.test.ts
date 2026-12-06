@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { beginStudioCheckout } from "@/app/(auth)/no-access/checkout-action";
 import {
   fakeBilling,
@@ -526,4 +526,33 @@ it("the first generation opens its session without a second lookup", async () =>
   await expect(submit()).rejects.toThrow("redirect " + checkoutUrl);
   expect(lookup).toHaveBeenCalledTimes(1);
   expect(stripe.calls.createCheckoutSession).toHaveLength(1);
+});
+
+// Sam (6 Dec): plan, sign in, Stripe Checkout, THEN studio details in the existing onboarding. The purchase form sends only
+// the plan; the attempt carries the account's own name and a starter studio name, both editable in the welcome step.
+describe("names come from the account until onboarding", () => {
+  const planOnly = (plan = "studio") => {
+    const form = new FormData();
+    form.set("plan", plan);
+    return beginStudioCheckout(form);
+  };
+  const claimArgs = () => hooks.rpc.mock.calls.find((c) => c[0] === "claim_hone_signup")?.[1];
+  it("uses the account's full name and a starter studio name", async () => {
+    hooks.user.mockResolvedValue({ data: { user: { ...user, user_metadata: { full_name: "Twin Owner" } } } });
+    await expect(planOnly()).rejects.toThrow(/^redirect /);
+    expect(claimArgs()).toMatchObject({ p_plan: "studio", p_owner: "Twin Owner", p_studio: "Twin Owner's studio" });
+  });
+  it("falls back to the email name, then to plain defaults, within 100 characters", async () => {
+    await expect(planOnly("solo")).rejects.toThrow(/^redirect /);
+    expect(claimArgs()).toMatchObject({ p_plan: "solo", p_owner: "owner", p_studio: "owner's studio" });
+    hooks.rpc.mockReset();
+    hooks.user.mockResolvedValue({ data: { user: { ...user, user_metadata: { name: "x".repeat(140) } } } });
+    await expect(planOnly()).rejects.toThrow(/^redirect /);
+    const args = claimArgs();
+    expect(args.p_owner.length).toBeLessThanOrEqual(100);
+    expect(args.p_studio.length).toBeLessThanOrEqual(100);
+  });
+  it("no longer refuses a form without names", async () => {
+    await expect(planOnly()).rejects.not.toThrow(/checkout-input/);
+  });
 });

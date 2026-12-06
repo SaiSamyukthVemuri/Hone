@@ -443,7 +443,7 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     label: "Invoices",
     role: "owner",
     decision: "excluded",
-    reason: "Subscription invoices are reached through the eligibility-gated Billing page.",
+    reason: "Subscription invoices are reached through the eligibility-gated Subscription page.",
   },
   {
     page: "/settings/subscription",

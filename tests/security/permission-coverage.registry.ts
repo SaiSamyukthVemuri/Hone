@@ -225,6 +225,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/dashboard/onboarding-actions.ts": {
     setOnboardingStepAction: "owner?(requireOnboardingOwner)",
     acknowledgeWelcomeAction: "owner?(requireOnboardingOwner)",
+    saveStudioDetailsAction: "owner?(requireOnboardingOwner)",
     skipPaymentsAction: "owner?(requireOnboardingOwner)",
     completeOnboardingAction: "owner?(requireOnboardingOwner)",
     dismissOnboardingAction: "owner?(requireOnboardingOwner)",
@@ -538,6 +539,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/signup/actions.ts": {
     confirmOwnerCode: "not_staff(signup)",
     startOwnerSignIn: "not_staff(signup)",
+  },
+  "app/signup/existing-actions.ts": {
+    // Sam (6 Dec): opens only a studio the caller OWNS: its own active owner row, read under RLS, before any selection.
+    openOwnedStudio: "not_staff(signup)",
   },
   "components/onboarding/staff-welcome-action.ts": {
     // The selected role gets its own membership guard before updating personal welcome state.

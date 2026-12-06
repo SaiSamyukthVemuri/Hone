@@ -6,7 +6,7 @@ import { SubscriptionControls } from "./subscription-controls";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { readOwnerBilling, readOwnerProviderIds, readSoloImpact } from "@/lib/subscriptions/owner-billing";
-import { isSelfServeCheckoutEnabled, PLANS, teamAllowance } from "@/lib/subscriptions/plans";
+import { isSelfServeCheckoutEnabled, parsePlanKey, PLANS, teamAllowance } from "@/lib/subscriptions/plans";
 import { openOwnerBilling, payOutstandingInvoice, restartSubscription, updateBillingCard } from "./actions";
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { InvoiceHistory } from "./invoice-history";
@@ -48,14 +48,14 @@ async function ownerOverview(studioId: string) {
 }
 
 export default async function SubscriptionPage({ searchParams }: {
-  searchParams: Promise<{ error?: string; notice?: string }>;
+  searchParams: Promise<{ error?: string; notice?: string; plan?: string }>;
 }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (!isSelfServeCheckoutEnabled(process.env)) notFound();
   if (practitioner.role !== "owner") return <OwnerOnlyNotice>Only studio owners can manage billing.</OwnerOnlyNotice>;
   const { billing, error } = await readOwnerBilling(studio.id);
   if (!error && !billing) notFound();
-  const heading = <SettingsViewHeading title="Billing">Your Hone subscription for {studio.name}.</SettingsViewHeading>;
+  const heading = <SettingsViewHeading title="Subscription">Your Hone subscription for {studio.name}.</SettingsViewHeading>;
   if (error || !billing || !states[billing.status] || !PLANS[billing.plan]) {
     return <section className="space-y-4">{heading}<p role="alert">We couldn’t load your subscription. Refresh this page to try again.</p></section>;
   }
@@ -95,9 +95,9 @@ export default async function SubscriptionPage({ searchParams }: {
               : billing.status === "active" && profile?.renews ? <p className={secondary}>Renews {formatDate(profile.renews)}.</p> : null}
           </div>
         </div>
-        {billing.status === "active" && !billing.pending && !profile?.ends && <SubscriptionControls kind="tier" {...controls} />}
+        {billing.status === "active" && !billing.pending && !profile?.ends && <SubscriptionControls kind="tier" {...controls} proposed={parsePlanKey(query.plan)} />}
       </div>
-      {billing.pending && !terminal && <p role="status" className="mt-4 text-sm">Your tier change is processing. Refresh Billing to check its status.</p>}
+      {billing.pending && !terminal && <p role="status" className="mt-4 text-sm">Your tier change is processing. Refresh this page to check its status.</p>}
       {!terminal && <p className="mt-5 text-sm text-fg-muted">{teamAllowance(billing.plan)}. The owner uses one practitioner seat.</p>}
       {(billing.status !== "active" || billing.overdue) && <div className="mt-4 space-y-3 rounded-lg border border-line bg-surface-sunken p-4 text-sm">
         {terminal && <p role="status">{billing.status === "canceled"

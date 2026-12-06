@@ -940,7 +940,7 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
 }> = [
   {
     route: "/settings/subscription",
-    reason: "Billing appears in Settings for an owner with an eligible software subscription.",
+    reason: "Subscription appears in Settings for an owner with an eligible software subscription.",
   },
   {
     route: "/clients/groups",

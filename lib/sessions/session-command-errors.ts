@@ -114,7 +114,7 @@ const KNOWN: ReadonlyArray<{ raised: string; safe: string }> = [
     safe: "Something went wrong saving this session. Please reload and try again.",
   },
 
-  // --- billing (0387/0389): neutral text for staff, the owner reads the reason in Billing -------
+  // --- billing (0387/0389): neutral text for staff, the owner reads the reason in Subscription --
   { raised: "subscription_payment_required", safe: BILLING_LOCK_STAFF_MESSAGE },
   { raised: "subscription_canceled", safe: BILLING_LOCK_STAFF_MESSAGE },
 

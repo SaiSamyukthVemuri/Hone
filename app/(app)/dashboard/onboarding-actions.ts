@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { createClient } from "@/lib/supabase/server";
 import { captureServerEvent } from "@/lib/analytics/server";
 import {
   setCurrentStep,
@@ -102,6 +103,31 @@ export async function setOnboardingStepAction(
   // no part of the wizard's step. The durable write is untouched, so the next
   // render — a reload, or any fresh navigation — reads the persisted pointer.
   return res;
+}
+
+// Sam (6 Dec): a paid signup gives its studio details AFTER Checkout, here in the welcome step. The studio name is written
+// to the owner's own studio (owner RLS); the owner's name goes through the governed own-profile command (0178), which
+// binds the actor to auth.uid(). Nothing is written unless both names are present and at most 100 characters.
+export async function saveStudioDetailsAction(
+  studioName: string,
+  ownerName: string,
+): Promise<OnboardingActionResult> {
+  const ctx = await requireOnboardingOwner();
+  if (!ctx) return NOT_ALLOWED;
+  const name = typeof studioName === "string" ? studioName.trim() : "";
+  const owner = typeof ownerName === "string" ? ownerName.trim() : "";
+  if (!name || name.length > 100 || !owner || owner.length > 100) return { ok: false, error: "invalid" };
+  const supabase = await createClient();
+  const { error } = await supabase.from("studios").update({ name }).eq("id", ctx.studioId);
+  if (error) return { ok: false, error: "save_failed" };
+  const profile = await supabase.rpc("update_own_practitioner_profile", {
+    p_studio_id: ctx.studioId,
+    p_display_name: owner,
+    p_color: null,
+  });
+  if (profile.error || !profile.data) return { ok: false, error: "save_failed" };
+  revalidatePath("/dashboard");
+  return { ok: true };
 }
 
 // Acknowledge the welcome step -> move to the first setup step. Also the

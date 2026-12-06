@@ -219,8 +219,11 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
       "app/page.tsx",
       // HON-70 UI head (PROPOSED, flag-gated): the plan links and the account step.
       "app/pricing/page.tsx",
+      // Sam (6 Dec): a signed-in owner who picked a plan chooses: open their studio or change its plan (read-only status).
+      "app/signup/ExistingStudioChoice.tsx",
       "app/signup/SignupForm.tsx",
       "app/signup/actions.ts",
+      "app/signup/existing-actions.ts",
       "app/signup/page.tsx",
       // The neutral staff text for the billing lock (the database refuses only NEW bookings and sessions).
       // HON-84 one-email contract: the signup alert reads the paid wording for a paid studio (read-only, no payment writes).

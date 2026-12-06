@@ -46,18 +46,28 @@ function existingSessionStep(session: FoundSession, attempt: Attempt, plan: stri
   return { kind: "wait", destination: "/no-access?reason=checkout-unavailable" };
 }
 
+type NamedUser = { email?: string | null; user_metadata?: Record<string, unknown> | null };
+const clip = (value: string) => value.replace(/\s+/g, " ").trim().slice(0, 100).trim();
+function starterNames(user: NamedUser): { owner: string; studio: string } {
+  const meta = user.user_metadata ?? {};
+  const fromMeta = [meta.full_name, meta.name].find((v): v is string => typeof v === "string" && v.trim().length > 0);
+  const owner = clip(fromMeta ?? (user.email ?? "").split("@")[0] ?? "") || "Studio owner";
+  const studio = clip(owner.slice(0, 89) + "'s studio") || "My studio";
+  return { owner, studio };
+}
+
 export async function beginStudioCheckout(form: FormData) {
   if (!isSelfServeCheckoutEnabled(process.env)) redirect("/no-access");
   const plan = parsePlanKey(form.get("plan"));
-  const studio = String(form.get("studio") ?? "").trim();
-  const owner = String(form.get("owner") ?? "").trim();
-  if (!plan || !studio || studio.length > 100 || !owner || owner.length > 100)
-    redirect("/no-access?reason=checkout-input" + (plan ? "&plan=" + plan : ""));
+  if (!plan) redirect("/no-access?reason=checkout-input");
   const auth = await createClient();
   const {
     data: { user },
   } = await auth.auth.getUser();
   if (!user?.email_confirmed_at || !user.email) redirect("/login");
+  // Sam (6 Dec): the studio details come AFTER Checkout, in the onboarding welcome step. Until then the attempt carries
+  // the account's own name and a starter studio name, both editable there (saveStudioDetailsAction).
+  const { owner, studio } = starterNames(user);
   // HON-70 (Sam, 6 Dec 2026): a receptionist, in any state, is NEVER sent into owner signup or payment. Checked before any attempt is
   // claimed or any Stripe call is made, so a direct submit cannot get past the page's own rule (tests/lib/subscriptions/checkout-action.test.ts).
   if ((await readGateAccount(auth as unknown as GateSupabase, user.id)).receptionist) redirect("/no-access");

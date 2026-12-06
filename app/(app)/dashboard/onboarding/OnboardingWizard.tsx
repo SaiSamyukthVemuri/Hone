@@ -27,6 +27,7 @@ import { CopyButton } from "@/components/copy-button";
 import {
   acknowledgeWelcomeAction,
   markCelebrationShownAction,
+  saveStudioDetailsAction,
   setOnboardingStepAction,
   skipPaymentsAction,
 } from "../onboarding-actions";
@@ -94,9 +95,14 @@ export function OnboardingWizard({
   open,
   onDismiss,
   onComplete,
+  ownerName = "",
+  studioName = "",
 }: {
   model: OnboardingModel;
   open: boolean;
+  // The owner's current name, for the welcome step's studio details (Sam, 6 Dec: details come after payment).
+  ownerName?: string;
+  studioName?: string;
   onDismiss: () => void;
   onComplete: (destination?: "dashboard" | "calendar") => void;
 }) {
@@ -104,6 +110,9 @@ export function OnboardingWizard({
     model.currentStep,
   );
   const [pending, startTransition] = useTransition();
+  const [detailsStudio, setDetailsStudio] = useState(studioName);
+  const [detailsOwner, setDetailsOwner] = useState(ownerName);
+  const [detailsError, setDetailsError] = useState("");
   const titleId = useId();
   const descId = useId();
 
@@ -276,6 +285,32 @@ export function OnboardingWizard({
           </ul>
         )}
 
+        {active.key === "welcome" && (
+          <div className="mt-4 grid gap-3 text-sm">
+            <label className="grid gap-1">
+              Studio name
+              <input
+                className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+                maxLength={100}
+                autoComplete="organization"
+                value={detailsStudio}
+                onChange={(e) => setDetailsStudio(e.target.value)}
+              />
+            </label>
+            <label className="grid gap-1">
+              Your name
+              <input
+                className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+                maxLength={100}
+                autoComplete="name"
+                value={detailsOwner}
+                onChange={(e) => setDetailsOwner(e.target.value)}
+              />
+            </label>
+            {detailsError && <p role="alert">{detailsError}</p>}
+          </div>
+        )}
+
         {active.key === "booking" && active.status === "done" && model.publicBookingUrl && (
           <div className="mt-4 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm dark:border-neutral-800 dark:bg-neutral-900">
             <span className="break-all text-neutral-700 dark:text-neutral-200">
@@ -292,10 +327,16 @@ export function OnboardingWizard({
             className={PRIMARY_BTN}
             disabled={pending}
             onClick={() => {
-              startTransition(() => {
+              setDetailsError("");
+              startTransition(async () => {
+                const saved = await saveStudioDetailsAction(detailsStudio, detailsOwner).catch(() => null);
+                if (!saved?.ok) {
+                  setDetailsError("Enter your studio name and your name (up to 100 characters each), then try again.");
+                  return;
+                }
                 acknowledgeWelcomeAction().catch(absorbTransportFailure);
+                setActiveStep("service");
               });
-              setActiveStep("service");
             }}
           >
             Get started
