@@ -5,7 +5,7 @@ function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
 describe("login page: sign-in only, invite-only, no self-serve signup", () => {
-  const LOGIN = read("app/(auth)/login/page.tsx").replace(/\s+/g, " ");
+  const LOGIN = read("app/(auth)/login/LoginForm.tsx").replace(/\s+/g, " ");
   const LOGIN_ACTIONS = read("app/(auth)/login/actions.ts");
   it("presents sign-in with explicit invite-only copy", () => {
     expect(LOGIN).toMatch(/Sign in to Hone/);

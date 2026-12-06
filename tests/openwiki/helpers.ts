@@ -1,15 +1,41 @@
+// Shared fixtures for the WIKI-AUTO-01 runner tests: a throwaway "production"
+// repository behind a local bare origin, built with real git. Every git call
+// runs with an isolated global config so an operator's ~/.gitconfig (signing,
+// credential helpers, hooks) cannot change what the tests observe.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
 export const REPO_ROOT = path.resolve(__dirname, "../..");
+
 const tmpDirs: string[] = [];
+
 export function makeTmp(label: string): string {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), `hone-${label}-`)));
   tmpDirs.push(dir);
   return dir;
 }
+
+/**
+ * Remove every fixture directory.
+ *
+ * The retries are a BACKSTOP, not the fix. #893's CI run 39879248847 failed
+ * here with ENOTEMPTY on `work/.git/objects`: git 2.47+ (CI runs 2.55) detaches
+ * the automatic `git maintenance run --auto` every commit launches, and that
+ * background process takes `objects/maintenance.lock` while this removal walks
+ * the tree. The fix is `isolateGitConfig` turning automatic maintenance off, so
+ * no fixture git command leaves a process behind. The retries cover a writer
+ * that releases what it holds; one that leaves new files would still fail, and
+ * loudly, which is the right outcome.
+ *
+ * The retry loop is ours because Node 24's rmSync does not keep its own: under
+ * a concurrent writer it returns WITHOUT an error and leaves the tree behind,
+ * ignoring maxRetries (measured on 24.22.1: 7 of 30 trials; 22.23.4: 0).
+ * So removal is verified, not assumed, and a tree that survives every attempt
+ * throws.
+ */
 export function cleanupTmp(): void {
   for (const dir of tmpDirs.splice(0)) {
     for (let attempt = 0; ; attempt++) {
@@ -24,8 +50,27 @@ export function cleanupTmp(): void {
     }
   }
 }
+
+/**
+ * The isolated global config. Empty apart from one rule: no git command a
+ * fixture runs may leave a background process behind. Automatic maintenance
+ * and auto-gc are what commit, fetch and push otherwise launch, detached on
+ * git 2.47+, writing into `.git/objects` after the command has returned.
+ */
 export const ISOLATED_GIT_CONFIG = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n\tautoDetach = false\n";
+
 let isolated: { dir: string; global: string; prev: Record<string, string | undefined> } | undefined;
+
+/**
+ * Point git at the isolated global config (ISOLATED_GIT_CONFIG) for this test
+ * file's process.
+ *
+ * NOT created through makeTmp. That registry is emptied by `cleanupTmp` after
+ * EVERY test, while this config must live until `restoreGitConfig` in
+ * afterAll: registered there, the first test's cleanup deleted it, and git
+ * reads a missing global config as empty, so every later test ran with
+ * automatic maintenance back on (Codex, #1054 4355365276).
+ */
 export function isolateGitConfig(): void {
   if (isolated) return;
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "hone-gitconfig-")));
@@ -39,6 +84,7 @@ export function isolateGitConfig(): void {
   process.env.GIT_CONFIG_GLOBAL = global;
   process.env.GIT_CONFIG_NOSYSTEM = "1";
 }
+
 export function restoreGitConfig(): void {
   if (!isolated) return;
   for (const [key, value] of Object.entries(isolated.prev)) {
@@ -48,28 +94,34 @@ export function restoreGitConfig(): void {
   rmSync(isolated.dir, { recursive: true, force: true });
   isolated = undefined;
 }
+
 const AUTHOR = {
   GIT_AUTHOR_NAME: "Fixture Author",
   GIT_AUTHOR_EMAIL: "fixture@example.com",
   GIT_COMMITTER_NAME: "Fixture Author",
   GIT_COMMITTER_EMAIL: "fixture@example.com",
 };
+
 export function git(cwd: string, args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...AUTHOR } }).replace(/\n$/u, "");
 }
+
 export function write(root: string, file: string, content: string): void {
   const full = path.join(root, file);
   mkdirSync(path.dirname(full), { recursive: true });
   writeFileSync(full, content);
 }
+
 export function read(root: string, file: string): string {
   return readFileSync(path.join(root, file), "utf8");
 }
+
 export function writePrivate(file: string, content: string): string {
   writeFileSync(file, content);
   chmodSync(file, 0o600);
   return file;
 }
+
 export const AGENTS_AUTHORED = [
   "<!-- OPENWIKI:START -->",
   "",
@@ -80,6 +132,7 @@ export const AGENTS_AUTHORED = [
   "<!-- OPENWIKI:END -->",
   "",
 ].join("\n");
+
 export const AGENTS_TEMPLATE_REWRITE = [
   "<!-- OPENWIKI:START -->",
   "",
@@ -90,7 +143,10 @@ export const AGENTS_TEMPLATE_REWRITE = [
   "<!-- OPENWIKI:END -->",
   "",
 ].join("\n");
+
 export const CLAUDE_WITH_BLOCK = "# Rules\n\n<!-- OPENWIKI:START -->\n\n## OpenWiki\n\n@AGENTS.md\n\n<!-- OPENWIKI:END -->\n";
+
+/** Shaped like the scaffold openwiki@0.6.1 writes on init (code-mode.js createCodeModeWorkflow). */
 export const OPENWIKI_SCAFFOLD_WORKFLOW = [
   "name: OpenWiki Update",
   "on:",
@@ -108,13 +164,29 @@ export const OPENWIKI_SCAFFOLD_WORKFLOW = [
   "          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}",
   "",
 ].join("\n");
+
+/**
+ * Evidence versions copied verbatim from this repository's own Claim sidecars
+ * (openwiki/.claims/architecture/production-truth-and-lifecycle-states.json and
+ * a whole-file one), as openwiki@0.6.1 wrote them. Tests use these rather than
+ * a test-only grammar, so the validator cannot drift from the real format.
+ */
 export const PRODUCTION_RANGE_EVIDENCE_VERSION =
   "repo-lines-v1:sha256:c2bd16f9232fcbd0cf8855aea4ef30d7a3947eab36dba2288f0a94c53cd1c4b0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlNWRmZjJhOThmYTVhMDE3ZTE3NjhiOGVmNGZmZDg0ZjM4YTM0YjdmMDJhMWFjYTk3YzU4MGFjM2EwN2E2MTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdjMzIyZjk1Y2M4ZjkzMTY2YWU4ZWFjMjE2MDMwNjQ4OGUzZDUzNTk0MWQ1YTgyMzlmNWRmNDRhOTc5NTNkNWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwMWYyZWMxNzU5M2MxMDU0ZWI0NjM2N2Q4NDUzZWYyNGExNzNjZTk2YjcxMTdkOTFmOWE2OGQ0NGZlZjhiMDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiOWVmNWZmOGI4MjRmNGE4YzA3MjAzMDM0ZTA0NDYwZTNjYmU1YjM3N2QyMTgzYzMwMjUzOWQyNTY3YWZkMTQifQ";
 export const PRODUCTION_FILE_EVIDENCE_VERSION = "repo-file-v1:sha256:39f54fced2e1b323ed3022b3ea3576e98496d6d30063a273533931d2122db1a0";
+
+/** OpenWiki's pageVersion: sha256 of the page bytes. */
 export function pageVersion(root: string, page: string): string {
   return `sha256:${createHash("sha256").update(readFileSync(path.join(root, page))).digest("hex")}`;
 }
+
 const sidecarOf = (page: string) => `openwiki/.claims/${page.slice("openwiki/".length, -".md".length)}.json`;
+
+/**
+ * What OpenWiki's finish step does for the pages a run touched: a live page's
+ * sidecar (created with one Claim if missing) and manifest entry carry its
+ * pageVersion; a deleted page loses both.
+ */
 export function stampProvenance(root: string, livePages: string[], deletedPages: string[] = []): void {
   const manifestFile = "openwiki/.page-manifest.json";
   const manifest = JSON.parse(read(root, manifestFile));
@@ -134,15 +206,23 @@ export function stampProvenance(root: string, livePages: string[], deletedPages:
   }
   write(root, manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
 }
+
 export type Fixture = {
   root: string;
   origin: string;
   work: string;
+  /** The first commit: source only. */
   source1: string;
+  /** Generated-only commit adding the wiki run metadata, gitHead = source1. */
   wiki1: string;
   commit(files: Record<string, string | null>, message: string): string;
   push(ref?: string): void;
 };
+
+/**
+ * main: source1 (source + wiki pages) -> wiki1 (openwiki/.last-update.json
+ * recording source1). The wiki is therefore live at wiki1.
+ */
 export function createFixture(): Fixture {
   const root = makeTmp("wiki-fixture");
   const origin = path.join(root, "origin.git");
@@ -150,6 +230,7 @@ export function createFixture(): Fixture {
   execFileSync("git", ["init", "--quiet", "--bare", "--initial-branch=main", origin]);
   execFileSync("git", ["init", "--quiet", "--initial-branch=main", work]);
   git(work, ["remote", "add", "origin", origin]);
+
   const commit = (files: Record<string, string | null>, message: string): string => {
     for (const [file, content] of Object.entries(files)) {
       if (content === null) rmSync(path.join(work, file), { force: true });
@@ -162,6 +243,7 @@ export function createFixture(): Fixture {
   const push = (ref = "main"): void => {
     git(work, ["push", "--quiet", "--force", "origin", `HEAD:refs/heads/${ref}`]);
   };
+
   commit(
     {
       ".openwikiignore": read(REPO_ROOT, ".openwikiignore"),
@@ -183,6 +265,7 @@ export function createFixture(): Fixture {
     },
     "source: initial",
   );
+  // The committed wiki is provenance-consistent, as OpenWiki leaves it.
   stampProvenance(work, ["openwiki/quickstart.md", "openwiki/topic/kept-page.md", "openwiki/topic/old-page.md"]);
   git(work, ["add", "-A"]);
   git(work, ["commit", "--quiet", "--amend", "--no-edit"]);

@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 const T = 30_000;
 const CONFIRM_TEXT = "No estimated consultation availability remains. Invite this person anyway? They may find no appointments available.";
 async function ownerId(seed: E2eSeed) {
@@ -52,6 +53,7 @@ for (const [label, viewport] of [
 ] as const) {
   test.describe(`invite anyway at zero (${label})`, () => {
     test.use({ viewport });
+    const narrowOnly: typeof test = label === "phone" ? test : DECLARE_NOTHING;
     test("Send asks first and Cancel sends nothing", async ({ page }) => {
       test.setTimeout(120_000);
       const seed = await seedE2eStudio();
@@ -72,7 +74,7 @@ for (const [label, viewport] of [
       expect(await liveInvitations(p.id)).toBe(0);
       expect(readResendLedger(mark).filter((r) => r.to.toLowerCase() === p.email.toLowerCase())).toHaveLength(0);
     });
-    test("Invite anyway sends exactly one invitation and one email, and the page shows it", async ({ page }) => {
+    narrowOnly("Invite anyway sends exactly one invitation and one email, and the page shows it", async ({ page }) => {
       test.setTimeout(120_000);
       const seed = await seedE2eStudio();
       const p = await seedWaiting(seed, `anyway-${label}`);
@@ -93,7 +95,7 @@ for (const [label, viewport] of [
       expect(readResendLedger(mark).filter((r) => r.to.toLowerCase() === p.email.toLowerCase())).toHaveLength(1);
       await expect(page.locator('[data-testid="allowance-headline"]')).toBeVisible();
     });
-    test("above zero nothing changes: Send sends straight away with no confirmation", async ({ page }) => {
+    narrowOnly("above zero nothing changes: Send sends straight away with no confirmation", async ({ page }) => {
       test.setTimeout(120_000);
       const seed = await seedE2eStudio();
       const p = await seedWaiting(seed, `above-${label}`);

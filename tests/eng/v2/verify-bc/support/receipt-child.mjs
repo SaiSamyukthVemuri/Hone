@@ -1,8 +1,12 @@
+// Child process for receipt crash and concurrency scenarios.
+// argv: <receipts.mjs path> <mutant|real> <dir> <mode: loop|batch> <count> <id>
 import { receiptsApi } from "./receipt-mutants.mjs";
+
 const [modulePath, mutant, dir, mode, countArg, id] = process.argv.slice(2);
 const api = await receiptsApi(modulePath, mutant);
 const HEAD = "fe62f51f0fd95fc97d2e21eef71d179e2e701358";
 const TOOL = "eng-loop-v1@efc7e1865d434ed7ea44aba33cd12b0c2703bcd0";
+
 function report(i, identical) {
   const decisions = ["FINDINGS_OPEN", "CI_PENDING", "CANDIDATE_READY_FOR_HUMAN_REVIEW", "REVIEW_MISSING"];
   const decision = identical ? "FINDINGS_OPEN" : decisions[i % decisions.length];
@@ -18,6 +22,7 @@ function report(i, identical) {
     humanMergeRequired: true,
   };
 }
+
 let ok = 0, fail = 0;
 const files = [];
 const count = Number(countArg);

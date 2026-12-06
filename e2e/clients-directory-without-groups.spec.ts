@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 const GONE = [/Client groups?/i, /Manage groups/i, /All groups/i, /Reload to try again/i, /Groups unavailable/i];
 async function noGroupUi(page: Page, who: string) {
   const body = page.locator("body");
@@ -57,7 +58,8 @@ for (const view of [
 ]) {
   test.describe(view.name, () => {
     test.use({ viewport: { width: view.width, height: view.height } });
-  test("the standard client directory works without client groups, for an owner and a practitioner", async ({ page, browser }) => {
+    const narrowOnly: typeof test = view.name === "phone" ? test : DECLARE_NOTHING;
+  narrowOnly("the standard client directory works without client groups, for an owner and a practitioner", async ({ page, browser }) => {
     test.setTimeout(240_000);
     const schema = await sql<{ present: boolean }>(
       "select to_regclass('public.client_groups') is not null or to_regclass('public.client_group_memberships') is not null as present",

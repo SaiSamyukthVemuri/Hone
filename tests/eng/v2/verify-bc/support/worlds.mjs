@@ -1,4 +1,13 @@
+// Realistic GitHub worlds: the recorded #800 bodies (tests/eng/v2/fixtures/) with targeted, realistic edits.
+// Each world states the decision SPEC-05B §2-§3 requires for it, derived by hand from the recorded facts:
+//   #800 at fe62f51f, production 6cdd830b, behind 0, one completed/success ci.yml run (37673706298) whose two
+//   always-required jobs succeeded (docs-only diff), production unprotected (rules []), no force push/deletion,
+//   creation 2026-05-16; a Codex PR_REVIEW COMMENTED at fe62f51f with marker `fe62f51f0f`; 12 Codex threads resolved
+//   by the operator (26781116, User) and one unresolved Codex thread (4211046602); external: Vercel + Vercel
+//   Preview Comments, both success.
+
 import { world800 } from "./fake-gh.mjs";
+
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const pr = (w) => w["pr-key"].data.repository.pullRequest;
 const reviewPr = (w) => w["review-evidence"].data.repository.pullRequest;
@@ -7,9 +16,11 @@ const OPERATOR = { __typename: "User", login: "SaiSamyukthVemuri", databaseId: 2
 const CODEX_BOT = { __typename: "Bot", login: "chatgpt-codex-connector", databaseId: 199175422 };
 export const HEAD = "fe62f51f0fd95fc97d2e21eef71d179e2e701358";
 export const PROD_TIP = "6cdd830b0bcc5e3532016bc612bd0298db3533fb";
+
 function fixCount(conn) {
   conn.totalCount = conn.nodes.length;
 }
+
 export const edits = {
   ready: (w) => (pr(w).isDraft = false),
   merged: (w) => (pr(w).state = "MERGED"),
@@ -53,9 +64,11 @@ export const edits = {
     });
     fixCount(conn);
   },
+  /** A string in a GitHub-controlled field that flows into the report (a failing context's name). */
   vercelContextName: (w, name) => {
     for (const n of rollupNodes(w)) if (n.__typename === "StatusContext") n.context = name;
   },
+  /** The PR is based on a branch other than production; its base tip is that branch's, not production's. */
   featureBase: (w, sha = "1111111111111111111111111111111111111111") => {
     const p = pr(w);
     p.baseRefName = "feat/other-base";
@@ -64,6 +77,7 @@ export const edits = {
     w.compare.merge_base_commit.sha = sha;
   },
 };
+
 export function world(...steps) {
   const w = clone(world800());
   for (const s of steps) {
@@ -72,6 +86,8 @@ export function world(...steps) {
   }
   return w;
 }
+
+/** Worlds with the decision SPEC-05B requires (hand-derived from the facts above). */
 export const WORLDS = [
   { name: "recorded #800 (draft)", steps: [], decision: "DRAFT_HOLD" },
   { name: "ready, production unprotected", steps: ["ready"], decision: "UNKNOWN", reason: "base_history_unverified" },
@@ -105,6 +121,8 @@ export const WORLDS = [
   { name: "draft and behind and failing", steps: [["behind", 3], ["runConclusion", "failure"], ["vercelState", "FAILURE"]], decision: "DRAFT_HOLD" },
   { name: "PR based on a feature branch", steps: ["ready", "featureBase"], decision: "UNKNOWN", reason: "base_ref" },
 ];
+
+/** Collection failures (SPEC-05A §5.3): a failed read, a moving key, an unstable second pass. */
 export const FAILING_WORLDS = [
   {
     name: "PR key read fails",
@@ -123,6 +141,7 @@ export const FAILING_WORLDS = [
     reason: "unstable_snapshot",
   },
   {
+    // GitHub serves the moved head consistently (its rollup echoes the new oid), so only the key differs.
     name: "head moves between passes",
     build: () => {
       const a = world("ready", "protectedRules");

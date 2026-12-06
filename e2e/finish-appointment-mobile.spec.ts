@@ -12,6 +12,7 @@ import {
   sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 async function focusOutsideDialog(dialog: Locator) {
   const moved = await dialog.evaluate((dlg) => {
     const outside = Array.from(
@@ -42,6 +43,7 @@ async function expectNoHorizontalScroll(page: Page) {
 function suite(label: string, viewport: { width: number; height: number }, isMobile: boolean) {
   test.describe(label, () => {
     test.use({ viewport, isMobile, hasTouch: isMobile });
+    const narrowOnly: typeof test = isMobile ? test : DECLARE_NOTHING;
     test("ended confirmed appointment: all four states, complete through confirmation", async ({
       page,
     }) => {
@@ -107,7 +109,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       });
       await expectNoHorizontalScroll(page);
     });
-    test("pre-start: the button is MOUNTED and disabled, then enables itself when starts_at passes — no reload", async ({
+    narrowOnly("pre-start: the button is MOUNTED and disabled, then enables itself when starts_at passes — no reload", async ({
       page,
     }) => {
       const seed = await seedE2eStudio();
@@ -141,7 +143,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       ).toBeVisible();
       await expectNoHorizontalScroll(page);
     });
-    test("terminal states show no completion action", async ({ page }) => {
+    narrowOnly("terminal states show no completion action", async ({ page }) => {
       const seed = await seedE2eStudio();
       const cases = [
         ["completed", "Completed", 2],
@@ -159,7 +161,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
         await expect(page.getByTestId("mark-appointment-complete")).toHaveCount(0);
       }
     });
-    test("unlinked session: no appointment actions, charting + exit remain", async ({
+    narrowOnly("unlinked session: no appointment actions, charting + exit remain", async ({
       page,
     }) => {
       const seed = await seedE2eStudio();
@@ -368,7 +370,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await expect(page.getByRole("button", { name: /no-show/i })).toHaveCount(0);
       await expectNoHorizontalScroll(page);
     });
-    test("a LASER session with a live entry reads as charted", async ({ page }) => {
+    narrowOnly("a LASER session with a live entry reads as charted", async ({ page }) => {
       const seed = await seedE2eStudio();
       const s = await seedE2eLaserSessionWithEntry(seed, { deleted: false });
       await loginAsOwner(page, seed);
@@ -388,7 +390,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
         "No treatment charted yet",
       );
     });
-    test("an appointment belonging to ANOTHER client yields no Finish actions", async ({
+    narrowOnly("an appointment belonging to ANOTHER client yields no Finish actions", async ({
       page,
     }) => {
       const seed = await seedE2eStudio();

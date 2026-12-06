@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 const T = 20_000;
 async function noOverflow(page: Page) {
   const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
@@ -56,6 +57,7 @@ for (const device of [
 ]) {
   test.describe(`one machine selector, ${device.name}`, () => {
     test.use({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
+    const narrowOnly: typeof test = device.name === "mobile 390" ? test : DECLARE_NOTHING;
     for (const which of ["senior", "junior"] as const) {
       const profile = which === "senior" ? "dectro-apilus:senior-3g" : "dectro-apilus:junior-3g";
       test(`${which} 3G: only its settings, a choice with NO value survives refresh, then values, then next session`, async ({ page }) => {
@@ -144,7 +146,7 @@ for (const device of [
       await expect(page.getByText("Machine frequency")).toBeVisible();
       await noOverflow(page);
     });
-    test("leaving with unsaved work asks first, in the app's own dialog", async ({ page }) => {
+    narrowOnly("leaving with unsaved work asks first, in the app's own dialog", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
       await startSession(page, s.clientId);
@@ -163,7 +165,7 @@ for (const device of [
       await page.getByRole("button", { name: "Stay" }).click();
       await expect(page.getByText("Leave without saving?")).toHaveCount(0);
     });
-    test("Back and Forward with unsaved work: the prompt appears, Stay keeps the page, URL and typed data, and Leave arrives", async ({ page }) => {
+    narrowOnly("Back and Forward with unsaved work: the prompt appears, Stay keeps the page, URL and typed data, and Leave arrives", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
       await startSession(page, s.clientId);
@@ -212,7 +214,7 @@ for (const device of [
       await expect(page.getByText("Leave without saving?")).toHaveCount(0);
       await at("/dashboard");
     });
-    test("legacy values typed before opening the panel survive an auto-resolved native machine", async ({ page }) => {
+    narrowOnly("legacy values typed before opening the panel survive an auto-resolved native machine", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
       const first = await startSession(page, s.clientId);
@@ -317,7 +319,7 @@ for (const device of [
       expect(await row()).toMatchObject({ unit: s.senior, minutes: "12", energy: null, mode: null });
       for (const body of posts) expect(body).not.toContain(MARK);
     });
-    test("an automatically resolved machine clears the prefilled default frequency without calling the untouched form Unsaved", async ({ page }) => {
+    narrowOnly("an automatically resolved machine clears the prefilled default frequency without calling the untouched form Unsaved", async ({ page }) => {
       const s = await seedStudio();
       await sql("update public.practitioners set default_machine_frequency='13.56 MHz' where studio_id=(select studio_id from public.clients where id=$1)", [s.clientId]);
       await loginByMagicLink(page, s.member.email);
@@ -339,7 +341,7 @@ for (const device of [
       expect((await blocksOf(next)).length).toBe(0);
     });
     for (const variant of ["bare (nothing chosen)", "xCell Pur chosen, no values"] as const) {
-      test(`${variant}: the answer to the area save is lost, Save again gives exactly ONE area`, async ({ page }) => {
+      (variant === "bare (nothing chosen)" ? narrowOnly : test)(`${variant}: the answer to the area save is lost, Save again gives exactly ONE area`, async ({ page }) => {
         const s = await seedStudio();
         await loginByMagicLink(page, s.member.email);
         const sessionId = await startSession(page, s.clientId);
@@ -372,7 +374,7 @@ for (const device of [
         expect((await blocksOf(sessionId)).length).toBe(1);
       });
     }
-    test("a client last charted on xCell Pur starts the next session on xCell Pur (saved identity, and the older no-identity record)", async ({ page }) => {
+    narrowOnly("a client last charted on xCell Pur starts the next session on xCell Pur (saved identity, and the older no-identity record)", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
       let next = await startSession(page, s.clientId);

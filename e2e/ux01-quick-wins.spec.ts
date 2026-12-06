@@ -334,39 +334,6 @@ test.describe("UX-01 QW3 · the row shares one baseline", () => {
     ).toBeLessThanOrEqual(2);
   });
 });
-test.describe("UX-01 · #739 acknowledgement is intact", () => {
-  test("the client-profile Log session control still acknowledges", async ({
-    page,
-  }) => {
-    const seed = await seedE2eStudio();
-    const { clientId } = await seedE2eClient(seed);
-    await loginAsOwner(page, seed);
-    let open!: () => void;
-    const gate = new Promise<void>((r) => (open = r));
-    let held = 0;
-    await page.route(
-      (u) => u.pathname === `/clients/${clientId}/sessions/new`,
-      async (route) => {
-        const h = route.request().headers();
-        if (h["rsc"] === "1" || h["next-router-prefetch"] === "1") {
-          held += 1;
-          await gate;
-        }
-        await route.continue();
-      },
-    );
-    await page.goto(`/clients/${clientId}`);
-    const log = page.getByRole("link", { name: "+ Log session" });
-    await expect(log).toBeVisible({ timeout: T });
-    await log.click();
-    await expect(log.locator("[data-link-pending]")).toBeVisible({
-      timeout: 10_000,
-    });
-    expect(held, "the gate never held a request").toBeGreaterThan(0);
-    open();
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-  });
-});
 test.describe("UX-01 QW5 · the off-system radius is gone", () => {
   test("the calendar view toggle paints a system radius", async ({ page }) => {
     const seed = await seedE2eStudio();

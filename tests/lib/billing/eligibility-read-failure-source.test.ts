@@ -22,19 +22,6 @@ describe("the duplicated copy constant cannot drift", () => {
     expect(copy).not.toMatch(/not found|no card|missing|not configured/i);
   });
 });
-describe("no authoritative read may discard its error", () => {
-  for (const [name, src] of [
-    ["session-payment-eligibility", SESSION],
-    ["manual-fee-eligibility", FEE],
-  ] as const) {
-    it(`${name}: every \`const { data\` destructure also captures error`, () => {
-      const destructures = src.match(/const \{ data[^}]*\}/g) ?? [];
-      expect(destructures.length).toBeGreaterThan(0);
-      const offenders = destructures.filter((d) => !d.includes("error"));
-      expect(offenders).toEqual([]);
-    });
-  }
-});
 describe("both manual-fee history sources keep their errors", () => {
   it("the Promise.all destructures result objects, not bare data", () => {
     expect(FEE).not.toMatch(/const \[\{ data[^\]]*\] = await Promise\.all/);

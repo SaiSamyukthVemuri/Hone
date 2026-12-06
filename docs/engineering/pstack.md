@@ -67,7 +67,11 @@ with upstream defaults. Apply these adaptations before executing a playbook:
 - **Comments (no-comments).** Run the no-comments skill as a cleanup step on the
   files a PR already touches, never as a repo-wide sweep (operator decision,
   2026-12-06). Remove redundant or stale comments only where the deletion is
-  easy to review. Always keep comments in applied migrations (they are frozen),
+  easy to review. One exception, authorized by the operator on 2026-12-06:
+  `tests/` and `e2e/` had their prose comments and blank lines removed in a
+  single mechanical pass, with each file proved code-identical by the
+  TypeScript printer. New test code follows the same style: no prose comments
+  unless they carry one of the constraints below. Always keep comments in applied migrations (they are frozen),
   license notices, tooling directives (`eslint-disable`, `@ts-expect-error`,
   `@vitest-environment` and similar), and comments that explain clinical,
   security, payment, or compatibility constraints. If a source guard reads a

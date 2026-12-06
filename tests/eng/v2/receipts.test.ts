@@ -5,9 +5,19 @@ import * as fsModule from "node:fs";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { parseReceipt, readReceipts, receiptFrom, writeReceipt } from "../../../scripts/eng/v2/receipts.mjs";
+
+// ===========================================================================
+// ENG-LOOP V1 05C: diagnostic receipts (directive §7). Proven here:
+//   valid append; no torn or malformed record ever accepted; an interrupted
+//   write is reported, never accepted; concurrent writers from separate
+//   processes; unreadable or invalid data is never read as clean; no
+//   credential or personal information can be recorded.
+// ===========================================================================
+
 const MODULE = path.resolve(__dirname, "..", "..", "..", "scripts/eng/v2/receipts.mjs");
 const report = (over: any = {}) => ({
   pr: 810,
@@ -23,6 +33,7 @@ const report = (over: any = {}) => ({
   ...over,
 });
 const tempDir = () => mkdtempSync(path.join(tmpdir(), "hone-receipts-test-"));
+
 describe("receipts: write and read", () => {
   it("a written receipt reads back valid, complete, and carries only the closed fields", () => {
     const dir = tempDir();
@@ -40,12 +51,14 @@ describe("receipts: write and read", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
   it("an UNKNOWN report with no head, no evidence hash and no established tool version is still a valid receipt", () => {
     const built = receiptFrom(
       report({ headSha: null, evidenceHash: null, decision: "UNKNOWN", reasonCodes: ["read_failed"], toolVersion: null }),
     );
     expect(built.ok).toBe(true);
   });
+
   it("a decision's reasons are [decision], and UNKNOWN's is one closed reason: anything else is not a receipt", () => {
     for (const [decision, reasonCodes] of [
       ["CANDIDATE_READY_FOR_HUMAN_REVIEW", ["read_failed"]],
@@ -59,6 +72,7 @@ describe("receipts: write and read", () => {
     }
     expect(receiptFrom(report({ toolVersion: "eng-loop-v1@unknown" })).ok).toBe(false);
   });
+
   it("the writer refuses anything outside the closed schema, and writes nothing", () => {
     const dir = tempDir();
     try {
@@ -79,6 +93,7 @@ describe("receipts: write and read", () => {
     }
   });
 });
+
 describe("receipts: damage is reported, never read as clean", () => {
   it("an interrupted write leaves only a .tmp- file: reported as interrupted, never accepted, and not complete", () => {
     const dir = tempDir();
@@ -92,6 +107,7 @@ describe("receipts: damage is reported, never read as clean", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
   it("a writer that dies halfway publishes nothing: no torn receipt can ever appear under a receipt name", () => {
     const dir = tempDir();
     try {
@@ -111,6 +127,7 @@ describe("receipts: damage is reported, never read as clean", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
   it("a torn, tampered, extended or doubled record is invalid; an unexpected file is invalid", () => {
     const good = `${JSON.stringify(receiptFrom(report()).receipt)}\n`;
     const parsed = JSON.parse(good);
@@ -119,6 +136,7 @@ describe("receipts: damage is reported, never read as clean", () => {
       ["no newline", good.trimEnd()],
       ["two records", good + good],
       ["checksum tampered", `${JSON.stringify({ ...parsed, decision: "CANDIDATE_READY_FOR_HUMAN_REVIEW" })}\n`],
+      // Consistent in every field but the checksum: only the checksum can catch this one.
       [
         "consistent but re-decided",
         `${JSON.stringify({ ...parsed, decision: "CANDIDATE_READY_FOR_HUMAN_REVIEW", reasons: ["CANDIDATE_READY_FOR_HUMAN_REVIEW"] })}\n`,
@@ -140,6 +158,7 @@ describe("receipts: damage is reported, never read as clean", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
   it("a FIFO, a symlink or an oversized file under a receipt name is invalid — read without hanging, never accepted", () => {
     const dir = tempDir();
     const elsewhere = tempDir();
@@ -165,6 +184,7 @@ describe("receipts: damage is reported, never read as clean", () => {
       rmSync(elsewhere, { recursive: true, force: true });
     }
   });
+
   it("publishing is exclusive: when every name collides the write fails and the first receipt stands", () => {
     const dir = tempDir();
     try {
@@ -182,6 +202,7 @@ describe("receipts: damage is reported, never read as clean", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
   it("a receipt published but whose temporary name cannot be removed is still written, and the leftover is reported", () => {
     const dir = tempDir();
     try {
@@ -200,6 +221,7 @@ describe("receipts: damage is reported, never read as clean", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
   it("a missing or unreadable directory is not complete: no data is never proof of no failures", () => {
     expect(readReceipts(path.join(tmpdir(), "hone-receipts-does-not-exist-0b1c"))).toMatchObject({
       receipts: [],
@@ -208,6 +230,7 @@ describe("receipts: damage is reported, never read as clean", () => {
     });
   });
 });
+
 describe("receipts: concurrent writers in separate processes", () => {
   it("six processes writing twenty receipts each into one directory: 120 valid receipts, no collision", async () => {
     const dir = tempDir();

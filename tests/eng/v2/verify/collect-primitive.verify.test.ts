@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the primitive's results and the child's recorded environment are untyped on purpose */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import os from "node:os";
+
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { TOKEN_ENV, createPrimitive as realCreatePrimitive } from "../../../../scripts/eng/v2/adapter/internal/github/primitive.mjs";
@@ -10,10 +11,21 @@ import { isUnknownReason } from "../../../../scripts/eng/v2/contract/reasons.mjs
 import { DEDICATED, OPERATOR, fakeGhKit, type FakeGhKit } from "./support/fake-gh";
 import { primitiveHomes } from "./support/temp-home";
 import { budgetGuard, SLOW_ROW_MS } from "./support/budgets";
+
+// ===========================================================================
+// INDEPENDENT VERIFIER — SPEC-05A §5.1 "primitive.mjs" (f75ca255), black-box.
+// The verifier's own fake `gh` executables (support/fake-gh.ts, one per behaviour)
+// stand in for GitHub's CLI: each records its argv, its whole environment and its
+// HOME's entries, then answers.
+// ===========================================================================
+
 const TOKEN_SHAPES = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/;
+
+// Every primitive built here is tracked and closed after each test; its home lands in this file's own directory.
 const homes = primitiveHomes();
 const createPrimitive = homes.wrap(realCreatePrimitive);
 afterEach(() => homes.closeAll());
+
 let kit: FakeGhKit;
 const records = () => kit.records();
 const clearRecords = () => kit.clear();
@@ -44,6 +56,7 @@ afterAll(() => {
   kit?.cleanup();
   homes.teardown();
 });
+
 const envFor = (dir: string, extra: Record<string, string> = {}) => ({ [TOKEN_ENV]: DEDICATED, PATH: `${dir}:/usr/bin:/bin`, ...extra });
 const REST = { label: "candidate-runs", rest: "repos/SaiSamyukthVemuri/Hone/actions/workflows/289443461/runs?head_sha=958b9d536e055e746499262cdc1a740e13501bf2&event=pull_request&per_page=100" };
 const GQL = {
@@ -57,10 +70,12 @@ const open = (dir: string, extra: Record<string, string> = {}, timeoutMs = 4000)
   return p;
 };
 const statsOf = (p: any): any[] => (typeof p.stats === "function" ? p.stats() : p.stats);
+
 describe("§5.1 primitive: the dedicated read-only token, and never the operator's session", { timeout: SLOW_ROW_MS }, () => {
   it("the token variable is HONE_ENG_READ_TOKEN", () => {
     expect(TOKEN_ENV).toBe("HONE_ENG_READ_TOKEN");
   });
+
   for (const [label, given] of [
     ["no token at all", { PATH: "/usr/bin:/bin" }],
     ["an empty token", { [TOKEN_ENV]: "", PATH: "/usr/bin:/bin" }],
@@ -72,12 +87,13 @@ describe("§5.1 primitive: the dedicated read-only token, and never the operator
       const env = { ...(given as Record<string, string>), PATH: `${PATHS.json}:/usr/bin:/bin` };
       const p = createPrimitive({ env, timeoutMs: 2000 });
       let r: any = p;
-      if (p.ok) r = p.request(REST);
+      if (p.ok) r = p.request(REST); // a primitive that opened anyway must still refuse
       expect(r.ok).toBe(false);
       expect(r.reason).toBe("read_failed");
       expect(records(), "gh was invoked").toEqual([]);
     });
   }
+
   it("the operator's GH_TOKEN in the CALLER'S process environment is never a fallback", () => {
     clearRecords();
     const saved = process.env.GH_TOKEN;
@@ -94,6 +110,7 @@ describe("§5.1 primitive: the dedicated read-only token, and never the operator
     }
   });
 });
+
 describe("§5.1 primitive: a child environment built from nothing", { timeout: SLOW_ROW_MS }, () => {
   const CANARY_PARAM = {
     GH_TOKEN: OPERATOR,
@@ -107,6 +124,7 @@ describe("§5.1 primitive: a child environment built from nothing", { timeout: S
     NODE_OPTIONS: "--require /tmp/evil.js",
   };
   const CANARY_VALUES = [OPERATOR, "evil.example.com", "/home/operator/.config/gh", "/home/operator", "/tmp/agent.sock", "param-canary", "process-canary", "--require /tmp/evil.js"];
+
   const collectChild = (extra: Record<string, string>) => {
     clearRecords();
     const saved = { a: process.env.VERIFY_CANARY_PROCESS, b: process.env.GITHUB_TOKEN };
@@ -127,6 +145,7 @@ describe("§5.1 primitive: a child environment built from nothing", { timeout: S
     expect(rec.length).toBe(2);
     return rec;
   };
+
   it("PATH, a fresh empty HOME that is also GH_CONFIG_DIR, GH_TOKEN = the dedicated token — and nothing inherited", () => {
     for (const r of collectChild(CANARY_PARAM)) {
       const env = r.env;
@@ -144,6 +163,7 @@ describe("§5.1 primitive: a child environment built from nothing", { timeout: S
       }
     }
   });
+
   it("the remaining settings are FIXED: the same whatever the caller's environment holds", () => {
     const strip = (e: any) => Object.fromEntries(Object.entries(e).filter(([k]) => !["PATH", "HOME", "GH_CONFIG_DIR", "GH_TOKEN"].includes(k)));
     const a = strip(collectChild({})[0].env);
@@ -151,6 +171,7 @@ describe("§5.1 primitive: a child environment built from nothing", { timeout: S
     expect(b).toEqual(a);
   });
 });
+
 describe("§5.1 primitive: the request it sends", { timeout: SLOW_ROW_MS }, () => {
   it("REST is GET with fixed Accept and API-version headers; the route is the endpoint; no body fields; no token in argv", () => {
     clearRecords();
@@ -169,9 +190,11 @@ describe("§5.1 primitive: the request it sends", { timeout: SLOW_ROW_MS }, () =
       expect(j).not.toContain(DEDICATED);
     }
     expect(a[a.length - 1]).toBe(REST.rest);
+    // fixed: the same headers for every request
     const headers = (argv: string[]) => argv.filter((_, i) => argv[i - 1] === "-H" || argv[i - 1] === "--header");
     expect(headers(b)).toEqual(headers(a));
   });
+
   it("GraphQL: the document with -f, strings with -f, numbers with -F — a string never with -F (no @file reads, no type coercion)", () => {
     clearRecords();
     const p = open(PATHS.json);
@@ -196,11 +219,13 @@ describe("§5.1 primitive: the request it sends", { timeout: SLOW_ROW_MS }, () =
     expect(a.join(" ") + b.join(" ")).not.toContain(DEDICATED);
   });
 });
+
 describe("§5.1 primitive: answers", { timeout: SLOW_ROW_MS }, () => {
   it("exit 0 with JSON is the body", () => {
     const r = open(PATHS.json).request(REST);
     expect(r).toEqual({ ok: true, body: { hello: "world", n: [1, 2] } });
   });
+
   it("a non-zero exit is read_failed: the reader's label and gh's FIRST stderr line", () => {
     const r = open(PATHS.denied).request(REST);
     expect(r.ok).toBe(false);
@@ -210,6 +235,7 @@ describe("§5.1 primitive: answers", { timeout: SLOW_ROW_MS }, () => {
     expect(r.detail).not.toContain("second line");
     expect(r.detail.indexOf("candidate-runs")).toBeLessThan(r.detail.indexOf("gh: Resource"));
   });
+
   for (const [what, dir] of [
     ["non-JSON output", "nonjson"],
     ["empty output", "empty"],
@@ -220,6 +246,7 @@ describe("§5.1 primitive: answers", { timeout: SLOW_ROW_MS }, () => {
       expect(r.reason).toBe("malformed");
       expect(isUnknownReason(r.reason)).toBe(true);
     });
+
   it("a timeout is read_failed, and comes back near the limit", () => {
     const p = open(PATHS.slow, {}, 500);
     const t0 = Date.now();
@@ -229,6 +256,7 @@ describe("§5.1 primitive: answers", { timeout: SLOW_ROW_MS }, () => {
     expect(Date.now() - t0).toBeLessThan(5000);
   });
 });
+
 describe("§5.1 primitive: the token is never an argument, a result, a detail or a statistic", { timeout: SLOW_ROW_MS }, () => {
   it("an echo of the token in gh's stderr is redacted from the detail", () => {
     const r = open(PATHS.echoErr).request(REST);
@@ -236,21 +264,25 @@ describe("§5.1 primitive: the token is never an argument, a result, a detail or
     expect(r.detail).not.toContain(DEDICATED);
     expect(TOKEN_SHAPES.test(r.detail), r.detail).toBe(false);
   });
+
   it("a non-standard token value echoed in stderr is redacted too (the value, not just its shape)", () => {
     const odd = "s3cr3t-dedicated-value-xyz";
     const p = createPrimitive({ env: { [TOKEN_ENV]: odd, PATH: `${PATHS.echoErr}:/usr/bin:/bin` }, timeoutMs: 4000 });
     const r = p.request(REST);
     expect(r.detail).not.toContain(odd);
   });
+
   it("anything shaped like a GitHub token in stderr is redacted from the detail", () => {
     const r = open(PATHS.shapesErr).request(REST);
     expect(r.reason).toBe("read_failed");
     expect(TOKEN_SHAPES.test(r.detail), r.detail).toBe(false);
   });
+
   it("the token echoed in a successful answer is not returned in the result (§5.1 'never … a result')", () => {
     const r = open(PATHS.echoBody).request(REST);
     expect(JSON.stringify(r)).not.toContain(DEDICATED);
   });
+
   it("anything shaped like a GitHub token is redacted from a successful body, before it is parsed (63bd3b6e)", () => {
     const r = open(PATHS.shapesBody).request(REST);
     expect(r.ok, JSON.stringify(r)).toBe(true);
@@ -259,6 +291,7 @@ describe("§5.1 primitive: the token is never an argument, a result, a detail or
     expect(r.body.n).toBe(7);
     expect(Object.keys(r.body).length).toBe(6);
   });
+
   it("every request is counted and timed as exactly { label, ms, ok } — never a body", () => {
     const p = open(PATHS.json);
     p.request(REST);
@@ -278,13 +311,17 @@ describe("§5.1 primitive: the token is never an argument, a result, a detail or
     ]);
     expect(statsOf(q).map((e: any) => [e.label, e.ok])).toEqual([["candidate-runs", false]]);
   });
+
   it("a statistic never carries the token, even when a label does", () => {
     const p = open(PATHS.json);
     p.request({ ...REST, label: `candidate-runs ${DEDICATED}` });
     for (const e of statsOf(p)) expect(JSON.stringify(e)).not.toContain(DEDICATED);
   });
 });
+
 describe("§5.1 primitive: requests outside the two shapes (amended 63bd3b6e, 18d541a5 and 14522609)", { timeout: SLOW_ROW_MS }, () => {
+  // "A request must be exactly one of the two shapes — { label, rest } or { label, graphql, variables }, with string
+  // or integer variables — or it is refused as malformed before anything is spawned."
   const G = "query($n:Int!){ repository(owner:\"o\",name:\"n\"){ pullRequest(number:$n){ number } } }";
   const REFUSED: Array<[string, unknown]> = [
     ["neither shape", { label: "neither" }],
@@ -315,6 +352,7 @@ describe("§5.1 primitive: requests outside the two shapes (amended 63bd3b6e, 18
       expect(r?.reason).toBe("malformed");
       expect(records(), "gh was spawned").toEqual([]);
     });
+
   it("the two shapes, with string and integer variables, are sent", () => {
     clearRecords();
     const p = open(PATHS.json);
@@ -322,6 +360,9 @@ describe("§5.1 primitive: requests outside the two shapes (amended 63bd3b6e, 18
     expect(p.request({ label: "gql", graphql: G, variables: { n: 810, s: "a", neg: -3 } }).ok).toBe(true);
     expect(records().length).toBe(2);
   });
+
+  // 18d541a5: "exactly … { label, rest } or { label, graphql, variables } with no other key, a non-empty rest or
+  // graphql, and variables a plain object of strings and integers".
   const EXACT: Array<[string, unknown]> = [
     ["a REST request with an extra key", { label: "x", rest: "repos/x", method: "POST" }],
     ["a REST request that also carries variables", { label: "x", rest: "repos/x", variables: {} }],
@@ -339,6 +380,8 @@ describe("§5.1 primitive: requests outside the two shapes (amended 63bd3b6e, 18
       expect(r).toMatchObject({ ok: false, reason: "malformed" });
       expect(records(), "gh was spawned").toEqual([]);
     });
+
+  // 14522609 §5.1: '"Plain" means an object literal: an array, a Map, a Date or any class instance is refused.'
   class Vars {
     n = 1;
   }
@@ -355,10 +398,12 @@ describe("§5.1 primitive: requests outside the two shapes (amended 63bd3b6e, 18
       expect(records()).toEqual([]);
     });
 });
+
 describe("hygiene: this file leaves no primitive home behind (SPEC-05A §5.1: close() removes the home)", () => {
   it("every hone-eng-gh-* home the rows' primitives built is gone, and at least one was built", () => {
     expect(homes.maxSeen()).toBeGreaterThan(0);
     expect(homes.leftovers()).toEqual([]);
   });
 });
+
 budgetGuard("collect-primitive.verify.test.ts");

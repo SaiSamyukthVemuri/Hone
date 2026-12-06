@@ -1,12 +1,22 @@
+// Race harness for the receipt reader (pass 2: "only regular files are read — never through a symlink, never
+// blocking on a FIFO, never more than 4 KB").
+//   swapper <mode> <dir> <name> <stageDir> <ms> <validText> <otherText>
+//   reader  <receipts.mjs> <mutant> <dir> <ms>
+// The swapper replaces one receipt-named entry atomically (rename) between a regular, valid receipt (pr 800) and a
+// hostile entry; the reader loops readReceipts and reports what it accepted and how long each read took.
+
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { receiptsApi, receiptProblem } from "./receipt-mutants.mjs";
+
 const [role, ...args] = process.argv.slice(2);
+
 function sleepMs(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
+
 if (role === "swapper") {
   const [mode, dir, name, stage, msArg, validText, otherText] = args;
   const until = Date.now() + Number(msArg);
@@ -66,6 +76,7 @@ if (role === "swapper") {
   process.stdout.write(JSON.stringify({ swaps }));
   process.exit(0);
 }
+
 if (role === "reader") {
   const [modulePath, mutant, dir, msArg] = args;
   const api = await receiptsApi(modulePath, mutant);

@@ -121,6 +121,16 @@ import {
   type TodayIntakeRow,
 } from "@/lib/dashboard/today-intake";
 import { UnfinishedVisitsNote } from "./unfinished-visits-note";
+import { RosterScopeToggle } from "./roster-scope-toggle";
+import {
+  filterByRosterScope,
+  practitionerFilterForScope,
+  resolveRosterScope,
+  rosterInsightSelection,
+  rosterScopeHrefs,
+  rosterScopeParam,
+} from "@/lib/dashboard/roster-scope";
+import { UNFINISHED_VIEW_ALL_HREF } from "@/lib/dashboard/unfinished-visits";
 import { getMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
 import { currentAppointmentIds } from "@/lib/dashboard/current-appointment";
 import {
@@ -252,7 +262,7 @@ export default async function DashboardPage({
 }: {
   // `day` is browser-controlled and Next hands repeated params through as an
   // array, so the type says so rather than lying about it.
-  searchParams: Promise<{ period?: string; day?: string | string[]; unpaid?: string }>;
+  searchParams: Promise<{ period?: string; day?: string | string[]; unpaid?: string; who?: string | string[] }>;
 }) {
   const sp = await searchParams;
   // PR #208: practice-snapshot period filter. Default: this week.
@@ -261,6 +271,10 @@ export default async function DashboardPage({
     : "week";
   const { practitioner, studio } = await timed("dashboard.identity", () => requirePractitionerWithStudio());
   const isOwner = practitioner.role === "owner";
+  // HON-48 B1: Mine / Everyone. Practitioners default to their own day, owners to the studio's. PRESENTATION ONLY: the reads below
+  // keep their studio scope under RLS; Mine narrows what was read (lib/dashboard/roster-scope.ts).
+  const rosterScope = resolveRosterScope(sp.who, { isOwner });
+  const whoParam = rosterScopeParam(rosterScope, { isOwner });
   const supabase = await createClient();
 
   // ONE clock read for the whole render. Every "is this happening now?"
@@ -402,7 +416,7 @@ export default async function DashboardPage({
         ),
   );
   const followUpAssistantPromise = settleLater(
-    timed("dashboard.followups", () => getMissingRecordsAssistant(studio.id, renderNow.toISOString())),
+    timed("dashboard.followups", () => getMissingRecordsAssistant(studio.id, renderNow.toISOString(), { practitionerId: practitionerFilterForScope(rosterScope, practitioner.id) })),
   );
   const expiringSuppliesPromise = settleLater(
     timed("dashboard.supplies", () => getExpiringSterileItems(studio.id, todayLocal)),
@@ -481,8 +495,11 @@ export default async function DashboardPage({
   // The visible roster excludes cancelled appointments: they shouldn't
   // crowd a "what's today" briefing. Cancellation records remain on the
   // calendar week view, where context is appropriate.
-  const visibleAppointments = dayAppointments.filter(
-    (a) => a.status !== "cancelled",
+  // HON-48 B1: Mine keeps only the viewer's own appointments; Everyone keeps the whole studio day.
+  const visibleAppointments = filterByRosterScope(
+    dayAppointments.filter((a) => a.status !== "cancelled"),
+    rosterScope,
+    practitioner.id,
   );
 
   // Booked time only: appointments that began before this day and run into it (a midnight-crossing
@@ -783,6 +800,7 @@ export default async function DashboardPage({
     const base = new URLSearchParams();
     base.set("period", period);
     if (selectedDayLocal !== todayLocal) base.set("day", selectedDayLocal);
+    if (whoParam) base.set("who", whoParam);
     const recent = base.toString();
     base.set("unpaid", "all");
     return { all: `?${base.toString()}`, recent: recent === "" ? "?" : `?${recent}` };
@@ -889,6 +907,7 @@ export default async function DashboardPage({
                   day: previousDay(selectedDayLocal),
                   todayLocal,
                   period,
+                  who: whoParam,
                 })}
                 aria-label="Previous day"
                 data-testid="dashboard-prev-day"
@@ -920,7 +939,7 @@ export default async function DashboardPage({
               </span>
             ) : (
               <PendingLink
-                href={dashboardDayHref({ day: todayLocal, todayLocal, period })}
+                href={dashboardDayHref({ day: todayLocal, todayLocal, period, who: whoParam })}
                 data-testid="dashboard-today"
                 pendingLabel="Loading day…"
                 className={DAY_NAV_SEGMENT + DAY_NAV_DIVIDE}
@@ -934,6 +953,7 @@ export default async function DashboardPage({
                   day: nextDay(selectedDayLocal),
                   todayLocal,
                   period,
+                  who: whoParam,
                 })}
                 aria-label="Next day"
                 data-testid="dashboard-next-day"
@@ -954,6 +974,14 @@ export default async function DashboardPage({
               </span>
             )}
           </nav>
+          {/* HON-48 B1: only where there is a team to choose between. */}
+          {practitioners.length > 1 && (
+            <RosterScopeToggle
+              scope={rosterScope}
+              mineHref={rosterScopeHrefs({ day: selectedDayLocal, todayLocal, period, isOwner }).mine}
+              everyoneHref={rosterScopeHrefs({ day: selectedDayLocal, todayLocal, period, isOwner }).everyone}
+            />
+          )}
 
         </div>
 
@@ -965,15 +993,20 @@ export default async function DashboardPage({
               ? "Unavailable"
               : formatInsightHours(
                   computeTimeInsights({
-                    appointments: [...visibleAppointments, ...boundaryCrossers].map((a) => ({
+                    // HON-48 B1: the scope's selection, and each appointment's own practitioner, so Mine counts only the
+                    // viewer's minutes (a midnight-crossing visit of another practitioner included).
+                    appointments: [
+                      ...visibleAppointments.map((a) => ({ ...a, practitioner_id: a.practitioner?.id ?? null })),
+                      ...boundaryCrossers,
+                    ].map((a) => ({
                       id: a.id,
                       status: a.status,
                       starts_at: a.starts_at,
                       ends_at: a.ends_at,
-                      practitioner_id: null,
+                      practitioner_id: a.practitioner_id,
                     })),
                     period: insightPeriod(startUtc, endUtc),
-                    selection: { mode: "all", ids: new Set() },
+                    selection: rosterInsightSelection(rosterScope, practitioner.id),
                   }).minutes,
                 )
           }
@@ -1032,7 +1065,7 @@ export default async function DashboardPage({
             Needs attention
           </h2>
           <NeedsAttentionHeadingCount
-            key={`needs-count:${selectedDayLocal}:${period}`}
+            key={`needs-count:${selectedDayLocal}:${period}:${rosterScope}`}
             studioId={studio.id}
             studioTimezone={studio.timezone}
             unpaidAll={sp.unpaid === "all"}
@@ -1045,14 +1078,15 @@ export default async function DashboardPage({
             expiringSupplies={expiringSuppliesPromise}
             isOwner={isOwner}
             todayLocal={todayLocal}
+            practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}
           />
         </div>
         {/* KEYED like the secondary stack below, for the same reason. */}
         <Suspense
-          key={`needs:${selectedDayLocal}:${period}`}
+          key={`needs:${selectedDayLocal}:${period}:${rosterScope}`}
           fallback={<NeedsAttentionSkeleton />}
         >
-          <UnfinishedVisitsNote studioId={studio.id} nowIso={renderNow.toISOString()} />
+          <UnfinishedVisitsNote studioId={studio.id} nowIso={renderNow.toISOString()} practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)} viewAllHref={whoParam ? `${UNFINISHED_VIEW_ALL_HREF}?who=${whoParam}` : UNFINISHED_VIEW_ALL_HREF} />
           <NeedsAttentionSection
             studioId={studio.id}
             studioTimezone={studio.timezone}
@@ -1066,13 +1100,14 @@ export default async function DashboardPage({
             expiringSupplies={expiringSuppliesPromise}
             isOwner={isOwner}
             todayLocal={todayLocal}
+            practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}
           />
         </Suspense>
       </section>
       {/* Compact Birthdays: its own boundary, keyed like the others; reads the bundle the page already
           started. Rendered unconditionally (relationship context is not role-gated). */}
       <DashboardBirthdays
-        key={`birthdays:${selectedDayLocal}:${period}`}
+        key={`birthdays:${selectedDayLocal}:${period}:${rosterScope}`}
         attentionSources={attentionSourcesPromise}
         today={todayLocal}
         accentColor={studio.birthday_reminder_color}
@@ -1112,7 +1147,7 @@ export default async function DashboardPage({
           React treat each day/period as a NEW boundary, so it shows the
           fallback and commits the roster immediately. */}
       <Suspense
-        key={`${selectedDayLocal}:${period}`}
+        key={`${selectedDayLocal}:${period}:${rosterScope}`}
         fallback={<SecondaryStackSkeleton />}
       >
         <SecondaryStack
@@ -1128,6 +1163,7 @@ export default async function DashboardPage({
           onboardingV2On={onboardingV2On}
           todayLocal={todayLocal}
           selectedDayLocal={selectedDayLocal}
+          who={whoParam}
         />
       </Suspense>
     </div>

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 type Rows = Record<string, unknown[]>;
-const db = vi.hoisted(() => ({ rows: {} as Rows, errors: new Set<string>(), queried: [] as string[], ins: [] as Array<{ table: string; col: string; n: number; chars: number }> }));
+const db = vi.hoisted(() => ({ rows: {} as Rows, errors: new Set<string>(), queried: [] as string[], eqs: [] as string[], ins: [] as Array<{ table: string; col: string; n: number; chars: number }> }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => (globalThis as { __uaClient?: unknown }).__uaClient }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => (((globalThis as { __uaClient?: unknown }).__uaClient = {
@@ -10,6 +10,10 @@ vi.mock("@/lib/supabase/server", () => ({
       const b: Record<string, unknown> = {};
       const done = () => ({ data: db.errors.has(table) ? null : (db.rows[table] ?? []), error: db.errors.has(table) ? { code: "XX000" } : null });
       for (const m of ["select", "eq", "is", "not", "lte", "gte", "order", "limit"]) b[m] = () => b;
+      b.eq = (col: string, val: unknown) => {
+        db.eqs.push(`${table}.${col}=${String(val)}`);
+        return b;
+      };
       b.in = (col: string, vals: unknown[]) => {
         db.ins.push({ table, col, n: vals.length, chars: vals.map((v) => encodeURIComponent(String(v))).join("%2C").length });
         return b;
@@ -32,6 +36,7 @@ const appt = (id: string, over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   db.errors.clear();
   db.queried = [];
+  db.eqs = [];
   db.ins = [];
   juris.value = { ok: true, jurisdiction: { country: "CA", currency: "cad" } };
   db.rows = {
@@ -385,5 +390,15 @@ describe("HON-65: the page's 'Paid' and Needs attention never contradict each ot
     db.rows.payment_charge_attempts = [];
     const r = await loadUnpaidAttention(base);
     expect(r.ok && r.items.map((i) => i.balance)).toEqual([{ kind: "owed", outstandingCents: 10000, currency: "cad" }]);
+  });
+});
+describe("HON-48 B1: Mine narrows the unpaid read to the owner's own appointments", () => {
+  it("with a practitioner id the appointments read is narrowed to it; without one it is the studio's, as before", async () => {
+    await loadUnpaidAttention({ ...base, practitionerId: "p-me" });
+    expect(db.eqs).toContain("appointments.practitioner_id=p-me");
+    expect(db.eqs).toContain("appointments.studio_id=s1");
+    db.eqs = [];
+    await loadUnpaidAttention(base);
+    expect(db.eqs.some((e) => e.startsWith("appointments.practitioner_id="))).toBe(false);
   });
 });

@@ -2,11 +2,17 @@ import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+
+// SHEP-LATEST-01 PR2. Pins the REAL jobs-API listing of a draft deferral, so the reader
+// work of PR3 is written against what GitHub returned, not an invented shape. These
+// tests assert the FIXTURE, not any shepherd behaviour.
+
 const DIR = path.resolve(__dirname, "fixtures/ci-deferral");
 const read = (f: string) => readFileSync(path.join(DIR, f));
 const JOBS = JSON.parse(read("draft-run-43459049109-jobs.json").toString("utf8"));
 const RUN = JSON.parse(read("draft-run-43459049109.json").toString("utf8"));
 const HEAD = "c1e77f71a8b0965f06ffe7b76684473c0f615619";
+
 describe("real draft-deferral fixture (#1441, run 43459049109)", () => {
   it("is byte-identical to its recorded digests", () => {
     for (const line of read("SHA256SUMS").toString("utf8").trim().split("\n")) {
@@ -43,6 +49,7 @@ describe("real draft-deferral fixture (#1441, run 43459049109)", () => {
     const byName = (n: string) => JOBS.jobs.find((j: { name: string }) => j.name === n);
     expect(byName("changed-path detection").conclusion).toBe("success");
     expect(byName("db integration (local supabase)").conclusion).toBe("skipped");
+    // a skipped matrix job keeps its UNRENDERED name and has no steps
     const shard = JOBS.jobs.find((j: { name: string }) => j.name.startsWith("browser shard ${{ matrix.shard }}"));
     expect(shard.conclusion).toBe("skipped");
     expect(shard.steps).toEqual([]);

@@ -70,3 +70,19 @@ describe("the unfinished-visit read", () => {
     expect(out.items.filter((i) => i.type === "unfinished")).toEqual([]);
   });
 });
+describe("HON-48 B1: Mine scopes the Needs attention records to the viewer's own visits", () => {
+  it("with a practitioner id, the session scan, the completed-visit read and the unfinished-visit read all narrow to it", async () => {
+    await getMissingRecordsAssistant("studio-1", NOW, { practitionerId: "p-me" });
+    const sessions = recs.find((r) => r.table === "sessions" && r.n === 1)!;
+    const completed = recs.find((r) => r.table === "appointments" && r.filters.includes("eq:status=completed"))!;
+    const open = recs.find((r) => r.table === "appointments" && r.columns.includes("sessions!inner"))!;
+    for (const r of [sessions, completed, open]) {
+      expect(r.filters, r.table).toContain("eq:practitioner_id=p-me");
+      expect(r.filters, r.table).toContain("eq:studio_id=studio-1");
+    }
+  });
+  it("without one (Everyone), nothing is narrowed: the studio's records, as before", async () => {
+    await getMissingRecordsAssistant("studio-1", NOW);
+    expect(recs.some((r) => r.filters.some((f) => f.startsWith("eq:practitioner_id=")))).toBe(false);
+  });
+});

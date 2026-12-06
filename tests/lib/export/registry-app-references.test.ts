@@ -113,7 +113,9 @@ describe("the export registry's application claims hold against application sour
     );
     expect(cited.length, "no reason cites a function: the RPC half checks nothing").toBeGreaterThanOrEqual(7);
     expect(sources.length).toBeGreaterThan(200);
-    expect(SNAPSHOT.public.functions.filter((fn) => sources.some((s) => uses(s.code, fn))).length).toBeGreaterThan(50);
+    expect(SNAPSHOT.public.functions.every((fn) => /^\w+$/.test(fn))).toBe(true);
+    const literals = new Set(sources.flatMap((s) => [...s.code.matchAll(/(["'`])(\w+)(?=\1)/g)].map((m) => m[2])));
+    expect(SNAPSHOT.public.functions.filter((fn) => literals.has(fn)).length).toBeGreaterThan(50);
   });
   const snapshot: Snapshot = { migrations: { count: 1, last: "x.sql", sha256: "0" }, public: { tables: ["widgets", "ledger"], functions: ["claim_ledger", "other_fn"] } };
   const registry = {

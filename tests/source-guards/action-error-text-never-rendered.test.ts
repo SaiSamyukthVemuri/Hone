@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 const ROOT = path.resolve(__dirname, "../..");
 const NOT_YET_CONVERTED: Record<string, string> = {
-  "app/(auth)/login/page.tsx": "auth provider message; not a settings/client server action",
+  "app/(auth)/login/LoginForm.tsx": "auth provider message; not a settings/client server action",
 };
 const CEILING = 1;
 const LEAK = /\b(?:err|e|error|ex|caught)(?: as [A-Za-z]+)?\.message\b/;

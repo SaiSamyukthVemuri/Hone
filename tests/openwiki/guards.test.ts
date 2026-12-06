@@ -46,11 +46,14 @@ import {
   stampProvenance,
   write,
 } from "./helpers";
+
 beforeAll(isolateGitConfig);
 afterAll(restoreGitConfig);
 afterEach(cleanupTmp);
+
 type Change = { status: string; path: string };
 type Hit = { file: string; line: number; category: string };
+
 describe("A3 — inspectWorkflow (subset of tests/ci/ci-config.test.ts)", () => {
   it("the OpenWiki init scaffold fails inspection, by code", () => {
     expect(inspectWorkflow(OPENWIKI_SCAFFOLD_WORKFLOW)).toEqual([
@@ -60,6 +63,7 @@ describe("A3 — inspectWorkflow (subset of tests/ci/ci-config.test.ts)", () => 
       "persisted-credentials",
     ]);
   });
+
   it("a least-privilege, SHA-pinned workflow passes", () => {
     const compliant = [
       "name: ok",
@@ -77,18 +81,21 @@ describe("A3 — inspectWorkflow (subset of tests/ci/ci-config.test.ts)", () => 
     ].join("\n");
     expect(inspectWorkflow(compliant)).toEqual([]);
   });
+
   it("flags an action pinned to a tag without quoting the reference (it is generator output)", () => {
     expect(inspectWorkflow("permissions:\n  contents: read\nsteps:\n  - uses: some/synthetic-person@v4\n  - uses: other/action@main\n")).toEqual([
       "unpinned-action",
     ]);
   });
 });
+
 describe("page and metadata checks", () => {
   it("finds OpenWiki broken-link stamps by line", () => {
     const page = "# T\n<!-- openwiki: broken internal link [x.md] target missing. Fix the href or restore the target, then delete this comment. -->\n[x](x.md)\n";
     expect(findBrokenLinkStamps(page)).toEqual([2]);
     expect(findBrokenLinkStamps("# clean\n")).toEqual([]);
   });
+
   it("requires a completed update recording exactly the pinned source head, and tells missing from malformed", () => {
     const sha = "b".repeat(40);
     const base = { updatedAt: "2026-10-05T03:30:00.000Z", command: "update", gitHead: sha, model: "claude-fixture", status: "complete", language: "en" };
@@ -101,6 +108,7 @@ describe("page and metadata checks", () => {
     expect(checkLastUpdate({ state: "absent" }, sha)).toEqual(["missing"]);
     expect(checkLastUpdate({ state: "present-invalid" }, sha)).toEqual(["malformed"]);
   });
+
   it.each([
     ["an extra key, whatever it holds", { note: "Synthetic Person" }, "unknown-key"],
     ["no updatedAt", { updatedAt: undefined }, "invalid-updated-at"],
@@ -117,12 +125,14 @@ describe("page and metadata checks", () => {
     for (const key of Object.keys(value)) if (value[key] === undefined) delete value[key];
     expect(checkLastUpdate({ state: "present-valid", value }, sha)).toEqual([problem]);
   });
+
   it("accepts a language without it (optional), and a canonical regional locale", () => {
     const sha = "b".repeat(40);
     const base = { updatedAt: "2026-10-05T03:30:00.000Z", command: "update", gitHead: sha, model: "claude-fixture", status: "complete" };
     expect(checkLastUpdate({ state: "present-valid", value: base }, sha)).toEqual([]);
     expect(checkLastUpdate({ state: "present-valid", value: { ...base, language: "pt-BR" } }, sha)).toEqual([]);
   });
+
   it("accepts no markers or one ordered pair, and refuses anything else", () => {
     expect(checkManagedBlockMarkers("AGENTS.md", "plain\n")).toEqual([]);
     expect(checkManagedBlockMarkers("AGENTS.md", AGENTS_TEMPLATE_REWRITE)).toEqual([]);
@@ -133,11 +143,13 @@ describe("page and metadata checks", () => {
     expect(checkManagedBlockMarkers("CLAUDE.md", undefined)).toEqual([]);
   });
 });
+
 describe("conflict markers and provenance (trusted checks on the subject as data)", () => {
   it("finds conflict markers with git's grammar, and nothing else", () => {
     const text = ["<<<<<<< HEAD", "ours", "=======", "theirs", ">>>>>>> branch", "|||||||", "========", "<<<<<<<<", "<<<<<<<x", "a ======="].join("\n");
     expect(findConflictMarkers(text)).toEqual([1, 3, 5, 6]);
   });
+
   const wiki = () => {
     const root = makeTmp("provenance");
     write(root, "openwiki/.page-manifest.json", JSON.stringify({ schemaVersion: 1, pages: {} }));
@@ -146,11 +158,14 @@ describe("conflict markers and provenance (trusted checks on the subject as data
     stampProvenance(root, ["openwiki/a.md", "openwiki/b.md"]);
     return root;
   };
+
   const pages = (root: string) => JSON.parse(read(root, "openwiki/.page-manifest.json")).pages;
+
   it("accepts pages whose sidecar and manifest carry the page's sha256, with at least one Claim", () => {
     const root = wiki();
     expect(checkProvenance(root, [{ status: "M", path: "openwiki/a.md" }, { status: "M", path: "openwiki/.claims/b.json" }], pages(root))).toEqual([]);
   });
+
   it("flags a page edited after its provenance was recorded, in both sidecar and manifest", () => {
     const root = wiki();
     write(root, "openwiki/a.md", "# A, edited\n");
@@ -159,6 +174,7 @@ describe("conflict markers and provenance (trusted checks on the subject as data
       { file: "openwiki/a.md", problem: "manifest-page-version-mismatch" },
     ]);
   });
+
   it("flags a missing sidecar, a sidecar with no Claims or bad JSON, and leftovers of a deleted page, naming the CHANGED path", () => {
     const root = wiki();
     write(root, "openwiki/c.md", "# C\n");
@@ -187,6 +203,7 @@ describe("conflict markers and provenance (trusted checks on the subject as data
       { file: "openwiki/d.md", problem: "sidecar-not-json" },
     ]);
   });
+
   it("ignores pages the run did not touch, and structural pages", () => {
     const root = wiki();
     write(root, "openwiki/b.md", "# B, drifted before this run\n");
@@ -194,6 +211,7 @@ describe("conflict markers and provenance (trusted checks on the subject as data
     expect(checkProvenance(root, [{ status: "M", path: "openwiki/a.md" }, { status: "A", path: "openwiki/index.md" }], pages(root))).toEqual([]);
   });
 });
+
 describe("state files: existence is not parse success", () => {
   it("reads absent, present-valid and present-invalid as three different states", () => {
     const root = makeTmp("state");
@@ -210,11 +228,13 @@ describe("state files: existence is not parse success", () => {
     expect(readWorktreeFile(root, "broken.json")).toEqual({ state: "present-valid", text: "{ not json" });
   });
 });
+
 describe("isInterruptedGeneration: exactly openwiki@0.6.1's interrupted state (WIKI-INTERRUPTED-RETRY-01)", () => {
   const BASE = "a".repeat(40);
   const SOURCE = "b".repeat(40);
   const ENTRY = { pageVersion: `sha256:${"c".repeat(64)}`, gitHead: BASE };
   type Input = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  /** The state as the host left it: one skipped page whose preserved manifest entry no longer matches its bytes. */
   const interrupted = (over: Input = {}): Input => ({
     lastUpdate: { state: "present-valid", value: { updatedAt: "2026-10-05T17:54:00.000Z", command: "update", gitHead: BASE, model: "m", status: "interrupted", language: "en" } },
     baseGitHead: BASE,
@@ -232,13 +252,16 @@ describe("isInterruptedGeneration: exactly openwiki@0.6.1's interrupted state (W
   });
   const withChecks = (checks: Input) => interrupted({ checks: { ...interrupted().checks, ...checks } });
   const withValue = (value: Input) => interrupted({ lastUpdate: { state: "present-valid", value: { ...interrupted().lastUpdate.value, ...value } } });
+
   it("holds for the state the host recorded, a preserved entry in any key order", () => {
     expect(isInterruptedGeneration(interrupted())).toBe(true);
   });
+
   it("holds with no provenance finding at all, and through a Claim sidecar's path", () => {
     expect(isInterruptedGeneration(withChecks({ provenance: [] }))).toBe(true);
     expect(isInterruptedGeneration(withChecks({ provenance: [{ file: "openwiki/.claims/security/routes.json", problem: "manifest-page-version-mismatch" }] }))).toBe(true);
   });
+
   it.each<[string, Input]>([
     ["metadata absent", interrupted({ lastUpdate: { state: "absent" } })],
     ["metadata unparseable", interrupted({ lastUpdate: { state: "present-invalid" } })],
@@ -261,9 +284,11 @@ describe("isInterruptedGeneration: exactly openwiki@0.6.1's interrupted state (W
     expect(isInterruptedGeneration(input)).toBe(false);
   });
 });
+
 describe("the page manifest: openwiki@0.6.1's strict schema, on every run", () => {
   const valid = (value: unknown) => checkPageManifest({ state: "present-valid", value });
   const entry = { pageVersion: `sha256:${"a".repeat(64)}` };
+
   it("accepts every optional field in its OpenWiki format", () => {
     expect(
       valid({
@@ -280,6 +305,7 @@ describe("the page manifest: openwiki@0.6.1's strict schema, on every run", () =
       }),
     ).toEqual([]);
   });
+
   it.each([
     ["missing", { state: "absent" }, ["missing"]],
     ["malformed", { state: "present-invalid" }, ["malformed"]],
@@ -287,6 +313,7 @@ describe("the page manifest: openwiki@0.6.1's strict schema, on every run", () =
   ])("reports a manifest that is %s", (_label: string, state: unknown, problems: string[]) => {
     expect(checkPageManifest(state)).toEqual(problems);
   });
+
   it.each([
     ["an unknown top-level key", { schemaVersion: 1, pages: {}, extra: true }, "unknown-top-level-key"],
     ["schemaVersion 2", { schemaVersion: 2, pages: {} }, "schema-version"],
@@ -313,11 +340,13 @@ describe("the page manifest: openwiki@0.6.1's strict schema, on every run", () =
     expect(valid(manifest)).toEqual([problem]);
   });
 });
+
 describe("run metadata: every free-text value is privacy-scanned, and the repository's own metadata passes", () => {
   const terms = { denylistTerms: parseDenylist("Synthetic Person\n"), tenantSlugs: ["synthetic-studio-one"] };
   const lastUpdate = (value: Record<string, unknown>) => ({ state: "present-valid", value });
   const manifest = (pages: Record<string, unknown>) => ({ state: "present-valid", value: { schemaVersion: 1, pages } });
   const digest = `sha256:${"a".repeat(64)}`;
+
   it("scans model, language, every page key and every completedBy, as written and humanized", () => {
     const items = metadataPrivacyItems(
       lastUpdate({ model: "synthetic-person/claude", language: "en", updatedAt: "2026-10-05T03:30:00.000Z" }),
@@ -329,6 +358,7 @@ describe("run metadata: every free-text value is privacy-scanned, and the reposi
       { file: "openwiki/.page-manifest.json", line: 4, category: "denylist-term" },
     ]);
   });
+
   it("never scans what a strict grammar pins down (a UUID run id would otherwise look like private data)", () => {
     const items = metadataPrivacyItems(
       lastUpdate({ model: "claude-fixture", gitHead: "b".repeat(40), updatedAt: "2026-10-05T03:30:00.000Z" }),
@@ -337,6 +367,7 @@ describe("run metadata: every free-text value is privacy-scanned, and the reposi
     expect(scanPrivacy(items, terms)).toEqual([]);
     expect(JSON.stringify(items)).not.toContain("123e4567");
   });
+
   it("the repository's own committed metadata holds the strict schemas and scans clean against the real tenant register", () => {
     const committed = readWorktreeState(REPO_ROOT, "openwiki/.last-update.json");
     expect(checkLastUpdate(committed, committed.value.gitHead)).toEqual([]);
@@ -346,6 +377,7 @@ describe("run metadata: every free-text value is privacy-scanned, and the reposi
     expect(tenantSlugs.length).toBeGreaterThan(0);
     expect(scanPrivacy(metadataPrivacyItems(committed, pages), { tenantSlugs })).toEqual([]);
   });
+
   it("scans every key and string of a Claim sidecar, humanized, except its digest fields", () => {
     const sidecar = JSON.stringify({
       schemaVersion: 1,
@@ -358,12 +390,14 @@ describe("run metadata: every free-text value is privacy-scanned, and the reposi
     expect(hits.map((h: Hit) => h.category).sort()).toEqual(["denylist-term", "tenant-slug"]);
     expect(hits.every((h: Hit) => h.file === "openwiki/.claims/a.json")).toBe(true);
   });
+
   it("scans a generated file of an unknown type whole, and leaves run metadata to the schema-aware scan", () => {
     expect(privacyItemsFor("openwiki/notes.txt", "a\nb")).toEqual([{ file: "openwiki/notes.txt", lines: ["a", "b"] }]);
     expect(privacyItemsFor("openwiki/.page-manifest.json", "{}")).toEqual([]);
     expect(privacyItemsFor("openwiki/.last-update.json", "{}")).toEqual([]);
   });
 });
+
 describe("evidence versions: exempt from the privacy scan only when the VALUE has OpenWiki's exact grammar", () => {
   const RANGE = PRODUCTION_RANGE_EVIDENCE_VERSION;
   const HASH = RANGE.split(":")[2];
@@ -372,6 +406,7 @@ describe("evidence versions: exempt from the privacy scan only when the VALUE ha
   const withPayload = (payload: string) => `repo-lines-v1:sha256:${HASH}:${payload}`;
   const encode = (value: unknown) => Buffer.from(typeof value === "string" ? value : JSON.stringify(value), "utf8").toString("base64url");
   const without = (key: string) => Object.fromEntries(Object.entries(META).filter(([name]) => name !== key));
+
   it("accepts the evidence versions copied from production, and every evidence version this repository commits", () => {
     expect(isValidEvidenceVersion(PRODUCTION_RANGE_EVIDENCE_VERSION)).toBe(true);
     expect(isValidEvidenceVersion(PRODUCTION_FILE_EVIDENCE_VERSION)).toBe(true);
@@ -384,6 +419,7 @@ describe("evidence versions: exempt from the privacy scan only when the VALUE ha
     expect(versions.length).toBeGreaterThan(1000);
     expect(versions.filter((v: string) => !isValidEvidenceVersion(v))).toEqual([]);
   });
+
   it.each([
     ["free text (the review's example)", "private.person@corp.test"],
     ["an empty string", ""],
@@ -412,24 +448,30 @@ describe("evidence versions: exempt from the privacy scan only when the VALUE ha
   ])("rejects %s", (_label: string, value: string) => {
     expect(isValidEvidenceVersion(value)).toBe(false);
   });
+
   it("refuses a value that is not a string", () => {
     for (const value of [undefined, null, 42, { version: RANGE }, [RANGE]]) expect(isValidEvidenceVersion(value)).toBe(false);
   });
+
   const sidecarWith = (version: unknown, extra: Record<string, unknown> = {}) =>
     JSON.stringify({ schemaVersion: 1, claims: [{ id: "claim_1", statement: "Clean.", evidence: [{ resource: "repo://lib/a.ts#L1-L2", version }] }], ...extra });
+
   it("a valid version stays exempt, so its token-like base64 is no false positive", () => {
-    expect(PAYLOAD.startsWith("eyJ")).toBe(true);
+    expect(PAYLOAD.startsWith("eyJ")).toBe(true); // it would look like a JWT if it were scanned
     expect(scanPrivacy(privacyItemsFor("openwiki/.claims/a.json", sidecarWith(RANGE)))).toEqual([]);
     expect(scanPrivacy(privacyItemsFor("openwiki/.claims/a.json", sidecarWith(PRODUCTION_FILE_EVIDENCE_VERSION)))).toEqual([]);
   });
+
   it("a nonconforming version loses the exemption and is scanned like any string", () => {
     const hits: Hit[] = scanPrivacy(privacyItemsFor("openwiki/.claims/a.json", sidecarWith("private.person@corp.test")));
     expect(hits).toEqual([expect.objectContaining({ file: "openwiki/.claims/a.json", category: "email" })]);
   });
+
   it("a key named version anywhere but claims[i].evidence[j] is scanned, whatever it holds", () => {
     const hits: Hit[] = scanPrivacy(privacyItemsFor("openwiki/.claims/a.json", sidecarWith(RANGE, { version: "private.person@corp.test", verification: { by: "openwiki/0.6.1", version: "zz.other@corp.test" } })));
     expect(hits.map((h) => h.category)).toEqual(["email", "email"]);
   });
+
   it("checkProvenance rejects a nonconforming version as invalid Claim state, naming the changed path and never the value", () => {
     const root = makeTmp("evidence");
     write(root, "openwiki/.page-manifest.json", JSON.stringify({ schemaVersion: 1, pages: {} }));
@@ -447,6 +489,7 @@ describe("evidence versions: exempt from the privacy scan only when the VALUE ha
     expect(JSON.stringify(problems)).not.toContain("private.person");
   });
 });
+
 describe("privacy / secret denylist", () => {
   const SAMPLES: Array<[string, string]> = [
     ["jwt", "token eyJhbGciOiJIUzI1NiJ9abcdef"],
@@ -462,13 +505,16 @@ describe("privacy / secret denylist", () => {
     ["anthropic-key", "sk-ant-ABCDEFGHIJKL"],
     ["private-key", "-----BEGIN RSA PRIVATE KEY-----"],
   ];
+
   it.each(SAMPLES)("detects %s", (category: string, text: string) => {
     const hits: Hit[] = scanPrivacy([{ file: "openwiki/a.md", lines: ["clean", text] }]);
     expect(hits).toContainEqual({ file: "openwiki/a.md", line: 2, category });
   });
+
   it("allows example.com addresses and ordinary prose", () => {
     expect(scanPrivacy([{ file: "f", lines: ["write to someone@example.com", "booking is atomic"] }])).toEqual([]);
   });
+
   it("matches denylisted terms and tenant slugs as words, and never returns the matched text", () => {
     const terms = parseDenylist("# names\nSynthetic Person\n\n");
     const slugs = ["synthetic-studio-one"];
@@ -482,14 +528,17 @@ describe("privacy / secret denylist", () => {
     ]);
     expect(JSON.stringify(hits).toLowerCase()).not.toContain("synthetic");
   });
+
   it("reads tenant slugs from the register table only, and says whether the register exists at all", () => {
     expect(parseTenantRegister("# State\n\n## 1. Other\n| demo-studio | x |\n")).toEqual({ found: false, slugs: [] });
     expect(parseTenantRegister("## 0. Tenant register\n\nmoved\n")).toEqual({ found: true, slugs: [] });
   });
+
   it("reads tenant slugs from the register table only", () => {
     const text = "## 0. Tenant register\n\n| Studio | Class |\n|---|---|\n| **demo-studio** | x |\n| Totals | 2 |\n\n## 1. Other\n| not-a-tenant | y |\n";
     expect(loadTenantSlugs(text)).toEqual(["demo-studio"]);
   });
+
   it("scans Claim statements and evidence paths, not a valid OpenWiki evidence version", () => {
     const sidecar = JSON.stringify({
       claims: [{ statement: "Clean statement.", evidence: [{ resource: "repo://lib/a.ts#L1-L2", version: PRODUCTION_RANGE_EVIDENCE_VERSION }] }],
@@ -499,8 +548,10 @@ describe("privacy / secret denylist", () => {
     expect(privacyItemsFor("openwiki/.page-manifest.json", "{}")).toEqual([]);
   });
 });
+
 describe("the path gate: every changed path is classified before any is recorded", () => {
   const terms = { denylistTerms: parseDenylist("Synthetic Person\n"), tenantSlugs: ["synthetic-studio-one"] };
+
   it("covers every change kind (generated, side effect, unexpected) and status (A, M, D, T)", () => {
     const gate = gateChangedPaths(
       [
@@ -520,12 +571,14 @@ describe("the path gate: every changed path is classified before any is recorded
       cleared: new Set(["AGENTS.md", "openwiki/topics/booking.md"]),
     });
   });
+
   it("reads a path as written and humanized, so a hyphenated or snake_case name still matches", () => {
     for (const p of ["people/synthetic-person.md", "people/synthetic_person.md", "people/Synthetic.Person.md", "people/SYNTHETIC-PERSON/x.md"]) {
       expect(gateChangedPaths([{ status: "A", path: p }], terms).categories, p).toEqual(["denylist-term"]);
     }
     expect(gateChangedPaths([{ status: "A", path: "people/syntheticperson.md" }], terms).rejected).toBe(0);
   });
+
   it.each([
     ["an email", "notes/zz.person@hone.example.org.md", "email"],
     ["a UUID", "data/123e4567-e89b-42d3-a456-426614174000.json", "uuid"],
@@ -542,12 +595,14 @@ describe("the path gate: every changed path is classified before any is recorded
     expect(gate.cleared.size).toBe(0);
     expect(PATH_GATE_CATEGORIES).toContain(category);
   });
+
   it("clears the repository's own paths: every tracked path fits the reportable grammar", () => {
     const tracked = git(REPO_ROOT, ["ls-files", "-z"]).split("\0").filter(Boolean);
     const gate = gateChangedPaths(tracked.map((p: string) => ({ status: "M", path: p })), {});
     expect(gate.categories).not.toContain("unsafe-path-format");
   });
 });
+
 describe("run scope on a real repository", () => {
   it("sorts generated, known side effects and unexpected writes, then discards the last two", () => {
     const fx = createFixture();
@@ -557,32 +612,42 @@ describe("run scope on a real repository", () => {
     write(fx.work, ".github/workflows/openwiki-update.yml", OPENWIKI_SCAFFOLD_WORKFLOW);
     write(fx.work, "lib/feature.ts", "export const feature = 99;\n");
     write(fx.work, "openwiki/INSTRUCTIONS.md", "# Instructions\n\nRewritten by the generator.\n");
+
     const changes: Change[] = diffTrees(fx.work, tip, snapshotWorktree(fx.work, tip));
     const sorted = sortRunChanges(changes, loadOpenWikiIgnore(fx.work));
     expect(sorted.generated.map((c: Change) => c.path)).toEqual(["openwiki/topic/kept-page.md"]);
     expect(sorted.sideEffects.map((c: Change) => c.path).sort()).toEqual([".github/workflows/openwiki-update.yml", "AGENTS.md"]);
     expect(sorted.unexpected.map((c: Change) => c.path).sort()).toEqual(["lib/feature.ts", "openwiki/INSTRUCTIONS.md"]);
+
     discardChanges(fx.work, tip, [...sorted.sideEffects, ...sorted.unexpected]);
     expect(existsSync(path.join(fx.work, ".github/workflows/openwiki-update.yml"))).toBe(false);
     expect(read(fx.work, "lib/feature.ts")).toBe("export const feature = 1;\n");
     expect(read(fx.work, "openwiki/INSTRUCTIONS.md")).toBe("# Instructions\n\nAuthored.\n");
     expect(diffTrees(fx.work, tip, snapshotWorktree(fx.work, tip))).toEqual([{ status: "M", path: "openwiki/topic/kept-page.md" }]);
   });
+
   it("does not inherit the real index's cached state (stat cache, assume-unchanged)", () => {
+    // The intermittent #786 failure: a copy of the real index carried its stat
+    // cache under a newer file mtime, so a same-size rewrite of
+    // .last-update.json inside the same second looked unchanged. That timing
+    // cannot be forced in a test; an assume-unchanged entry hides a change the
+    // same way, deterministically. The snapshot must see the content.
     const fx = createFixture();
     const tip = git(fx.work, ["rev-parse", "HEAD"]);
     git(fx.work, ["update-index", "--assume-unchanged", "openwiki/.last-update.json"]);
     const file = path.join(fx.work, "openwiki/.last-update.json");
     writeFileSync(file, readFileSync(file, "utf8").replace(/"gitHead": "[0-9a-f]{40}"/u, `"gitHead": "${"b".repeat(40)}"`));
-    expect(git(fx.work, ["status", "--porcelain"])).toBe("");
+    expect(git(fx.work, ["status", "--porcelain"])).toBe(""); // invisible to the real index
     expect(diffTrees(fx.work, tip, snapshotWorktree(fx.work, tip))).toEqual([{ status: "M", path: "openwiki/.last-update.json" }]);
   });
+
   it("the snapshot does not disturb the real index", () => {
     const fx = createFixture();
     write(fx.work, "openwiki/new.md", "# New\n");
     snapshotWorktree(fx.work, "HEAD");
     expect(git(fx.work, ["status", "--porcelain"])).toBe("?? openwiki/new.md");
   });
+
   it("runner authorship: every commit in range must be the runner identity", () => {
     const fx = createFixture();
     const base = git(fx.work, ["rev-parse", "HEAD"]);

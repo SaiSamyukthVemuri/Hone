@@ -124,6 +124,13 @@ describe("summarizeProcedureCompleteness", () => {
     expect(m.recordsMissingDetails).toBe(1);
     expect(m.detailGaps).toHaveLength(m.recordsMissingDetails);
   });
+  it("HON-48 B1: each detail gap carries its session's practitioner, so Mine can keep the viewer's own", () => {
+    const m = summarizeProcedureCompleteness([
+      record({ sessionId: "s1", operatorName: null, practitionerId: "p-me" }),
+      record({ sessionId: "s2", operatorName: null, practitionerId: "p-other" }),
+    ]);
+    expect(m.detailGaps?.map((g) => [g.sessionId, g.practitionerId])).toEqual([["s1", "p-me"], ["s2", "p-other"]]);
+  });
   it("missing lot, aftercare, or demographics flag the record", () => {
     const m = summarizeProcedureCompleteness([
       record({

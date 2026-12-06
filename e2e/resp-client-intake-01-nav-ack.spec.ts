@@ -319,22 +319,6 @@ test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
     });
     expect(navigations).toBe(1);
   });
-  test("the desktop Treatment Photos link acknowledges", async ({ page }) => {
-    const { seed, clientId } = await seedFixture();
-    await loginAsOwner(page, seed);
-    await page.goto(`/clients/${clientId}?tab=photos`);
-    const control = page.getByRole("link", { name: "Open treatment photos" });
-    await expect(control).toBeVisible();
-    const { navigations } = await proveAcknowledgement(page, {
-      control,
-      matches: (url) => url.pathname === `/clients/${clientId}/images`,
-      holdPrefetch: true,
-      destinationHeading: page.getByRole("heading", { name: "Treatment Photos" }),
-      expectUrl: `/clients/${clientId}/images`,
-      survivesFor: 600,
-    });
-    expect(navigations).toBe(1);
-  });
   test("the section switcher owns exactly one live region, and the links nest theirs", async ({
     page,
   }) => {

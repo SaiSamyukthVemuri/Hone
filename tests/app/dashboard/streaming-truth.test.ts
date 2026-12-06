@@ -46,10 +46,10 @@ describe("1 — the roster does not wait for the secondary stack", () => {
   });
   it("the boundary is KEYED on day and period — an unkeyed one re-blocks navigation", () => {
     expect(PAGE_CODE).toMatch(
-      /<Suspense\s+key=\{`\$\{selectedDayLocal\}:\$\{period\}`\}/,
+      /<Suspense\s+key=\{`\$\{selectedDayLocal\}:\$\{period\}:\$\{rosterScope\}`\}/,
     );
     expect(PAGE_CODE).toMatch(
-      /<Suspense\s+key=\{`needs:\$\{selectedDayLocal\}:\$\{period\}`\}/,
+      /<Suspense\s+key=\{`needs:\$\{selectedDayLocal\}:\$\{period\}:\$\{rosterScope\}`\}/,
     );
   });
   it("the roster's OWN reads are still awaited by the page, not streamed", () => {

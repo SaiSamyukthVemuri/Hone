@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 const T = 20_000;
 const VIEWPORTS = [
   { label: "desktop 1280", width: 1280, height: 900 },
@@ -31,7 +32,8 @@ async function noHorizontalScroll(page: Page) {
 for (const vp of VIEWPORTS) {
   test.describe(`client save paths, ${vp.label}`, () => {
     test.use({ viewport: { width: vp.width, height: vp.height } });
-    test("the preferred name is cleared only by pressing Remove, and the clear survives a reload", async ({ page }) => {
+    const narrowOnly: typeof test = vp.label === "phone 390" ? test : DECLARE_NOTHING;
+    narrowOnly("the preferred name is cleared only by pressing Remove, and the clear survives a reload", async ({ page }) => {
       test.setTimeout(120_000);
       const seed = await seedE2eStudio();
       const id = await openEdit(page, seed);

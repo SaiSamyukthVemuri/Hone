@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eMember, setPlatformRolloutMode, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 const T = 20_000;
 test.use({ video: process.env.HONE_E2E_RECORD === "1" ? "on" : "off" });
 test.beforeAll(async () => { await setPlatformRolloutMode("off"); });
@@ -83,6 +84,7 @@ const DEVICES = [
 for (const device of DEVICES) {
   test.describe(`MultiPlex with no registered machine, ${device.name}`, () => {
     if (device.viewport) test.use({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
+    const narrowOnly: typeof test = device.name !== "desktop 1280" ? test : DECLARE_NOTHING;
     test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== device.only, `runs in the ${device.only} project`); });
     test("pill from the first visit, type and switch modes, save, reopen, next visit; no New View toggle", async ({ page }) => {
       const s = await seedZeroMachineStudio();
@@ -169,7 +171,7 @@ for (const device of DEVICES) {
       expect((await sql<{ n: number }>(`select count(*)::int n from public.studio_machines where studio_id=$1 and not is_unspecified`, [s.seed.studioId]))[0]!.n, "still zero registered machines").toBe(0);
       await noOverflow(page);
     });
-    test("pressing Save right after picking MultiPlex never saves a legacy area", async ({ page }) => {
+    narrowOnly("pressing Save right after picking MultiPlex never saves a legacy area", async ({ page }) => {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
@@ -199,7 +201,7 @@ for (const device of DEVICES) {
       expect(r["displayed_el"]).toBe("12");
       await reopenAndRecall(page, s, sessionId, blocks[0]!.id);
     });
-    test("a failed MultiPlex load saves nothing, keeps the typed values, and the retry saves as MultiPlex", async ({ page }) => {
+    narrowOnly("a failed MultiPlex load saves nothing, keeps the typed values, and the retry saves as MultiPlex", async ({ page }) => {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);

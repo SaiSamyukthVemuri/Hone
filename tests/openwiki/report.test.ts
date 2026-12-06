@@ -9,8 +9,16 @@ import {
   renderReviewRequest,
   // @ts-expect-error - .mjs utility ships without type declarations
 } from "../../scripts/openwiki/report.mjs";
+
+// WIKI-AUTO-01, #786 architecture review of 2ba37643: report.mjs is the one
+// sink. These tests treat it as an API and attack it directly. They show
+// that no caller can get a raw untrusted string into a persisted report or
+// into publish text, whatever field it uses.
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Report = Record<string, any>;
+
+/** Strings that must never survive into a report: names, slugs, contact details, credentials, paths, markup, shell. */
 const HOSTILE = [
   "Synthetic Person",
   "synthetic-studio-one",
@@ -21,19 +29,23 @@ const HOSTILE = [
   "`$(touch pwned)` <b>x</b>",
   "multi\nline",
 ];
+
 function leaks(value: unknown): string[] {
   const text = JSON.stringify(value).toLowerCase();
   return HOSTILE.filter((h) => text.includes(h.toLowerCase()));
 }
+
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
 const SHA_C = "c".repeat(40);
+
 describe("the reporting API refuses free text", () => {
   it.each(HOSTILE)("free text as the reason (%j) becomes REPORT_REASON_REJECTED, counted, never persisted", (text: string) => {
     const report: Report = persistableReport({ reasons: text });
     expect(report).toMatchObject({ outcome: "FAILED", reasonCode: "REPORT_REASON_REJECTED", withheld: 1 });
     expect(leaks(report)).toEqual([]);
   });
+
   it.each([
     ["an unknown code", { code: "SYNTHETIC_PERSON" }],
     ["an inherited key posing as a code", { code: "toString" }],
@@ -47,6 +59,7 @@ describe("the reporting API refuses free text", () => {
     expect(report.reason).toBe("the runner tried to report a reason outside its closed catalog; withheld");
     expect(leaks(report)).toEqual([]);
   });
+
   it("a caller's outcome, reason text and counters are ignored: the sink derives them", () => {
     const report: Report = persistableReport({
       reasons: { code: "WIKI_LIVE", details: { gitHead: SHA_A } },
@@ -59,6 +72,7 @@ describe("the reporting API refuses free text", () => {
     expect(report).toMatchObject({ outcome: "NOOP", reasonCode: "WIKI_LIVE", reason: "wiki is live: no source change after its recorded gitHead", safeDetails: { gitHead: SHA_A } });
     expect(leaks(report)).toEqual([]);
   });
+
   it("FAMILY: every detail field of every catalog reason withholds every hostile string, alone or in a list", () => {
     let probes = 0;
     for (const [code, entry] of Object.entries(REASONS as Record<string, { details: Record<string, unknown> }>)) {
@@ -76,6 +90,7 @@ describe("the reporting API refuses free text", () => {
     }
     expect(probes).toBeGreaterThan(500);
   });
+
   it("FAMILY: an unknown detail field is dropped, whatever it holds", () => {
     for (const code of Object.keys(REASONS)) {
       const report: Report = persistableReport({ reasons: { code, details: { note: HOSTILE[0], [HOSTILE[1]]: 1 } } });
@@ -84,7 +99,9 @@ describe("the reporting API refuses free text", () => {
     }
   });
 });
+
 describe("the report schema is closed", () => {
+  /** Every string-bearing position of the report, as a path into the object. */
   const POSITIONS: Array<Array<string | number>> = [
     ["runId"],
     ["startedAt"],
@@ -126,6 +143,7 @@ describe("the report schema is closed", () => {
     ["checks", "anUnknownCheck"],
     ["publish", "pr", "url"],
   ];
+
   function place(position: Array<string | number>, value: unknown): Report {
     const root: Report = {};
     let node: Report = root;
@@ -137,6 +155,7 @@ describe("the report schema is closed", () => {
     });
     return root;
   }
+
   it.each(POSITIONS.map((p) => [p.join(".")] as [string]))("FAMILY: %s withholds every hostile string", (joined: string) => {
     const position = POSITIONS.find((p) => p.join(".") === joined)!;
     for (const hostile of HOSTILE) {
@@ -145,6 +164,7 @@ describe("the report schema is closed", () => {
       expect(leaks(report), joined).toEqual([]);
     }
   });
+
   it("generator.retryReason keeps exactly the two retry reasons, and nothing else", () => {
     for (const retryReason of ["generator_exit_nonzero", "interrupted_generation"]) {
       const report: Report = persistableReport({ generator: { attempts: 2, retried: true, retryReason }, reasons: { code: "KILL_SWITCH" } });
@@ -155,6 +175,7 @@ describe("the report schema is closed", () => {
     expect(report.withheld).toBe(1);
     expect(report.generator.retryReason).toBeUndefined();
   });
+
   it("a pathname is kept only if this run's gate cleared it, or it is the runner's own", () => {
     const raw = {
       reasons: { code: "UNEXPECTED_GENERATOR_WRITE", details: { paths: 3 } },
@@ -172,6 +193,7 @@ describe("the report schema is closed", () => {
     ]);
     expect(report.withheld).toBe(1);
   });
+
   it.each([
     ["publish.branch in the runner's format", { publish: { branch: "openwiki/nightly-20261005-abcdef0" } }, 0],
     ["a branch outside it", { publish: { branch: "openwiki/nightly-20261005-abcdef0-extra" } }, 1],
@@ -185,6 +207,7 @@ describe("the report schema is closed", () => {
   ])("identifiers: %s", (_label: string, raw: Report, withheld: number) => {
     expect(persistableReport({ ...raw, reasons: { code: "KILL_SWITCH" } }).withheld).toBe(withheld);
   });
+
   it("is idempotent: the sink's own output passes through it unchanged", () => {
     const first: Report = persistableReport(
       {
@@ -207,6 +230,7 @@ describe("the report schema is closed", () => {
     expect(persistableReport(first, { clearedPaths: new Set(["openwiki/a.md"]) })).toEqual(first);
   });
 });
+
 describe("the catalog renders every reason from its codes alone", () => {
   it("every reason has an outcome the CLI knows, and renders with no details at all", () => {
     for (const [code, entry] of Object.entries(REASONS as Record<string, { outcome: string }>)) {
@@ -216,6 +240,7 @@ describe("the catalog renders every reason from its codes alone", () => {
       expect(text, code).not.toMatch(/undefined|\[object|NaN/u);
     }
   });
+
   it("several reasons render in order, joined", () => {
     expect(
       renderReasons([
@@ -225,6 +250,7 @@ describe("the catalog renders every reason from its codes alone", () => {
     ).toBe("required HONE_WIKI_STATE_DIR is not set; forbidden GH_TOKEN is set");
   });
 });
+
 describe("publish text is built from validated values only", () => {
   const base = {
     sourceHead: SHA_A,
@@ -234,6 +260,7 @@ describe("publish text is built from validated values only", () => {
     metadataOnly: false,
     discarded: [{ path: "AGENTS.md", status: "M", kind: "ignored", reasonCode: "KNOWN_SIDE_EFFECT" }],
   };
+
   it("renders the title, body and commit message", () => {
     const text = renderPublishText(base);
     expect(text.title).toBe(`docs(openwiki): nightly update at source ${SHA_A.slice(0, 7)}`);
@@ -242,6 +269,7 @@ describe("publish text is built from validated values only", () => {
     expect(text.commitBody).toBe(`Generated by the WIKI-AUTO-01 runner from production source ${SHA_A} (production tip ${SHA_B}). Only generated openwiki/ files change.`);
     expect(renderPublishText({ ...base, metadataOnly: true }).title).toBe(`docs(openwiki): record source ${SHA_A.slice(0, 7)} (metadata only)`);
   });
+
   it.each([
     ["a source head that is not a SHA", { sourceHead: "Synthetic Person" }],
     ["a previous gitHead that is not a SHA", { previousGitHead: "docs/Synthetic-Person.md" }],
@@ -254,10 +282,12 @@ describe("publish text is built from validated values only", () => {
     expect(attempt).toThrow(CodedError);
     expect(attempt).toThrow(expect.objectContaining({ reasonCode: "PUBLISH_CHECK_FAILED", safeDetails: { check: "publish-text-invalid" }, message: "PUBLISH_CHECK_FAILED" }));
   });
+
   it("the review request quotes a validated head only", () => {
     expect(renderReviewRequest(SHA_A)).toBe(`@codex review\n\nExact head \`${SHA_A}\`.`);
     expect(() => renderReviewRequest("Synthetic Person")).toThrow(expect.objectContaining({ reasonCode: "PUBLISH_CHECK_FAILED" }));
   });
+
   it("the nightly branch name is the runner's own format or nothing", () => {
     expect(nightlyBranchName(Date.UTC(2026, 9, 5), SHA_A)).toBe(`openwiki/nightly-20261005-${SHA_A.slice(0, 7)}`);
     expect(() => nightlyBranchName(Date.UTC(2026, 9, 5), "synthetic-person")).toThrow(expect.objectContaining({ safeDetails: { check: "branch-name-invalid" } }));

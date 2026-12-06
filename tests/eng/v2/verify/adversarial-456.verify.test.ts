@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the verifier edits raw, untyped GraphQL answers on purpose */
 import { describe, expect, it } from "vitest";
+
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { parsePrKey } from "../../../../scripts/eng/v2/contract/pr-key.mjs";
@@ -34,16 +35,29 @@ import {
   type RollupRow,
 } from "./support/rows456";
 import { budgetGuard } from "./support/budgets";
+
+// ===========================================================================
+// INDEPENDENT VERIFIER — adversarial pass on rows 4-6 (SPEC-05A §4, ARCH-01 §17-§21,
+// §24, §41, EXT-CONTEXT-01). 05A computes qualifiesAtHead and carries identities;
+// trust (who is Codex, who may resolve) is 05B's. Each sequence asserts what the spec
+// MANDATES; the verdict says whether that is safe, and which layer owns the gap.
+// GitHub facts used (docs, read 2026-10-07): anyone with write access can EDIT and
+// DELETE other users' comments on pull requests; an edit keeps the original author.
+// ===========================================================================
+
 const IMPL: Impl456 = { parsePrKey, parseReviewEvidence, bindReviews, parseRollup, bindExternal, policy: REVIEW_POLICY };
 const BOT = `Bot:${CODEX_ID}`;
+
 interface Seq {
   id: string;
   verdict: "NO HOLE" | "SPEC AMBIGUITY" | "CONFIRMED HOLE" | "CLOSED" | "RECORDED RESIDUAL";
   layer: string;
   sequence: string;
   row: ReviewRow | RollupRow;
+  /** evaluate with another policy (default: REVIEW_POLICY) */
   policy?: any;
 }
+
 const edit809 = (f: (pr: any) => void) => () => {
   const raw = reviewAnswer(809);
   f(raw.data.repository.pullRequest);
@@ -54,6 +68,7 @@ const base809 = [
   `5446958797|PR_REVIEW|COMMENTED|User:${OPERATOR_ID}|false`,
   `${CLEAN_COMMENT_809}|CLEAN_COMMENT|CLEAN|${BOT}|true`,
 ];
+
 const SEQUENCES: Seq[] = [
   {
     id: "R4-EDIT-forged-clean-verdict",
@@ -285,6 +300,7 @@ const SEQUENCES: Seq[] = [
     },
   },
 ];
+
 describe("adversarial: rows 4-6 sequences (verdicts: SPEC AMBIGUITY = unrecorded or undefined, RECORDED RESIDUAL = accepted in §7, CLOSED = fixed, NO HOLE = safe or owned by 05B)", () => {
   for (const s of SEQUENCES) {
     it(`${s.id} [${s.verdict}; ${s.layer}]`, () => {
@@ -295,4 +311,5 @@ describe("adversarial: rows 4-6 sequences (verdicts: SPEC AMBIGUITY = unrecorded
     });
   }
 });
+
 budgetGuard("adversarial-456.verify.test.ts");

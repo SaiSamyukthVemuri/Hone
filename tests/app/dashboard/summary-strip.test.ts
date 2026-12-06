@@ -112,6 +112,7 @@ describe("Needs attention shows ONE count, in its heading, from the model the ow
     studioTimezone: "America/Toronto",
     unpaidAll: false,
     unpaidHrefs: { all: "?unpaid=all", recent: "?" },
+    practitionerId: null,
   });
   const render = async (el: { props: unknown }) => {
     const child = (el.props as { children: { type: (p: unknown) => Promise<unknown>; props: unknown } }).children;
@@ -144,7 +145,7 @@ describe("booked time counts a midnight-crossing visit (Codex P2)", () => {
   });
   it("the dashboard reads the boundary rows through the calendar's own function, for booked time only", () => {
     expect(page).toMatch(/getBoundaryCrossingAppointments\(studio\.id, startUtc\)/);
-    expect(page).toMatch(/\[\.\.\.visibleAppointments, \.\.\.boundaryCrossers\]\.map/);
+    expect(page).toMatch(/\.\.\.visibleAppointments\.map\(\(a\) => \(\{ \.\.\.a, practitioner_id: a\.practitioner\?\.id \?\? null \}\)\),\s*\.\.\.boundaryCrossers,\s*\]\.map/);
     expect(page).toMatch(/appointmentCount=\{visibleAppointments\.length\}/);
     expect(page).toMatch(/new Set\(visibleAppointments\.map\(\(a\) => a\.client_id\)\)/);
     expect((page.match(/boundaryCrossers/g) ?? []).length).toBe(3);

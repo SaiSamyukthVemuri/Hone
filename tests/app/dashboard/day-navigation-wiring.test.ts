@@ -127,13 +127,13 @@ describe("the two day controls do not fight each other", () => {
     }
     const uses = [...CODE.matchAll(/dashboardDayHref\(\{[\s\S]*?\}\)/g)];
     expect(uses).toHaveLength(3);
-    for (const u of uses) expect(u[0]).toMatch(/\bperiod,?\s*\}/);
+    for (const u of uses) expect(u[0]).toMatch(/\bperiod,\s*who: whoParam,?\s*\}/);
     expect(CODE).not.toMatch(/href="\/dashboard\?day=/);
   });
   it("period links carry the DAY — they are not hardcoded back to /dashboard", () => {
     expect(SNAPSHOT_CODE).not.toMatch(/`\/dashboard\?period=\$\{/);
     expect(SNAPSHOT_CODE).toMatch(
-      /href=\{dashboardDayHref\(\{ day: selectedDay, todayLocal, period: p\.key \}\)\}/,
+      /href=\{dashboardDayHref\(\{ day: selectedDay, todayLocal, period: p\.key, who \}\)\}/,
     );
     expect(CODE).toMatch(
       /<PracticeSnapshot[\s\S]{0,300}?selectedDay=\{selectedDayLocal\}[\s\S]{0,120}?todayLocal=\{todayLocal\}/,

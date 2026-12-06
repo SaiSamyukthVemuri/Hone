@@ -1,3 +1,6 @@
+// Hand-derived cases: each expectation is written literally from SPEC-05B §2-§3 (and README V1 rules 8-9), not
+// computed. They self-check the oracle and are run against the implementation.
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import {
   CODEX,
@@ -15,9 +18,12 @@ import {
   review,
   thread,
 } from "./oracle";
+
 const CLEAN_AT_HEAD = () => review("CLEAN_COMMENT", CODEX, "CLEAN", true);
 const rv = (reviews: any[], threads: any[] = []) => ok({ reviews, threads });
+
 export type HandCase = { id: string; clause: string; input: () => any; decision: string; reason?: string };
+
 export const HAND_CASES: HandCase[] = [
   { id: "H01", clause: "§2 row 11", input: () => candidate(), decision: "CANDIDATE_READY_FOR_HUMAN_REVIEW" },
   { id: "H02", clause: "§2 row 1", input: () => collected(evidence(key("MERGED", false), null)), decision: "NOT_OPEN" },
@@ -172,6 +178,7 @@ export const HAND_CASES: HandCase[] = [
   { id: "H53", clause: "§3 unresolved (resolver irrelevant)", input: () => candidate({ reviews: rv([CLEAN_AT_HEAD()], [thread(CODEX, false, HUMAN)]) }), decision: "FINDINGS_OPEN" },
   { id: "H54", clause: "§2 row 2 before a base failure", input: () => collected(evidence(key("OPEN", true), openRows({ base: fail("read_failed") }))), decision: "DRAFT_HOLD" },
   { id: "H55", clause: "§2 row 4 before a reviews failure", input: () => candidate({ ci: ok(ciValue("FAILED")), reviews: fail("read_failed") }), decision: "CI_FAILED" },
+  // Pass 2 (SPEC-05B df8dd9b5 §1): closed enums, the evidence schema, positive run ids; malformed is row-scoped.
   {
     id: "H56",
     clause: "§1 verdict is a closed enum (pass 2)",

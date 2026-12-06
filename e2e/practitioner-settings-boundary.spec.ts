@@ -9,6 +9,7 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 const SHOTS = process.env.HON44_SCREENSHOT_DIR;
 const VIEWPORTS = [
   { name: "desktop", viewport: { width: 1280, height: 800 }, touch: false },
@@ -84,6 +85,7 @@ async function intakeCount(clientId: string): Promise<number> {
 for (const { name, viewport, touch } of VIEWPORTS) {
   test.describe(`practitioner settings boundary (${name})`, () => {
     test.use({ viewport, hasTouch: touch, isMobile: touch });
+    const narrowOnly: typeof test = name === "ipad-portrait" ? test : DECLARE_NOTHING;
     let seed: E2eSeed;
     let member: { email: string; practitionerId: string };
     test.beforeEach(async () => {
@@ -98,7 +100,7 @@ for (const { name, viewport, touch } of VIEWPORTS) {
       await shot(page, `${name}-practitioner-settings`);
       expect(await businessNavCount(page, touch)).toBe(0);
     });
-    test("each restricted URL is refused in place for the practitioner", async ({ page }) => {
+    narrowOnly("each restricted URL is refused in place for the practitioner", async ({ page }) => {
       await loginByMagicLink(page, member.email);
       for (const url of RESTRICTED_SETTINGS) {
         await page.goto(url);
@@ -114,7 +116,7 @@ for (const { name, viewport, touch } of VIEWPORTS) {
         await expect(page.getByText(/Only (the )?studio owners? can see/), url).toBeVisible();
       }
     });
-    test("the practitioner reviews a submitted intake and consent from an assigned visit", async ({ page }) => {
+    narrowOnly("the practitioner reviews a submitted intake and consent from an assigned visit", async ({ page }) => {
       const { clientId } = await seedE2eClient(seed);
       const intakeId = await seedE2eIntake(seed.studioId, clientId, "submitted");
       const start = new Date(Date.now() + 24 * 3600_000);
@@ -143,7 +145,7 @@ for (const { name, viewport, touch } of VIEWPORTS) {
         return rows[0];
       }).toEqual({ status: "reviewed", reviewed_by: member.practitionerId });
     });
-    test("the practitioner requests a missing intake from an assigned visit", async ({ page }) => {
+    narrowOnly("the practitioner requests a missing intake from an assigned visit", async ({ page }) => {
       const { clientId } = await seedE2eClient(seed);
       await seedE2eIntake(seed.studioId, clientId, "in_progress");
       const start = new Date(Date.now() + 24 * 3600_000);

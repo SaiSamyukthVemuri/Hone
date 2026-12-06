@@ -1,5 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the mocked child_process signatures are untyped on purpose */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+// ===========================================================================
+// INDEPENDENT VERIFIER — mutant "the child inherits the caller's environment"
+// (SPEC-05A §5.1 "a child environment built from nothing … No credential is
+// inherited"). node:child_process is wrapped so that, while the mutant is ON,
+// every child gets process.env merged under whatever env the primitive passed.
+// The primitive's source is neither read nor edited: only its process boundary.
+// ===========================================================================
+
 const { mutant, wrapChildProcess } = vi.hoisted(() => {
   const mutant = { inheritEnv: false };
   const wrapChildProcess = (actual: any) => {
@@ -14,12 +23,14 @@ const { mutant, wrapChildProcess } = vi.hoisted(() => {
 });
 vi.mock("node:child_process", async (importOriginal) => wrapChildProcess(await importOriginal()));
 vi.mock("child_process", async (importOriginal) => wrapChildProcess(await importOriginal()));
+
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { createPrimitive as realCreatePrimitive } from "../../../../scripts/eng/v2/adapter/internal/github/primitive.mjs";
 import { fakeGhKit, primitiveRows, type FakeGhKit } from "./support/fake-gh";
 import { primitiveHomes } from "./support/temp-home";
 import { budgetGuard, SLOW_ROW_MS } from "./support/budgets";
+
 describe("primitive mutation detection: an inherited environment (SPEC-05A §5.1)", { timeout: SLOW_ROW_MS }, () => {
   const homes = primitiveHomes();
   const createPrimitive = homes.wrap(realCreatePrimitive);
@@ -35,10 +46,12 @@ describe("primitive mutation detection: an inherited environment (SPEC-05A §5.1
     kit.cleanup();
     homes.teardown();
   });
+
   it("baseline (wrapper OFF): the child environment is built from nothing", () => {
     mutant.inheritEnv = false;
     expect(rows["PT-child-env-from-nothing"](createPrimitive)).toBeNull();
   });
+
   it("detects the UNSAFE mutant (wrapper ON): the child inherits the caller's environment", () => {
     mutant.inheritEnv = true;
     try {
@@ -47,9 +60,11 @@ describe("primitive mutation detection: an inherited environment (SPEC-05A §5.1
       mutant.inheritEnv = false;
     }
   });
+
   it("hygiene: no primitive home is left behind by these rows (SPEC-05A §5.1: close() removes it)", () => {
     expect(homes.maxSeen()).toBeGreaterThan(0);
     expect(homes.leftovers()).toEqual([]);
   });
 });
+
 budgetGuard("collect-mutants-env.verify.test.ts");

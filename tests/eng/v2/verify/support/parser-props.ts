@@ -1,6 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the helpers walk and rebuild raw, untyped GitHub JSON on purpose */
+// Independent verifier support: generic parser properties from SPEC-05A §0.
+//   - pure: deterministic; never mutates its input; same result on a deep-frozen input
+//   - every returned record is frozen (checked deeply: an inner array left mutable is not frozen evidence)
+//   - nothing throws; every reason is a member of the closed set
+//   - GraphQL: exactly the requested fields (every object inside `data`: a missing key or an extra key fails)
+//   - REST: each consumed field with the right type; every other field ignored
+
 import { canon, clone, deepFreeze, isDeepFrozen, noThrow } from "./deep";
+
 export type Parser = (raw: unknown, params?: any) => any;
+
 export function purityViolations(parse: Parser, raw: unknown, params?: unknown): string[] {
   const v: string[] = [];
   const before = canon(raw);
@@ -15,13 +24,21 @@ export function purityViolations(parse: Parser, raw: unknown, params?: unknown):
   if (a.value?.ok && !isDeepFrozen(a.value.record ?? a.value.value)) v.push("returned record is not (deeply) frozen");
   return v;
 }
+
+/** Every object path inside `root` (arrays are traversed, not reported). */
 export function objectPaths(x: any, path: (string | number)[] = []): (string | number)[][] {
   if (!x || typeof x !== "object") return [];
   const own = Array.isArray(x) ? [] : [path];
   const kids = Array.isArray(x) ? x.map((e, i) => objectPaths(e, [...path, i])) : Object.keys(x).map((k) => objectPaths(x[k], [...path, k]));
   return [...own, ...kids.flat()];
 }
+
 export const at = (x: any, path: (string | number)[]) => path.reduce((o, k) => o?.[k], x);
+
+/**
+ * GraphQL exact-field mutations inside `data`: for each object, every key deleted
+ * once, and one unrequested key added once.
+ */
 export function exactFieldMutations(raw: any): Array<{ label: string; raw: any; deletedKey?: string }> {
   const out: Array<{ label: string; raw: any; deletedKey?: string }> = [];
   for (const p of objectPaths(raw.data, ["data"])) {
@@ -37,6 +54,8 @@ export function exactFieldMutations(raw: any): Array<{ label: string; raw: any; 
   }
   return out;
 }
+
+/** Keep only the consumed fields, described as a shape: true keeps a value; an object recurses; [shape] maps arrays. */
 export function pick(x: any, shape: any): any {
   if (shape === true) return clone(x);
   if (Array.isArray(shape)) return Array.isArray(x) ? x.map((e) => pick(e, shape[0])) : x;
@@ -45,6 +64,8 @@ export function pick(x: any, shape: any): any {
   for (const k of Object.keys(shape)) if (k in x) out[k] = pick(x[k], shape[k]);
   return out;
 }
+
+/** Add an unconsumed field to every object of a REST answer. */
 export function sprinkle(x: any): any {
   if (Array.isArray(x)) return x.map(sprinkle);
   if (x && typeof x === "object") {

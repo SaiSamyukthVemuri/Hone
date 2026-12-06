@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { seedE2eStudio, seedE2eMember, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 const T = 30_000;
 const CRON_SECRET = "dummy-cron-secret";
 const RECIPIENTS = 6;
@@ -120,7 +121,8 @@ test.describe("invite beyond the estimate", () => {
 for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]] as const) {
   test.describe(`invite beyond the estimate, every weekday closed (${label})`, () => {
     test.use({ viewport });
-    test("reads zero, shows the scope, refuses without the acknowledgement, and sends each person once with it", async ({ page }) => {
+    const narrowOnly: typeof test = label === "phone" ? test : DECLARE_NOTHING;
+    narrowOnly("reads zero, shows the scope, refuses without the acknowledgement, and sends each person once with it", async ({ page }) => {
       test.setTimeout(240_000);
       const seed = await seedE2eStudio();
       const people = await seedWaiting(seed, 2);

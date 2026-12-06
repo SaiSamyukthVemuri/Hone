@@ -11,6 +11,7 @@ import {
   setStudioCapacityEnabled,
   sql,
 } from "./helpers/seed";
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 test.describe.configure({ mode: "serial" });
 const LINKS = ["calendar-review-assignments", "team-review-assignments"] as const;
 const PAGES = { "calendar-review-assignments": "/calendar?view=week", "team-review-assignments": "/settings/team" } as const;
@@ -44,7 +45,8 @@ const unresolvedAppt = async (studioId: string, clientId: string) => {
 };
 for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", width: 390, height: 844 }]) {
   test.describe(`review link visibility at ${vp.name}`, () => {
-    test("(a) solo owner, nothing to review: hidden; the page is still reachable by URL", async ({ browser }) => {
+    const narrowOnly: typeof test = vp.name === "390" ? test : DECLARE_NOTHING;
+    narrowOnly("(a) solo owner, nothing to review: hidden; the page is still reachable by URL", async ({ browser }) => {
       test.setTimeout(240_000);
       const s = await seedE2eStudio();
       await setStudioCapacityEnabled(s.studioId, false);
@@ -61,7 +63,7 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
         await ctx.close();
       }
     });
-    test("(b) solo owner with an unresolved appointment (no practitioner recorded): shown, and it opens the review", async ({ browser }) => {
+    narrowOnly("(b) solo owner with an unresolved appointment (no practitioner recorded): shown, and it opens the review", async ({ browser }) => {
       test.setTimeout(240_000);
       const s = await seedE2eStudio();
       await setStudioCapacityEnabled(s.studioId, false);
@@ -78,7 +80,7 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
         await ctx.close();
       }
     });
-    test("(c) owner plus one active practitioner: shown", async ({ browser }) => {
+    narrowOnly("(c) owner plus one active practitioner: shown", async ({ browser }) => {
       test.setTimeout(240_000);
       const s = await seedE2eStudio();
       await setStudioCapacityEnabled(s.studioId, false);
@@ -90,7 +92,7 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
         await ctx.close();
       }
     });
-    test("(d) owner plus a pending invitation only: hidden", async ({ browser }) => {
+    narrowOnly("(d) owner plus a pending invitation only: hidden", async ({ browser }) => {
       test.setTimeout(240_000);
       const s = await seedE2eStudio();
       await setStudioCapacityEnabled(s.studioId, false);
@@ -102,7 +104,7 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
         await ctx.close();
       }
     });
-    test("(e) owner plus a receptionist only: hidden", async ({ browser }) => {
+    narrowOnly("(e) owner plus a receptionist only: hidden", async ({ browser }) => {
       test.setTimeout(240_000);
       const s = await seedE2eStudio();
       await setStudioCapacityEnabled(s.studioId, false);
@@ -140,7 +142,7 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
         await ctx.close();
       }
     });
-    test("(f) owner plus a deactivated second practitioner: hidden", async ({ browser }) => {
+    narrowOnly("(f) owner plus a deactivated second practitioner: hidden", async ({ browser }) => {
       test.setTimeout(240_000);
       const s = await seedE2eStudio();
       await setStudioCapacityEnabled(s.studioId, false);

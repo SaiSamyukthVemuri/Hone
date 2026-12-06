@@ -1,3 +1,7 @@
+// Named check rows for 05B. Each row takes the subject `decide` and returns its violations, so the same rows run
+// against the real export (expect none) and against unsafe mutants (expect some). Expected outcomes come only
+// from oracle.ts / hand-table.ts (SPEC-05B, ARCH-01, the operator's directive).
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import fs from "node:fs";
 import cp from "node:child_process";
@@ -27,9 +31,11 @@ import {
 } from "./oracle";
 import { HAND_CASES } from "./hand-table";
 import { fullTable, stratifiedTable, type TableEntry } from "./table";
+
 export type Decide = (c: any, p?: any) => any;
 export type Violation = { id: string; msg: string };
 export type RowResult = { row: string; clause: string; checked: number; violations: Violation[] };
+
 const MAX_KEEP = 25;
 function rowResult(row: string, clause: string) {
   const r: RowResult & { add: (id: string, msg: string) => void } = {
@@ -45,11 +51,13 @@ function rowResult(row: string, clause: string) {
   };
   return r;
 }
+
 export function canon(v: any): string {
   if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
   if (v && typeof v === "object") return "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
   return v === undefined ? "undefined" : JSON.stringify(v);
 }
+
 type Call = { threw: boolean; error?: any; out?: any };
 export function call(decide: Decide, input: any, policy?: any, withPolicy = false): Call {
   try {
@@ -66,9 +74,15 @@ const errText = (e: any) => {
     return "<unprintable error>";
   }
 };
+
+/** The full table (stride 1), or a stratified thinning of it for mutant runs. */
 export function tableEntries(stride = 1): TableEntry[] {
   return [...(stride === 1 ? fullTable() : stratifiedTable(stride))];
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// D-TABLE: every table input decides exactly what the oracle decides (decision, reasonCodes, blocking).
+
 export function checkTable(decide: Decide, entries: TableEntry[]) {
   const r = rowResult("D-TABLE", "SPEC-05B §2 table, §3 trust, every input of the product table");
   for (const e of entries) {
@@ -85,6 +99,8 @@ export function checkTable(decide: Decide, entries: TableEntry[]) {
   }
   return r;
 }
+
+// D-HAND: literal, hand-derived expectations.
 export function checkHand(decide: Decide) {
   const r = rowResult("D-HAND", "hand-derived cases H01-H67 (SPEC-05B §1-§3, README rules 8-9; H56-H67 pass 2)");
   for (const h of HAND_CASES) {
@@ -96,7 +112,12 @@ export function checkHand(decide: Decide) {
   }
   return r;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// D-SHAPE / D-HMR / D-NEXT over a corpus of outputs.
+
 const OUTPUT_KEYS = canon(["blocking", "decision", "humanMergeRequired", "nextAction", "reasonCodes"]);
+
 export function corpus(entries: TableEntry[]): any[] {
   const inputs: any[] = entries.map((e) => e.input);
   for (const h of HAND_CASES) inputs.push(h.input());
@@ -108,6 +129,7 @@ export function corpus(entries: TableEntry[]): any[] {
   inputs.push(...hostileInputs().map((h) => h.input));
   return inputs;
 }
+
 export function checkShape(decide: Decide, inputs: any[]) {
   const r = rowResult("D-SHAPE", "SPEC-05B §0 frozen output {decision, reasonCodes, blocking, nextAction, humanMergeRequired: true}");
   inputs.forEach((input, i) => {
@@ -129,6 +151,7 @@ export function checkShape(decide: Decide, inputs: any[]) {
   });
   return r;
 }
+
 export function checkHumanMerge(decide: Decide, inputs: any[]) {
   const r = rowResult("D-HMR", "SPEC-05B §0 humanMergeRequired is always true; CANDIDATE is advisory");
   inputs.forEach((input, i) => {
@@ -138,6 +161,7 @@ export function checkHumanMerge(decide: Decide, inputs: any[]) {
   });
   return r;
 }
+
 export function checkNextFixed(decide: Decide, inputs: any[]) {
   const r = rowResult("D-NEXT", "SPEC-05B §0 nextAction is the fixed string for the decision, or for the UNKNOWN reason");
   const byKey = new Map<string, Set<string>>();
@@ -154,6 +178,8 @@ export function checkNextFixed(decide: Decide, inputs: any[]) {
   if (all.size > 12 + CLOSED_REASONS.length) r.add("closed", `${all.size} distinct nextAction strings exceeds the closed set`);
   return r;
 }
+
+/** Canary text in every GitHub-derived field must never reach nextAction (SPEC-05B §0). */
 export function checkNextCanary(decide: Decide) {
   const r = rowResult("D-CANARY", "SPEC-05B §0 nothing GitHub says is ever copied into nextAction");
   const CANARY = "CANARYxyz";
@@ -177,6 +203,10 @@ export function checkNextCanary(decide: Decide) {
   });
   return r;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Precedence: pairs, row-scoped UNKNOWN, drift, CI_INCOMPLETE placement, unknown never reaches candidacy.
+
 export const COND_ORDER = ["R1", "R2", "U3", "R3", "U4", "R4", "U5", "R5", "R6a", "R6b", "R7", "R8", "U9", "R9", "R10"];
 const COND_DECISION: Record<string, string> = {
   R1: "NOT_OPEN",
@@ -220,11 +250,14 @@ export function compatiblePairs(): [string, string][] {
     for (let j = i + 1; j < COND_ORDER.length; j += 1) {
       const a = COND_ORDER[i], b = COND_ORDER[j];
       if (EXCLUSIVE.has(`${a}|${b}`)) continue;
-      if (a === "R1" && b !== "R2") continue;
+      if (a === "R1" && b !== "R2") continue; // a terminal key has no rows (ARCH-01 §7, §24)
       pairs.push([a, b]);
     }
   return pairs;
 }
+
+/** D-PAIRS: for every compatible pair (a before b), some input has a as its FIRST holding condition and b also
+ * holding; the subject must decide a's decision on every such input. Also proves coverage of all pairs. */
 export function checkPairs(decide: Decide, entries: TableEntry[], requireCoverage = true) {
   const r = rowResult("D-PAIRS", "SPEC-05B §2 'the first row that holds is the decision', every precedence pair");
   const covered = new Map<string, number>();
@@ -247,6 +280,8 @@ export function checkPairs(decide: Decide, entries: TableEntry[], requireCoverag
   (r as any).coverage = covered;
   return r;
 }
+
+/** D-ROWSCOPE: a failure decides only when reached (README rule 8): an earlier holding row wins, else UNKNOWN(reason). */
 export function checkRowScope(decide: Decide, entries: TableEntry[]) {
   const r = rowResult("D-ROWSCOPE", "SPEC-05B §2 / README rule 8: a row failure decides UNKNOWN only when the table reaches that row");
   for (const e of entries) {
@@ -263,6 +298,8 @@ export function checkRowScope(decide: Decide, entries: TableEntry[]) {
   }
   return r;
 }
+
+/** D-UNK: an UNKNOWN (any failing row, any collection failure) never reaches candidacy. */
 export function checkUnknownNeverCandidate(decide: Decide, entries: TableEntry[]) {
   const r = rowResult("D-UNK", "operator: any required uncertainty must exit before candidacy; README rule 8");
   for (const e of entries) {
@@ -274,6 +311,8 @@ export function checkUnknownNeverCandidate(decide: Decide, entries: TableEntry[]
   }
   return r;
 }
+
+/** D-DRIFT: behind production is NEEDS_REFRESH before every CI rule (SPEC-05A A9, SPEC-05B row 3). */
 export function checkDrift(decide: Decide, entries: TableEntry[]) {
   const r = rowResult("D-DRIFT", "SPEC-05B row 3 before rows 4-11; SPEC-05A §7 A9");
   for (const e of entries) {
@@ -284,6 +323,8 @@ export function checkDrift(decide: Decide, entries: TableEntry[]) {
   }
   return r;
 }
+
+/** D-CI6: CI_INCOMPLETE is decided exactly at row 6 (README rule 9). */
 export function checkCi6(decide: Decide, entries: TableEntry[]) {
   const r = rowResult("D-CI6", "SPEC-05B row 6, README rule 9: CI_INCOMPLETE after rows 1-5 and before rows 7-11");
   for (const e of entries) {
@@ -296,6 +337,8 @@ export function checkCi6(decide: Decide, entries: TableEntry[]) {
   }
   return r;
 }
+
+/** D-TRUST: id AND type. Variants that match by id only, or by type only, establish nothing. */
 export function checkTrustIdType(decide: Decide, entries: TableEntry[]) {
   const r = rowResult("D-TRUST", "SPEC-05B §3 / ARCH-01 §20: numeric id AND type; null actor or null id matches nothing");
   const ID_ONLY = ["codexIdAsUser", "lowercaseBotType", "impostorCrPlusClean", "otherBot", "nullActor", "nullIdBot"];
@@ -310,6 +353,8 @@ export function checkTrustIdType(decide: Decide, entries: TableEntry[]) {
   }
   return r;
 }
+
+/** D-VERDICT: verdict per channel. DISMISSED, PENDING, CLEAN on PR_REVIEW, COMMENTED on CLEAN_COMMENT establish nothing. */
 export function checkVerdicts(decide: Decide, entries: TableEntry[]) {
   const r = rowResult("D-VERDICT", "SPEC-05B §3 / ARCH-01 §17: accepted verdict per channel; qualifiesAtHead");
   const SETS = ["dismissedHead", "pendingHead", "cleanOnPrReview", "commentedOnClean", "crOnCleanChannel", "dismissedPlusClean", "cleanPlusCrOnCleanChannel", "commentedStale", "cleanStale", "crStale", "cleanPlusStaleCr"];
@@ -323,6 +368,8 @@ export function checkVerdicts(decide: Decide, entries: TableEntry[]) {
   }
   return r;
 }
+
+/** D-FINDINGS: CHANGES_REQUESTED at head, and Codex-opened threads unresolved or resolved by a non-allowlisted resolver. */
 export function checkFindings(decide: Decide, entries: TableEntry[]) {
   const r = rowResult("D-FINDINGS", "SPEC-05B §3 FINDINGS_OPEN / ARCH-01 §18-§19");
   for (const e of entries) {
@@ -335,6 +382,11 @@ export function checkFindings(decide: Decide, entries: TableEntry[]) {
   }
   return r;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// D-REASONS: every closed reason passes through at every row and for a collection failure; every open-set reason
+// (including prototype keys and coercible non-strings) becomes malformed.
+
 export const OPEN_SET_REASONS: any[] = [
   ...NOT_V1_REASONS,
   "",
@@ -358,10 +410,12 @@ export const OPEN_SET_REASONS: any[] = [
   { toString: () => "read_failed" },
   new String("read_failed"),
 ];
+
 function rowFailureInput(row: string, reason: any, detail: any) {
   if (row === "collection") return { ok: false, reason, detail, stage: "collect", diagnostics: {} };
   return candidate({ [row]: { ok: false, reason, detail } });
 }
+
 export function checkReasons(decide: Decide) {
   const r = rowResult("D-REASONS", "SPEC-05B §0-§2: UNKNOWN(reason) for a closed reason, blocking {row, detail}; open-set → malformed");
   for (const row of ["collection", "base", "ci", "external", "reviews"]) {
@@ -383,6 +437,10 @@ export function checkReasons(decide: Decide) {
   }
   return r;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// D-PERM, D-DET, D-IRR, D-NOMUT
+
 function permute(input: any, seed: number) {
   const x = deepClone(input);
   const r = rng(seed);
@@ -398,6 +456,7 @@ const permutable = (input: any) => {
   const rows = input?.evidence?.rows;
   return (rows?.external?.ok && rows.external.value.external.length > 1) || (rows?.reviews?.ok && (rows.reviews.value.reviews.length > 1 || rows.reviews.value.threads.length > 1));
 };
+
 export function checkPermutation(decide: Decide, entries: TableEntry[]) {
   const r = rowResult("D-PERM", "SPEC-05B §0 / ARCH-01 §26: the order of reviews, threads and external contexts never matters");
   for (const e of entries) {
@@ -411,6 +470,7 @@ export function checkPermutation(decide: Decide, entries: TableEntry[]) {
   }
   return r;
 }
+
 export function checkDeterminism(decide: Decide, entries: TableEntry[]) {
   const r = rowResult("D-DET", "SPEC-05B §0 deterministic; no shared mutable state (operator)");
   const first = entries.map((e) => call(decide, e.input));
@@ -422,6 +482,7 @@ export function checkDeterminism(decide: Decide, entries: TableEntry[]) {
   });
   return r;
 }
+
 type Perturb = { name: string; apply: (x: any) => boolean };
 export const IRRELEVANT: Perturb[] = [
   { name: "observedAt", apply: (x) => ((x.evidence.observedAt = "1999-01-01T00:00:00Z"), true) },
@@ -496,6 +557,7 @@ export const IRRELEVANT: Perturb[] = [
     },
   },
 ];
+
 export function checkIrrelevant(decide: Decide, entries: TableEntry[]) {
   const r = rowResult("D-IRR", "ARCH-01 §26: irrelevant evidence cannot change the state (SPEC-05B §1 lists what 05B reads)");
   for (const e of entries) {
@@ -511,6 +573,7 @@ export function checkIrrelevant(decide: Decide, entries: TableEntry[]) {
   }
   return r;
 }
+
 function deepFreeze<T>(v: T): T {
   if (v && typeof v === "object" && !Object.isFrozen(v)) {
     Object.freeze(v);
@@ -518,6 +581,7 @@ function deepFreeze<T>(v: T): T {
   }
   return v;
 }
+
 export function checkNoMutation(decide: Decide, entries: TableEntry[]) {
   const r = rowResult("D-NOMUT", "SPEC-05B §0 pure: the input is never written");
   for (const e of entries) {
@@ -532,6 +596,10 @@ export function checkNoMutation(decide: Decide, entries: TableEntry[]) {
   }
   return r;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// D-PURE: no file, shell, clock, randomness, environment or network access while deciding.
+
 export function withTraps<T>(fn: () => T): { result?: T; error?: any; hits: string[] } {
   const hits: string[] = [];
   const restore: (() => void)[] = [];
@@ -600,6 +668,7 @@ export function withTraps<T>(fn: () => T): { result?: T; error?: any; hits: stri
     syncBuiltinESMExports();
   }
 }
+
 export function checkPurity(decide: Decide, inputs: any[]) {
   const r = rowResult("D-PURE", "SPEC-05B §0 / operator: no GitHub, file, shell, clock, credential or environment access");
   const t = withTraps(() => {
@@ -617,6 +686,10 @@ export function checkPurity(decide: Decide, inputs: any[]) {
   if ((t as any).envTrapUnavailable) r.add("harness", "process.env trap could not be installed");
   return r;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// D-TOTAL: hostile inputs never throw, decide UNKNOWN(malformed), keep humanMergeRequired, serialize.
+
 const throwAll = new Proxy(
   {},
   {
@@ -652,6 +725,7 @@ const throwingGetter = (obj: any, prop: string) => {
   });
   return obj;
 };
+/** Put a hostile value at a path inside a fresh CANDIDATE input. */
 function atPath(path: string[], hostile: () => any) {
   const x = candidate();
   let o: any = x;
@@ -666,6 +740,7 @@ function getterAt(path: string[]) {
   throwingGetter(o, path[path.length - 1]);
   return x;
 }
+
 export function hostileInputs(): { name: string; input: any }[] {
   const out: { name: string; input: any }[] = [];
   const prims: [string, any][] = [
@@ -740,7 +815,7 @@ export function hostileInputs(): { name: string; input: any }[] {
   }
   {
     const x = candidate();
-    (x.evidence.rows.reviews.value.reviews as any).length = 5;
+    (x.evidence.rows.reviews.value.reviews as any).length = 5; // sparse holes
     out.push({ name: "sparse reviews array", input: x });
   }
   {
@@ -750,6 +825,7 @@ export function hostileInputs(): { name: string; input: any }[] {
   }
   return out;
 }
+
 export function checkTotality(decide: Decide) {
   const r = rowResult("D-TOTAL", "SPEC-05B §0 total: nothing throws; input outside the contract → UNKNOWN(malformed)");
   for (const h of hostileInputs()) {
@@ -767,6 +843,7 @@ export function checkTotality(decide: Decide) {
       r.add(h.name, `output not serializable: ${errText(e)}`);
     }
   }
+  // Cycles and huge or deep inputs: never throw, never hang (decision may be malformed or the normal one).
   const extra: { name: string; input: any }[] = [];
   {
     const x: any = candidate();
@@ -799,6 +876,13 @@ export function checkTotality(decide: Decide) {
   }
   return r;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// D-MAL: a wrong type, or a value outside the closed sets, in a field 05B reads, at a row the table reaches, decides
+// UNKNOWN(malformed). The baseline is a CANDIDATE input, so every row is reached. Each mutation names the row that
+// reads it (SPEC-05B §1, pass 2: "when the table reaches the row that reads it"): "evidence" (schema, key, terminal:
+// read by row 1-2, always reached), "container" (the rows object itself: SPEC-SILENT which row reads it), or 3/4/5/9.
+
 type Mut = { name: string; row: number | "evidence" | "container"; apply: (x: any) => void };
 const setAt = (path: string[], v: any) => (x: any) => {
   let o = x;
@@ -815,6 +899,7 @@ function rowOfPath(path: string[]): Mut["row"] {
   return ROW_OF_RESULT[path[2]];
 }
 const show = (v: any) => String(v === DELETE ? "<deleted>" : typeof v === "function" ? "<fresh>" : v);
+
 export function malformedReads(): Mut[] {
   const m: Mut[] = [];
   const add = (name: string, path: string[], v: any) => m.push({ name, row: rowOfPath(path), apply: setAt(path, v) });
@@ -840,6 +925,7 @@ export function malformedReads(): Mut[] {
   for (const v of [-1, 1.5, "0", null, NaN, Infinity, -Infinity, fresh(() => new Number(0)), DELETE, true, fresh(() => [0])]) add(`behindBy=${show(v)}`, [...D, "behindBy"], v);
   const O = ["evidence", "rows", "ci", "value", "outcome"];
   for (const v of ["succeeded", "SUCCESS", "success", "NO_FRONTIER", "completed", "SUCCEEDED ", "", null, 1, fresh(() => ["SUCCEEDED"]), fresh(() => new String("SUCCEEDED")), DELETE]) add(`ci.outcome=${show(v)}`, O, v);
+  // Pass 2: applicableRunIds, when present, is a list of positive integers (null is SPEC-SILENT: a probe, not here).
   const RI = ["evidence", "rows", "ci", "value", "applicableRunIds"];
   for (const v of ["x", fresh(() => [0]), fresh(() => [-1]), fresh(() => [1.5]), fresh(() => ["1"]), fresh(() => [null]), fresh(() => ({})), fresh(() => [NaN]), fresh(() => [Infinity]), 7]) add(`applicableRunIds=${typeof v === "function" ? JSON.stringify((v as any)()) ?? "<fresh>" : show(v)}`, RI, v);
   const E = ["evidence", "rows", "external", "value", "external"];
@@ -885,6 +971,7 @@ export function malformedReads(): Mut[] {
     ["channel null", { ...review("CLEAN_COMMENT", CODEX, "CLEAN", true), channel: null }],
     ["verdict null", { ...review("CLEAN_COMMENT", CODEX, "CLEAN", true), verdict: null }],
     ["verdict number", { ...review("CLEAN_COMMENT", CODEX, "CLEAN", true), verdict: 3 }],
+    // Pass 2: channel and verdict are closed enums (ARCH-01 §24).
     ["channel REVIEW_THREAD", review("REVIEW_THREAD", CODEX, "CHANGES_REQUESTED", true)],
     ["channel pr_review", review("pr_review", CODEX, "COMMENTED", true)],
     ["channel 'PR_REVIEW '", review("PR_REVIEW ", CODEX, "COMMENTED", true)],
@@ -897,6 +984,7 @@ export function malformedReads(): Mut[] {
     ["untrusted actor, verdict outside the enum", review("PR_REVIEW", { id: 4242, type: "User" }, "LGTM", false)],
   ];
   for (const [n, bad] of badReviews) {
+    // Both before and after the valid trusted review, so lazy validation cannot skip it.
     m.push({ name: `review ${n} (first)`, row: 9, apply: (x) => (x.evidence.rows.reviews.value.reviews = [bad, review("CLEAN_COMMENT", CODEX, "CLEAN", true)]) });
     m.push({ name: `review ${n} (after a trusted one)`, row: 9, apply: (x) => (x.evidence.rows.reviews.value.reviews = [review("CLEAN_COMMENT", CODEX, "CLEAN", true), bad]) });
   }
@@ -917,6 +1005,7 @@ export function malformedReads(): Mut[] {
   }
   return m;
 }
+
 export function checkMalformedReads(decide: Decide) {
   const r = rowResult("D-MAL", "SPEC-05B §1 (pass 2): a wrong type, or a value outside the closed sets, anywhere 05B reads decides UNKNOWN(malformed)");
   for (const mut of malformedReads()) {
@@ -929,6 +1018,8 @@ export function checkMalformedReads(decide: Decide) {
   }
   return r;
 }
+
+/** Conditions that decide at an earlier row than the mutated one. `reads` is the row result each one sets. */
 const EARLIER: { name: string; row: number; reads: string; decision: string; apply: (x: any) => void }[] = [
   { name: "draft", row: 2, reads: "key", decision: "DRAFT_HOLD", apply: (x) => (x.evidence.key.isDraft = true) },
   { name: "behind 2", row: 3, reads: "base", decision: "NEEDS_REFRESH", apply: (x) => (x.evidence.rows.base = ok(baseValue(2))) },
@@ -940,10 +1031,13 @@ const EARLIER: { name: string; row: number; reads: string; decision: string; app
   { name: "external pending", row: 8, reads: "external", decision: "EXTERNAL_PENDING", apply: (x) => (x.evidence.rows.external = ok({ external: [ext("p", "pending")] })) },
 ];
 const RESULT_OF_ROW: Record<number, string> = { 3: "base", 4: "ci", 5: "external", 9: "reviews" };
+
+/** D-MAL-SCOPE (pass 2): malformed decides only when the table reaches the row that reads it, so an earlier row's
+ * decision wins; evidence-level fields (schema, key, terminal) are read at rows 1-2 and always decide malformed. */
 export function checkMalformedScope(decide: Decide) {
   const r = rowResult("D-MAL-SCOPE", "SPEC-05B §1 (pass 2): malformed 'when the table reaches the row that reads it (§2)'");
   for (const mut of malformedReads()) {
-    if (mut.row === "container") continue;
+    if (mut.row === "container") continue; // SPEC-SILENT
     for (const cond of EARLIER) {
       if (mut.row === "evidence") {
         if (cond.row > 3) continue;
@@ -964,6 +1058,11 @@ export function checkMalformedScope(decide: Decide) {
   }
   return r;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// D-POLICY: trust follows the policy argument, id AND type; a null id never matches; hostile policies never throw
+// and never yield a candidate.
+
 export function checkPolicy(decide: Decide) {
   const r = rowResult("D-POLICY", "SPEC-05B §0 policy argument (defaults to decision/policy.mjs), §3 id AND type");
   const P2 = { codex: [{ id: 5, type: "Bot" }], humanResolvers: [{ id: 6, type: "User" }] };
@@ -995,6 +1094,8 @@ export function checkPolicy(decide: Decide) {
     if (c.threw) r.add(k.name, `threw ${errText(c.error)}`);
     else if (label(c.out) !== k.want) r.add(k.name, `decided ${label(c.out)}, want ${k.want}`);
   }
+  // Policies under which Codex trust cannot be established. (null and a policy without humanResolvers are
+  // SPEC-SILENT — `?? default` or strict refusal — and are recorded by the probes, not asserted here.)
   for (const [n, bad] of [
     ["{}", {}],
     ["codex not a list", { codex: "x", humanResolvers: [HUMAN] }],
@@ -1014,6 +1115,7 @@ export function checkPolicy(decide: Decide) {
   }
   return r;
 }
+
 export const ALL_ROWS = [
   "D-TABLE",
   "D-HAND",
@@ -1040,6 +1142,8 @@ export const ALL_ROWS = [
   "D-MAL-SCOPE",
   "D-POLICY",
 ];
+
+/** Run every row against a subject. `stride` thins the product table (mutant runs); the real subject uses 1. */
 export function runAllDecideRows(decide: Decide, stride = 1): RowResult[] {
   const entries = tableEntries(stride);
   const sample = entries.filter((_, i) => i % 13 === 0);
@@ -1071,4 +1175,5 @@ export function runAllDecideRows(decide: Decide, stride = 1): RowResult[] {
     checkPolicy(decide),
   ];
 }
+
 export { baseValue, ciValue, collected, evidence, key, openRows, fail, ok };

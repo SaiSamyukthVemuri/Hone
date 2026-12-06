@@ -53,6 +53,8 @@ export async function loadUnpaidAttention(opts: {
   now: Date;
   /** null = every finished appointment ("All outstanding"). */
   windowDays: number | null;
+  /** HON-48 B1: the Dashboard's "Mine". Narrows the same studio-scoped read to this practitioner's appointments; null/absent = the studio's. */
+  practitionerId?: string | null;
 }): Promise<UnpaidLoad> {
   if (!opts.viewerIsOwner) return { ok: false };
   const { studioId } = opts;
@@ -67,6 +69,7 @@ export async function loadUnpaidAttention(opts: {
     .lte("ends_at", nowIso)
     .order("ends_at", { ascending: false })
     .limit(UNPAID_ROW_CAP * 3);
+  if (opts.practitionerId) q = q.eq("practitioner_id", opts.practitionerId);
   if (opts.windowDays !== null) {
     q = q.gte("ends_at", new Date(opts.now.getTime() - opts.windowDays * 86_400_000).toISOString());
   }

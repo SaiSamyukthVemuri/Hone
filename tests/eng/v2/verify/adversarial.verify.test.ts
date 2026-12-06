@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { parsePrKey } from "../../../../scripts/eng/v2/contract/pr-key.mjs";
@@ -17,6 +18,18 @@ import { bindCi, requiredJobs } from "../../../../scripts/eng/v2/adapter/interna
 import { evaluate, type Impl } from "./support/pipeline";
 import { ADVERSARIAL, matches, show } from "./support/scenarios";
 import { budgetGuard } from "./support/budgets";
+
+// ===========================================================================
+// INDEPENDENT VERIFIER — adversarial sequences against SPEC-05A §3.4
+// "Why this binds the execution context".
+//
+// Each row is a concrete sequence of GitHub behaviours, encoded as the evidence
+// 05A would read. The expectation is what SPEC-05A MANDATES. For a row whose
+// verdict is CONFIRMED HOLE, the mandated outcome is UNSAFE: the row passing
+// demonstrates that a spec-conformant implementation accepts the sequence, and
+// closing the hole must flip that row's expectation.
+// ===========================================================================
+
 const IMPL: Impl = {
   parsePrKey,
   parseCompare,
@@ -30,6 +43,7 @@ const IMPL: Impl = {
   requiredJobs,
   bindCi,
 };
+
 describe("adversarial: sequences against the §3.4 binding argument", () => {
   for (const a of ADVERSARIAL) {
     it(`${a.id} [${a.verdict}]: ${a.title}`, () => {
@@ -40,6 +54,7 @@ describe("adversarial: sequences against the §3.4 binding argument", () => {
       ).toBe(true);
     });
   }
+
   it("every CONFIRMED HOLE row is still accepted (the demonstration), and every CLOSED row is now refused", () => {
     for (const a of ADVERSARIAL.filter((x) => x.verdict === "CONFIRMED HOLE")) {
       const r = evaluate(a.world(), IMPL).result;
@@ -53,4 +68,5 @@ describe("adversarial: sequences against the §3.4 binding argument", () => {
     }
   });
 });
+
 budgetGuard("adversarial.verify.test.ts");
