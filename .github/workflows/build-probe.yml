@@ -1,0 +1,93 @@
+# MEASUREMENT BRANCH ONLY (ci/private-run-measure). Never merged.
+# next build memory at 2 vCPU, per variant. The 16 GB legs measure the true
+# peak with no risk of the runner dying; the 8gb-noswap leg is the worst case a
+# private runner can be (8 GB, swap off) and is the pass/fail check.
+name: build probe
+
+on:
+  push:
+    branches: [ci/private-run-measure]
+
+permissions:
+  contents: read
+
+env:
+  NEXT_PUBLIC_APP_ORIGIN: "http://localhost:3000"
+  NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co"
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: "dummy-anon-key"
+  SUPABASE_SERVICE_ROLE_KEY: "dummy-service-role-key"
+  RESEND_API_KEY: "re_dummy_resend_key"
+  TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000"
+  TWILIO_AUTH_TOKEN: "dummy-twilio-token"
+  TWILIO_FROM_NUMBER: "+15555550100"
+  STRIPE_SECRET_KEY: "sk_test_dummy"
+  NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_dummy"
+  STRIPE_WEBHOOK_SECRET: "whsec_dummy"
+  STRIPE_ALLOW_LIVE_MODE: "false"
+  CRON_SECRET: "dummy-cron-secret"
+  APPOINTMENT_SIGNING_SECRET: "dummy-appointment-signing-secret"
+  INTAKE_SIGNING_SECRET: "dummy-intake-signing-secret"
+  PORTAL_FINGERPRINT_SALT: "dummy-portal-fingerprint-salt-for-ci"
+  ADMIN_EMAILS: "ci@example.com"
+
+jobs:
+  build-probe:
+    name: build probe (${{ matrix.variant }}, ${{ matrix.memory }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variant: control, wmo: "0", nosentry: "0", memory: 16gb }
+          - { variant: memory-opt, wmo: "1", nosentry: "0", memory: 16gb }
+          - { variant: no-sentry, wmo: "0", nosentry: "1", memory: 16gb }
+          - { variant: memory-opt-no-sentry, wmo: "1", nosentry: "1", memory: 16gb }
+          - { variant: control, wmo: "0", nosentry: "0", memory: 8gb-noswap }
+          - { variant: memory-opt, wmo: "1", nosentry: "0", memory: 8gb-noswap }
+          - { variant: memory-opt-no-sentry, wmo: "1", nosentry: "1", memory: 8gb-noswap }
+    steps:
+      - name: 2 vCPU; on the 8gb-noswap leg also 8 GB and swap off
+        env:
+          MEMORY: ${{ matrix.memory }}
+        run: |
+          for c in /sys/devices/system/cpu/cpu[0-9]*; do
+            n="${c##*cpu}"
+            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
+          done
+          if [ "$MEMORY" = 8gb-noswap ]; then
+            sudo swapoff -a
+            total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
+            echo $(( (total - 8100000) / 2048 )) | sudo tee /proc/sys/vm/nr_hugepages >/dev/null
+          fi
+          echo "nproc=$(nproc) hugepages=$(awk '/HugePages_Total/{print $2}' /proc/meminfo) swap=$(swapon --show --noheadings | wc -l)"
+          lscpu | grep 'Model name'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.22.1"
+      - name: Restore node_modules
+        id: nm
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ env.ImageOS }}-node24.22.1-${{ hashFiles('package-lock.json') }}
+      - if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Build as ci.yml does, sampling memory (excluding reserved hugepages) every 5 s
+        env:
+          NODE_OPTIONS: --require ./scripts/block-google-fonts.cjs --max-old-space-size=4096
+          PROBE_WMO: ${{ matrix.wmo }}
+          PROBE_NO_SENTRY: ${{ matrix.nosentry }}
+        run: |
+          huge_mb=$(( $(awk '/HugePages_Total/{print $2}' /proc/meminfo) * 2 ))
+          base=$(free -m | awk '/Mem:/{print $3}'); base=$(( base - huge_mb ))
+          (while true; do u=$(free -m | awk '/Mem:/{print $3}'); s=$(free -m | awk '/Swap:/{print $3}'); echo "MEM $(date +%T) used=$(( u - huge_mb )) swap=$s"; sleep 5; done) &
+          start=$(date +%s); set +e
+          timeout 20m /usr/bin/time -v npm run build -- --experimental-debug-memory-usage > "$RUNNER_TEMP/build.log" 2>&1; rc=$?
+          echo "RESULT exit=$rc seconds=$(( $(date +%s) - start )) baseline_used_mb=$base"
+          grep -E "Peak heap usage|Peak RSS usage|Maximum resident" "$RUNNER_TEMP/build.log" | sed 's/^/RESULT /'
+          tail -15 "$RUNNER_TEMP/build.log"
+          exit 0

@@ -61,6 +61,8 @@ const nextConfig: NextConfig = {
   // so raise the framework ceiling just above the validated cap. The action
   // still validates MIME + size server-side; this only lifts the limit.
   experimental: {
+    // MEASUREMENT BRANCH ONLY (ci/private-run-measure): build-memory probe.
+    webpackMemoryOptimizations: process.env.PROBE_WMO === "1",
     serverActions: {
       bodySizeLimit: "16mb",
     },
@@ -92,7 +94,7 @@ const nextConfig: NextConfig = {
 
 // Sentry build-time integration (source-map upload + client event tunnel).
 // Options reference: https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/
-export default withSentryConfig(nextConfig, {
+export default process.env.PROBE_NO_SENTRY === "1" ? nextConfig : withSentryConfig(nextConfig, {
   org: "hone-w1",
   project: "javascript-nextjs",
 
