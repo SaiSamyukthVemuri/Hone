@@ -90,7 +90,9 @@ describe("7. overview order", () => {
 describe("8. calendar day separation", () => {
   it("stronger vertical separators + strong today tint retained", () => {
     expect(CAL).toMatch(/border-l border-neutral-300/);
-    expect(DAY).toMatch(/border-l border-neutral-300/);
+    // The column frame (separator included) moved, unchanged, into the shared grid that DayColumn renders through.
+    expect(DAY).toMatch(/<CalendarColumnFrame\b/);
+    expect(read("components/calendar/time-grid.tsx")).toMatch(/border-l border-neutral-300/);
     expect(CAL).toMatch(/border-t-sky-600 bg-sky-200/);
   });
 });

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
-import { isDeskEnabled } from "@/lib/desk/flag";
+import { DESK_NOT_ENABLED_REASON, isDeskEnabled } from "@/lib/desk/flag";
 
 export type AcceptState = { error: string } | null;
 
@@ -53,6 +53,8 @@ export async function acceptInvitationAction(
   if (res.status === "conflict") redirect("/no-access?reason=invite-conflict");
   if (res.status === "ambiguous") redirect("/no-access?reason=invite-ambiguous");
   if (res.status === "no_invitation") redirect("/no-access");
+  // The studio's Front Desk is not switched on, or every seat is taken (0390). The invitation stays pending; nothing was linked.
+  if (res.status === "front_desk_off" || res.status === "seat_limit") redirect("/no-access?reason=front-desk-unavailable");
 
   // Complete acceptance only when the governed command confirms success.
   // Missing or unknown responses must not clear selection or imply a join.
@@ -71,6 +73,8 @@ export async function acceptInvitationAction(
     }
     redirect("/desk");
   }
+  // Flag off: the membership is real but the desk is not available on this deployment. Say so; /dashboard would show the paid-signup page.
+  if (res.role === "receptionist") redirect(`/no-access?reason=${DESK_NOT_ENABLED_REASON}`);
 
   // linked / already_linked. Force the chooser for a newly multi-studio user.
   if (res.choose_studio === true) {

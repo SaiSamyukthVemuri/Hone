@@ -28,12 +28,14 @@ let el: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   Element.prototype.scrollIntoView = vi.fn();
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
   el = document.createElement("div"); document.body.append(el); root = createRoot(el);
 });
 afterEach(() => { act(() => root.unmount()); el.remove(); vi.unstubAllGlobals(); });
 
 function render(date: string) {
-  act(() => root.render(createElement(DeskCalendar, { studioId: "studio", today: "2099-01-01", date, view: "week", timezone: booking.timezone, booking, rows: [] })));
+  act(() => root.render(createElement(DeskCalendar, { studioId: "studio", today: "2099-01-01", nowIso: "2099-01-01T12:00:00Z", date, view: "week", timezone: booking.timezone, booking, rows: [] })));
 }
 const pressedDay = () => el.querySelectorAll<HTMLButtonElement>("button[aria-pressed='true']");
 const dayButton = (label: RegExp) => Array.from(el.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")).find(b => label.test(b.getAttribute("aria-label") ?? ""))!;
@@ -58,6 +60,7 @@ describe("the picked day and the booked notice belong to one period", () => {
   it("the Booked for notice is reset with the period and does not come back on return", () => {
     render(MONDAY_WEEK);
     expect(notice()).toBeUndefined();
+    act(() => Array.from(el.querySelectorAll("button")).find(button => button.textContent === "Find time")!.click());
     act(() => el.querySelector<HTMLButtonElement>("[data-testid='book-thursday']")!.click());
     expect(notice(), "the booked notice should show for the booked day").toBe("Booked for Thursday, June 18, 2099.");
     expect(pressedDay()[0].getAttribute("aria-label")).toMatch(/June 18, 2099/);

@@ -46,7 +46,7 @@ describe("booking-link copy control (reference)", () => {
   it("success: 'Copied' appears only after the write, the confirmation is announced, and the accessible name says what is copied", async () => {
     let resolve!: () => void;
     setClipboard({ writeText: () => new Promise<void>((r) => { resolve = r; }) });
-    const h = render(createElement(BookingLinkCard, { slug: "studio-one" }));
+    const h = render(createElement(BookingLinkCard, { origin: "https://hone.care", slug: "studio-one" }));
     const btn = h.querySelector("button")!;
     expect(btn.getAttribute("aria-label")).toBe("Copy booking link");
     await act(async () => { btn.click(); });
@@ -61,7 +61,7 @@ describe("booking-link copy control (reference)", () => {
     ["a synchronous throw", { writeText: () => { throw new TypeError("x"); } }],
   ])("failure (%s): never says Copied, says so in a live region, and selects the visible link text", async (_n, cb) => {
     setClipboard(cb);
-    const h = render(createElement(BookingLinkCard, { slug: "studio-one" }));
+    const h = render(createElement(BookingLinkCard, { origin: "https://hone.care", slug: "studio-one" }));
     const btn = h.querySelector("button")!;
     await act(async () => { btn.click(); });
     await flush();
@@ -74,7 +74,7 @@ describe("booking-link copy control (reference)", () => {
   });
   it("inline variant: failure selects the link text", async () => {
     setClipboard(undefined);
-    const h = render(createElement(BookingLinkCard, { slug: "studio-one", variant: "inline" }));
+    const h = render(createElement(BookingLinkCard, { origin: "https://hone.care", slug: "studio-one", variant: "inline" }));
     await act(async () => { h.querySelector("button")!.click(); });
     await flush();
     expect(window.getSelection()?.toString()).toContain("/book/studio-one");
@@ -85,8 +85,8 @@ describe("booking-link copy control (reference)", () => {
 describe("composes the Button primitive (touch floor, focus, press)", () => {
   it("every variant carries the primitive's 44px touch floor, focus ring and press treatment, and no hand-rolled button remains", async () => {
     setClipboard({ writeText: () => Promise.resolve() });
-    const inline = render(createElement(BookingLinkCard, { slug: "s", variant: "inline" })).querySelector("button")!;
-    const card = render(createElement(BookingLinkCard, { slug: "s" })).querySelector("button")!;
+    const inline = render(createElement(BookingLinkCard, { origin: "https://hone.care", slug: "s", variant: "inline" })).querySelector("button")!;
+    const card = render(createElement(BookingLinkCard, { origin: "https://hone.care", slug: "s" })).querySelector("button")!;
     const plain = render(createElement(CopyButton, { value: "x" })).querySelector("button")!;
     for (const b of [inline, card, plain]) {
       expect(b.className).toContain("min-h-[44px]");
