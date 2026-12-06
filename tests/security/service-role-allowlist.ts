@@ -549,6 +549,13 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "record_platform_early_access_signup",
   },
   {
+    path: "lib/platform-alerts/signup-alert-server.ts",
+    purpose:
+      "HON-84 one-per-studio signup email: claims and settles the studio's 0413 signup alert record through the service_role-only commands, after the acceptance/sign-in response (activation path) or from #1878's paid provisioning (by studio).",
+    why: "studio_signup_alerts grants nothing to any API role; the three 0413 definer commands are granted to service_role alone. The activation path passes only the signed-in account id the session already proved, and the claim returns rows only for studios that account is an active owner of. It writes no membership, takes recipients only from server env (SIGNUP_ALERT_RECIPIENTS) and logs fixed codes only.",
+    scopeGuard: "claim_owner_signup_alerts",
+  },
+  {
     path: "lib/platform-leads/alert-delivery.ts",
     purpose:
       "LEAD-ALERT-01 (#826) operator lead-alert worker: claims, settles, expires, records configuration blockers on and requeues platform_lead_alerts through the 0213 service_role-only commands, after the saving action's response and from the CRON_SECRET-gated sweep.",
