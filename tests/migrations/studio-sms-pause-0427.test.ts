@@ -45,12 +45,13 @@ describe("0427 up", () => {
   it("facts report a sender only when it is some studio's own number", () => {
     expect(UP).toContain("'sender', case when k.studio_sender then k.sender_e164 end,");
     expect(UP).toContain("'stop_stands', k.stop_seq is not null and (not k.studio_sender or k.start_seq is null or k.start_seq < k.stop_seq),");
+    expect(UP).toContain("'last_version', c.last_version))");
     expect(UP).toContain("u as (select max(s.occurred_at) as unknown_stop_at from evk s where not s.studio_sender and s.kind = 'stop')");
   });
 });
 
 describe("0427 down", () => {
-  it("refuses while a studio is paused, and restores 0423's two functions", () => {
+  it("refuses while a studio is paused, and restores 0423's resolver and 0426's facts", () => {
     expect(DOWN).toContain("0427 down refused: a studio is paused");
     const v0423 = readFileSync(path.join(ROOT, "supabase/migrations/0423_studio_sms_sender_for_send.sql"), "utf8");
     const resolver = (s: string) => {
@@ -62,7 +63,8 @@ describe("0427 down", () => {
       return s.slice(i, s.indexOf("\n$$;", i));
     };
     expect(resolver(DOWN)).toBe(resolver(v0423));
-    expect(facts(DOWN)).toBe(facts(v0423));
+    const v0426 = readFileSync(path.join(ROOT, "supabase/migrations/0426_sms_consent_renewal.sql"), "utf8");
+    expect(facts(DOWN)).toBe(facts(v0426));
     expect(DOWN).toContain("drop table if exists public.studio_sms_pause_events;");
   });
 });

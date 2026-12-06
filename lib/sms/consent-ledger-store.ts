@@ -4,6 +4,7 @@ import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
 import { ledgerPhoneArgs } from "./phone-hash";
 import { resolveStudioSmsSender } from "./studio-sender";
+import { legacyConsentGrace } from "./legacy-consent-grace";
 import {
   SMS_CONSENT_PURPOSES,
   rowStopStands,
@@ -51,7 +52,7 @@ export async function readSmsPermissionFacts(
   }
 }
 
-export type AppointmentSmsPermission = { ok: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
+export type AppointmentSmsPermission = { ok: true; grace?: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
 
 /** The send-time check for one appointment SMS: consent for its purpose at this studio and phone, and no standing STOP. */
 export async function checkAppointmentSmsPermission(
@@ -63,15 +64,25 @@ export async function checkAppointmentSmsPermission(
     sender?: string | null;
     /** The client row's Twilio-STOP stamp (sms_opted_out_at when sms_opt_out_source is 'twilio_stop'); it stands until a later START. */
     rowStopAt?: string | null;
+    /** For the log lines only. */
+    appointmentId?: string | null;
   },
 ): Promise<AppointmentSmsPermission> {
+  const purpose = purposeForSmsType(input.smsType);
   const read = await readSmsPermissionFacts(admin, input.studioId, input.phone, input.rowStopAt ?? null);
-  if (!read.ok) return { ok: false, reason: "permission_read_failed" };
-  return smsSendVerdict(read.facts, {
-    purpose: purposeForSmsType(input.smsType),
-    sender: input.sender === undefined ? null : input.sender,
-    rowStopAt: input.rowStopAt ?? null,
-  });
+  const verdict: AppointmentSmsPermission = !read.ok
+    ? { ok: false, reason: "permission_read_failed" }
+    : smsSendVerdict(read.facts, {
+        purpose,
+        sender: input.sender === undefined ? null : input.sender,
+        rowStopAt: input.rowStopAt ?? null,
+        legacyGrace: legacyConsentGrace(process.env, input.studioId, new Date()),
+      });
+  // Never silent, never a phone: a grace send is counted (one line per send), and every refusal says why.
+  const line = { studioId: input.studioId, appointmentId: input.appointmentId ?? null, smsType: input.smsType, purpose, timestamp: new Date().toISOString() };
+  if (verdict.ok && verdict.grace) console.log(JSON.stringify({ event: "sms_legacy_consent_grace_send", ...line }));
+  if (!verdict.ok) console.log(JSON.stringify({ event: "sms_send_permission_skip", reason: verdict.reason, ...line }));
+  return verdict;
 }
 
 /**
@@ -126,6 +137,8 @@ export async function recordSmsConsent(
     purposes: ReadonlyArray<SmsConsentPurpose>;
     wordingText: string;
     wordingVersion: string;
+    /** 0426: where the agreement was given. practitioner_requested = the client's own submit on a link their practitioner sent. */
+    source: "public_booking" | "practitioner_requested";
   },
 ): Promise<{ ok: true; rows: number } | { ok: false; code: string | null }> {
   try {
@@ -136,6 +149,7 @@ export async function recordSmsConsent(
       p_purposes: [...input.purposes],
       p_wording_text: input.wordingText,
       p_wording_version: input.wordingVersion,
+      p_source: input.source,
     });
     if (error) return { ok: false, code: error.code ?? null };
     return { ok: true, rows: typeof data === "number" ? data : 0 };

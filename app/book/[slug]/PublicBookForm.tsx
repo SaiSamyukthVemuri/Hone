@@ -56,6 +56,8 @@ type Slot = { start: string; end: string; startLabel: string };
 type Props = {
   slug: string;
   studioName: string;
+  /** HON-93: the name the studio's texts carry (lib/sms/studio-display-name.ts); the opt-in box names the sender with it. */
+  smsStudioName?: string;
   studioAddress: string | null;
   services: Service[];
   defaultDate: string;
@@ -164,6 +166,7 @@ function formatLocalDate(localDate: string): string {
 export function PublicBookForm({
   slug,
   studioName,
+  smsStudioName,
   studioAddress,
   services,
   defaultDate,
@@ -1072,7 +1075,7 @@ export function PublicBookForm({
           phone for an existing client). Helper line names STOP so the
           client knows the exit before they consent. */}
       <AppointmentSmsConsent
-        studioName={studioName}
+        studioName={smsStudioName ?? studioName}
         checked={smsConsent}
         onChange={setSmsConsent}
       />

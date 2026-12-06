@@ -7,25 +7,57 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // The booking checkbox says "Reply HELP for help, STOP to opt out", so the route
 // must answer HELP. The reply is a TwiML <Message> to the person who wrote in:
 // it sends nothing proactive, it is sent from the same number STOP is answered
-// from, and it must touch NO data: no client lookup, no consent write, no
-// opt-out, no audit. START / UNSTOP lift a STOP in the keyword ledger (0410) and are
+// from, and it must touch NO client data: no client lookup, no consent write, no
+// opt-out, no audit. HON-93: its only read is the studio configuration behind the
+// number texted (tests/lib/sms/help-reply-studio.test.ts), so it can name that
+// studio; with no database it still answers, naming no studio. START / UNSTOP lift a STOP in the keyword ledger (0410) and are
 // tested in twilio-inbound-stop-start.test.ts; YES is not honoured (open ruling).
 //
 // WHAT IS REAL: the keyword matcher and the reply text. WHAT IS SUBSTITUTED: the
 // signature validator and the admin client, which throws if it is ever created,
 // so "no database access" is proven by the route not creating it at all.
 
-const h: { validSignature: boolean; adminCreated: number } = { validSignature: true, adminCreated: 0 };
+const h: { validSignature: boolean; adminCreated: number; studio: { senders: unknown[]; row: Record<string, unknown> } | null; tables: string[]; writes: number } = {
+  validSignature: true,
+  adminCreated: 0,
+  studio: null,
+  tables: [],
+  writes: 0,
+};
 
 vi.mock("@/lib/sms/twilio", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/twilio")>();
   return { ...real, validateTwilioFormRequest: () => h.validSignature };
 });
 
+// With `h.studio` unset the admin client throws if created (no database). With it set, a read-only fake that records every table read
+// and counts any write attempt.
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     h.adminCreated += 1;
-    throw new Error("the admin client must not be created for HELP, INFO or a non-keyword");
+    if (!h.studio) throw new Error("no database in this test");
+    const studio = h.studio;
+    const write = () => {
+      h.writes += 1;
+      throw new Error("HELP must write nothing");
+    };
+    return {
+      rpc: write,
+      from(table: string) {
+        h.tables.push(table);
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          limit: async () => ({ data: studio.senders, error: null }),
+          maybeSingle: async () => ({ data: studio.row, error: null }),
+          insert: write,
+          update: write,
+          upsert: write,
+          delete: write,
+        };
+        return chain;
+      },
+    };
   },
 }));
 
@@ -52,6 +84,9 @@ beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
   h.validSignature = true;
   h.adminCreated = 0;
+  h.studio = null;
+  h.tables = [];
+  h.writes = 0;
   logged = [];
   vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(" ")));
   vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(" ")));
@@ -59,23 +94,35 @@ beforeEach(() => {
 
 describe("HELP and INFO are answered with the program description", () => {
   for (const word of ["HELP", "help", "  Help  ", "INFO", "info"]) {
-    it(`"${word.trim()}" gets a TwiML message that names the program, the rates, STOP and a contact`, async () => {
+    it(`"${word.trim()}" to a studio's number names that studio, the rates, STOP and the studio's published contact`, async () => {
+      h.studio = { senders: [{ studio_id: "s1" }], row: { name: "Glow Studio", postcare_contact_email: "hello@glow.example" } };
       const res = await say(word);
       expect(res.status).toBe(200);
       const xml = await res.text();
-      expect(xml).toContain("<Message>");
-      expect(xml).toContain("Hone appointment and waitlist texts");
-      expect(xml).toContain("sent by Hone on behalf of your studio");
+      expect(xml).toBe(
+        '<?xml version="1.0" encoding="UTF-8"?><Response><Message>Glow Studio appointment texts. Msg &amp; data rates may apply. ' +
+          "Reply STOP to opt out. Help: hello@glow.example</Message></Response>",
+      );
+      expect(h.tables).toEqual(["studio_sms_senders", "studios"]);
+      expect(h.writes).toBe(0);
+    });
+    it(`"${word.trim()}" with no database still gets the reply that names no studio, with Hone support`, async () => {
+      const res = await say(word);
+      expect(res.status).toBe(200);
+      const xml = await res.text();
+      expect(xml).toContain("<Message>Appointment texts.");
       expect(xml).toContain("Msg &amp; data rates may apply");
       expect(xml).toContain("Reply STOP to opt out");
-      expect(xml).toContain("support@hone.care");
+      expect(xml).toContain("support@hone.care (Hone, booking software)");
     });
   }
 
-  it("answers without reading or writing any data and without logging the body", async () => {
+  it("reads no client data, writes nothing, and does not log the body or the number", async () => {
+    h.studio = { senders: [{ studio_id: "s1" }], row: { name: "Glow Studio" } };
     const res = await say("HELP");
     expect(res.status).toBe(200);
-    expect(h.adminCreated).toBe(0);
+    expect(h.tables.every((t) => t === "studio_sms_senders" || t === "studios")).toBe(true);
+    expect(h.writes).toBe(0);
     expect(logged.join("\n")).not.toMatch(/HELP/);
     expect(logged.join("\n")).not.toContain("+16475551234");
   });
@@ -111,6 +158,6 @@ describe("nothing else changes", () => {
       xml = "";
     }
     expect(h.adminCreated).toBeGreaterThan(0);
-    expect(xml).not.toContain("Hone appointment and waitlist texts: confirmations");
+    expect(xml).not.toContain("appointment texts. Msg");
   });
 });

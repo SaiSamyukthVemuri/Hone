@@ -1,4 +1,5 @@
 import "server-only";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistInvitationSms } from "@/lib/sms/templates";
 import { normalizePhoneForSms, sendSmsSafely, type SendSmsResult } from "@/lib/sms/twilio";
@@ -156,7 +157,7 @@ export async function sendWaitlistInvitationSms(args: {
 
   const to = normalizePhoneForSms(phone) as string;
   const body = buildWaitlistInvitationSms({
-    studioName: args.studio.name ?? "",
+    studioName: await resolveStudioSmsName(args.admin, args.studio),
     invitationUrl: args.invitationUrl,
     // The DATABASE's deadline, as the claim returned it, rendered exactly as
     // the invitation email renders it.

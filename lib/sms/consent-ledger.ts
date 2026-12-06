@@ -83,7 +83,8 @@ export type SmsPermissionFacts = {
 };
 
 export type SmsVerdictReason = "invalid_phone" | "stopped" | "needs_fresh_consent" | "no_consent_for_purpose";
-export type SmsVerdict = { ok: true } | { ok: false; reason: SmsVerdictReason };
+/** `grace: true` marks a send allowed only by the legacy-consent grace (lib/sms/legacy-consent-grace.ts); it is counted and logged. */
+export type SmsVerdict = { ok: true; grace?: true } | { ok: false; reason: SmsVerdictReason };
 
 function ms(iso: string | null): number | null {
   if (iso === null) return null;
@@ -168,7 +169,7 @@ export function rowStopStands(
 /** The send-time verdict. Pure. `rowStopAt`: the client row's Twilio-STOP stamp, when it has one. */
 export function smsSendVerdict(
   facts: SmsPermissionFacts,
-  input: { purpose: SmsConsentPurpose; sender: string | null; rowStopAt?: string | null },
+  input: { purpose: SmsConsentPurpose; sender: string | null; rowStopAt?: string | null; legacyGrace?: boolean },
 ): SmsVerdict {
   if (!facts.phone) return { ok: false, reason: "invalid_phone" };
   // Only a VERIFIED consent can lift an unknown-sender STOP or a row-only stamp. SQL's booleans when the facts came from the database
@@ -180,7 +181,11 @@ export function smsSendVerdict(
   if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, liftsStamp, facts.stampExplained === true)) return { ok: false, reason: "stopped" };
   if (facts.purposes.includes(input.purpose)) return { ok: true };
   // No worded consent for this purpose. An old row-only consent means "ask again", not "never agreed".
-  if (facts.purposes.length === 0 && facts.unwordedConsent) return { ok: false, reason: "needs_fresh_consent" };
+  // The legacy-consent grace (transition plan Option 1) applies only HERE: after both STOP checks above, only to a legacy row-only
+  // consent with no worded consent for any purpose, and only for the appointment purposes this verdict is typed to.
+  if (facts.purposes.length === 0 && facts.unwordedConsent) {
+    return input.legacyGrace === true ? { ok: true, grace: true } : { ok: false, reason: "needs_fresh_consent" };
+  }
   return { ok: false, reason: "no_consent_for_purpose" };
 }
 

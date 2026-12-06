@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 307,
+    "count": 308,
     "last": "0427_studio_sms_pause_and_shared_sender_stops.sql",
-    "sha256": "a1c8f6b519c0a03fff96139591b5b18b1b7ac45e14d31dad0951ffa61f2573b9"
+    "sha256": "af55b37423293f558476846a7383a6955137b1522bc69a067958e9b2ffe59e9a"
   },
   "public": {
     "tables": [

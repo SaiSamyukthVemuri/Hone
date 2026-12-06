@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { waitlistDeclineAnswersEnabled } from "@/lib/waitlist/decline-answers-gate";
 import { loadInvitationAction } from "./actions";
 import { InvitationContainer } from "./InvitationContainer";
+import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
+import type { InvitationViewState } from "@/lib/waitlist/invitation-offer";
 import { waitlistTimesFeedbackEnabled } from "@/lib/waitlist/times-feedback";
 
 // WAIT-03 B3 — the recipient's invitation page.
@@ -34,10 +36,20 @@ export default async function InvitationPage({
   // The FIRST authority call happens on the server, before anything renders, so
   // a dead or forged link never paints an offer.
   const initial = await loadInvitationAction(token);
-  return <InvitationContainer
+  // HON-93: the studio heads the page only when the offer resolved to one (a placeholder or a closed link without a studio shows none).
+  const studio = studioDisplayNameOf(initial);
+  return <>
+    {studio && <div className="mx-auto max-w-[640px] px-6 pt-8"><StudioLinkHeader studioName={studio} purpose="invitation" /></div>}
+    <InvitationContainer
       token={token}
       initial={initial}
       timesFeedback={waitlistTimesFeedbackEnabled()}
       declineAnswers={waitlistDeclineAnswersEnabled()}
-    />;
+    />
+  </>;
+}
+
+function studioDisplayNameOf(state: InvitationViewState): string | null {
+  const p = (state as { presentation?: { studioDisplayName?: string } | null }).presentation;
+  return p?.studioDisplayName ?? null;
 }

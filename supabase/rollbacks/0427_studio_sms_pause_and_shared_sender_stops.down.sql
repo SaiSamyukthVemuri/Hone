@@ -1,5 +1,5 @@
--- 0427 DOWN: remove the studio SMS pause and restore 0423's resolve_approved_studio_sms_sender and sms_send_permission_facts byte for
--- byte. IDEMPOTENT.
+-- 0427 DOWN: remove the studio SMS pause and restore 0423's resolve_approved_studio_sms_sender and 0426's sms_send_permission_facts
+-- byte for byte. IDEMPOTENT.
 --
 -- REFUSES while any studio is paused: dropping the pause would silently resume that studio's texts. Resume it first
 -- (set_studio_sms_pause(..., false, ...)), with a reason, so the history records who lifted it.
@@ -61,7 +61,7 @@ drop function if exists public.studio_sms_paused(uuid);
 drop table if exists public.studio_sms_pause_events;
 drop function if exists public.studio_sms_pause_events_guard();
 
--- 0423's facts, restored.
+-- 0426's facts (0423's body plus last_version), restored.
 create or replace function public.sms_send_permission_facts(
   p_studio_id     uuid,
   p_phone         text,
@@ -115,10 +115,13 @@ begin
                -- a verified consent later than the latest unknown-sender STOP (microseconds; a tie is not later)
                'verified_after_unknown_stop', coalesce(c.last_verified_at > (select u.unknown_stop_at from u), false),
                -- a verified consent later than the client row's Twilio-STOP stamp
-               'verified_after_row_stamp', coalesce(c.last_verified_at > p_row_stop_at, false)))
+               'verified_after_row_stamp', coalesce(c.last_verified_at > p_row_stop_at, false),
+               -- HON-93 0426: the wording version of this purpose's LATEST consent row (the application decides renewal)
+               'last_version', c.last_version))
         from (
           select e.purpose::text as purpose, max(e.created_at) as last_at,
-                 max(e.created_at) filter (where e.phone_verified_at is not null) as last_verified_at
+                 max(e.created_at) filter (where e.phone_verified_at is not null) as last_verified_at,
+                 (pg_catalog.array_agg(e.wording_version order by e.created_at desc, e.id desc))[1] as last_version
             from public.sms_consent_events e
            where v.phone is not null and e.studio_id = p_studio_id and e.phone_e164 = v.phone
            group by e.purpose

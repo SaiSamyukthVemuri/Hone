@@ -3,6 +3,7 @@
   "runtime": true,
   "migrations": [
     "supabase/migrations/0423_studio_sms_sender_for_send.sql",
+    "supabase/migrations/0426_sms_consent_renewal.sql",
     "supabase/migrations/0427_studio_sms_pause_and_shared_sender_stops.sql"
   ],
   "release_receipt": "01-ops/1997-release-receipt.json"

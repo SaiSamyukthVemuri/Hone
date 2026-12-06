@@ -22,7 +22,8 @@
 --    unknown-sender STOP, which blocks every sender (lib/sms/consent-ledger.ts stopBlocks). Sam's rule (4 Dec 2026) for those holds:
 --    no START lifts an unknown-sender STOP (only a later verified consent to the studio does), so for such a number stop_stands is
 --    simply "a STOP exists"; a START to the shared number cannot restore texts from a studio's own number. Fail closed: a number Hone
---    does not know as a studio's own is never treated as "a different sender". Every other key and value is unchanged from 0423.
+--    does not know as a studio's own is never treated as "a different sender". Every other key and value is unchanged from 0426
+--    (0423's body plus last_version).
 --
 -- PRIVILEGES. The table and the helper are revoked from public, anon, authenticated AND service_role by name. EXECUTE on the writer
 -- and the state reader, and on the two redefined functions, is revoked from all four by name and granted back to service_role only.
@@ -221,7 +222,7 @@ revoke execute on function public.resolve_approved_studio_sms_sender(uuid) from 
 grant execute on function public.resolve_approved_studio_sms_sender(uuid) to service_role;
 
 -- ---------------------------------------------------------------------------
--- 2. 0423's facts, redefined: a keyword event on a number that is no studio's own sender is an unknown-sender event
+-- 2. 0426's facts, redefined: a keyword event on a number that is no studio's own sender is an unknown-sender event
 -- ---------------------------------------------------------------------------
 create or replace function public.sms_send_permission_facts(
   p_studio_id     uuid,
@@ -283,10 +284,13 @@ begin
                -- a verified consent later than the latest unknown-sender STOP (microseconds; a tie is not later)
                'verified_after_unknown_stop', coalesce(c.last_verified_at > (select u.unknown_stop_at from u), false),
                -- a verified consent later than the client row's Twilio-STOP stamp
-               'verified_after_row_stamp', coalesce(c.last_verified_at > p_row_stop_at, false)))
+               'verified_after_row_stamp', coalesce(c.last_verified_at > p_row_stop_at, false),
+               -- HON-93 0426: the wording version of this purpose's LATEST consent row (the application decides renewal)
+               'last_version', c.last_version))
         from (
           select e.purpose::text as purpose, max(e.created_at) as last_at,
-                 max(e.created_at) filter (where e.phone_verified_at is not null) as last_verified_at
+                 max(e.created_at) filter (where e.phone_verified_at is not null) as last_verified_at,
+                 (pg_catalog.array_agg(e.wording_version order by e.created_at desc, e.id desc))[1] as last_version
             from public.sms_consent_events e
            where v.phone is not null and e.studio_id = p_studio_id and e.phone_e164 = v.phone
            group by e.purpose
