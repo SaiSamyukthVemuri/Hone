@@ -4,6 +4,8 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error -- plain ESM script, no type declarations
 import { selectTests } from "../../scripts/ci/merge-check-select.mjs";
+// @ts-expect-error -- plain ESM script, no type declarations
+import { buildPlan } from "../../scripts/ci-plan.mjs";
 
 // A miniature repository: what the merge check selects is decided by the files
 // on disk, so the fixture is a real tree, not a mocked graph.
@@ -27,12 +29,15 @@ const FILES: Record<string, string> = {
 
 let root: string;
 beforeAll(() => {
+  // selectTests classifies through ci:plan, whose first call scans the real
+  // checkout (~2.7 s cold) and caches it. Paid here, once, not in a test.
+  buildPlan(["lib/a.ts"]);
   root = mkdtempSync(path.join(tmpdir(), "merge-check-select-"));
   for (const [rel, body] of Object.entries(FILES)) {
     mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
     writeFileSync(path.join(root, rel), body);
   }
-});
+}, 60_000);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const pick = (changed: string[]) => selectTests(changed, { root });
