@@ -192,7 +192,12 @@ describe("per-studio senders: the wording describes the scope the code enforces 
       "because it is what stops texts to you again: appointment texts from that studio's number, and waitlist texts from every studio, including if your number is later added to a new client or waitlist record.",
       "Replying START to the same studio number lifts the block for appointment texts from that number you have already agreed to receive; it does not turn waitlist texts back on, it does not delete the record, and it does not give consent you did not give.",
       "We keep this record for as long as Hone sends text messages and do not set a fixed deletion date.",
-      "Text-message consent. If you agree to appointment texts on a booking form, we keep a record of your agreement for that studio",
+      "Text-message consent. If you agree to appointment texts on a booking form, or on a consent page the studio sent you by email, we keep a record of your agreement for that studio",
+      // Privacy addendum C.1 items 1, 3 and 4
+      "If you tick the text-message box when you book online, or on a consent page the studio sent you by email,",
+      "Appointment texts go to clients who agreed on that studio's booking form, or on a consent page the studio sent them by email;",
+      "reply HELP and the studio's number answers with the studio's name and where to get help, or email Hone support at support@hone.care.",
+      "you did not give. Waitlist invitations then come by email only; contact the studio to ask for texts.",
       "showing the time and a partly hidden form of your number.",
     ]) {
       expect(t).toContain(s);
@@ -203,7 +208,7 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     const t = flat("app/privacy/page.tsx");
     expect(t).toContain("The Campaign Registry (registration of a studio's texting number with US carriers, when enabled by practitioner)");
     expect(t).toContain(
-      "Twilio and The Campaign Registry keep the registration details of a studio's texting program, such as the studio's business details and sample messages, under their own privacy policies, and Hone cannot delete them there.",
+      "Twilio and The Campaign Registry keep the registration details of a studio's texting program, such as the studio's business details and sample messages, under their own privacy policies, and Hone cannot promise to delete them there.",
     );
     expect(t).toContain('href="https://www.twilio.com/en-us/legal/privacy"');
     expect(t).toContain('href="https://www.campaignregistry.com/privacy-policy/"');

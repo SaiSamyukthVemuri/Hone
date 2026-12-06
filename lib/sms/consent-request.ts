@@ -4,6 +4,7 @@ import { SMS_CONSENT_PURPOSES } from "./consent-ledger";
 import type { recordSmsConsent } from "./consent-ledger-store";
 import { generateSmsConsentRequestToken, SMS_CONSENT_REQUEST_TTL_DAYS, verifySmsConsentRequestToken } from "./consent-request-token";
 import { normalizePhoneForSms } from "./phone";
+import { readClientTextConsentState, type ClientTextConsentState } from "./client-consent-state";
 import { studioSmsDisplayName } from "./studio-display-name";
 
 // HON-93 (OPS decision, 6 Dec 2026): renewing text consent after the wording changed (v2 named Hone as the sender; v3 names the studio).
@@ -21,12 +22,20 @@ type Chain = {
 };
 const q = (db: Db, table: string) => db.from(table) as Chain;
 
-type StudioRow = { id: string; name?: string | null; sms_display_name?: string | null; postcare_contact_email?: string | null; owner_email?: string | null };
-type ClientRow = { id: string; studio_id: string; email: string | null; phone: string | null; archived_at: string | null };
+type StudioRow = { id: string; name?: string | null; postcare_contact_email?: string | null; owner_email?: string | null };
+type ClientRow = {
+  id: string;
+  studio_id: string;
+  email: string | null;
+  phone: string | null;
+  archived_at: string | null;
+  sms_opted_out_at: string | null;
+  sms_opt_out_source: string | null;
+};
 
 async function readClient(db: Db, studioId: string, clientId: string): Promise<ClientRow | null> {
   const { data, error } = await q(db, "clients")
-    .select("id, studio_id, email, phone, archived_at")
+    .select("id, studio_id, email, phone, archived_at, sms_opted_out_at, sms_opt_out_source")
     .eq("id", clientId)
     .eq("studio_id", studioId)
     .maybeSingle();
@@ -63,10 +72,24 @@ export function smsConsentRequestEmail(studioName: string, link: string): { subj
 
 export async function issueSmsConsentRequest(
   db: Db,
-  args: { studio: StudioRow; clientId: string; now: Date; send: SendEmail },
+  args: {
+    studio: StudioRow;
+    clientId: string;
+    now: Date;
+    send: SendEmail;
+    /** The chart card's own check; injectable for tests only. */
+    state?: (c: ClientRow) => Promise<ClientTextConsentState>;
+  },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const c = await readClient(db, args.studio.id, args.clientId);
   if (!c) return { ok: false, error: "Client not found in your studio." };
+  // Privacy addendum C.2 item 2: the SERVER enforces what the card shows. Only a client whose texts are paused for want of a current
+  // agreement, with no standing STOP (a STOP outranks both states, so it yields null), may be sent "the wording has changed, agree again".
+  const state = args.state ?? ((c) => readClientTextConsentState(db as never, args.studio.id, c));
+  const s = await state(c);
+  if (s !== "needs_renewed_consent" && s !== "needs_fresh_consent") {
+    return { ok: false, error: "This client's texts are not waiting for a renewed agreement, so there is nothing to request." };
+  }
   const email = (c.email ?? "").trim();
   if (!email) return { ok: false, error: "This client has no email on file. Add one to send the request." };
   const phone = normalizePhoneForSms(c.phone);

@@ -11,7 +11,7 @@ import { IntakeWizard } from "./IntakeWizard";
 import type { RenderedConsentForm } from "./IntakeConsentForms";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
-import { readStudioSmsDisplayName, studioSmsDisplayName } from "@/lib/sms/studio-display-name";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 
 // PR #142. Token-bearing route. See
 // app/portal/verify/[token]/page.tsx for the full rationale.
@@ -134,13 +134,12 @@ async function loadIntake(token: string): Promise<LoadResult> {
         headerRow.client_id,
       );
 
-  // HON-93: the name the studio's texts carry, read only once the token resolved.
-  const shortName = await readStudioSmsDisplayName(admin, headerRow.studio_id);
+  // HON-93: the name the studio's texts carry (resolveStudioSmsName: the studio's name on #1997), only once the token resolved.
   return {
     ok: true,
     token,
     studioName: studio?.name ?? "your studio",
-    studioDisplayName: studioSmsDisplayName({ name: studio?.name ?? null, sms_display_name: shortName }),
+    studioDisplayName: await resolveStudioSmsName(admin, { id: headerRow.studio_id, name: studio?.name ?? null }),
     initialStep,
     initialResponses,
     initialRevision,
@@ -211,7 +210,7 @@ export default async function IntakePage({
           )}
         </div>
       </section>
-      <MarketingFooter />
+      <MarketingFooter variant="studio-link" />
     </main>
   );
 }

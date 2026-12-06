@@ -13,7 +13,8 @@ export function TextConsentForm({ token, studioName }: { token: string; studioNa
   if (result?.ok) {
     return (
       <p data-testid="text-consent-done" className="text-[16px]">
-        Thank you. {studioName} can now text you appointment confirmations and reminders. Reply STOP to any of their texts to stop.
+        {/* Privacy addendum C.2 item 1: consent is recorded even while a STOP stands, and a STOP still wins, so promise nothing more. */}
+        Thank you. {studioName} has your agreement. Texts start unless you have replied STOP to one of its texts; if you have, reply START to that number. Reply STOP to any text to stop.
       </p>
     );
   }
@@ -26,6 +27,11 @@ export function TextConsentForm({ token, studioName }: { token: string; studioNa
       }}
     >
       <AppointmentSmsConsent studioName={studioName} checked={checked} onChange={setChecked} />
+      <p className="text-[14px]">
+        <a href="/sms-terms" className="underline">
+          SMS terms
+        </a>
+      </p>
       {result && !result.ok && (
         <p role="alert" className="text-[14px] text-[#9A3412]">
           {result.error}

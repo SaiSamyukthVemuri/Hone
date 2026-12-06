@@ -45,6 +45,8 @@ const TREATMENT: ServiceShape = {
   price_cents: 9_000,
 };
 
+// Every column list the page asked the database for (the display-name guard reads it).
+const projections: string[] = [];
 const scenario = {
   tokenResolves: true,
   status: "confirmed" as string,
@@ -54,7 +56,6 @@ const scenario = {
   // HON-47. The studio's persisted self-service flags; absent = today's row.
   flags: {} as Record<string, boolean>,
   // HON-93: the owner-confirmed short name (#2012's column). Returned only when the read asks for it, like the real projection.
-  smsDisplayName: null as string | null,
 };
 
 // THE FAKE HONOURS THE PROJECTION, because a fake that returns columns the
@@ -86,6 +87,7 @@ function makeQuery(table: string) {
   const chain = {
     select(columns?: string) {
       projection = columns ?? "";
+      projections.push(projection);
       return chain;
     },
     eq() {
@@ -120,7 +122,6 @@ function makeQuery(table: string) {
             id: "22222222-2222-4222-8222-222222222222",
             name: "Test Studio",
             ...scenario.flags,
-            ...(projection.includes("sms_display_name") && scenario.smsDisplayName ? { sms_display_name: scenario.smsDisplayName } : {}),
           },
           error: null,
         };
@@ -228,7 +229,6 @@ beforeEach(() => {
     service: TREATMENT,
     studioSlug: OPEN_SLUG,
     flags: {},
-    smsDisplayName: null,
   });
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
 });
@@ -326,11 +326,10 @@ describe("the studio header", () => {
     expect(html.indexOf(HEADER)).toBeLessThan(html.indexOf("Manage appointment"));
     expect(html).toContain("Your appointment with Test Studio");
   });
-  it("the owner-confirmed short name, when set, is the name shown", async () => {
-    scenario.smsDisplayName = "Test Short";
+  it("names the studio by studios.name and asks the database for no display-name column", async () => {
     const html = await render();
-    expect(html).toContain("Your appointment with Test Short");
-    expect(html).toContain("reply STOP to any text from Test Short");
+    expect(html).toContain("reply STOP to any text from Test Studio");
+    expect(projections.some((p) => p.includes("sms_display_name"))).toBe(false);
   });
   it("the studio-managed state still names the studio", async () => {
     scenario.flags = { client_cancellation_enabled: false, client_reschedule_enabled: false, client_portal_enabled: false };

@@ -12,6 +12,10 @@
 --      link their practitioner sent. A practitioner never records consent for a client; the row is written only by the client's submit.
 --   3. record_sms_consent takes the source as an explicit argument. The 6-argument form is DROPPED, not left as an overload, so no caller can
 --      write a row without naming its source. Still service_role only.
+--   4. sms_help_studio_for_number: what a HELP reply to a studio's number may say (Privacy addenda C.5 and D). 0191 revoked every
+--      privilege on studio_sms_senders from service_role, so the route cannot read the table; this definer returns the studio's name (and,
+--      after #2012, its display name and confirmed contact) only when exactly one ACTIVE sender holds the number. Not affected by 0427's
+--      pause. service_role only. Reads; writes nothing.
 --
 -- NO ROW IS WRITTEN OR CHANGED. 0409 and 0410 are not hosted, so nothing in production depends on the shapes replaced here; this is a new
 -- file because 0409 and 0423 are already reviewed and carried on open branches.
@@ -200,7 +204,47 @@ revoke execute on function public.sms_send_permission_facts(uuid, text, timestam
 grant execute on function public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[]) to service_role;
 
 -- ---------------------------------------------------------------------------
--- 4. In-file self-check
+-- 4. HELP: the studio for a sender number (0423's resolver pattern; Privacy addenda C.5 and D)
+-- ---------------------------------------------------------------------------
+-- Returns ONLY what a HELP reply may say: the studio's name, and its display name and owner-confirmed texting contact. On this tree the
+-- last two are always null (they arrive with #2012's studio_sms_identities, which redefines this body and returns a contact only once the
+-- owner confirmed it). No studio id, no client data. A row only for exactly one ACTIVE sender holding the number. It deliberately does NOT
+-- go through resolve_approved_studio_sms_sender, which 0427 makes return nothing for a paused studio: HELP keeps answering while paused.
+create or replace function public.sms_help_studio_for_number(
+  p_phone_number text
+)
+returns table (studio_name text, display_name text, help_contact text)
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select st.name as studio_name,
+         null::text as display_name,
+         null::text as help_contact
+    from public.studios st
+   where st.id = (
+           select (pg_catalog.array_agg(s.studio_id))[1]
+             from public.studio_sms_senders s
+            where s.phone_number = p_phone_number
+              and s.status = 'active'
+           having pg_catalog.count(*) = 1
+         );
+$$;
+
+comment on function public.sms_help_studio_for_number(text) is
+  'HON-93 (Privacy addenda C.5, D). What a HELP reply to this +E.164 number may say: the studio name, display name and owner-confirmed texting contact (the last two null until #2012). A row only when exactly one ACTIVE sender holds the number; not affected by a studio SMS pause. No id, no client data. service_role only.';
+
+-- Supabase's ALTER DEFAULT PRIVILEGES grants EXECUTE to anon, authenticated AND service_role at function-create time; every one is revoked
+-- by name first, then service_role alone is granted.
+revoke execute on function public.sms_help_studio_for_number(text) from public;
+revoke execute on function public.sms_help_studio_for_number(text) from anon;
+revoke execute on function public.sms_help_studio_for_number(text) from authenticated;
+revoke execute on function public.sms_help_studio_for_number(text) from service_role;
+grant execute on function public.sms_help_studio_for_number(text) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 5. In-file self-check
 -- ---------------------------------------------------------------------------
 do $$
 declare
@@ -210,7 +254,7 @@ begin
   if to_regprocedure('public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)') is not null then
     raise exception '0426 self-check: the 6-argument record_sms_consent still exists' using errcode = 'check_violation';
   end if;
-  foreach v_fn in array array['public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text)', 'public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])'] loop
+  foreach v_fn in array array['public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text)', 'public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])', 'public.sms_help_studio_for_number(text)'] loop
     foreach v_role in array array['anon', 'authenticated'] loop
       if has_function_privilege(v_role, v_fn, 'execute') then
         raise exception '0426 self-check: % can execute %', v_role, v_fn using errcode = 'check_violation';

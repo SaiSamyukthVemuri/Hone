@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
 // HON-93 0426 against the migrated database: the version each consent was last given under is readable (so renewal can be decided), the
 // practitioner-requested source is accepted only as an explicit argument, the 6-argument writer is gone, the grants are service_role only,
@@ -108,5 +108,52 @@ describe("0426 behaviour", () => {
       BOTH,
     ]);
     expect(Number(n.rows[0]!.n)).toBe(0);
+  });
+});
+
+// Privacy addenda C.5 and D: HELP names the studio through 0426's definer, because 0191 revoked studio_sms_senders from service_role.
+describe("0426 sms_help_studio_for_number (HELP)", () => {
+  const LOOKUP = "public.sms_help_studio_for_number(text)";
+  const hex = () => randomUUID().replace(/-/g, "");
+  async function sender(studio: SeededStudio, status: "active" | "selecting"): Promise<string> {
+    // Fully evidenced in both cases (the 0423 for-send test seeds "selecting" the same way), so only the status differs.
+    const phone = `+1555${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
+    await adminQuery(
+      `insert into public.studio_sms_senders
+         (studio_id, provider, status, country,
+          claimed_phone_number, phone_number, phone_number_sid, messaging_service_sid,
+          provisioning_claim_key, provisioning_claim_at, provisioning_claim_by_practitioner_id,
+          provisioning_lease_generation, provisioned_at, last_test_ok_at)
+       values ($1, 'twilio', $2, 'CA', $3, $3, $4, $5, $6, now(), $7, 1, now(), now())`,
+      [studio.studioId, status, phone, `PN${hex()}`, `MG${hex()}`, `hone-sms-${hex()}`, studio.practitionerId],
+    );
+    return phone;
+  }
+  // The REAL read, as the role the HELP route uses.
+  const lookup = (phone: string) =>
+    asRole("service_role", (q) => q(`select * from public.sms_help_studio_for_number($1)`, [phone]).then((r) => r.rows));
+
+  it("is executable by service_role only, and service_role still cannot read the senders table itself", async () => {
+    for (const [role, allowed] of [["anon", false], ["authenticated", false], ["service_role", true]] as const) {
+      const r = await adminQuery(`select has_function_privilege($1, $2, 'execute') p`, [role, LOOKUP]);
+      expect(r.rows[0]!.p, role).toBe(allowed);
+    }
+    const t = await adminQuery(`select has_table_privilege('service_role', 'public.studio_sms_senders', 'select') p`);
+    expect(t.rows[0]!.p).toBe(false);
+    await expect(asRole("anon", (q) => q(`select * from public.sms_help_studio_for_number('+15550000000')`))).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("under service_role: the studio's name (and nothing else) for its ACTIVE number; non-active, unknown: no row", async () => {
+    const named = await seedStudio("sms-help-0426-named");
+    const idle = await seedStudio("sms-help-0426-selecting");
+    try {
+      const active = await sender(named, "active");
+      const name = (await adminQuery(`select name from public.studios where id = $1`, [named.studioId])).rows[0]!.name;
+      expect(await lookup(active)).toEqual([{ studio_name: name, display_name: null, help_contact: null }]);
+      expect(await lookup("+15550000000")).toEqual([]);
+      expect(await lookup(await sender(idle, "selecting"))).toEqual([]);
+    } finally {
+      await adminQuery(`delete from public.studio_sms_senders where studio_id = any($1::uuid[])`, [[named.studioId, idle.studioId]]);
+    }
   });
 });

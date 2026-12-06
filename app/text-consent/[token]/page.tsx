@@ -30,7 +30,7 @@ export default async function TextConsentPage({ params }: { params: Promise<{ to
         ) : (
           <>
             <h1 className="text-[28px] font-bold">This link can&rsquo;t be used.</h1>
-            <p className="text-[16px]">It may have expired or already been replaced. Ask your studio to send a new one.</p>
+            <p className="text-[16px]">It may have expired, or the mobile number on your file may have changed. Ask your studio to send a new one.</p>
           </>
         )}
       </div>
