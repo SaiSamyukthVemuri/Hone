@@ -66,6 +66,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: "MEASUREMENT ONLY: emulate the private-repo runner (2 vCPU, 8 GB)"
+        if: ${{ !github.event.repository.private }}
+        run: |
+          for c in /sys/devices/system/cpu/cpu[0-9]*; do
+            n="${c##*cpu}"
+            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
+          done
+          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
+          pages=$(( (total - 8100000) / 2048 ))
+          if [ "$pages" -gt 0 ]; then echo "$pages" | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
+          huge=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)
+          echo "EMULATED nproc=$(nproc) usable_kb=$(( total - huge * 2048 )) hugepages=$huge"
+          lscpu | grep -E 'Model name|Thread|On-line'
       - name: Checkout the merge of the PR head into its base
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,28 +114,99 @@ jobs:
     timeout-minutes: 3
     outputs:
       commits: ${{ steps.pick.outputs.commits }}
+      prime: ${{ steps.pick.outputs.prime }}
     steps:
+      - name: "MEASUREMENT ONLY: emulate the private-repo runner (2 vCPU, 8 GB)"
+        if: ${{ !github.event.repository.private }}
+        run: |
+          for c in /sys/devices/system/cpu/cpu[0-9]*; do
+            n="${c##*cpu}"
+            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
+          done
+          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
+          pages=$(( (total - 8100000) / 2048 ))
+          if [ "$pages" -gt 0 ]; then echo "$pages" | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
+          huge=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)
+          echo "EMULATED nproc=$(nproc) usable_kb=$(( total - huge * 2048 )) hugepages=$huge"
+          lscpu | grep -E 'Model name|Thread|On-line'
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: main
           fetch-depth: 60
-      - name: Pick the 24 most recent first-parent commits
+      - name: Pick the 16 most recent first-parent commits, and the one 24 back to prime the caches
         id: pick
-        run: echo "commits=$(git log --first-parent -n 24 --format=%H | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "commits=$(git log --first-parent -n 16 --format=%H | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+          echo "prime=$(git log --first-parent -n 1 --skip 24 --format=%H)" >> "$GITHUB_OUTPUT"
+
+  # The `cached` variant restores a typecheck/lint cache built 24 merges back
+  # (about a day stale), which is what a daily cache save on `next` would give.
+  sample-prime:
+    name: merge check (sample) prime caches
+    needs: sample-pick
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout the priming commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.sample-pick.outputs.prime }}
+          path: target
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.22.1"
+      - name: Restore node_modules
+        id: nm
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/node_modules
+          key: nm-${{ runner.os }}-${{ env.ImageOS }}-node24.22.1-${{ hashFiles('target/package-lock.json') }}
+      - name: Install dependencies (cache miss)
+        if: steps.nm.outputs.cache-hit != 'true'
+        working-directory: target
+        run: npm ci --no-audit --no-fund
+      - name: Build the typecheck and lint caches
+        working-directory: target
+        run: |
+          npm run typecheck
+          npm run lint -- --cache-strategy content
+      - name: Save the caches
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/tsconfig.tsbuildinfo
+            target/.next/cache/eslint
+          key: mc-tsc-lint-${{ github.run_id }}
 
   sample:
     name: merge check (sample)
-    needs: sample-pick
+    needs: [sample-pick, sample-prime]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 6
       matrix:
         commit: ${{ fromJSON(needs.sample-pick.outputs.commits) }}
+        variant: [as-is, cached]
     steps:
+      - name: "MEASUREMENT ONLY: emulate the private-repo runner (2 vCPU, 8 GB)"
+        if: ${{ !github.event.repository.private }}
+        run: |
+          for c in /sys/devices/system/cpu/cpu[0-9]*; do
+            n="${c##*cpu}"
+            if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
+          done
+          total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
+          pages=$(( (total - 8100000) / 2048 ))
+          if [ "$pages" -gt 0 ]; then echo "$pages" | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
+          huge=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)
+          echo "EMULATED nproc=$(nproc) usable_kb=$(( total - huge * 2048 )) hugepages=$huge"
+          lscpu | grep -E 'Model name|Thread|On-line'
       - name: Checkout this PR's scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -149,6 +233,15 @@ jobs:
         if: steps.nm.outputs.cache-hit != 'true'
         working-directory: target
         run: npm ci --no-audit --no-fund
+      - name: Restore the typecheck and lint caches (cached variant)
+        if: matrix.variant == 'cached'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/tsconfig.tsbuildinfo
+            target/.next/cache/eslint
+          key: mc-tsc-lint-${{ github.run_id }}
+          fail-on-cache-miss: true
       - name: Merge check on the sampled commit
         working-directory: target
         run: node ../tool/scripts/ci/merge-check.mjs
@@ -156,7 +249,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: merge-check-sample-${{ matrix.commit }}
+          name: merge-check-sample-${{ matrix.variant }}-${{ matrix.commit }}
           path: ${{ runner.temp }}/merge-check/result.json
           if-no-files-found: ignore
           retention-days: 7

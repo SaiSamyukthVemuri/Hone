@@ -54,7 +54,7 @@ const checks = [{ name: "whitespace + conflict markers", cmd: ["git", ["diff", "
 if (sel.mode !== "docs") {
   checks.push(
     { name: "typecheck", cmd: ["npm", ["run", "typecheck"]] },
-    { name: "lint", cmd: ["npm", ["run", "lint"]] },
+    { name: "lint", cmd: ["npm", ["run", "lint", "--", "--cache-strategy", "content"]] },
     { name: "stripe / payment safety gates", cmd: ["npm", ["run", "check:stripe-gates"]] },
     { name: "migration extension qualification", cmd: ["npm", ["run", "check:migration-extensions"]] },
   );
