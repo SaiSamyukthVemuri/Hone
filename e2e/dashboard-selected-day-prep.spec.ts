@@ -270,21 +270,16 @@ test.describe("preparing a future day — 390px phone", () => {
       const fontSize = await toggle.evaluate(
         (el) => getComputedStyle(el).fontSize,
       );
-      expect(fontSize, "toggle typography should stay quiet").toBe("11px");
+      expect(fontSize, "toggle typography should stay quiet").toBe("12px");
     });
 
     await test.step("14b. and it still opens and closes under a thumb", async () => {
       const toggle = page.getByTestId("dashboard-memory-toggle").first();
-      // Open by default (practitioner feedback, 26 Nov): a tap hides it, a second tap shows it again.
-      await expect(page.getByTestId("dashboard-memory-full").first()).toBeVisible({
-        timeout: T,
-      });
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await toggle.tap();
+      await expect(page.getByTestId("dashboard-memory-full").first()).toBeVisible({ timeout: T });
       await toggle.tap();
       await expect(page.getByTestId("dashboard-memory-full")).toHaveCount(0);
-      await toggle.tap();
-      await expect(page.getByTestId("dashboard-memory-full").first()).toBeVisible({
-        timeout: T,
-      });
     });
 
     await test.step("15. no horizontal overflow at 390px", async () => {
@@ -296,7 +291,6 @@ test.describe("preparing a future day — 390px phone", () => {
 
     await test.step("16. the prep the practitioner came for is on screen", async () => {
       await expect(page.getByText("Prefers the 2pm slot")).toBeVisible();
-      // Open by default (practitioner feedback, 26 Nov): close it to see the one-line summary the closed row carries.
       await closeLastVisitDetails(page.getByTestId("dashboard-memory-toggle").first());
       await expect(page.getByTestId("dashboard-memory-compact")).toBeVisible();
       await expect(page.getByTestId("dashboard-prep-remember")).toHaveCount(0);
@@ -357,8 +351,6 @@ test.describe("the full treatment is not in the page payload (each row loads its
     });
 
     await test.step("19. with the details hidden, the compact row still shows what it is meant to", async () => {
-      // The details are open by default and load on page view, so close them: the compact line is the closed row's
-      // content. (Step 17 is what guards the page payload.)
       await page.goto(url);
       await closeLastVisitDetails(page.getByTestId("dashboard-memory-toggle"));
       await expect(page.getByTestId("dashboard-memory-compact")).toContainText(
@@ -437,8 +429,7 @@ test.describe("the full treatment is not in the page payload (each row loads its
         SENTINELS.probeLot,
         { timeout: T },
       );
-      // Every row now loads ITS OWN details on first render, so the other client's chart is legitimately on the page
-      // under its own row; what must hold is that the first row never receives it.
+      await expect(page.getByTestId("dashboard-memory-full")).toHaveCount(1);
       const html = await page.getByTestId("dashboard-memory-full").first().innerHTML();
       expect(
         html.includes("SENTINELLOT-OTHER-ROW"),
@@ -560,13 +551,12 @@ test.describe("a rejected disclosure fails to its own line", () => {
     });
 
     await test.step("27. the NEIGHBOURING row is still usable once transport recovers", async () => {
-      // BOTH rows failed on mount. Transport recovers; only row B is closed and reopened, which retries its read.
       await page.unroute("**/dashboard/prep-memory**");
       const toggleB = page.getByTestId("dashboard-memory-toggle").nth(1);
-      await expect(page.getByTestId("dashboard-memory-unavailable")).toHaveCount(2);
-      await closeLastVisitDetails(toggleB);
+      await expect(page.getByTestId("dashboard-memory-unavailable")).toHaveCount(1);
+      await expect(toggleB).toHaveAttribute("aria-expanded", "false");
       await ensureLastVisitDetailsOpen(toggleB);
-      await expect(page.getByTestId("dashboard-memory-full").nth(1)).toContainText(
+      await expect(page.getByTestId("dashboard-memory-full").first()).toContainText(
         "SENTINELLOT-ROW-B",
         { timeout: T },
       );

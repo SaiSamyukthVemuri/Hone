@@ -38,22 +38,26 @@ describe("UI: multi-select + per-file processing (no all-or-nothing, no silent l
     expect(MGR).toMatch(/type="file"[\s\S]*?multiple/);
   });
   it("onPick reads ALL chosen files", () => {
-    expect(MGR).toMatch(/setSelectedFiles\(Array\.from\(e\.target\.files \?\? \[\]\)\)/);
+    // Each picked file gets its upload id once, here (Codex P2 on #1951).
+    expect(MGR).toMatch(/setSelectedFiles\(selectUploads\(Array\.from\(e\.target\.files \?\? \[\]\), \(\) => crypto\.randomUUID\(\)\)\)/);
   });
+  // The per-file loop moved to lib/images/upload-batch.ts (HON-43 retry); its
+  // behaviour (per-file validation, one failure never blocks the rest, thrown
+  // uploads caught, failed files kept for retry) is exercised directly in
+  // tests/lib/images/upload-batch.test.ts. Here: the screen uses it, one file
+  // per action call, with the shared validator.
   it("each file is validated per-file, then uploaded on its OWN action call (one file per call)", () => {
-    expect(MGR).toMatch(/validateTreatmentImageUpload\(\{\s*contentType: file\.type,\s*sizeBytes: file\.size,/);
-    expect(MGR).toMatch(/for \(let i = 0; i < files\.length; i\+\+\)/);
-    expect(MGR).toMatch(/await uploadTreatmentImageAction\(fd\)/);
-    expect(MGR).toMatch(/fd\.set\("file", file\)/);
+    expect(MGR).toMatch(/await runUploadBatch\(\{\s*files,\s*validate: validateTreatmentImageUpload,/);
+    expect(MGR).toMatch(/return uploadTreatmentImageAction\(fd\)/);
+    expect(MGR).toMatch(/fd\.set\("file", file\.file\)/);
+    expect(MGR).toMatch(/fd\.set\("uploadId", file\.uploadId\)/);
   });
-  it("an invalid file fails on its own and does NOT block the rest", () => {
-    expect(MGR).toMatch(/update\(i, "failed", v\.error\);\s*\n\s*continue;/);
-  });
-  it("an upload error is caught per file (no silent loss); results stay visible", () => {
-    expect(MGR).toMatch(/\} catch \{[\s\S]*?update\(i, "failed"/);
+  it("per-file results stay visible, and failed files stay selected for retry", () => {
+    expect(MGR).toMatch(/onProgress: setFileResults/);
     expect(MGR).toMatch(/fileResults\.map/);
     expect(MGR).toMatch(/✓ Uploaded/);
     expect(MGR).toMatch(/✗ /);
+    expect(MGR).toMatch(/setSelectedFiles\(outcome\.retry\)/);
   });
   it("the whole batch shares ONE validated context (client / session / area)", () => {
     expect(MGR).toMatch(/const context: Record<string, string> = \{ clientId \}/);

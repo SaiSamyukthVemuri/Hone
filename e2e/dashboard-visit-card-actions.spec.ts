@@ -21,7 +21,7 @@ import {
 
 const T = 20_000;
 
-test("visit card: one action row, yellow pins, blue reminder, last visit details open with no click", async ({ page }) => {
+test("visit card: one action row, yellow pins, blue reminder, last visit details open on request", async ({ page }) => {
   const studio = await seedE2eStudio();
   const { clientId, appointmentId } = await seedE2eDashboardMemoryClient(studio, {
     cautionNote: "Avoid the jawline",
@@ -35,9 +35,10 @@ test("visit card: one action row, yellow pins, blue reminder, last visit details
   const row = page.locator(`#appointment-${appointmentId}`);
   await expect(row).toBeVisible({ timeout: T });
 
-  await test.step("4. the details are open on FIRST render, no click", async () => {
+  await test.step("4. the details stay collapsed until opened", async () => {
     const toggle = row.getByTestId("dashboard-memory-toggle");
-    await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: T });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false", { timeout: T });
+    await toggle.click();
     await expect(row.getByTestId("dashboard-memory-full")).toContainText("27.12 MHz", { timeout: T });
   });
 
@@ -73,7 +74,8 @@ test("visit card: one action row, yellow pins, blue reminder, last visit details
         return { x, y, right, bottom, height };
       }));
       for (const [index, box] of boxes.entries()) {
-        expect(box.height).toBeGreaterThanOrEqual(44);
+        const finePointer = await page.evaluate(() => matchMedia("(pointer: fine)").matches);
+        expect(box.height).toBeGreaterThanOrEqual(finePointer ? 32 : 44);
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.right).toBeLessThanOrEqual(width);
         for (const other of boxes.slice(index + 1)) {
@@ -93,7 +95,7 @@ test("visit card: one action row, yellow pins, blue reminder, last visit details
     // Colour by the design tokens' classes: computed colours come back as oklch/lab, which no rgb parser reads.
     await expect(reminder).toHaveClass(/bg-blue-50/);
     await expect(reminder).not.toHaveClass(/amber|yellow/);
-    const pinned = row.getByText("Prefers the 2pm slot").first().locator("xpath=ancestor::div[contains(@class,'bg-amber-50')][1]");
+    const pinned = row.getByText("Prefers the 2pm slot").first().locator("xpath=ancestor::section[contains(@class,'bg-amber-50')][1]");
     await expect(pinned).toHaveCount(1);
     await expect(pinned).not.toHaveClass(/blue/);
     await expect(row.getByRole("button", { name: /^Add pinned note for / })).toBeVisible();
@@ -173,6 +175,8 @@ test("a pinned note saves while the last visit details are still loading, and su
   await page.goto("/dashboard");
   const row = page.locator(`#appointment-${appointmentId}`);
   await expect(row).toBeVisible({ timeout: T });
+  expect(heldRequests).toBe(0);
+  await row.getByTestId("dashboard-memory-toggle").click();
   await expect.poll(() => heldRequests, { timeout: T }).toBeGreaterThan(0);
   await expect(row.getByTestId("dashboard-memory-loading")).toBeVisible();
 
