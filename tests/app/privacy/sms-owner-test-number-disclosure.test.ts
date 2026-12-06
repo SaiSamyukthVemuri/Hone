@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // HON-93 / 0429 (privacy addendum G): /privacy states how long the owner test-number verification record lives, and that matches the
-// code: purged an hour after it starts (by each new start), and at the latest by the daily purge cron.
+// code: purged an hour after it starts by the next setup or by the daily purge cron, so within about a day.
+// Not "at the latest": a failed cron run would make that untrue.
 
 const text = (f: string) => readFileSync(f, "utf8");
 const plain = (s: string) => s.replace(/&rsquo;/g, "'").replace(/\s+/g, " ");
@@ -13,7 +14,8 @@ describe("the owner test-number verification record on /privacy", () => {
   it("says what is kept (a keyed hash and the result, no number, no code) and for how long", () => {
     expect(page).toContain("Twilio Verify texts a code to the number the owner enters for the test text.");
     expect(page).toContain("We keep only a keyed one-way hash of that number and whether it was confirmed, never the number or the code.");
-    expect(page).toContain("is deleted an hour after it starts, and at the latest within a day.");
+    expect(page).toContain("That record is due for deletion an hour after it starts and is deleted within about a day.");
+    expect(page).not.toMatch(/at the latest/);
   });
 
   it("the stated limits match the code: one hour in 0429, and a purge cron that runs every day", () => {

@@ -318,8 +318,9 @@ export default function PrivacyPolicyPage() {
           <strong>When a studio owner sets up the number:</strong> Twilio
           Verify texts a code to the number the owner enters for the test
           text. We keep only a keyed one-way hash of that number and whether
-          it was confirmed, never the number or the code. That record is
-          deleted an hour after it starts, and at the latest within a day.
+          it was confirmed, never the number or the code. That record is due
+          for deletion an hour after it starts and is deleted within about a
+          day.
         </li>
         <li>
           <strong>Your choice:</strong> opting in is optional. Consent you gave

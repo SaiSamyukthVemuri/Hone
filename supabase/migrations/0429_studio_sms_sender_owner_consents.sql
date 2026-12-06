@@ -6,9 +6,9 @@
 --
 -- WHAT IT IS NOT. Not a client's SMS consent: no shared table, type or command with 0409's sms_consent_events or 0410's STOP/START
 -- ledger (privacy review 2.1.4). The studio's number is not stored here, and the owner's test number is never stored (only its HMAC,
--- for at most an hour past its start; privacy review 2.1.5). The HELP contact the owner confirms may be a phone number: it is stored
--- because anyone who texts HELP is shown it. It does not authorize registering the studio's business details with the carriers; that is a separate
--- consent, not built here (privacy review 2.3 / 3.3).
+-- purged an hour after its start by the next setup or by a daily purge, so within about a day; privacy review 2.1.5). The HELP
+-- contact the owner confirms may be a phone number: it is stored because anyone who texts HELP is shown it. It does not authorize
+-- registering the studio's business details with the carriers; that is a separate consent, not built here (privacy review 2.3 / 3.3).
 --
 -- ONE WRITER. record_studio_sms_sender_owner_consent, security definer, EXECUTE for service_role only. It re-derives that the user is an
 -- ACTIVE OWNER of the studio, as 0191's claim does, so a member who is not the owner cannot be recorded as consenting.
@@ -248,7 +248,7 @@ revoke all on table public.studio_sms_sender_test_verifications from authenticat
 revoke all on table public.studio_sms_sender_test_verifications from service_role;
 
 comment on table public.studio_sms_sender_test_verifications is
-  'HON-93 (0429): short-lived results of Twilio Verify checks of the number an owner types for the sender picker''s test text. The number only as an HMAC; no code. Purged an hour after start. Written only by start/approve/consume_studio_sms_test_verification and read by pending_studio_sms_test_verification (service_role).';
+  'HON-93 (0429): short-lived results of Twilio Verify checks of the number an owner types for the sender picker''s test text. The number only as an HMAC; no code. Purged an hour after its start by the next setup or by the daily purge_expired_studio_sms_test_verifications, so within about a day. Written only by start/approve/consume_studio_sms_test_verification and read by pending_studio_sms_test_verification (service_role).';
 
 create or replace function public.start_studio_sms_test_verification(
   p_studio_id      uuid,
