@@ -306,7 +306,10 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
   await cta.scrollIntoViewIfNeeded();
   const resting = await cta.boundingBox();
   expect(resting).not.toBeNull();
-  expect(resting!.height).toBeGreaterThanOrEqual(44);
+  // #2006: dashboard visit actions are 44px on a touch (coarse) pointer and 32px on a precise pointer; this
+  // viewport-only context has a fine pointer, so it measures the precise-pointer floor.
+  const finePointer = await page.evaluate(() => matchMedia("(pointer: fine)").matches);
+  expect(resting!.height).toBeGreaterThanOrEqual(finePointer ? 32 : 44);
 
   await cta.click();
 

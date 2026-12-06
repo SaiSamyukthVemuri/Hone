@@ -3,6 +3,9 @@ import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
 
+// Declares nothing: no test entry, no skipped row and no fixture setup (TEST AUDIT batch 1, see `narrowOnly`).
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
+
 // ===========================================================================
 // INVITE ANYWAY WHEN THE ESTIMATE IS ZERO
 //
@@ -68,6 +71,10 @@ for (const [label, viewport] of [
 ] as const) {
   test.describe(`invite anyway at zero (${label})`, () => {
     test.use({ viewport });
+    // TEST AUDIT batch 1 (Dec 2026): a test declared with `narrowOnly` runs at 390 only. For each one, a planted
+    // regression failed this copy and the wider copy at the same assertion, so the wider copy only repeated it.
+    // Every test still declared with `test` runs at every width. The proof table is in the PR that added this.
+    const narrowOnly: typeof test = label === "phone" ? test : DECLARE_NOTHING;
 
     test("Send asks first and Cancel sends nothing", async ({ page }) => {
       test.setTimeout(120_000);
@@ -92,7 +99,7 @@ for (const [label, viewport] of [
       expect(readResendLedger(mark).filter((r) => r.to.toLowerCase() === p.email.toLowerCase())).toHaveLength(0);
     });
 
-    test("Invite anyway sends exactly one invitation and one email, and the page shows it", async ({ page }) => {
+    narrowOnly("Invite anyway sends exactly one invitation and one email, and the page shows it", async ({ page }) => {
       test.setTimeout(120_000);
       const seed = await seedE2eStudio();
       const p = await seedWaiting(seed, `anyway-${label}`);
@@ -118,7 +125,7 @@ for (const [label, viewport] of [
       await expect(page.locator('[data-testid="allowance-headline"]')).toBeVisible();
     });
 
-    test("above zero nothing changes: Send sends straight away with no confirmation", async ({ page }) => {
+    narrowOnly("above zero nothing changes: Send sends straight away with no confirmation", async ({ page }) => {
       test.setTimeout(120_000);
       const seed = await seedE2eStudio();
       const p = await seedWaiting(seed, `above-${label}`);

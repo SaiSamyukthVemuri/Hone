@@ -1,0 +1,207 @@
+{
+  "app/(app)/calendar/[id]/manual-fee-actions.ts": [
+    "prepareManualFeeChargeAction { data: cardRow } from(\"client_payment_methods\")",
+    "refundFeeAttemptAction { data: refundRow } from(\"payment_charge_attempts\")"
+  ],
+  "app/(app)/calendar/[id]/page.tsx": [
+    "AppointmentDetailPage { data: auditRow } from(\"appointment_audit\")"
+  ],
+  "app/(app)/calendar/actions.ts": [
+    "bookAppointmentForClientAction { data: created } from(\"appointments\")",
+    "cancelAppointmentAction { data: appt } from(\"appointments\")",
+    "cancelAppointmentAction { data: client } from(\"clients\")"
+  ],
+  "app/(app)/calendar/check-practitioner/actions.ts": [
+    "reassignOpenAppointmentAction { data: appt } from(\"appointments\")",
+    "reassignOpenAppointmentAction { data: target } from(\"practitioners\")"
+  ],
+  "app/(app)/calendar/move-appointment-actions.ts": [
+    "loadMoveSlotsAction { data: appt } from(\"appointments\")",
+    "moveAppointmentAction { data: appt } from(\"appointments\")"
+  ],
+  "app/(app)/clients/[id]/images/actions.ts": [
+    "ensureObject { data: present } from(?)"
+  ],
+  "app/(app)/clients/[id]/images/page.tsx": [
+    "<anonymous> { data } from(?)",
+    "<anonymous> { data } from(?)"
+  ],
+  "app/(app)/clients/[id]/sessions/[sessionId]/session-photos.ts": [
+    "<anonymous> { data } from(?)"
+  ],
+  "app/(app)/clients/[id]/treatment-plans-actions.ts": [
+    "createTreatmentPlanStageAction { data: maxRow } from(\"treatment_plan_stages\")"
+  ],
+  "app/(app)/clients/new/actions.ts": [
+    "createClientAction { data: winner } from(\"clients\")"
+  ],
+  "app/(app)/records/actions.ts": [
+    "resolveOperator { data } from(\"practitioners\")"
+  ],
+  "app/(app)/settings/availability/actions.ts": [
+    "describeRecurringConflict { data } rpc(\"find_recurring_break_conflict\")",
+    "describeTimedConflict { data } rpc(\"find_scoped_calendar_conflict\")",
+    "resolveScopeTarget { data } from(\"practitioners\")"
+  ],
+  "app/(app)/settings/consent/actions.ts": [
+    "updateConsentTemplateAction { data: existing } from(\"consent_form_templates\")"
+  ],
+  "app/(app)/settings/integrations/marketing/page.tsx": [
+    "MarketingAnalyticsPage { data } from(\"studio_tracking_providers\")"
+  ],
+  "app/(app)/settings/payments/actions.ts": [
+    "openStripeDashboardAction { data: settings } from(\"studio_payment_settings\")"
+  ],
+  "app/(app)/settings/payments/fee-amounts-actions.ts": [
+    "updateStudioFeeAmountsAction { data: current } from(\"studios\")"
+  ],
+  "app/(app)/settings/payments/PaymentsView.tsx": [
+    "PaymentsView { count: paidServiceCountRaw } from(\"services\")"
+  ],
+  "app/(app)/settings/payments/return/page.tsx": [
+    "StripeOnboardingReturnPage { data: settings } from(\"studio_payment_settings\")"
+  ],
+  "app/(app)/settings/tracking/actions.ts": [
+    "saveTrackingProviderConfigAction { data: existing } from(\"studio_tracking_providers\")"
+  ],
+  "app/(app)/settings/waitlist/over-invite/page.tsx": [
+    "OverInvitePage { data: services } from(\"services\")"
+  ],
+  "app/(auth)/accept-invitation/page.tsx": [
+    "AcceptInvitationPage { data: rec } rpc(\"my_pending_invitation\")"
+  ],
+  "app/(auth)/auth/callback/route.ts": [
+    "GET { data: rec } rpc(\"reconcile_my_pending_invitation\")"
+  ],
+  "app/(auth)/no-access/actions.ts": [
+    "switchStudioAction { data: membership } from(\"practitioners\")"
+  ],
+  "app/admin/rollouts/page.tsx": [
+    "RolloutsPage { data: studios } from(\"studios\")"
+  ],
+  "app/admin/studios/new/page.tsx": [
+    "loadCreated { data: invitation } from(\"pending_invitations\")",
+    "loadCreated { data: studio } from(\"studios\")"
+  ],
+  "app/api/cron/appointment-reminders/route.ts": [
+    "sendSmsReminderPass { data: freshSms } from(\"appointments\")"
+  ],
+  "app/api/google-calendar/oauth/callback/route.ts": [
+    "GET { data: prac } from(\"practitioners\")"
+  ],
+  "app/book/[slug]/actions.ts": [
+    "publicBookAppointmentAction { data: service } from(\"services\")",
+    "publicBookAppointmentAction { data: st } rpc(\"waitlist_invitation_booking_state\")"
+  ],
+  "app/calendar-feed/[token]/route.ts": [
+    "GET { data: studio } from(\"studios\")"
+  ],
+  "app/cancel/[token]/actions.ts": [
+    "publicCancelAppointmentAction { data: apptRaw } from(\"appointments\")",
+    "publicCancelAppointmentAction { data: row } from(\"appointments\")",
+    "resolveAppointmentIdFromToken { data: byColumn } from(\"appointments\")"
+  ],
+  "app/invitation/[token]/actions.ts": [
+    "bookedViewOnReopen { data } rpc(\"waitlist_invitation_booking_state\")"
+  ],
+  "app/manage/[token]/actions.ts": [
+    "resolveAppointmentIdFromToken { data: byColumn } from(\"appointments\")"
+  ],
+  "app/portal/login/actions.ts": [
+    "requestPortalMagicLinkAction { data: studioRow } from(\"studios\")"
+  ],
+  "app/portal/portal-message-actions.ts": [
+    "createPortalMessageReplyAction { data: parentAuthor } from(\"client_portal_messages\")",
+    "createPortalMessageReplyAction { data: practitioner } from(\"practitioners\")"
+  ],
+  "app/portal/verify/[token]/actions.ts": [
+    "verifyPortalMagicLinkAction { data: clientRow } from(\"clients\")"
+  ],
+  "app/reschedule/[token]/actions.ts": [
+    "<anonymous> { data } from(\"services\")",
+    "loadRescheduleSlotContext { data: studio } from(\"studios\")",
+    "resolveAppointmentIdFromToken { data } from(\"appointments\")",
+    "resolveAppointmentIdFromToken { data: row } from(\"appointments\")"
+  ],
+  "lib/billing/payment-partial-refund.ts": [
+    "refundCardPaymentPartial { data: attempt } from(\"payment_charge_attempts\")"
+  ],
+  "lib/billing/payment-receipt-view.ts": [
+    "loadPaymentReceiptView { data: attemptRow } from(\"payment_charge_attempts\")",
+    "loadPaymentReceiptView { data: cardRow } from(\"client_payment_methods\")"
+  ],
+  "lib/billing/payment-receipt.ts": [
+    "sendPaymentChargeReceipt { data: attemptRow } from(\"payment_charge_attempts\")",
+    "sendPaymentChargeReceipt { data: cardRow } from(\"client_payment_methods\")",
+    "sendPaymentChargeReceipt { data: re } from(\"payment_charge_attempts\")",
+    "sendPaymentChargeReceipt { data: studioRow } from(\"studios\")"
+  ],
+  "lib/billing/payment-webhook-reconciliation.ts": [
+    "handleChargeDisputeCreated { data } from(\"payment_charge_attempts\")"
+  ],
+  "lib/billing/session-payment-charge.ts": [
+    "loadCardAndVerifyLineage { data: cardRow } from(\"client_payment_methods\")",
+    "loadCardAndVerifyLineage { data: customer } from(\"client_stripe_customers\")",
+    "loadCardAndVerifyLineage { data: settings } from(\"studio_payment_settings\")",
+    "runSessionPaymentCharge { data: attemptRow } from(\"payment_charge_attempts\")"
+  ],
+  "lib/clinical-notes/queries.ts": [
+    "attachAuthors { data } from(\"practitioners\")",
+    "getClinicalNoteHistory { data, count } from(\"client_clinical_notes\")",
+    "getClinicalNoteHistory { data: linkData } from(\"client_clinical_notes\")",
+    "getLatestClinicalNote { data, count } from(\"client_clinical_notes\")"
+  ],
+  "lib/consent/queries.ts": [
+    "getPhotoConsentStateForClient { data: sig } from(\"client_consent_signatures\")",
+    "getPhotoConsentStateForClient { data: template } from(\"consent_form_templates\")"
+  ],
+  "lib/conversion/dispatch.ts": [
+    "dispatchBookingConversion { data: rows } from(\"studio_tracking_providers\")",
+    "dispatchBookingConversion { data: won } rpc(\"claim_conversion_delivery\")"
+  ],
+  "lib/cron/reminder-heartbeat.ts": [
+    "recordReminderSchedulerHealthAlert { data: existing } from(\"ops_alerts\")"
+  ],
+  "lib/email/notify-appointment-moved.ts": [
+    "notifyAppointmentMoved { data } from(\"appointments\")"
+  ],
+  "lib/google-calendar/connection.ts": [
+    "disconnectConnection { data: conn } from(\"calendar_connections\")",
+    "getConnectionAccountId { data } from(\"calendar_connections\")",
+    "getRefreshTokenCiphertext { data: conn } from(\"calendar_connections\")",
+    "getRefreshTokenCiphertext { data: secret } from(\"calendar_connection_secrets\")",
+    "setDestinationMode { data: conn } from(\"calendar_connections\")"
+  ],
+  "lib/google-calendar/sync/reconcile-heartbeat.ts": [
+    "recordCalendarDeadRowAlert { data } from(\"ops_alerts\")",
+    "recordReconcileSchedulerHealthAlert { data } from(\"ops_alerts\")"
+  ],
+  "lib/intake/queries.ts": [
+    "stampIntakeLinkIssued { data: current } from(\"client_intake_forms\")"
+  ],
+  "lib/notifications/appointment-cancel-notification.ts": [
+    "readOne { data } from(?)"
+  ],
+  "lib/onboarding/state.ts": [
+    "getOnboardingRow { data } from(?)"
+  ],
+  "lib/portal/queries.ts": [
+    "getPortalAccessSummary { data: lastLink } from(\"client_portal_magic_links\")",
+    "getPortalAccessSummary { data: lastSession } from(\"client_portal_sessions\")"
+  ],
+  "lib/record-keeping/queries.ts": [
+    "getLatestProbeLotByProbeKey { data } from(\"session_blocks\")",
+    "getLatestProbeLotSuggestion { data } from(\"record_keeping_sterile_items\")",
+    "getProbeLotInventory { data } from(\"record_keeping_sterile_items\")",
+    "getProbeLotSuggestions { data } from(\"session_blocks\")"
+  ],
+  "lib/supabase/middleware.ts": [
+    "updateSession { data: memberships } from(\"practitioners\")"
+  ],
+  "lib/waitlist/over-invite-deliver.ts": [
+    "deliverIssued { data: studio } from(\"studios\")"
+  ],
+  "lib/waitlist/over-invite-run.ts": [
+    "stillRetryable { data } from(\"waitlist_invitation_batch_items\")"
+  ]
+}
