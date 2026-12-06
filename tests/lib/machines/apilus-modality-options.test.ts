@@ -60,6 +60,12 @@ describe("old readings are kept exactly", () => {
     expect(selectableApilusModalities("blend", null, "Microflash")).not.toContain("Microflash");
     expect(selectableApilusModalities("thermo", "Dectro Junior 3G", "Picoblend")).toEqual(["Thermoflash"]);
   });
+  it("a saved area's stored machine profile narrows the same way as the chosen model's label", () => {
+    // An old xCell area saved MicroFlash: it stays selectable, but nothing else outside the xCell set is offered.
+    expect(selectableApilusModalities("thermo", "dectro-apilus:xcell", "Microflash")).toEqual(["Picoflash", "Meloflash", "Multiplex", "Synchro", "Microflash"]);
+    expect(selectableApilusModalities("thermo", "dectro-apilus:senior-3g", null)).toEqual(["Multiplex", "Microflash", "Thermoflash"]);
+    expect(selectableApilusModalities("blend", "dectro-apilus:junior-3g", null)).toEqual(["Omniblend"]);
+  });
   it("Flash is the label of the stored Thermoflash value; nothing stored is renamed", () => {
     expect(apilusModalityLabel("Thermoflash")).toBe("Flash");
     expect(APILUS_MODALITIES_BY_MODE.thermo).toContain("Thermoflash");
@@ -67,8 +73,10 @@ describe("old readings are kept exactly", () => {
   });
   it("the treatment-area form offers the narrowed list for its chosen machine, keeping the stored value", () => {
     const form = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");
-    expect(form).toContain("selectableApilusModalities(mode, chosenModel, draft.apilusModality)");
-    expect(form).toContain('selectableApilusModalities("thermo", chosenModel, draft.apilusModality)');
+    expect(form).toContain("selectableApilusModalities(mode, modelForModes, draft.apilusModality)");
+    expect(form).toContain('selectableApilusModalities("thermo", modelForModes, draft.apilusModality)');
+    // A saved area narrows by its OWN stored model while (or if) the machine panel has not reported one (Chloe, #2016 capture d).
+    expect(form).toContain("const modelForModes = chosenModel ?? block?.machine_profile_id ?? null;");
     expect(form).not.toMatch(/\(multiplexSelected \? APILUS_MODALITIES_BY_MODE\.thermo : modalityOptions\)/);
   });
 });

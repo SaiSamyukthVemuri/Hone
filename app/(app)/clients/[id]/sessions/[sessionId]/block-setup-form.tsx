@@ -1957,7 +1957,10 @@ export function BlockSetupForm({
   const modeSections = resolveModeSections(mode);
   const showModality = modeSections.showModality;
   // Chloe (6 Dec 2026): narrowed to what the chosen machine offers; the stored value is always kept (old readings show and save unchanged).
-  const modalityOptions = selectableApilusModalities(mode, chosenModel, draft.apilusModality);
+  // A saved area narrows by its OWN stored machine model until (or unless) the machine panel reports the chosen one; the panel loads
+  // asynchronously, and an old xCell area must not offer MicroFlash or Flash in the meantime (Chloe, #2016).
+  const modelForModes = chosenModel ?? block?.machine_profile_id ?? null;
+  const modalityOptions = selectableApilusModalities(mode, modelForModes, draft.apilusModality);
 
   // PR #279 (Chloe charting feedback): OmniBlend-specific reading layout. For
   // OmniBlend the galvanic settings are charted BEFORE thermolysis, OmniBlend
@@ -2423,7 +2426,7 @@ export function BlockSetupForm({
             className="max-w-sm rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
           >
             <option value="">Select…</option>
-            {(multiplexSelected ? selectableApilusModalities("thermo", chosenModel, draft.apilusModality) : modalityOptions).map((opt) => (
+            {(multiplexSelected ? selectableApilusModalities("thermo", modelForModes, draft.apilusModality) : modalityOptions).map((opt) => (
               <option key={opt} value={opt}>
                 {apilusModalityLabel(opt)}
               </option>

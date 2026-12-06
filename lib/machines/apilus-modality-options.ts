@@ -20,12 +20,15 @@ const OFFERED: Record<Family, { thermo: readonly string[]; blend: readonly strin
   junior3g: { thermo: ["Thermoflash"], blend: ["Omniblend"] },
 };
 
-/** The machine family a chosen-model label names (the selector's own labels: "Dectro xCell", "Dectro Senior 3G", ...), or null. */
+/**
+ * The machine family a chosen-model label ("Dectro xCell", "Dectro Senior 3G", ...) or a saved area's machine profile id
+ * ("dectro-apilus:xcell", "dectro-apilus:senior-3g", ...) names, or null.
+ */
 function familyOf(chosenModel: string | null | undefined): Family | null {
   const m = (chosenModel ?? "").toLowerCase();
   if (/\bxcell\b/.test(m)) return "xcell";
-  if (/\bsenior 3g\b/.test(m)) return "senior3g";
-  if (/\bjunior 3g\b/.test(m)) return "junior3g";
+  if (/\bsenior[ -]3g\b/.test(m)) return "senior3g";
+  if (/\bjunior[ -]3g\b/.test(m)) return "junior3g";
   return null;
 }
 
