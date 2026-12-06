@@ -116,6 +116,9 @@ export type Studio = {
     | 10
     | 11
     | 12;
+  // Migration 0416 (HON-48): owner switch for the public "choose a practitioner" step.
+  // Optional at the type level for rows read before 0416 is applied.
+  public_practitioner_choice_enabled?: boolean;
   // Migration 0040: practitioner-chosen accent color for birthday
   // reminders (dashboard + client profile). Default 'purple'. Red/rose
   // is intentionally NOT an option: it's reserved for allergies/cautions.

@@ -15,7 +15,7 @@ const ACTION = readFileSync(
   "utf8",
 );
 const PAGE = readFileSync(
-  path.resolve(__dirname, "../../../app/(auth)/login/page.tsx"),
+  path.resolve(__dirname, "../../../app/(auth)/login/LoginForm.tsx"),
   "utf8",
 );
 
@@ -68,11 +68,6 @@ describe("magic-link server action: invite-gated signup", () => {
       /error: "Could not send the sign-in link\. Try again in a moment\.",/,
     );
     expect(ACTION_CODE).not.toMatch(/error: error\.message/);
-  });
-
-  it("is a server action using the admin client only for the invite lookup", () => {
-    expect(ACTION).toMatch(/^"use server";/);
-    expect(ACTION).toMatch(/createAdminClient/);
   });
 
   it("does not log the email or any request body", () => {

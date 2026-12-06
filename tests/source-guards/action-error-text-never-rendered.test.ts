@@ -13,7 +13,7 @@ const ROOT = path.resolve(__dirname, "../..");
 
 const NOT_YET_CONVERTED: Record<string, string> = {
   // outside item 19: the sign-in provider's own message, a different surface
-  "app/(auth)/login/page.tsx": "auth provider message; not a settings/client server action",
+  "app/(auth)/login/LoginForm.tsx": "auth provider message; not a settings/client server action",
 };
 const CEILING = 1;
 

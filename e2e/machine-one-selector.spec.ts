@@ -5,6 +5,9 @@ import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
 
+// Declares nothing: no test entry, no skipped row and no fixture setup (TEST AUDIT batch 1, see `narrowOnly`).
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
+
 // HON-8 ONE MACHINE SELECTOR for the three machines the practitioner works on: the existing
 // workflow (the studio's xCell), Senior 3G and Junior 3G. Per machine, at 1280 and 390, as a PRACTITIONER who is not the owner:
 //   * one selector; only the chosen machine's settings show, shared treatment fields once;
@@ -78,6 +81,10 @@ for (const device of [
 ]) {
   test.describe(`one machine selector, ${device.name}`, () => {
     test.use({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
+    // TEST AUDIT batch 1 (Dec 2026): a test declared with `narrowOnly` runs at 390 only. For each one, a planted
+    // regression failed this copy and the wider copy at the same assertion, so the wider copy only repeated it.
+    // Every test still declared with `test` runs at every width. The proof table is in the PR that added this.
+    const narrowOnly: typeof test = device.name === "mobile 390" ? test : DECLARE_NOTHING;
 
     for (const which of ["senior", "junior"] as const) {
       const profile = which === "senior" ? "dectro-apilus:senior-3g" : "dectro-apilus:junior-3g";
@@ -187,7 +194,7 @@ for (const device of [
       await noOverflow(page);
     });
 
-    test("leaving with unsaved work asks first, in the app's own dialog", async ({ page }) => {
+    narrowOnly("leaving with unsaved work asks first, in the app's own dialog", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
       await startSession(page, s.clientId);
@@ -211,7 +218,7 @@ for (const device of [
     // The browser's own Back and Forward, not a click. popstate carries no direction;
     // the guard reads the history entry index, puts the entry back by the distance travelled, and asks. Entries are made with the app's own
     // router so they are SAME-DOCUMENT (the only kind that raises popstate); a hard page load would raise beforeunload instead.
-    test("Back and Forward with unsaved work: the prompt appears, Stay keeps the page, URL and typed data, and Leave arrives", async ({ page }) => {
+    narrowOnly("Back and Forward with unsaved work: the prompt appears, Stay keeps the page, URL and typed data, and Leave arrives", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
       await startSession(page, s.clientId);
@@ -271,7 +278,7 @@ for (const device of [
     });
 
     // Values typed BEFORE the panel opens are never erased by a machine the panel resolves on its own.
-    test("legacy values typed before opening the panel survive an auto-resolved native machine", async ({ page }) => {
+    narrowOnly("legacy values typed before opening the panel survive an auto-resolved native machine", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
       // The client's last machine is Senior (a saved area), so the next new area WOULD auto-select it.
@@ -395,7 +402,7 @@ for (const device of [
     });
 
     // An AUTOMATICALLY resolved native machine clears a prefilled studio-default frequency; that is not the practitioner's edit.
-    test("an automatically resolved machine clears the prefilled default frequency without calling the untouched form Unsaved", async ({ page }) => {
+    narrowOnly("an automatically resolved machine clears the prefilled default frequency without calling the untouched form Unsaved", async ({ page }) => {
       const s = await seedStudio();
       await sql("update public.practitioners set default_machine_frequency='13.56 MHz' where studio_id=(select studio_id from public.clients where id=$1)", [s.clientId]);
       await loginByMagicLink(page, s.member.email);
@@ -421,7 +428,7 @@ for (const device of [
 
     // A lost answer to a BARE area save, then Save again, was a SECOND area.
     for (const variant of ["bare (nothing chosen)", "xCell Pur chosen, no values"] as const) {
-      test(`${variant}: the answer to the area save is lost, Save again gives exactly ONE area`, async ({ page }) => {
+      (variant === "bare (nothing chosen)" ? narrowOnly : test)(`${variant}: the answer to the area save is lost, Save again gives exactly ONE area`, async ({ page }) => {
         const s = await seedStudio();
         await loginByMagicLink(page, s.member.email);
         const sessionId = await startSession(page, s.clientId);
@@ -458,7 +465,7 @@ for (const device of [
     }
 
     // A client last charted on xCell Pur is offered xCell Pur for a new session, whether or not that area saved an identity.
-    test("a client last charted on xCell Pur starts the next session on xCell Pur (saved identity, and the older no-identity record)", async ({ page }) => {
+    narrowOnly("a client last charted on xCell Pur starts the next session on xCell Pur (saved identity, and the older no-identity record)", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
       // (1) The seed's only record for this client is the OLD style: a legacy mode, no machine identity.

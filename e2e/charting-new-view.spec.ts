@@ -329,7 +329,8 @@ test("roles: a practitioner sees no payment or price in either view; a reception
   const seen = await listMessageIds(r.email);
   await page.getByRole("button", { name: /send magic link/i }).click();
   await page.goto(await waitForMagicLink(r.email, E2E_APP_ORIGIN, { excludeIds: seen }));
-  await page.waitForURL(/\/no-access/, { timeout: 30_000 });
+  // An active receptionist signing in lands on the front desk (#1980); the chart itself is still refused below.
+  await page.waitForURL(/\/desk/, { timeout: 30_000 });
   await page.goto(url);
   await page.waitForURL(/\/no-access/, { timeout: 30_000 });
   await expect(page.getByTestId("charting-view-toggle")).toHaveCount(0);

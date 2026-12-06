@@ -3,6 +3,11 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { isLoginCodeEntryEnabled, LOGIN_CODE_FAILED_MESSAGE } from "@/lib/auth/sign-in-options";
+import { RETURN_TO_COOKIE, returnToDestination } from "@/lib/auth/return-to";
+import { resolvePostSignInDestination, sameOriginDestination } from "@/lib/auth/post-sign-in";
 
 // PR #189 (pilot safety): Hone is invite-only during the pilot.
 //
@@ -79,4 +84,58 @@ export async function requestPractitionerMagicLinkAction(
     };
   }
   return { ok: true };
+}
+
+// Sign in with a one-time code instead of the emailed link (lib/auth/sign-in-options.ts: off unless HONE_LOGIN_CODE_ENTRY_ENABLED is "true").
+//
+//   * It never creates a user: verifyOtp only accepts a code that was already issued for that address, and codes are issued only by the
+//     invite-gated request above or by the staging owner for an existing account.
+//   * Every failure (flag off, malformed input, wrong or expired code, Supabase rate limit) returns the same fixed message, so the form says
+//     nothing about which addresses have accounts. Supabase's own OTP rate limits apply; nothing is logged.
+//   * On success the session cookies are set by the @supabase/ssr server client, and the person lands exactly where the link callback would
+//     send them (lib/auth/post-sign-in.ts).
+export type LoginCodeResult = { ok: false; error: string };
+
+const CODE_RE = /^\d{6,10}$/;
+
+export async function verifyLoginCodeAction(
+  email: string,
+  code: string,
+): Promise<LoginCodeResult> {
+  if (!isLoginCodeEntryEnabled()) {
+    return { ok: false, error: LOGIN_CODE_FAILED_MESSAGE };
+  }
+  const normalized = String(email ?? "").trim().toLowerCase();
+  const token = String(code ?? "").replace(/\s+/g, "");
+  if (!EMAIL_RE.test(normalized) || !CODE_RE.test(token)) {
+    return { ok: false, error: LOGIN_CODE_FAILED_MESSAGE };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.verifyOtp({
+    email: normalized,
+    token,
+    type: "email",
+  });
+  if (error || !data.user) {
+    return { ok: false, error: LOGIN_CODE_FAILED_MESSAGE };
+  }
+
+  // The same inputs the link callback uses, minus `next`: the login page carries none, so only the HON-7 return-to key can ask for a page.
+  const cookieStore = await cookies();
+  const storedKey = cookieStore.get(RETURN_TO_COOKIE)?.value;
+  const returnKey = storedKey !== undefined && returnToDestination(storedKey) !== null ? storedKey : null;
+  const next = returnToDestination(returnKey) ?? "/dashboard";
+  const { dest, clearSelection } = await resolvePostSignInDestination(
+    supabase,
+    data.user.id,
+    { next, explicitNext: null, returnKey },
+  );
+  // The key is single-use, as in the callback.
+  if (storedKey !== undefined) cookieStore.delete(RETURN_TO_COOKIE);
+  if (clearSelection) cookieStore.delete("hone_selected_studio");
+
+  const base = "http://hone.invalid";
+  const target = sameOriginDestination(dest, base);
+  redirect(`${target.pathname}${target.search}${target.hash}`);
 }

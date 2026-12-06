@@ -302,6 +302,7 @@ export const BROWSER_GROUPS = {
       "calendar-find-time-window.spec.ts",
       "desk-calendar.spec.ts",
       "desk-finder-and-isolation.spec.ts",
+      "receptionist-repeat-signin.spec.ts",
       // Owner review of practitioner assignments (#1330): reached from the Calendar toolbar and Team settings, real status
       // (date passed vs treatment recorded), owner-only, and read-only unless the owner presses Change practitioner.
       "review-assignments-navigation.spec.ts",
@@ -348,6 +349,9 @@ export const BROWSER_GROUPS = {
       "invite-only.spec.ts",
       // Connected practitioner journey (opt-in: self-skips unless MULTI_PRACTITIONER_JOURNEY_E2E=1, so a targeted lane lists it but runs nothing).
       "practitioner-journey.spec.ts",
+      // HON-44: a practitioner's Settings and navigation lack the owner-managed sections, each restricted URL is refused in place, intake
+      // review and a missing-form request still work from an assigned visit, and the owner keeps everything (desktop and iPad portrait).
+      "practitioner-settings-boundary.spec.ts",
       // FETT photos (HON-43): Photos-tab grid thumbnails survive a reload and
       // the 60 s signed-URL expiry. Here and not in `sessions` for UI-04's two
       // reasons: /clients/** has no PATH_TO_GROUP pattern (a photo diff already
@@ -364,6 +368,8 @@ export const BROWSER_GROUPS = {
       // spec above; it uploads, so it SELF-SKIPS in CI (no storage-api).
       "fett-photo-labels.spec.ts",
       "fett-photo-privacy.spec.ts",
+      // HON-43 upload retry: a dropped upload stays selected and Retry stores it once (phone + desktop). Uploads, so it SELF-SKIPS without storage-api.
+      "fett-photo-upload-retry.spec.ts",
       // ID photo set/replace/remove on the client profile/Photos surface:
       // same group as thumbnail recovery, with the same real-storage
       // requirement (self-skips in CI without storage-api). Does not add to
@@ -678,6 +684,14 @@ export const PUBLIC_BOOKING_SPECS = [
   "ui03-blocked-reason.spec.ts",
 ];
 
+/**
+ * HON-73. A vitest file: it runs only in the unit lane, and no browser suite (e2e/, e2e-payment/, e2e-google/, e2e-mobile/) or Playwright
+ * config imports one; tests/ci/browser-selection.test.ts re-proves that against the tree. Before this, PATH_TO_GROUP matched words in the
+ * test's FILENAME ("admin", "calendar", "appointment", "import"), so #1563, fifteen unit-test files and a receipt, ran 111 of 188 browser
+ * specs on four targeted shards plus the WebKit and storage-photos lanes. Helpers under tests/ are NOT matched and keep their old selection.
+ */
+export const VITEST_TEST_FILE = /^tests\/.+\.test\.tsx?$/;
+
 /** Source paths that ARE the public booking surface: the action and the booking helpers. */
 export const PUBLIC_BOOKING_PATTERNS = [/^app\/book\//, /^lib\/booking\//];
 
@@ -848,10 +862,12 @@ export function selectBrowserGroups(files, opts = {}) {
   }
 
   // Docs / ledger / migration-only never need a browser.
-  const NON_BROWSER = [/^docs\//, /\.md$/, /^supabase\/migrations\//, /^tests\/(db|migrations|security|audits|scripts|ci)\//];
+  const NON_BROWSER = [/^docs\//, /\.md$/, /^supabase\/migrations\//, /^tests\/(db|migrations|security|audits|scripts|ci)\//, VITEST_TEST_FILE];
   if (list.every((f) => NON_BROWSER.some((re) => re.test(f)))) {
-    return { groups: [], extended: false, reason: "docs / ledger / migration-only, no browser coverage needed" };
+    return { groups: [], extended: false, reason: "docs / ledger / migration / unit-test-only, no browser coverage needed" };
   }
+  // A vitest file is never on a browser suite's import path, so its FILENAME must not pick groups for the rest of the diff either.
+  const pathList = list.filter((f) => !VITEST_TEST_FILE.test(f));
 
   const shared = list.filter((f) => SHARED_PATTERNS.some((re) => re.test(f)));
   if (shared.length > 0) {
@@ -864,7 +880,7 @@ export function selectBrowserGroups(files, opts = {}) {
 
   const groups = new Set();
   const why = [];
-  for (const f of list) {
+  for (const f of pathList) {
     for (const rule of PATH_TO_GROUP) {
       if (rule.patterns.some((re) => re.test(f))) {
         if (!groups.has(rule.group)) why.push(`${rule.group} <- ${f}`);
@@ -874,7 +890,7 @@ export function selectBrowserGroups(files, opts = {}) {
   }
 
   // PUBLIC BOOKING: every group that holds a spec booking through the form.
-  const publicBookingChanged = list.find((f) => PUBLIC_BOOKING_PATTERNS.some((re) => re.test(f)));
+  const publicBookingChanged = pathList.find((f) => PUBLIC_BOOKING_PATTERNS.some((re) => re.test(f)));
   if (publicBookingChanged) {
     for (const [g, def] of Object.entries(BROWSER_GROUPS)) {
       if (def.specs.some((spec) => PUBLIC_BOOKING_SPECS.includes(spec))) {

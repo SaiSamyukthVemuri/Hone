@@ -71,16 +71,17 @@ describe("1. ONE action row, one size", () => {
     expect(attr(tags(visit, /<button\b[^>]*>/g)[0] ?? "", "aria-describedby")).toBe(reason);
   });
 
-  it("every action, Checkout included, wears the SAME class (same size, no oversized primary)", () => {
+  it("every action uses the same compact size and Chart stands out", () => {
     const html = actionRow(checkoutControl);
     const buttons = tags(html, /<(a|button)\b[^>]*>/g).filter(t => /today-|mark-appointment-complete/.test(t));
     expect(buttons).toHaveLength(6);
     // PendingLink only prepends `relative` (the pending overlay's positioning context); the look itself is identical.
-    for (const tag of buttons) expect(attr(tag, "class").replace(/^relative /, ""), tag).toBe(VISIT_ACTION_CLASS);
+    for (const tag of buttons) expect(attr(tag, "class"), tag).toContain("pointer-fine:min-h-8");
+    expect(buttons.find(tag => tag.includes('data-testid="today-chart"'))).toContain("bg-accent");
     // The shared compact size: 12px type and a 44px box on EVERY pointer (touch floor kept). No dark primary fill, no 14px type.
     expect(VISIT_ACTION_CLASS).toMatch(/text-xs/);
     expect(VISIT_ACTION_CLASS).toMatch(/min-h-\[44px\]/);
-    expect(VISIT_ACTION_CLASS).toMatch(/pointer-fine:min-h-11!/);
+    expect(VISIT_ACTION_CLASS).toMatch(/pointer-fine:min-h-8/);
     expect(VISIT_ACTION_CLASS).not.toMatch(/bg-neutral-900|text-sm/);
   });
 
@@ -88,6 +89,21 @@ describe("1. ONE action row, one size", () => {
     const html = actionRow(createElement(CheckoutButton, { appointmentId: "a1", status: "completed", className: VISIT_ACTION_CLASS }));
     const checkout = tags(html, /<button\b[^>]*data-testid="checkout-button"[^>]*>/g)[0];
     expect(attr(checkout!, "class")).toBe(VISIT_ACTION_CLASS);
+  });
+
+  // One action per destination: the always-on Open client link must not repeat a next action that already opens the client.
+  it("Open client appears once, and only when the next action goes somewhere else", () => {
+    const openClient = (html: string) => html.match(/>Open client</g)?.length ?? 0;
+    for (const nextAction of [{ href: "/clients/c1", label: "Open client" }, { href: "/clients/c1", label: "Review Before Today" }]) {
+      const html = actionRow(null, { clientHref: "/clients/c1", nextAction });
+      expect(html, nextAction.label).not.toContain("today-open-client");
+      expect(html, nextAction.label).toContain("today-next-action");
+      expect(openClient(html) + (html.match(/>Review Before Today</g)?.length ?? 0), nextAction.label).toBe(1);
+    }
+    const toSession = actionRow(null, { clientHref: "/clients/c1", nextAction: { href: "/clients/c1/sessions/s1", label: "Finish visit" } });
+    expect(toSession).toContain("today-open-client");
+    expect(openClient(toSession)).toBe(1);
+    expect(actionRow(null, { clientHref: "/clients/c1", nextAction: null })).toContain("today-open-client");
   });
 
   it("only the actions that are available render, in the same group", () => {
@@ -110,7 +126,7 @@ describe("2. Pinned notes stay YELLOW, editable, with Add pinned note", () => {
   );
   it("keeps the amber box and never turns blue", () => {
     expect(html).toContain("bg-amber-50");
-    expect(html).toContain("border-amber-300");
+    expect(html).toContain("border-l-amber-300");
     expect(html).toContain("Allergic to latex");
     expect(html).not.toMatch(/bg-blue-50|border-blue-200/);
   });
@@ -142,7 +158,7 @@ describe("3. From last visit, for today: its own BLUE box", () => {
   });
 });
 
-describe("4. Last visit details are ON the card by default", () => {
+describe("4. Last visit details are collapsed by default", () => {
   const html = renderToStaticMarkup(
     createElement(DashboardTreatmentMemory, {
       appointmentId: "a1",
@@ -152,13 +168,13 @@ describe("4. Last visit details are ON the card by default", () => {
       summary: { hasTreatment: true, unavailable: false, compactSummary: "x" } as never,
     }),
   );
-  it("renders OPEN with no click: expanded, region visible, content mounted", () => {
-    expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain('data-testid="dashboard-memory-full"');
-    expect(html).not.toMatch(/id="[^"]*"[^>]*\bhidden\b/);
+  it("renders collapsed without mounting the details", () => {
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('data-testid="dashboard-memory-full"');
+    expect(html).toMatch(/id="[^"]*"[^>]*\bhidden\b/);
   });
-  it("keeps the open / close control as a secondary Hide button", () => {
-    expect(html).toContain("Hide last visit details");
+  it("keeps the open / close control as a quiet disclosure", () => {
+    expect(html).toContain("Last visit details");
     // The accessible name stays constant; aria-expanded carries the state.
     expect(html).toContain('aria-label="Last visit details for Ada Synthetic"');
   });
