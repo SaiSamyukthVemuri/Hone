@@ -13,11 +13,25 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", (
 import { newViewRef, withRegistry } from "./helpers/draft-registry-probe";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import type { StudioDevice } from "@/lib/machines/selection";
-const { createElement } = await import("react");
+const { act, createElement, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { act } = await import("react");
 const { MachineFirstSetupConnected } = await import("@/components/machines/machine-first-setup-connected");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+type Mode = MachineProfile["modes"][number];
+const FIELDS: Mode["fields"] = [
+  { key: "current", nativeLabel: "Current", quantity: "current", unit: "µA", decimals: 0, optional: false, expectedSource: "practitioner-entered", editable: true, verification: "device-confirmed", evidence: ["p"] },
+  { key: "duration", nativeLabel: "Time", quantity: "duration", unit: "s", decimals: 1, optional: false, expectedSource: "practitioner-entered", editable: true, verification: "device-confirmed", evidence: ["p"] },
+];
+const mode = (key: string, nativeLabel: string): Mode => ({
+  key,
+  nativeLabel,
+  family: "galvanic",
+  availability: "active",
+  verification: "device-confirmed",
+  evidence: ["p"],
+  stages: [],
+  fields: FIELDS,
+});
 const PROFILE: MachineProfile = {
   profileId: "fixture:mounted",
   version: 1,
@@ -30,34 +44,7 @@ const PROFILE: MachineProfile = {
   evidence: [{ id: "p", kind: "studio-device-photo", consultedOn: "2026-10-12", establishes: "A synthetic unit." }],
   openQuestions: [],
   channels: { count: 1, nativeLabel: "Channel", associationRequired: false, supportsDistinctSettingGroups: false, verification: "device-confirmed", evidence: ["p"] },
-  modes: [
-    {
-      key: "galvanic",
-      nativeLabel: "Galvanic",
-      family: "galvanic",
-      availability: "active",
-      verification: "device-confirmed",
-      evidence: ["p"],
-      stages: [],
-      fields: [
-        { key: "current", nativeLabel: "Current", quantity: "current", unit: "µA", decimals: 0, optional: false, expectedSource: "practitioner-entered", editable: true, verification: "device-confirmed", evidence: ["p"] },
-        { key: "duration", nativeLabel: "Time", quantity: "duration", unit: "s", decimals: 1, optional: false, expectedSource: "practitioner-entered", editable: true, verification: "device-confirmed", evidence: ["p"] },
-      ],
-    },
-    {
-      key: "second",
-      nativeLabel: "Second",
-      family: "galvanic",
-      availability: "active",
-      verification: "device-confirmed",
-      evidence: ["p"],
-      stages: [],
-      fields: [
-        { key: "current", nativeLabel: "Current", quantity: "current", unit: "µA", decimals: 0, optional: false, expectedSource: "practitioner-entered", editable: true, verification: "device-confirmed", evidence: ["p"] },
-        { key: "duration", nativeLabel: "Time", quantity: "duration", unit: "s", decimals: 1, optional: false, expectedSource: "practitioner-entered", editable: true, verification: "device-confirmed", evidence: ["p"] },
-      ],
-    },
-  ],
+  modes: [mode("galvanic", "Galvanic"), mode("second", "Second")],
 };
 const DEVICE: StudioDevice = {
   deviceId: "room-9",
@@ -68,7 +55,13 @@ const DEVICE: StudioDevice = {
   installedOptions: [],
   retiredAt: null,
 };
-const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
+const DEVICE_B: StudioDevice = { ...DEVICE, deviceId: "room-7", displayName: "Room 7 unit" };
+const B_REMEMBERED = { remembered: { deviceId: "room-7", modeKey: "second" }, restoredSelection: { deviceId: "room-7", modeKey: "second" } };
+const SAVED = { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" };
+const LEGACY = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
+const EXISTING = { clientId: "c", sessionId: "s", blockId: "b1", savedIdentity: SAVED };
+const SAVE_OK = { ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: false } as never;
+const INPUTS = 'input[inputmode="decimal"], input[type="text"], input[type="number"]';
 const view = newViewRef();
 const connectedEl = (props: Record<string, unknown>) => withRegistry(view, createElement(MachineFirstSetupConnected, props as never));
 let host: HTMLElement | null = null;
@@ -77,10 +70,10 @@ afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
   host = root = null;
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 const CTX = {
-  scope: SCOPE,
+  scope: { studioId: "studio-synthetic", practitionerId: "pract-synthetic" },
   devices: [DEVICE],
   inventoryReason: null,
   remembered: null,
@@ -97,102 +90,97 @@ const CTX = {
   restoredSelection: null,
   legacyMachine: { profileId: "dectro-apilus:xcell", label: "Dectro xCell" },
 };
-async function mount(extra: Record<string, unknown>) {
-  const { ctx: ctxOverride, ...rest } = extra as { ctx?: Record<string, unknown> };
-  const load = vi.fn(async () => ({ ...CTX, ...(ctxOverride ?? {}) }));
+async function renderRoot(el: ReturnType<typeof createElement>) {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
-    root!.render(
-      connectedEl({ clientId: "c", sessionId: "s", load, ...rest } as never),
-    );
+    root!.render(el);
   });
+}
+async function mount(extra: Record<string, unknown>) {
+  const { ctx: ctxOverride, ...rest } = extra as { ctx?: Record<string, unknown> };
+  const load = vi.fn(async () => ({ ...CTX, ...(ctxOverride ?? {}) }));
+  await renderRoot(connectedEl({ clientId: "c", sessionId: "s", load, ...rest } as never));
   return load;
 }
+const byTestId = <T extends Element = HTMLElement>(testid: string) => host!.querySelector<T>(`[data-testid="${testid}"]`);
+const select = () => byTestId<HTMLSelectElement>("machine-select")!;
+const field = () => host!.querySelector<HTMLInputElement>(INPUTS)!;
+const fields = () => [...host!.querySelectorAll<HTMLInputElement>(INPUTS)];
+const click = (testid: string) => act(async () => byTestId<HTMLButtonElement>(testid)!.click());
+const openPanel = () => click("machine-first-open");
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 700)); });
+async function pick(value: string) {
+  const sel = select();
+  const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+  await act(async () => {
+    set.call(sel, value);
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  return sel;
+}
+async function type(el: HTMLInputElement, value: string) {
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    set.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+async function clickMode(label: string) {
+  const btn = [...host!.querySelectorAll<HTMLButtonElement>('[data-testid="machine-mode-picker"] button')].find((b) => b.textContent === label)!;
+  await act(async () => btn.click());
+}
+const typeAll = async (base = 10) => {
+  for (const [i, el] of fields().entries()) await type(el, String(base + i));
+};
+const saveEntry = () => click("machine-reading-save");
+const settleAndClear = async () => {
+  await settle();
+  vi.clearAllMocks();
+};
 describe("a saved machine identity, through the connected wrapper", () => {
-  it("an area with NO saved identity makes no request on mount (the charting paths stay quiet)", async () => {
-    const load = await mount({ blockId: "b1", savedIdentity: null });
-    expect(load).not.toHaveBeenCalled();
-    expect(host!.querySelector('[data-testid="machine-first-open"]')).not.toBeNull();
-  });
-  it("an area saved with a unit opens on it at once, with that unit and mode selected", async () => {
-    const load = await mount({
-      blockId: "b1",
-      savedIdentity: { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" },
-    });
+  it.each([
+    ["a unit, even with B remembered: that unit, its mode and its reading form", SAVED, "room-9", true],
+    ["the existing workflow", LEGACY, "legacy:xcell", false],
+  ])("an area saved with %s opens on that choice at once", async (_label, savedIdentity, expected, entry) => {
+    const load = await mount({ blockId: "b1", savedIdentity, ctx: { devices: [DEVICE, DEVICE_B], ...B_REMEMBERED } });
     expect(load).toHaveBeenCalledTimes(1);
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    expect(sel.value).toBe("room-9");
+    expect(select().value).toBe(expected);
+    expect(byTestId("machine-mode-unresolved")).toBeNull();
+    expect(byTestId("machine-reading-entry") !== null, "its reading form mounts").toBe(entry);
   });
-  it("an area saved as the existing workflow opens on that choice", async () => {
-    await mount({
-      blockId: "b1",
-      savedIdentity: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null },
-    });
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    expect(sel.value).toBe("legacy:xcell");
-  });
-  it("picking on a SAVED area writes the area's own record, apart from the remembered preference", async () => {
-    await mount({
-      blockId: "b1",
-      savedIdentity: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null },
-    });
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-    await act(async () => {
-      set.call(sel, "room-9");
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+  it.each([
+    ["picking a unit on a SAVED area writes the area's own record, apart from the remembered preference", LEGACY, "room-9", { deviceId: "room-9", profileId: null }, { deviceId: "room-9" }],
+    ["choosing the existing workflow saves the model and leaves the remembered preference alone", SAVED, "legacy:xcell", { deviceId: null, modeKey: null, profileId: "dectro-apilus:xcell" }, null],
+  ])("%s", async (_label, savedIdentity, value, written, remembered) => {
+    await mount({ blockId: "b1", savedIdentity });
+    await pick(value);
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledWith(
-      expect.objectContaining({ blockId: "b1", deviceId: "room-9", profileId: null }),
+      expect.objectContaining({ blockId: "b1", ...written }),
     );
-    expect(actions.rememberMachineSelectionAction).toHaveBeenCalledWith(
-      expect.objectContaining({ deviceId: "room-9" }),
-    );
-  });
-  it("choosing the existing workflow saves the model and leaves the remembered preference alone", async () => {
-    await mount({ blockId: "b1", savedIdentity: { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" } });
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-    await act(async () => {
-      set.call(sel, "legacy:xcell");
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledWith(
-      expect.objectContaining({ blockId: "b1", deviceId: null, modeKey: null, profileId: "dectro-apilus:xcell" }),
-    );
-    expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
+    if (remembered) expect(actions.rememberMachineSelectionAction).toHaveBeenCalledWith(expect.objectContaining(remembered));
+    else expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
     expect(actions.clearMachineSelectionAction).not.toHaveBeenCalled();
   });
   it("a NEW area hands an explicit pick to the host's Save and writes nothing itself", async () => {
     const onIdentityDraft = vi.fn();
-    await mount({ blockId: null, onIdentityDraft, savedIdentity: null, onSettingDraft: vi.fn() });
-    const open = host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!;
-    await act(async () => open.click());
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-    await act(async () => {
-      set.call(sel, "room-9");
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    const onIdentityWritePending = vi.fn();
+    await mount({ blockId: null, onIdentityDraft, savedIdentity: null, onSettingDraft: vi.fn(), onIdentityWritePending });
+    await openPanel();
+    await pick("room-9");
     expect(onIdentityDraft).toHaveBeenCalledWith(
       expect.objectContaining({ deviceId: "room-9", profileId: null }),
       true,
     );
     expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
+    expect(onIdentityWritePending, "so it never holds the host's Save").not.toHaveBeenCalled();
   });
   it("REGRESSION: choosing the existing workflow on a NEW area is still the draft after the panel finishes resolving", async () => {
     const onIdentityDraft = vi.fn();
     await mount({ blockId: null, onIdentityDraft, savedIdentity: null, onSettingDraft: vi.fn(), ctx: { remembered: { deviceId: "room-9", modeKey: "galvanic" } } });
-    const open = host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!;
-    await act(async () => open.click());
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-    await act(async () => {
-      set.call(sel, "legacy:xcell");
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    await openPanel();
+    await pick("legacy:xcell");
     await act(async () => {
       root!.render(connectedEl({ clientId: "c", sessionId: "s", blockId: null, onIdentityDraft, savedIdentity: null, onSettingDraft: vi.fn(), load: vi.fn(async () => CTX) } as never));
     });
@@ -200,61 +188,42 @@ describe("a saved machine identity, through the connected wrapper", () => {
   });
 });
 describe("which unit opens: a saved unit always wins", () => {
-  const DEVICE_B: StudioDevice = { ...DEVICE, deviceId: "room-7", displayName: "Room 7 unit" };
-  const B_CTX = {
-    devices: [DEVICE, DEVICE_B],
-    remembered: { deviceId: "room-7", modeKey: "second" },
-    restoredSelection: { deviceId: "room-7", modeKey: "second" },
-  };
-  const selected = () => host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.value;
-  const entry = () => host!.querySelector('[data-testid="machine-reading-entry"]');
-  it("saved A with a NULL mode while B is remembered and restored: A is shown, mode unset, no reading form, nothing is written", async () => {
-    await mount({ blockId: "b1", ctx: B_CTX, savedIdentity: { profileId: "fixture:mounted", deviceId: "room-9", modeKey: null } });
-    expect(selected(), "the saved unit, not the remembered one").toBe("room-9");
-    expect(host!.querySelector('[data-testid="machine-mode-unresolved"]'), "the mode-unset state is shown").not.toBeNull();
-    expect(host!.textContent).toContain("No mode is recorded for this machine on this area");
-    expect(entry(), "no reading form for ANY unit until a mode is chosen").toBeNull();
-    expect(actions.recordBlockMachineIdentityAction, "opening writes nothing").not.toHaveBeenCalled();
-    expect(actions.recordSetupSubmissionAction).not.toHaveBeenCalled();
-  });
-  it("saved A with a mode is unchanged: A and its mode, even with B remembered", async () => {
-    await mount({ blockId: "b1", ctx: B_CTX, savedIdentity: { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" } });
-    expect(selected()).toBe("room-9");
-    expect(host!.querySelector('[data-testid="machine-mode-unresolved"]')).toBeNull();
-    expect(entry(), "its reading form mounts").not.toBeNull();
-  });
+  const B_CTX = { devices: [DEVICE, DEVICE_B], ...B_REMEMBERED };
   it("no saved unit: the existing fallback still applies (restored, then remembered)", async () => {
     await mount({ blockId: "b1", ctx: B_CTX, savedIdentity: null });
-    await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
-    expect(selected(), "restored selection wins over nothing").toBe("room-7");
+    await openPanel();
+    expect(select().value, "restored selection wins over nothing").toBe("room-7");
     await act(async () => root!.unmount());
     host!.remove();
     await mount({ blockId: "b1", ctx: { ...B_CTX, restoredSelection: null }, savedIdentity: null });
-    await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
-    expect(selected(), "remembered applies when nothing is restored").toBe("room-7");
+    await openPanel();
+    expect(select().value, "remembered applies when nothing is restored").toBe("room-7");
   });
 });
 describe("a saved unit with a null mode: the click, the write, and the retired unit", () => {
-  const DEVICE_B: StudioDevice = { ...DEVICE, deviceId: "room-7", displayName: "Room 7 unit" };
   const ONE_MODE: MachineProfile = { ...PROFILE, profileId: "fixture:single", modes: [PROFILE.modes[0]] };
   const DEVICE_ONE: StudioDevice = { ...DEVICE, deviceId: "room-3", profileId: "fixture:single", displayName: "Room 3 unit" };
-  const B_CTX = { devices: [DEVICE, DEVICE_B, DEVICE_ONE], catalogue: [PROFILE, ONE_MODE], remembered: { deviceId: "room-7", modeKey: "second" }, restoredSelection: { deviceId: "room-7", modeKey: "second" } };
-  const click = (id: string) => act(async () => host!.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!.click());
-  it("C1: choosing a mode writes EXACTLY ONE identity, naming the SAVED unit and the chosen mode, never the remembered one", async () => {
-    await mount({ blockId: "b1", ctx: B_CTX, savedIdentity: { profileId: "fixture:mounted", deviceId: "room-9", modeKey: null } });
+  const B_CTX = { devices: [DEVICE, DEVICE_B, DEVICE_ONE], catalogue: [PROFILE, ONE_MODE], ...B_REMEMBERED };
+  it("C1: saved A with a NULL mode while B is remembered shows A with the mode unset and writes nothing; choosing a mode writes EXACTLY ONE identity, naming the SAVED unit and the chosen mode, never the remembered one", async () => {
+    await mount({ blockId: "b1", ctx: B_CTX, savedIdentity: { ...SAVED, modeKey: null } });
+    expect(select().value, "the saved unit, not the remembered one").toBe("room-9");
+    expect(byTestId("machine-mode-unresolved"), "the mode-unset state is shown").not.toBeNull();
+    expect(host!.textContent).toContain("No mode is recorded for this machine on this area");
+    expect(byTestId("machine-reading-entry"), "no reading form for ANY unit until a mode is chosen").toBeNull();
+    expect(actions.recordSetupSubmissionAction).not.toHaveBeenCalled();
     expect(actions.recordBlockMachineIdentityAction, "control: nothing is written before the click").not.toHaveBeenCalled();
     await click("machine-mode-second");
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(1);
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledWith(expect.objectContaining({ deviceId: "room-9", modeKey: "second" }));
     for (const call of actions.recordBlockMachineIdentityAction.mock.calls) expect(JSON.stringify(call)).not.toContain("room-7");
-    expect(host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.value, "still the saved unit").toBe("room-9");
-    expect(host!.querySelector('[data-testid="machine-reading-entry"]'), "the reading form now mounts, for the saved unit").not.toBeNull();
-    expect(host!.querySelector('[data-testid="machine-mode-unresolved"]')).toBeNull();
+    expect(select().value, "still the saved unit").toBe("room-9");
+    expect(byTestId("machine-reading-entry"), "the reading form now mounts, for the saved unit").not.toBeNull();
+    expect(byTestId("machine-mode-unresolved")).toBeNull();
   });
   it("C1: a single-mode unit's ONE click leads to exactly one write", async () => {
     await mount({ blockId: "b1", ctx: B_CTX, savedIdentity: { profileId: "fixture:single", deviceId: "room-3", modeKey: null } });
-    expect(host!.querySelector('[data-testid="machine-mode-unresolved"]'), "no silent first-mode guess").not.toBeNull();
-    expect(host!.querySelector('[data-testid="machine-reading-entry"]')).toBeNull();
+    expect(byTestId("machine-mode-unresolved"), "no silent first-mode guess").not.toBeNull();
+    expect(byTestId("machine-reading-entry")).toBeNull();
     expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
     await click("machine-mode-galvanic");
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(1);
@@ -264,174 +233,89 @@ describe("a saved unit with a null mode: the click, the write, and the retired u
     await mount({
       blockId: "b1",
       ctx: { ...B_CTX, devices: [DEVICE_B], unitNames: { "room-9": "Room 9 unit" } },
-      savedIdentity: { profileId: "fixture:mounted", deviceId: "room-9", modeKey: null },
+      savedIdentity: { ...SAVED, modeKey: null },
     });
-    expect(host!.querySelector('[data-testid="machine-saved-unavailable"]'), "the saved-but-unavailable state").not.toBeNull();
-    expect(host!.querySelector('[data-testid="machine-reading-entry"]'), "no reading form, for room-7 or anything").toBeNull();
+    expect(byTestId("machine-saved-unavailable"), "the saved-but-unavailable state").not.toBeNull();
+    expect(byTestId("machine-reading-entry"), "no reading form, for room-7 or anything").toBeNull();
     expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
   });
 });
 describe("C2: a legacy-only saved area (profileId set, no deviceId)", () => {
-  const DEVICE_B: StudioDevice = { ...DEVICE, deviceId: "room-7", displayName: "Room 7 unit" };
-  const LEGACY = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
+  const GONE = { remembered: null, rememberedUnavailable: { deviceId: "gone-1", reason: "That machine was retired." } };
   it("shows the existing workflow, reports the legacy kind, mounts no native reading form and writes nothing, with B remembered", async () => {
     const onKindChange = vi.fn();
-    await mount({
-      blockId: "b1",
-      onKindChange,
-      ctx: { devices: [DEVICE, DEVICE_B], remembered: { deviceId: "room-7", modeKey: "second" }, restoredSelection: { deviceId: "room-7", modeKey: "second" } },
-      savedIdentity: LEGACY,
-    });
-    expect(host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.value).toBe("legacy:xcell");
+    await mount({ blockId: "b1", onKindChange, ctx: { devices: [DEVICE, DEVICE_B], ...B_REMEMBERED }, savedIdentity: LEGACY });
+    expect(select().value).toBe("legacy:xcell");
     expect(onKindChange.mock.calls.at(-1)?.[0], "the host is told this is the existing workflow").toBe("legacy");
-    expect(host!.querySelector('[data-testid="machine-reading-entry"]'), "no native reading form for the remembered unit").toBeNull();
-    expect(host!.querySelector('[data-testid="machine-mode-unresolved"]')).toBeNull();
+    expect(byTestId("machine-reading-entry"), "no native reading form for the remembered unit").toBeNull();
+    expect(byTestId("machine-mode-unresolved")).toBeNull();
     expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
     expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
   });
   it("with the remembered unit UNAVAILABLE the legacy display is unchanged, NO remembered-unavailable note is shown, and nothing is written", async () => {
-    await mount({
-      blockId: "b1",
-      ctx: { remembered: null, rememberedUnavailable: { deviceId: "gone-1", reason: "That machine was retired." } },
-      savedIdentity: LEGACY,
-    });
-    expect(host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.value).toBe("legacy:xcell");
-    expect(host!.querySelector('[data-testid="machine-selection-not-remembered"]'), "the note is about the preference, not this area").toBeNull();
+    await mount({ blockId: "b1", ctx: GONE, savedIdentity: LEGACY });
+    expect(select().value).toBe("legacy:xcell");
+    expect(byTestId("machine-selection-not-remembered"), "the note is about the preference, not this area").toBeNull();
     expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
-  });
-  it("and UNCHANGED elsewhere: an area with no saved identity still states the note", async () => {
-    await mount({
-      blockId: "b1",
-      ctx: { remembered: null, rememberedUnavailable: { deviceId: "gone-1", reason: "That machine was retired." } },
-      savedIdentity: null,
-    });
-    await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
-    expect(host!.querySelector('[data-testid="machine-selection-not-remembered"]')?.textContent).toBe("That machine was retired.");
+    await act(async () => root!.unmount());
+    host!.remove();
+    await mount({ blockId: "b1", ctx: GONE, savedIdentity: null });
+    await openPanel();
+    expect(byTestId("machine-selection-not-remembered")?.textContent, "UNCHANGED elsewhere: an area with no saved identity still states the note").toBe("That machine was retired.");
   });
 });
 describe("the component follows its own identity writes", () => {
-  const pick = async (value: string) => {
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-    await act(async () => {
-      set.call(sel, value);
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-  };
-  it("an area that started with NO identity cannot be 'cleared' once it recorded one: refused, nothing cleared, nothing claimed saved", async () => {
+  it.each([
+    ["an area that started with NO identity cannot be 'cleared' once it recorded one: refused, nothing cleared, nothing claimed saved", true],
+    ["NEGATIVE CONTROL: an area that never recorded an identity can still clear its (preference-only) choice", false],
+  ])("%s", async (_label, recorded) => {
     await mount({ blockId: "b1", savedIdentity: null });
-    await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
-    await pick("room-9");
-    expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(1);
+    await openPanel();
+    if (recorded) await pick("room-9");
     actions.clearMachineSelectionAction.mockClear();
     actions.rememberMachineSelectionAction.mockClear();
     await pick("");
-    expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(1);
-    expect(actions.clearMachineSelectionAction).not.toHaveBeenCalled();
-    expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
-    expect(host!.textContent).toMatch(/cannot be cleared/i);
+    expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(recorded ? 1 : 0);
+    if (recorded) {
+      expect(actions.clearMachineSelectionAction).not.toHaveBeenCalled();
+      expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
+    }
+    expect(/cannot be cleared/i.test(host!.textContent ?? "")).toBe(recorded);
   });
-  it("NEGATIVE CONTROL: an area that never recorded an identity can still clear its (preference-only) choice", async () => {
-    await mount({ blockId: "b1", savedIdentity: null });
-    await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
-    await pick("");
-    expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
-    expect(host!.textContent).not.toMatch(/cannot be cleared/i);
-  });
-  it("the write's new block version reaches the host, and the held version goes out with the write", async () => {
-    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: true, updatedAt: "v2" } as never);
+  it.each([
+    ["the write's new block version reaches the host, and the held version goes out with the write", { ok: true, updatedAt: "v2" }, ["v2"]],
+    ["NEGATIVE CONTROL: a write that returns no version (the block had changed elsewhere) hands the host nothing", { ok: true }, []],
+  ])("%s", async (_label, reply, handed) => {
+    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce(reply as never);
     const onBlockVersion = vi.fn();
-    await mount({
-      blockId: "b1",
-      savedIdentity: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null },
-      blockVersion: "v1",
-      onBlockVersion,
-    });
+    await mount({ blockId: "b1", savedIdentity: LEGACY, blockVersion: "v1", onBlockVersion });
     await pick("room-9");
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledWith(
       expect.objectContaining({ blockId: "b1", expectedUpdatedAt: "v1" }),
     );
-    expect(onBlockVersion).toHaveBeenCalledWith("v2");
-  });
-  it("NEGATIVE CONTROL: a write that returns no version (the block had changed elsewhere) hands the host nothing", async () => {
-    const onBlockVersion = vi.fn();
-    await mount({
-      blockId: "b1",
-      savedIdentity: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null },
-      blockVersion: "v1",
-      onBlockVersion,
-    });
-    await pick("room-9");
-    expect(onBlockVersion).not.toHaveBeenCalled();
+    expect(onBlockVersion.mock.calls.map((c) => c[0])).toEqual(handed);
   });
 });
 describe("a new area starts on the client's own last machine", () => {
-  it("the client's last machine outranks the remembered preference; the existing workflow is pre-chosen when that was the client's last", async () => {
-    await mount({
-      blockId: null,
-      savedIdentity: null,
-      onIdentityDraft: vi.fn(),
-      onSettingDraft: vi.fn(),
-      ctx: {
-        remembered: { deviceId: "room-9", modeKey: "galvanic" },
-        clientLastMachine: { deviceId: null, modeKey: null, legacy: true },
-      },
-    });
-    await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
-    expect(host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.value).toBe("legacy:xcell");
-  });
-  it("NEGATIVE CONTROL: a client with no last machine falls back to the remembered preference", async () => {
-    await mount({
-      blockId: null,
-      savedIdentity: null,
-      onIdentityDraft: vi.fn(),
-      onSettingDraft: vi.fn(),
-      ctx: { remembered: { deviceId: "room-9", modeKey: "galvanic" }, clientLastMachine: null },
-    });
-    await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
-    expect(host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.value).toBe("room-9");
-  });
-  it("a client's last native unit is pre-chosen over a different remembered one", async () => {
-    await mount({
-      blockId: null,
-      savedIdentity: null,
-      onIdentityDraft: vi.fn(),
-      onSettingDraft: vi.fn(),
-      ctx: { remembered: null, clientLastMachine: { deviceId: "room-9", modeKey: "galvanic", legacy: false } },
-    });
-    await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
-    expect(host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.value).toBe("room-9");
-  });
-});
-describe("an existing area without a saved identity opens exactly as before", () => {
-  it("the client's last machine is NOT pre-chosen on an existing (pre-0301) area", async () => {
-    await mount({
-      blockId: "b-old",
-      savedIdentity: null,
-      ctx: { remembered: null, clientLastMachine: { deviceId: "room-9", modeKey: "galvanic", legacy: false } },
-    });
-    expect(host!.querySelector('[data-testid="machine-first-open"]')).not.toBeNull();
+  const LAST_NATIVE = { remembered: null, clientLastMachine: { deviceId: "room-9", modeKey: "galvanic", legacy: false } };
+  it.each([
+    ["the client's last machine outranks the remembered preference; the existing workflow is pre-chosen when that was the client's last", null, { remembered: { deviceId: "room-9", modeKey: "galvanic" }, clientLastMachine: { deviceId: null, modeKey: null, legacy: true } }, "legacy:xcell"],
+    ["NEGATIVE CONTROL: a client with no last machine falls back to the remembered preference", null, { remembered: { deviceId: "room-9", modeKey: "galvanic" }, clientLastMachine: null }, "room-9"],
+    ["a client's last native unit is pre-chosen over a different remembered one", null, LAST_NATIVE, "room-9"],
+    ["the client's last machine is NOT pre-chosen on an existing (pre-0301) area", "b-old", LAST_NATIVE, ""],
+  ])("%s", async (_label, blockId, ctx, expected) => {
+    const load = await mount({ blockId, savedIdentity: null, onIdentityDraft: vi.fn(), onSettingDraft: vi.fn(), ctx });
+    expect(load, "no request on mount (the charting paths stay quiet)").not.toHaveBeenCalled();
+    await openPanel();
+    expect(select().value).toBe(expected);
     expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
-    await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
-    expect(host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.value).toBe("");
   });
 });
 describe("an existing area's reading entry reports its unsaved draft to the host", () => {
-  const type = async (el: HTMLInputElement, value: string) => {
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    await act(async () => {
-      set.call(el, value);
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  };
-  const mountExisting = async () =>
-    mount({
-      blockId: "b1",
-      savedIdentity: { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" },
-    });
+  const mountExisting = () => mount({ blockId: "b1", savedIdentity: SAVED });
   it("typing a value reports a draft; clearing it reports none", async () => {
     await mountExisting();
-    const input = host!.querySelector<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]');
+    const input = host!.querySelector<HTMLInputElement>(INPUTS);
     expect(input, "the entry's first field is mounted").not.toBeNull();
     expect(view.current.anyDraft).toBe(false);
     await type(input!, "120");
@@ -439,223 +323,133 @@ describe("an existing area's reading entry reports its unsaved draft to the host
     await type(input!, "");
     expect(view.current.anyDraft).toBe(false);
   });
-  it("NEGATIVE CONTROL: nothing typed never reports a draft", async () => {
+  const refuse = () => actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: false, error: "changed elsewhere" } as never);
+  it.each([
+    ["REFUSED 'Choose machine…'", () => undefined, () => pick(""), /cannot be cleared/i],
+    ["THROWN identity write", () => {
+      for (let i = 0; i < 3; i += 1) actions.recordBlockMachineIdentityAction.mockRejectedValueOnce(new Error("network") as never);
+    }, async () => {
+      await pick("legacy:xcell");
+      await settle();
+    }, /could not confirm/i],
+    ["REFUSED mode change", refuse, () => clickMode("Second"), /changed elsewhere/],
+    ["REFUSED pick of ANOTHER machine (stale tab)", refuse, () => pick([...select().options].map((o) => o.value).find((v) => v && v !== "room-9" && v !== "legacy:xcell") ?? "legacy:xcell"), /changed elsewhere/],
+  ])("a %s leaves the panel on the saved machine and mode, keeps the typed readings in place (no unmount, no remount), and says so", async (_label, arrange, change, text) => {
+    arrange();
     await mountExisting();
-    expect(view.current.anyDraft).toBe(false);
-  });
-  it("a REFUSED 'Choose machine…' leaves the typed readings in place (no unmount, no remount)", async () => {
-    await mountExisting();
-    const input = host!.querySelector<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]')!;
+    const input = field();
     await type(input, "120");
-    const pickEmpty = async (value: string) => {
-      const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-      await act(async () => {
-        set.call(sel, value);
-        sel.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-    };
-    await pickEmpty("");
-    const after = host!.querySelector<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]')!;
-    expect(after, "the same field node is still mounted").toBe(input);
-    expect(after.value).toBe("120");
-    expect(host!.textContent).toMatch(/cannot be cleared/i);
-  });
-  it("a THROWN identity write leaves the panel on the saved machine, keeps the typed readings, and says so", async () => {
-    for (let i = 0; i < 3; i += 1) actions.recordBlockMachineIdentityAction.mockRejectedValueOnce(new Error("network") as never);
-    await mountExisting();
-    const input = host!.querySelector<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]')!;
-    await type(input, "120");
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-    await act(async () => {
-      set.call(sel, "legacy:xcell");
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 700));
-    });
-    expect(sel.value).toBe("room-9");
-    const after = host!.querySelector<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]')!;
-    expect(after).toBe(input);
-    expect(after.value).toBe("120");
-    expect(host!.textContent).toMatch(/could not confirm/i);
-  });
-  const clickMode = async (label: string) => {
-    const btn = [...host!.querySelectorAll<HTMLButtonElement>('[data-testid="machine-mode-picker"] button')].find((b) => b.textContent === label)!;
-    await act(async () => btn.click());
-  };
-  const entryField = () => host!.querySelector<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]')!;
-  it("a REFUSED mode change keeps the mode and the typed readings (same field node, same value)", async () => {
-    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: false, error: "changed elsewhere" } as never);
-    await mountExisting();
-    const input = entryField();
-    await type(input, "120");
-    await clickMode("Second");
-    expect(entryField(), "not remounted").toBe(input);
-    expect(entryField().value).toBe("120");
+    await change();
+    expect(select().value).toBe("room-9");
+    expect(field(), "the same field node is still mounted").toBe(input);
+    expect(field().value).toBe("120");
     const active = [...host!.querySelectorAll('[data-testid="machine-mode-picker"] button')].map((b) => b.textContent);
     expect(active).toContain("Second");
-    expect(host!.textContent).toMatch(/changed elsewhere/);
+    expect(host!.textContent).toMatch(text);
   });
-  it("NEGATIVE CONTROL: an ACKNOWLEDGED mode change applies (the entry is for the new mode)", async () => {
-    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: true, updatedAt: "v2" } as never);
+  it.each([
+    ["an ACKNOWLEDGED save whose refresh succeeds releases the draft and shows Saved with no note", SAVE_OK, true],
+    ["NEGATIVE CONTROL: a REFUSED save keeps the draft (it is still unsaved)", { ok: false, code: "rejected", error: "Refused." }, false],
+  ])("%s", async (_label, reply, saved) => {
+    actions.recordSetupSubmissionAction.mockResolvedValue(reply as never);
     await mountExisting();
-    const input = entryField();
-    await type(input, "120");
-    await clickMode("Second");
-    expect(entryField(), "remounted for the new mode").not.toBe(input);
-  });
-  it("a REFUSED pick of ANOTHER machine (stale tab) also keeps the typed readings", async () => {
-    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: false, error: "changed elsewhere" } as never);
-    await mountExisting();
-    const input = host!.querySelector<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]')!;
-    await type(input, "120");
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    const other = [...sel.options].map((o) => o.value).find((v) => v && v !== "room-9" && v !== "legacy:xcell");
-    if (other) {
-      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-      await act(async () => {
-        set.call(sel, other);
-        sel.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      const after = host!.querySelector<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]')!;
-      expect(after).toBe(input);
-      expect(after.value).toBe("120");
-    } else {
-      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-      await act(async () => {
-        set.call(sel, "legacy:xcell");
-        sel.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      const after = host!.querySelector<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]')!;
-      expect(after).toBe(input);
-      expect(after.value).toBe("120");
-    }
-  });
-  const fields = () => [...host!.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]')];
-  const saveEntry = async () =>
-    act(async () => {
-      host!.querySelector<HTMLButtonElement>('[data-testid="machine-reading-save"]')!.click();
-    });
-  it("after an ACKNOWLEDGED save the draft is released, so the page stops saying Unsaved", async () => {
-    actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: false } as never);
-    await mountExisting();
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
+    await typeAll();
     expect(view.current.anyDraft).toBe(true);
     await saveEntry();
-    expect(host!.querySelector('[data-testid="machine-reading-saved"]'), "the saved view is showing").not.toBeNull();
-    expect(view.current.anyDraft).toBe(false);
-  });
-  it("after a CONFIRMED save a FAILED refresh keeps 'Saved', adds the plain note, and repeats nothing", async () => {
-    actions.recordSetupSubmissionAction.mockClear();
-    actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: false } as never);
-    actions.readingsForBlockAction.mockResolvedValueOnce({ ok: false } as never);
-    await mountExisting();
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
+    expect(byTestId("machine-reading-saved") !== null, "the saved view is showing").toBe(saved);
+    expect(byTestId("machine-saved-refresh-note")).toBeNull();
+    expect(view.current.anyDraft).toBe(!saved);
+    if (!saved) return;
+    expect(byTestId<HTMLButtonElement>("machine-reading-record-change")!.disabled, "RC-1: after a SUCCESSFUL refresh a second capture can be started").toBe(false);
+    await click("machine-reading-record-change");
+    await typeAll(20);
     await saveEntry();
-    expect(host!.querySelector('[data-testid="machine-reading-saved"]'), "the saved confirmation stays").not.toBeNull();
-    const note = host!.querySelector('[data-testid="machine-saved-refresh-note"]');
-    expect(note?.textContent).toBe("Saved. The latest readings couldn't be refreshed; reload to see them.");
+    expect(actions.recordSetupSubmissionAction).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    ["FAILS", () => actions.readingsForBlockAction.mockResolvedValueOnce({ ok: false } as never)],
+    ["THROWS", () => actions.readingsForBlockAction.mockRejectedValueOnce(new Error("network down") as never)],
+  ])("after a CONFIRMED save a refresh that %s keeps 'Saved', adds the plain note, shows no access notice, and repeats nothing", async (_label, arrange) => {
+    actions.recordSetupSubmissionAction.mockResolvedValueOnce(SAVE_OK);
+    arrange();
+    await mountExisting();
+    await typeAll();
+    await saveEntry();
+    expect(byTestId("machine-reading-saved"), "the saved confirmation stays").not.toBeNull();
+    expect(byTestId("machine-saved-refresh-note")?.textContent).toBe("Saved. The latest readings couldn't be refreshed; reload to see them.");
     expect(host!.textContent).not.toContain("could not be read just now");
-    expect(actions.recordSetupSubmissionAction, "the save was not repeated").toHaveBeenCalledTimes(1);
+    expect(byTestId("machine-access-refused")).toBeNull();
     expect(actions.readingsForBlockAction).toHaveBeenCalledTimes(1);
+    expect(byTestId<HTMLButtonElement>("machine-reading-record-change")!.disabled, "RC-1: cannot start a second capture from stale readings").toBe(true);
+    await click("machine-reading-record-change");
+    expect(byTestId("machine-reading-save"), "no editable form opened").toBeNull();
+    expect(actions.recordSetupSubmissionAction, "the save was not repeated, and no second save").toHaveBeenCalledTimes(1);
   });
-  it("the same, when the refresh THROWS", async () => {
-    actions.recordSetupSubmissionAction.mockClear();
-    actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: false } as never);
-    actions.readingsForBlockAction.mockRejectedValueOnce(new Error("network down") as never);
-    await mountExisting();
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
-    await saveEntry();
-    expect(host!.querySelector('[data-testid="machine-reading-saved"]')).not.toBeNull();
-    expect(host!.querySelector('[data-testid="machine-saved-refresh-note"]')).not.toBeNull();
-    expect(actions.recordSetupSubmissionAction).toHaveBeenCalledTimes(1);
-  });
-  const saveButton = () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-reading-save"]')!;
   it("while an identity change is pending (identity landed, preference not yet) the old entry cannot submit; it works again once the change settles", async () => {
-    actions.recordSetupSubmissionAction.mockClear();
     actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: true } as never);
     let settlePreference!: (v: unknown) => void;
     actions.rememberMachineSelectionAction.mockImplementationOnce((() => new Promise((r) => (settlePreference = r))) as never);
     await mountExisting();
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
+    await typeAll();
+    const input = field();
+    const saveButton = () => byTestId<HTMLButtonElement>("machine-reading-save")!;
     expect(saveButton().disabled, "ready to save before the change").toBe(false);
     await clickMode("Second");
     expect(actions.recordBlockMachineIdentityAction, "the identity write has gone out").toHaveBeenCalledTimes(1);
     expect(saveButton().disabled, "held while the change is pending").toBe(true);
-    await act(async () => {
-      saveButton().click();
-    });
+    await saveEntry();
     expect(actions.recordSetupSubmissionAction, "A's readings were NOT submitted under the new machine").not.toHaveBeenCalled();
     await act(async () => {
       settlePreference({ ok: true });
     });
-    expect(host!.querySelector('[data-testid="machine-reading-saved"]')).toBeNull();
+    expect(byTestId("machine-reading-saved")).toBeNull();
     expect(actions.recordSetupSubmissionAction).not.toHaveBeenCalled();
-    const entryAfter = host!.querySelector('[data-testid="machine-reading-save"]') as HTMLButtonElement | null;
-    expect(entryAfter, "the entry for the new mode is mounted").not.toBeNull();
+    expect(byTestId("machine-reading-save"), "the entry for the new mode is mounted").not.toBeNull();
+    expect(field(), "an ACKNOWLEDGED mode change remounts the entry for the new mode").not.toBe(input);
     expect(fields().every((el) => el.value === ""), "the new mode's entry starts empty, not carrying the old mode's draft").toBe(true);
   });
-  it("NEGATIVE CONTROL: with no change pending the entry submits as before", async () => {
-    actions.recordSetupSubmissionAction.mockClear();
-    actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: false } as never);
+  const REFUSALS = {
+    access: ["machine-access-refused", "Saved. You no longer have access to this treatment record, so its readings are not shown."],
+    unavailable: ["machine-record-unavailable", "Saved. This treatment record could not be loaded just now; reload to try again."],
+  } as const;
+  it.each<["access" | "unavailable", boolean]>([
+    ["access", false],
+    ["unavailable", false],
+    ["access", true],
+    ["unavailable", true],
+  ])("a DEFINITIVE '%s' refusal on the refresh (save answer first lost: %s) shows its own notice, leaves no readings or Saved view on screen, and clears every hold", async (refused, lostFirst) => {
+    if (lostFirst) actions.recordSetupSubmissionAction.mockRejectedValueOnce(new Error("lost") as never);
+    actions.recordSetupSubmissionAction.mockResolvedValueOnce(SAVE_OK);
+    actions.readingsForBlockAction.mockResolvedValueOnce({ ok: false, refused } as never);
     await mountExisting();
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
-    expect(saveButton().disabled).toBe(false);
+    await typeAll();
     await saveEntry();
-    expect(actions.recordSetupSubmissionAction).toHaveBeenCalledTimes(1);
-  });
-  it("R3-2: a DEFINITIVE refusal on the refresh shows the access notice and leaves no readings or Saved view on screen", async () => {
-    actions.recordSetupSubmissionAction.mockClear();
-    actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: false } as never);
-    actions.readingsForBlockAction.mockResolvedValueOnce({ ok: false, refused: "access" } as never);
-    await mountExisting();
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
-    await saveEntry();
-    const notice = host!.querySelector('[data-testid="machine-access-refused"]');
-    expect(notice?.textContent).toBe("Saved. You no longer have access to this treatment record, so its readings are not shown.");
-    expect(host!.querySelector('[data-testid="machine-reading-saved"]'), "the old entry is gone").toBeNull();
-    expect(host!.querySelectorAll("input").length, "no reading field stays on screen").toBe(0);
-    expect(host!.querySelector('[data-testid="machine-saved-refresh-note"]'), "not the gentle note").toBeNull();
-    expect(actions.recordSetupSubmissionAction, "the save was not repeated").toHaveBeenCalledTimes(1);
-  });
-  for (const refused of ["unavailable", "access"] as const) {
-    it(`a ${refused} refresh after a save that first LOST its answer clears every hold the host was given`, async () => {
-      actions.recordSetupSubmissionAction.mockClear();
-      actions.recordSetupSubmissionAction
-        .mockRejectedValueOnce(new Error("lost") as never)
-        .mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: false } as never);
-      actions.readingsForBlockAction.mockResolvedValueOnce({ ok: false, refused } as never);
-      await mount({
-        blockId: "b1",
-        savedIdentity: { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" },
-      });
-      for (const [i, el] of fields().entries()) await type(el, String(10 + i));
-      await saveEntry();
+    if (lostFirst) {
       expect(view.current.anyUnresolved, "the lost answer held the host").toBe(true);
       expect(view.current.anyDraft).toBe(true);
       await saveEntry();
-      expect(actions.recordSetupSubmissionAction).toHaveBeenCalledTimes(2);
-      expect(host!.querySelector(`[data-testid="${refused === "access" ? "machine-access-refused" : "machine-record-unavailable"}"]`)).not.toBeNull();
-      expect(view.current.anyUnresolved, "the unresolved hold is released").toBe(false);
-      expect(view.current.anyDraft, "the draft hold is released").toBe(false);
-    });
-  }
+    }
+    const [testid, text] = REFUSALS[refused];
+    expect(byTestId(testid)?.textContent).toBe(text);
+    expect(byTestId(REFUSALS[refused === "access" ? "unavailable" : "access"][0])).toBeNull();
+    expect(byTestId("machine-reading-saved"), "the old entry is gone").toBeNull();
+    expect(host!.querySelectorAll("input").length, "no reading field stays on screen").toBe(0);
+    expect(byTestId("machine-saved-refresh-note"), "not the gentle note").toBeNull();
+    expect(actions.recordSetupSubmissionAction, "the save was not repeated").toHaveBeenCalledTimes(lostFirst ? 2 : 1);
+    expect(view.current.anyUnresolved, "the unresolved hold is released").toBe(false);
+    expect(view.current.anyDraft, "the draft hold is released").toBe(false);
+  });
   it("unmounting the wrapper by ANY path releases the holds", async () => {
     actions.recordSetupSubmissionAction.mockRejectedValueOnce(new Error("lost") as never);
-    await mount({
-      blockId: "b1",
-      savedIdentity: { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" },
-    });
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
+    await mountExisting();
+    await typeAll();
     await saveEntry();
     expect(view.current.anyUnresolved).toBe(true);
     await act(async () => root!.render(withRegistry(view, createElement("div"))));
     expect(view.current.anyUnresolved).toBe(false);
     expect(view.current.anyDraft).toBe(false);
   });
-  it("REGRESSION: a refused refresh after a successful save leaves the host's Save and Cancel ENABLED", async () => {
+  it("REGRESSION: the host's Save and Cancel follow the registry's unresolved hold, which a refused refresh releases (see the DEFINITIVE refusal table)", async () => {
     const form = readFileSync(path.resolve(__dirname, "../../app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx"), "utf8");
     expect(form).toMatch(/const revisionUnresolved = draftRegistry\.view\.anyUnresolved;/);
     for (const testid of ["save-treatment-area", "cancel-treatment-area"]) {
@@ -663,546 +457,249 @@ describe("an existing area's reading entry reports its unsaved draft to the host
       expect(at, testid).toBeGreaterThan(0);
       expect(form.slice(Math.max(0, at - 1600), at + 200), `${testid} is disabled by revisionUnresolved`).toContain("revisionUnresolved ||");
     }
-    const { DraftRegistryProvider, useDraftRegistryState } = await import("@/components/machines/draft-registry");
-    function Host(props: Record<string, unknown>) {
-      const registry = useDraftRegistryState();
-      const unresolved = registry.view.anyUnresolved;
-      return createElement(
-        DraftRegistryProvider,
-        { api: registry.api, view: registry.view },
-        createElement(
-          "div",
-          null,
-          createElement(MachineFirstSetupConnected, props as never),
-          createElement("button", { "data-testid": "save-treatment-area", disabled: unresolved }, "Save settings block"),
-          createElement("button", { "data-testid": "cancel-treatment-area", disabled: unresolved }, "Cancel"),
-        ),
-      );
-    }
-    actions.recordSetupSubmissionAction.mockClear();
-    actions.recordSetupSubmissionAction
-      .mockRejectedValueOnce(new Error("lost") as never)
-      .mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: false } as never);
-    actions.readingsForBlockAction.mockResolvedValueOnce({ ok: false, refused: "unavailable" } as never);
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-    const load = vi.fn(async () => ({ ...CTX }));
-    await act(async () => {
-      root!.render(
-        createElement(Host, {
-          clientId: "c",
-          sessionId: "s",
-          load,
-          blockId: "b1",
-          savedIdentity: { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" },
-        }),
-      );
-    });
-    const btn = (id: string) => host!.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
-    await saveEntry();
-    expect(btn("save-treatment-area").disabled && btn("cancel-treatment-area").disabled, "held while the answer is unknown").toBe(true);
-    await saveEntry();
-    expect(host!.querySelector('[data-testid="machine-record-unavailable"]')).not.toBeNull();
-    expect(btn("save-treatment-area").disabled, "Save is enabled").toBe(false);
-    expect(btn("cancel-treatment-area").disabled, "Cancel is enabled").toBe(false);
-  });
-  it("NEGATIVE CONTROL: with no refusal the holds follow the entry (a lost answer still holds)", async () => {
-    actions.recordSetupSubmissionAction.mockRejectedValueOnce(new Error("lost") as never);
-    await mount({
-      blockId: "b1",
-      savedIdentity: { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" },
-    });
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
-    await saveEntry();
-    expect(view.current.anyUnresolved).toBe(true);
-  });
-  it("F6-2: an UNAVAILABLE record (transient lineage error, block deleted in another tab) gets neutral wording, not an access accusation", async () => {
-    actions.recordSetupSubmissionAction.mockClear();
-    actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: false } as never);
-    actions.readingsForBlockAction.mockResolvedValueOnce({ ok: false, refused: "unavailable" } as never);
-    await mountExisting();
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
-    await saveEntry();
-    const notice = host!.querySelector('[data-testid="machine-record-unavailable"]');
-    expect(notice?.textContent).toBe("Saved. This treatment record could not be loaded just now; reload to try again.");
-    expect(host!.textContent).not.toContain("no longer have access");
-    expect(host!.querySelector('[data-testid="machine-access-refused"]')).toBeNull();
-    expect(host!.querySelector('[data-testid="machine-reading-saved"]'), "stale readings are not left on screen").toBeNull();
-    expect(actions.recordSetupSubmissionAction).toHaveBeenCalledTimes(1);
-  });
-  it("RC-1: after a FAILED refresh a second save is blocked (no new capture can be started or submitted), and a successful refresh does not block", async () => {
-    actions.recordSetupSubmissionAction.mockClear();
-    actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: false } as never);
-    actions.readingsForBlockAction.mockResolvedValueOnce({ ok: false } as never);
-    await mountExisting();
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
-    await saveEntry();
-    const another = host!.querySelector<HTMLButtonElement>('[data-testid="machine-reading-record-change"]')!;
-    expect(another.disabled, "cannot start a second capture from stale readings").toBe(true);
-    await act(async () => {
-      another.click();
-    });
-    expect(host!.querySelector('[data-testid="machine-reading-save"]'), "no editable form opened").toBeNull();
-    expect(actions.recordSetupSubmissionAction, "no second save").toHaveBeenCalledTimes(1);
-    expect(host!.querySelector('[data-testid="machine-saved-refresh-note"]')).not.toBeNull();
-  });
-  it("RC-1 NEGATIVE CONTROL: after a SUCCESSFUL refresh a second capture can be started and saved", async () => {
-    actions.recordSetupSubmissionAction.mockClear();
-    actions.recordSetupSubmissionAction.mockResolvedValue({ ok: true, submissionId: "sub-x", captures: 1, written: 2, reused: false } as never);
-    await mountExisting();
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
-    await saveEntry();
-    const another = host!.querySelector<HTMLButtonElement>('[data-testid="machine-reading-record-change"]')!;
-    expect(another.disabled).toBe(false);
-    await act(async () => {
-      another.click();
-    });
-    for (const [i, el] of fields().entries()) await type(el, String(20 + i));
-    await saveEntry();
-    expect(actions.recordSetupSubmissionAction).toHaveBeenCalledTimes(2);
-  });
-  it("R3-2 NEGATIVE CONTROL: a transient failure (no refusal flag) keeps the entry and shows no access notice", async () => {
-    actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: false } as never);
-    actions.readingsForBlockAction.mockResolvedValueOnce({ ok: false } as never);
-    await mountExisting();
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
-    await saveEntry();
-    expect(host!.querySelector('[data-testid="machine-access-refused"]')).toBeNull();
-    expect(host!.querySelector('[data-testid="machine-reading-saved"]')).not.toBeNull();
-  });
-  it("NEGATIVE CONTROL: a refresh that SUCCEEDS shows Saved and no note", async () => {
-    actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: false } as never);
-    await mountExisting();
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
-    await saveEntry();
-    expect(host!.querySelector('[data-testid="machine-reading-saved"]')).not.toBeNull();
-    expect(host!.querySelector('[data-testid="machine-saved-refresh-note"]')).toBeNull();
-  });
-  it("NEGATIVE CONTROL: a REFUSED save keeps the draft (it is still unsaved)", async () => {
-    actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: false, code: "rejected", error: "Refused." } as never);
-    await mountExisting();
-    for (const [i, el] of fields().entries()) await type(el, String(10 + i));
-    await saveEntry();
-    expect(host!.querySelector('[data-testid="machine-reading-saved"]')).toBeNull();
-    expect(view.current.anyDraft).toBe(true);
-  });
-  it("the draft is released when the entry unmounts", async () => {
-    await mountExisting();
-    const input = host!.querySelector<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]')!;
-    await type(input, "7");
-    expect(view.current.anyDraft).toBe(true);
-    await act(async () => root!.render(withRegistry(view, createElement("div"))));
-    expect(view.current.anyDraft).toBe(false);
   });
 });
 describe("a saved area's machine write holds the host's Save while it is pending", () => {
-  const pickValue = async (value: string) => {
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-    await act(async () => {
-      set.call(sel, value);
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-  };
-  const legacySaved = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
-  it("pending is reported true while the write is in flight and false once it settles", async () => {
-    let release!: (v: { ok: boolean; updatedAt?: string }) => void;
+  it.each([
+    ["an acknowledged", { ok: true, updatedAt: "v2" }],
+    ["a REFUSED", { ok: false, error: "changed elsewhere" }],
+  ])("pending is reported true while %s write is in flight and false once it settles", async (_label, reply) => {
+    let release!: (v: unknown) => void;
     actions.recordBlockMachineIdentityAction.mockImplementationOnce(
-      () => new Promise((res) => { release = res as typeof release; }) as never,
+      () => new Promise((res) => { release = res; }) as never,
     );
     const onIdentityWritePending = vi.fn();
-    await mount({ blockId: "b1", savedIdentity: legacySaved, blockVersion: "v1", onIdentityWritePending });
-    await pickValue("room-9");
+    await mount({ blockId: "b1", savedIdentity: LEGACY, blockVersion: "v1", onIdentityWritePending });
+    await pick("room-9");
     expect(onIdentityWritePending).toHaveBeenLastCalledWith(true);
-    await act(async () => release({ ok: true, updatedAt: "v2" }));
+    await act(async () => release(reply));
     expect(onIdentityWritePending).toHaveBeenLastCalledWith(false);
-  });
-  it("a REFUSED write also releases the hold", async () => {
-    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: false, error: "changed elsewhere" } as never);
-    const onIdentityWritePending = vi.fn();
-    await mount({ blockId: "b1", savedIdentity: legacySaved, blockVersion: "v1", onIdentityWritePending });
-    await pickValue("room-9");
-    expect(onIdentityWritePending).toHaveBeenCalledWith(true);
-    expect(onIdentityWritePending).toHaveBeenLastCalledWith(false);
-  });
-  it("NEGATIVE CONTROL: a NEW area writes nothing here, so it never holds the host's Save", async () => {
-    const onIdentityWritePending = vi.fn();
-    await mount({ blockId: undefined, savedIdentity: null, onIdentityWritePending });
-    await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
-    await pickValue("room-9");
-    expect(onIdentityWritePending).not.toHaveBeenCalled();
   });
 });
 describe("a saved area that already holds xCell Pur readings takes no native machine", () => {
-  const SAVED_LEGACY = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
-  const open = async () => {
-    const btn = host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]');
-    if (btn) await act(async () => btn.click());
+  const openIfClosed = async () => {
+    if (byTestId("machine-first-open")) await openPanel();
   };
   const choose = async (value: string) => {
-    await open();
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-    await act(async () => {
-      set.call(sel, value);
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    return sel;
+    await openIfClosed();
+    return pick(value);
   };
-  it("the native unit is listed but cannot be chosen, and the area says why", async () => {
-    await mount({ blockId: "b1", savedIdentity: SAVED_LEGACY, legacyReadingsLocked: true });
-    await open();
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    const unit = [...sel.options].find((o) => o.value === "room-9")!;
-    expect(unit.disabled).toBe(true);
-    expect([...sel.options].find((o) => o.value === "legacy:xcell")!.disabled).toBe(false);
-    expect(host!.querySelector('[data-testid="machine-native-locked"]')).not.toBeNull();
+  it.each([
+    ["the native unit is listed but cannot be chosen, and the area says why", { blockId: "b1", savedIdentity: LEGACY }, true],
+    ["NEGATIVE CONTROL: a NEW area (no block) is never locked, whatever the flag says", { blockId: null }, false],
+  ])("%s", async (_label, props, locked) => {
+    await mount({ ...props, legacyReadingsLocked: true });
+    await openIfClosed();
+    const options = [...select().options];
+    expect(options.find((o) => o.value === "room-9")!.disabled).toBe(locked);
+    expect(options.find((o) => o.value === "legacy:xcell")!.disabled).toBe(false);
+    expect(byTestId("machine-native-locked") !== null).toBe(locked);
   });
-  it("a native pick that gets through anyway (keyboard, script) is refused BEFORE anything is written, and the selector does not move", async () => {
-    await mount({ blockId: "b1", savedIdentity: SAVED_LEGACY, legacyReadingsLocked: true });
-    const sel = await choose("room-9");
-    expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
-    expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
-    expect(actions.recordSetupSubmissionAction).not.toHaveBeenCalled();
-    expect(sel.value).toBe("legacy:xcell");
-    expect(host!.textContent).toContain("This area already has xCell Pur readings");
-  });
-  it("NEGATIVE CONTROL: the same pick on an area WITHOUT legacy readings is written", async () => {
-    await mount({ blockId: "b1", savedIdentity: SAVED_LEGACY, legacyReadingsLocked: false });
-    await choose("room-9");
-    expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledWith(
-      expect.objectContaining({ blockId: "b1", deviceId: "room-9" }),
-    );
-  });
-  it("NEGATIVE CONTROL: choosing the existing workflow itself on a locked area is still written", async () => {
-    await mount({ blockId: "b1", savedIdentity: { profileId: null, deviceId: null, modeKey: null }, legacyReadingsLocked: true });
-    await choose("legacy:xcell");
-    expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledWith(
-      expect.objectContaining({ blockId: "b1", profileId: "dectro-apilus:xcell", deviceId: null }),
-    );
-  });
-  it("a DATABASE refusal (readings the page did not know about) is a reverted pick: the selector stays, nothing is remembered", async () => {
+  it.each([
+    ["a native pick that gets through anyway (keyboard, script) is refused BEFORE anything is written", true, 0, "This area already has xCell Pur readings"],
+    ["a DATABASE refusal (readings the page did not know about) is a reverted pick", false, 1, "already holds xCell Pur readings"],
+  ])("%s: the selector does not move and nothing is remembered", async (_label, legacyReadingsLocked, writes, text) => {
     actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({
       ok: false,
       error: "This area already holds xCell Pur readings; add a new area for another machine.",
     } as never);
-    await mount({ blockId: "b1", savedIdentity: SAVED_LEGACY, legacyReadingsLocked: false });
+    await mount({ blockId: "b1", savedIdentity: LEGACY, legacyReadingsLocked });
+    const sel = await choose("room-9");
+    expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(writes);
+    expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
+    expect(actions.recordSetupSubmissionAction).not.toHaveBeenCalled();
+    expect(sel.value).toBe("legacy:xcell");
+    expect(host!.textContent).toContain(text);
+  });
+  it.each([
+    ["the same pick on an area WITHOUT legacy readings is written", LEGACY, false, "room-9", { deviceId: "room-9" }],
+    ["choosing the existing workflow itself on a locked area is still written", { profileId: null, deviceId: null, modeKey: null }, true, "legacy:xcell", { profileId: "dectro-apilus:xcell", deviceId: null }],
+  ])("NEGATIVE CONTROL: %s", async (_label, savedIdentity, legacyReadingsLocked, value, written) => {
+    await mount({ blockId: "b1", savedIdentity, legacyReadingsLocked });
+    await choose(value);
+    expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledWith(
+      expect.objectContaining({ blockId: "b1", ...written }),
+    );
+  });
+  it.each([
+    ["FAILS", () => actions.rememberMachineSelectionAction.mockResolvedValueOnce({ ok: false, error: "The preference did not save." } as never), "The preference did not save."],
+    ["THROWS", () => actions.rememberMachineSelectionAction.mockRejectedValueOnce(new Error("network down") as never), "not remembered for your next visit"],
+  ])("when the PREFERENCE write %s after the RECORD was written, the record stands and the panel keeps the pick, saying so", async (_label, arrange, text) => {
+    arrange();
+    await mount({ blockId: "b1", savedIdentity: LEGACY, legacyReadingsLocked: false });
     const sel = await choose("room-9");
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(1);
-    expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
-    expect(sel.value).toBe("legacy:xcell");
-    expect(host!.textContent).toContain("already holds xCell Pur readings");
-  });
-  it("when the PREFERENCE write fails after the RECORD was written, the record stands and the panel keeps the pick, saying so", async () => {
-    actions.rememberMachineSelectionAction.mockResolvedValueOnce({ ok: false, error: "The preference did not save." } as never);
-    await mount({ blockId: "b1", savedIdentity: SAVED_LEGACY, legacyReadingsLocked: false });
-    const sel = await choose("room-9");
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledWith(expect.objectContaining({ blockId: "b1", deviceId: "room-9" }));
     expect(sel.value, "the area's own record was written, so the panel is on that machine").toBe("room-9");
-    expect(host!.textContent).toContain("The preference did not save.");
-  });
-  it("a preference request that THROWS after the record was committed keeps the committed choice and shows a quiet note", async () => {
-    actions.rememberMachineSelectionAction.mockRejectedValueOnce(new Error("network down") as never);
-    await mount({ blockId: "b1", savedIdentity: SAVED_LEGACY, legacyReadingsLocked: false });
-    const sel = await choose("room-9");
-    expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(1);
-    expect(sel.value, "the record was committed, so the panel stays on that machine").toBe("room-9");
-    expect(host!.textContent).toContain("not remembered for your next visit");
+    expect(host!.textContent).toContain(text);
   });
   it("NEGATIVE CONTROL: a throw from the RECORD itself (nothing committed) still does not leave the panel on the new machine", async () => {
     actions.recordBlockMachineIdentityAction.mockRejectedValueOnce(new Error("network down") as never);
-    await mount({ blockId: "b1", savedIdentity: SAVED_LEGACY, legacyReadingsLocked: false });
-    const sel = await choose("room-9").catch(() => host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!);
+    await mount({ blockId: "b1", savedIdentity: LEGACY, legacyReadingsLocked: false });
+    const sel = await choose("room-9").catch(() => select());
     expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
     expect(sel.value).not.toBe("room-9");
   });
-  it("NEGATIVE CONTROL: a NEW area (no block) is never locked, whatever the flag says", async () => {
-    await mount({ blockId: null, legacyReadingsLocked: true });
-    await open();
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    expect([...sel.options].find((o) => o.value === "room-9")!.disabled).toBe(false);
-    expect(host!.querySelector('[data-testid="machine-native-locked"]')).toBeNull();
-  });
-});
-describe("a studio with xCell Pur history and no registered native unit can still choose xCell", () => {
-  it("the selector is ENABLED when only the existing workflow is available (it used to be disabled)", async () => {
-    await mount({ blockId: null, ctx: { devices: [] } });
-    const btn = host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]');
-    if (btn) await act(async () => btn.click());
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    expect(sel.disabled).toBe(false);
-    expect([...sel.options].map((o) => o.value)).toContain("legacy:xcell");
-  });
-  it("NEGATIVE CONTROL: with no unit and no history the selector stays disabled", async () => {
-    await mount({ blockId: null, ctx: { devices: [], legacyMachine: null } });
-    const btn = host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]');
-    if (btn) await act(async () => btn.click());
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    expect(sel.disabled).toBe(true);
+  it.each([
+    ["a studio with xCell Pur history and no registered native unit can still choose xCell: the selector is ENABLED (it used to be disabled)", {}, false],
+    ["NEGATIVE CONTROL: with no unit and no history the selector stays disabled", { legacyMachine: null }, true],
+  ])("%s", async (_label, ctx, disabled) => {
+    await mount({ blockId: null, ctx: { devices: [], ...ctx } });
+    if (byTestId("machine-first-open")) await openPanel();
+    expect(select().disabled).toBe(disabled);
+    if (!disabled) expect([...select().options].map((o) => o.value)).toContain("legacy:xcell");
   });
 });
 describe("the panel cannot be opened while a create is unresolved", () => {
-  it("'Choose machine' is disabled while the host's draft is frozen, and enabled otherwise (negative control)", async () => {
-    await mount({ blockId: null, settingDraftFrozen: true, onIdentityDraft: vi.fn(), onSettingDraft: vi.fn() });
-    expect(host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.disabled).toBe(true);
-    await act(async () => root!.unmount());
-    host!.remove();
-    await mount({ blockId: null, settingDraftFrozen: false, onIdentityDraft: vi.fn(), onSettingDraft: vi.fn() });
-    expect(host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.disabled).toBe(false);
-  });
-  it("a click on a disabled 'Choose machine' neither loads the panel nor reports any identity draft (the retry keeps its identity)", async () => {
+  it.each([
+    ["'Choose machine' is disabled while the host's draft is frozen, and a click neither loads the panel nor reports any identity draft (the retry keeps its identity)", true],
+    ["NEGATIVE CONTROL: it is enabled otherwise", false],
+  ])("%s", async (_label, frozen) => {
     const onIdentityDraft = vi.fn();
-    const load = await mount({ blockId: null, settingDraftFrozen: true, onIdentityDraft, onSettingDraft: vi.fn() });
-    await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
+    const load = await mount({ blockId: null, settingDraftFrozen: frozen, onIdentityDraft, onSettingDraft: vi.fn() });
+    expect(byTestId<HTMLButtonElement>("machine-first-open")!.disabled).toBe(frozen);
+    if (!frozen) return;
+    await openPanel();
     expect(load).not.toHaveBeenCalled();
     expect(onIdentityDraft).not.toHaveBeenCalled();
-    expect(host!.querySelector('[data-testid="machine-select"]')).toBeNull();
+    expect(byTestId("machine-select")).toBeNull();
   });
 });
 describe("a lost identity-write answer is recovered by its key", () => {
-  beforeEach(async () => {
-    await new Promise((r) => setTimeout(r, 700));
-  });
-  const pickValue = async (value: string) => {
-    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
-    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
-    await act(async () => {
-      set.call(sel, value);
-      sel.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 700));
-    });
+  beforeEach(settleAndClear);
+  const pickSettled = async (value: string) => {
+    await pick(value);
+    await settle();
   };
-  const STORED = { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" };
-  const unknown = { ok: false, code: "unknown", error: "We could not confirm that your machine choice was saved." } as never;
-  const keysOf = () => (actions.recordBlockMachineIdentityAction.mock.calls as unknown as [{ idempotencyKey: string }][]).map((c) => c[0].idempotencyKey);
-  it("(a) commit, lose the answer, recover: the panel shows the saved machine, the host holds the stored version, the typed edit stays, the key is reused", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordBlockMachineIdentityAction
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce({ ok: true, reused: true, updatedAt: "v2-own", identity: STORED } as never);
+  const unknown = { ok: false, code: "unknown", error: "We could not confirm that your machine choice was saved." };
+  const queue = (...replies: unknown[]) => {
+    for (const r of replies) actions.recordBlockMachineIdentityAction.mockResolvedValueOnce(r as never);
+  };
+  const calls = () => (actions.recordBlockMachineIdentityAction.mock.calls as unknown as [{ idempotencyKey: string; expectedUpdatedAt: string | null }][]).map((c) => c[0]);
+  const keysOf = () => calls().map((c) => c.idempotencyKey);
+  const settledB = { ok: true, reused: true, updatedAt: "v2-own", identity: LEGACY };
+  const REAL_NATIVE = (modeKey: string) => ({ ...SAVED, modeKey });
+  const SETTLED_DIFFERENT = /already settled as a different machine/i;
+  const shown = () => select().value;
+  const mountSaved = (savedIdentity: unknown, onBlockVersion: unknown = vi.fn()) => mount({ blockId: "b1", savedIdentity, blockVersion: "v1", onBlockVersion });
+  it("(a) commit, lose the answer, recover: the panel shows the saved machine, the host holds the stored version, the key is reused, and nothing else is touched", async () => {
+    queue(unknown, { ok: true, reused: true, updatedAt: "v2-own", identity: SAVED });
     const onBlockVersion = vi.fn();
-    await mount({ blockId: "b1", savedIdentity: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null }, blockVersion: "v1", onBlockVersion });
-    await pickValue("room-9");
+    await mountSaved(LEGACY, onBlockVersion);
+    expect(view.current.anyDraft, "nothing is typed").toBe(false);
+    await pickSettled("room-9");
     const keys = keysOf();
     expect(keys).toHaveLength(2);
     expect(keys[1], "the retry reuses the pick's key").toBe(keys[0]);
-    expect((actions.recordBlockMachineIdentityAction.mock.calls as unknown as unknown[][])[1][0]).toMatchObject({ expectedUpdatedAt: "v1" });
-    expect(onBlockVersion).toHaveBeenCalledWith("v2-own");
-    expect(host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.value).toBe("room-9");
-    expect(host!.textContent).not.toMatch(/could not confirm|did not save/i);
-  });
-  it("(a) the recovery touches only the identity write and the host's version: no other action, no draft callback, no clear", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordBlockMachineIdentityAction
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce({ ok: true, reused: true, updatedAt: "v2-own", identity: STORED } as never);
-    actions.recordSetupSubmissionAction.mockClear();
-    const onBlockVersion = vi.fn();
-    await mount({ blockId: "b1", savedIdentity: STORED, blockVersion: "v1", onBlockVersion });
-    expect(view.current.anyDraft, "nothing is typed").toBe(false);
-    await pickValue("room-9");
+    expect(calls()[1]).toMatchObject({ expectedUpdatedAt: "v1" });
     expect(onBlockVersion).toHaveBeenCalledTimes(1);
+    expect(onBlockVersion).toHaveBeenCalledWith("v2-own");
+    expect(shown()).toBe("room-9");
+    expect(host!.textContent).not.toMatch(/could not confirm|did not save/i);
     expect(view.current.anyDraft, "the recovery does not invent a draft hold").toBe(false);
     expect(actions.recordSetupSubmissionAction).not.toHaveBeenCalled();
   });
   it("an unconfirmed pick after every replay keeps the panel on the saved machine, says so, and asking again REUSES the key and settles it", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordBlockMachineIdentityAction
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce({ ok: true, reused: true, updatedAt: "v2-own", identity: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null } } as never);
+    queue(unknown, unknown, unknown, settledB);
     const onBlockVersion = vi.fn();
-    await mount({ blockId: "b1", savedIdentity: STORED, blockVersion: "v1", onBlockVersion });
-    await pickValue("legacy:xcell");
+    await mountSaved(SAVED, onBlockVersion);
+    await pickSettled("legacy:xcell");
     expect(host!.textContent).toMatch(/could not confirm/i);
     expect(host!.textContent).toMatch(/last one confirmed/i);
     expect(host!.textContent).toMatch(/reload the page/i);
     expect(onBlockVersion).not.toHaveBeenCalled();
-    await pickValue("legacy:xcell");
+    await pickSettled("legacy:xcell");
     const keys = keysOf();
     expect(keys).toHaveLength(4);
     expect(new Set(keys).size, "one key for the whole pick").toBe(1);
     expect(onBlockVersion).toHaveBeenCalledWith("v2-own");
   });
   it("NEGATIVE CONTROL: a definitive refusal releases the key, so the next pick is a NEW write with a new key", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordBlockMachineIdentityAction
-      .mockResolvedValueOnce({ ok: false, code: "rejected", error: "changed elsewhere" } as never)
-      .mockResolvedValueOnce({ ok: true, updatedAt: "v2", identity: STORED } as never);
-    await mount({ blockId: "b1", savedIdentity: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null }, blockVersion: "v1", onBlockVersion: vi.fn() });
-    await pickValue("room-9");
-    await pickValue("room-9");
+    queue({ ok: false, code: "rejected", error: "changed elsewhere" }, { ok: true, updatedAt: "v2", identity: SAVED });
+    await mountSaved(LEGACY);
+    await pickSettled("room-9");
+    await pickSettled("room-9");
     const keys = keysOf();
     expect(keys).toHaveLength(2);
     expect(keys[1]).not.toBe(keys[0]);
   });
-  it("a DIFFERENT pick while an earlier one is unconfirmed first settles the earlier one by its own key, and writes against the version that returns", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordBlockMachineIdentityAction
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce({ ok: true, reused: true, updatedAt: "v2-own", identity: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null } } as never)
-      .mockResolvedValueOnce({ ok: true, updatedAt: "v3", identity: STORED } as never);
-    const onBlockVersion = vi.fn();
-    await mount({ blockId: "b1", savedIdentity: STORED, blockVersion: "v1", onBlockVersion });
-    await pickValue("legacy:xcell");
-    await pickValue("room-9");
-    const calls = (actions.recordBlockMachineIdentityAction.mock.calls as unknown as [{ idempotencyKey: string; expectedUpdatedAt: string | null }][]).map((c) => c[0]);
-    expect(calls).toHaveLength(5);
-    expect(calls[3].idempotencyKey, "the earlier pick is settled by its own key").toBe(calls[0].idempotencyKey);
-    expect(calls[4].idempotencyKey).not.toBe(calls[0].idempotencyKey);
-    expect(calls[4].expectedUpdatedAt, "the new pick goes against the version the earlier write produced").toBe("v2-own");
+  it("(b) a lost readings answer: the version in a REUSED reply is handed to the host (the stored one)", async () => {
+    actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: true, reused: true, captures: 1, written: 1, updatedAt: "v2-own" } as never);
+    const load = await mount({ blockId: "b1", savedIdentity: SAVED, blockVersion: "v1", onBlockVersion: vi.fn() });
+    expect(load).toHaveBeenCalled();
+    const src = readFileSync(path.join(process.cwd(), "components/machines/machine-first-setup-connected.tsx"), "utf8");
+    expect(src).toMatch(/if \(out\.ok && out\.updatedAt\) onBlockVersion\?\.\(out\.updatedAt\)/);
   });
-  const XCELL = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
-  const settledB = { ok: true, reused: true, updatedAt: "v2-own", identity: XCELL } as never;
-  async function lostThenRefused(...afterB: unknown[]) {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordBlockMachineIdentityAction
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce(settledB);
-    for (const a of afterB) actions.recordBlockMachineIdentityAction.mockResolvedValueOnce(a as never);
+  async function lostThenPickC(...afterB: unknown[]) {
+    queue(unknown, unknown, unknown, settledB, ...afterB);
     let rerender: (v: string) => void = () => undefined;
     const onBlockVersion = vi.fn((v: string) => rerender(v));
-    await mount({ blockId: "b1", savedIdentity: STORED, blockVersion: "v1", onBlockVersion });
+    await mountSaved(SAVED, onBlockVersion);
     rerender = (v) =>
       act(() => {
         root!.render(
-          connectedEl({ clientId: "c", sessionId: "s", load: vi.fn(async () => CTX), blockId: "b1", savedIdentity: STORED, blockVersion: v, onBlockVersion } as never),
+          connectedEl({ ...EXISTING, load: vi.fn(async () => CTX), blockVersion: v, onBlockVersion }),
         );
       }) as unknown as void;
-    await pickValue("legacy:xcell");
-    await pickValue("room-9");
+    await pickSettled("legacy:xcell");
+    await pickSettled("room-9");
     return onBlockVersion;
   }
-  const shown = () => host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.value;
   it("A->B lost, pick C, C REFUSED: the panel shows B (not A), holds B's version, says why, and the next save is written against B's version", async () => {
-    const onBlockVersion = await lostThenRefused({ ok: false, code: "rejected", error: "That machine was retired." });
+    const onBlockVersion = await lostThenPickC({ ok: false, code: "rejected", error: "That machine was retired." });
     expect(shown(), "the confirmed identity is B").toBe("legacy:xcell");
     expect(host!.textContent).toMatch(/retired/i);
     expect(onBlockVersion).toHaveBeenLastCalledWith("v2-own");
-    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: true, updatedAt: "v3", identity: STORED } as never);
-    await pickValue("room-9");
-    const calls = (actions.recordBlockMachineIdentityAction.mock.calls as unknown as [{ expectedUpdatedAt: string | null }][]).map((c) => c[0]);
-    expect(calls[calls.length - 1].expectedUpdatedAt).toBe("v2-own");
+    queue({ ok: true, updatedAt: "v3", identity: SAVED });
+    await pickSettled("room-9");
+    expect(calls().at(-1)!.expectedUpdatedAt).toBe("v2-own");
     expect(shown()).toBe("room-9");
   });
   it("A->B lost, pick C, C itself UNCONFIRMED: the panel still shows B, the machine already confirmed", async () => {
-    const onBlockVersion = await lostThenRefused(unknown, unknown, unknown);
+    const onBlockVersion = await lostThenPickC(unknown, unknown, unknown);
     expect(onBlockVersion).toHaveBeenCalledWith("v2-own");
     expect(shown()).toBe("legacy:xcell");
   });
-  const REAL_NATIVE = (modeKey: string) => ({ profileId: "fixture:mounted", deviceId: "room-9", modeKey });
-  const SETTLED_DIFFERENT = /already settled as a different machine/i;
-  it("REALISTIC REPLY: a native unit change succeeds, says nothing about a different machine, and remembers the unit once", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: true, updatedAt: "v2", identity: REAL_NATIVE("galvanic") } as never);
-    actions.rememberMachineSelectionAction.mockClear();
-    await mount({ blockId: "b1", savedIdentity: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null }, blockVersion: "v1", onBlockVersion: vi.fn() });
-    await pickValue("room-9");
-    expect(host!.textContent).not.toMatch(SETTLED_DIFFERENT);
-    expect(shown()).toBe("room-9");
-    expect(actions.rememberMachineSelectionAction).toHaveBeenCalledTimes(1);
-    expect(actions.rememberMachineSelectionAction).toHaveBeenCalledWith(expect.objectContaining({ deviceId: "room-9" }));
-  });
-  it("REALISTIC REPLY: a native MODE change succeeds, says nothing about a different machine, and remembers the mode once", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: true, updatedAt: "v2", identity: REAL_NATIVE("second") } as never);
-    actions.rememberMachineSelectionAction.mockClear();
-    await mount({ blockId: "b1", savedIdentity: STORED, blockVersion: "v1", onBlockVersion: vi.fn() });
-    await act(async () => {
-      host!.querySelector<HTMLButtonElement>('[data-testid="machine-mode-second"]')!.click();
-    });
-    expect(host!.textContent).not.toMatch(SETTLED_DIFFERENT);
+  it.each([
+    ["REALISTIC REPLY: a native unit change succeeds, says nothing about a different machine, and remembers the unit once", LEGACY, REAL_NATIVE("galvanic"), () => pickSettled("room-9"), false, "room-9", { deviceId: "room-9" }],
+    ["REALISTIC REPLY: a native MODE change succeeds, says nothing about a different machine, and remembers the mode once", SAVED, REAL_NATIVE("second"), () => click("machine-mode-second"), false, "room-9", { deviceId: "room-9", modeKey: "second" }],
+    ["a GENUINELY different settled identity still shows the message, shows what is saved, and does not remember the unasked unit", LEGACY, LEGACY, () => pickSettled("room-9"), true, "legacy:xcell", null],
+    ["a different MODE of the same unit is also a different settled identity", SAVED, REAL_NATIVE("galvanic"), () => click("machine-mode-second"), true, "room-9", null],
+  ])("%s", async (_label, savedIdentity, identity, change, differs, expected, remembered) => {
+    queue({ ok: true, updatedAt: "v2", identity });
+    await mountSaved(savedIdentity);
+    await change();
+    expect(SETTLED_DIFFERENT.test(host!.textContent ?? "")).toBe(differs);
+    expect(shown()).toBe(expected);
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(1);
-    expect(actions.rememberMachineSelectionAction).toHaveBeenCalledTimes(1);
-    expect(actions.rememberMachineSelectionAction).toHaveBeenCalledWith(expect.objectContaining({ deviceId: "room-9", modeKey: "second" }));
+    expect(actions.rememberMachineSelectionAction).toHaveBeenCalledTimes(remembered ? 1 : 0);
+    if (remembered) expect(actions.rememberMachineSelectionAction).toHaveBeenCalledWith(expect.objectContaining(remembered));
   });
-  it("REALISTIC REPLY on the lost-answer recovery: B recovered with its real profile, then C picked and succeeds with no message", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordBlockMachineIdentityAction
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce(settledB)
-      .mockResolvedValueOnce({ ok: true, updatedAt: "v3", identity: REAL_NATIVE("galvanic") } as never);
-    actions.rememberMachineSelectionAction.mockClear();
-    await mount({ blockId: "b1", savedIdentity: STORED, blockVersion: "v1", onBlockVersion: vi.fn() });
-    await pickValue("legacy:xcell");
-    await pickValue("room-9");
+  it("a DIFFERENT pick while an earlier one is unconfirmed first settles the earlier one by its own key, writes against the version that returns, and (REALISTIC REPLY) succeeds with no message", async () => {
+    await lostThenPickC({ ok: true, updatedAt: "v3", identity: REAL_NATIVE("galvanic") });
+    const c = calls();
+    expect(c).toHaveLength(5);
+    expect(c[3].idempotencyKey, "the earlier pick is settled by its own key").toBe(c[0].idempotencyKey);
+    expect(c[4].idempotencyKey).not.toBe(c[0].idempotencyKey);
+    expect(c[4].expectedUpdatedAt, "the new pick goes against the version the earlier write produced").toBe("v2-own");
     expect(host!.textContent).not.toMatch(SETTLED_DIFFERENT);
     expect(shown()).toBe("room-9");
     expect(actions.rememberMachineSelectionAction).toHaveBeenCalledTimes(1);
-  });
-  it("a GENUINELY different settled identity still shows the message, shows what is saved, and does not remember the unasked unit", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: true, updatedAt: "v2", identity: XCELL } as never);
-    actions.rememberMachineSelectionAction.mockClear();
-    await mount({ blockId: "b1", savedIdentity: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null }, blockVersion: "v1", onBlockVersion: vi.fn() });
-    await pickValue("room-9");
-    expect(host!.textContent).toMatch(SETTLED_DIFFERENT);
-    expect(shown()).toBe("legacy:xcell");
-    expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
-  });
-  it("a different MODE of the same unit is also a different settled identity", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: true, updatedAt: "v2", identity: REAL_NATIVE("galvanic") } as never);
-    await mount({ blockId: "b1", savedIdentity: STORED, blockVersion: "v1", onBlockVersion: vi.fn() });
-    await act(async () => {
-      host!.querySelector<HTMLButtonElement>('[data-testid="machine-mode-second"]')!.click();
-    });
-    expect(host!.textContent).toMatch(SETTLED_DIFFERENT);
-  });
-  it("NEGATIVE CONTROL: with no earlier recovery, a refused pick still leaves the panel on the saved machine A", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: false, code: "rejected", error: "That machine was retired." } as never);
-    await mount({ blockId: "b1", savedIdentity: STORED, blockVersion: "v1", onBlockVersion: vi.fn() });
-    await pickValue("legacy:xcell");
-    expect(shown()).toBe("room-9");
   });
   it("a refused unit/mode pick shows the action's clear copy and leaves the panel on the saved machine, never on the refused one", async () => {
     const COPY = "That machine does not offer that mode. Choose the machine and mode again. Nothing was saved.";
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: false, code: "rejected", error: COPY } as never);
-    await mount({ blockId: "b1", savedIdentity: STORED, blockVersion: "v1", onBlockVersion: vi.fn() });
-    await pickValue("legacy:xcell");
+    queue({ ok: false, code: "rejected", error: COPY });
+    await mountSaved(SAVED);
+    await pickSettled("legacy:xcell");
     expect(host!.textContent).toContain(COPY);
     expect(shown()).toBe("room-9");
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(1);
   });
 });
-describe("(b) a lost readings answer: the replay's stored version reaches the host, and a replay with none is not adopted", () => {
-  it("the version in a REUSED reply is handed to the host (the stored one)", async () => {
-    actions.recordSetupSubmissionAction.mockReset();
-    actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: true, reused: true, captures: 1, written: 1, updatedAt: "v2-own" } as never);
-    const onBlockVersion = vi.fn();
-    const load = await mount({ blockId: "b1", savedIdentity: { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" }, blockVersion: "v1", onBlockVersion });
-    expect(load).toHaveBeenCalled();
-    const src = readFileSync(path.join(process.cwd(), "components/machines/machine-first-setup-connected.tsx"), "utf8");
-    expect(src).toMatch(/if \(out\.ok && out\.updatedAt\) onBlockVersion\?\.\(out\.updatedAt\)/);
-  });
-});
 describe("an unrelated draft field survives each lost-answer recovery, and the next save then succeeds", () => {
-  const STORED = { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" };
-  const note = () => host!.querySelector<HTMLInputElement>('[data-testid="host-note"]')!;
-  const held = () => host!.querySelector('[data-testid="host-held-version"]')!.textContent;
-  const typeNote = async (value: string) => {
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    await act(async () => {
-      set.call(note(), value);
-      note().dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  };
-  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 700)); });
+  const note = () => byTestId<HTMLInputElement>("host-note")!;
+  const held = () => byTestId("host-held-version")!.textContent;
   async function mountHost() {
-    const { useState } = await import("react");
     function HostForm() {
       const [text, setText] = useState("");
       const [version, setVersion] = useState<string>("v1");
@@ -1211,96 +708,67 @@ describe("an unrelated draft field survives each lost-answer recovery, and the n
         null,
         createElement("input", { "data-testid": "host-note", type: "text", "aria-label": "note", value: text, onChange: (e: { target: { value: string } }) => setText(e.target.value) }),
         createElement("span", { "data-testid": "host-held-version" }, version),
-        connectedEl({
-          clientId: "c",
-          sessionId: "s",
-          blockId: "b1",
-          load: vi.fn(async () => ({ ...CTX })),
-          savedIdentity: STORED,
-          blockVersion: version,
-          onBlockVersion: setVersion,
-        } as never),
+        connectedEl({ ...EXISTING, load: vi.fn(async () => ({ ...CTX })), blockVersion: version, onBlockVersion: setVersion }),
       );
     }
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-    await act(async () => {
-      root!.render(createElement(HostForm));
-    });
+    await renderRoot(createElement(HostForm));
   }
-  const modeButton = (label: string) =>
-    [...host!.querySelectorAll<HTMLButtonElement>('[data-testid="machine-mode-picker"] button')].find((b) => b.textContent === label)!;
   const typeReadings = async () => {
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    for (const [i, el] of [...host!.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"], input[type="number"]')].entries()) {
-      await act(async () => {
-        set.call(el, String(10 + i));
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-    }
+    for (const [i, el] of [...host!.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"], input[type="number"]')].entries()) await type(el, String(10 + i));
   };
-  const saveReadings = () =>
-    act(async () => {
-      host!.querySelector<HTMLButtonElement>('[data-testid="machine-reading-save"]')!.click();
-    });
-  beforeEach(settle);
+  const changeMode = async () => {
+    await clickMode("Second");
+    await settle();
+  };
+  beforeEach(settleAndClear);
   it("LOST IDENTITY ANSWER: the host's note holds the same value, the host holds the STORED version, and the next save goes out with it and succeeds", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordSetupSubmissionAction.mockReset();
     actions.recordBlockMachineIdentityAction
       .mockResolvedValueOnce({ ok: false, code: "unknown", error: "We could not confirm that your machine choice was saved." } as never)
-      .mockResolvedValueOnce({ ok: true, reused: true, updatedAt: "v2-own", identity: STORED } as never);
+      .mockResolvedValueOnce({ ok: true, reused: true, updatedAt: "v2-own", identity: SAVED } as never);
     actions.recordSetupSubmissionAction.mockResolvedValue({ ok: true, submissionId: "sub-n", captures: 1, written: 2, reused: false, updatedAt: "v3" } as never);
     await mountHost();
-    await typeNote("keep this note exactly");
+    await type(note(), "keep this note exactly");
     expect(held()).toBe("v1");
-    await act(async () => modeButton("Second").click());
-    await settle();
+    await changeMode();
     expect(note().value, "the unrelated field holds the SAME value after the recovery").toBe("keep this note exactly");
     expect(held(), "the host adopted the version the lost write produced").toBe("v2-own");
     expect(host!.textContent).not.toMatch(/could not confirm|did not save/i);
     await typeReadings();
-    await saveReadings();
+    await saveEntry();
     expect(actions.recordSetupSubmissionAction).toHaveBeenCalledTimes(1);
     expect((actions.recordSetupSubmissionAction.mock.calls as unknown as unknown[][])[0][0]).toMatchObject({ expectedUpdatedAt: "v2-own" });
-    expect(host!.querySelector('[data-testid="machine-reading-saved"]'), "the next save succeeded").not.toBeNull();
+    expect(byTestId("machine-reading-saved"), "the next save succeeded").not.toBeNull();
     expect(note().value).toBe("keep this note exactly");
     expect(held()).toBe("v3");
   });
   it("LOST READINGS ANSWER: the host's note holds the same value, the host holds the STORED version from the replay, and the next write goes out with it and succeeds", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
-    actions.recordSetupSubmissionAction.mockReset();
     actions.recordSetupSubmissionAction
       .mockResolvedValueOnce({ ok: false, code: "unknown", error: "no answer" } as never)
       .mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: true, updatedAt: "v2-own" } as never);
-    actions.recordBlockMachineIdentityAction.mockResolvedValue({ ok: true, updatedAt: "v3", identity: STORED } as never);
+    actions.recordBlockMachineIdentityAction.mockResolvedValue({ ok: true, updatedAt: "v3", identity: SAVED } as never);
     await mountHost();
-    await typeNote("another unrelated draft");
+    await type(note(), "another unrelated draft");
     await typeReadings();
-    await saveReadings();
+    await saveEntry();
     expect(held(), "nothing is adopted from an unknown answer").toBe("v1");
     expect(note().value).toBe("another unrelated draft");
-    await saveReadings();
+    await saveEntry();
     const keys = (actions.recordSetupSubmissionAction.mock.calls as unknown as [{ idempotencyKey: string }][]).map((c) => c[0].idempotencyKey);
     expect(keys).toHaveLength(2);
     expect(keys[1], "the retry reuses the save's key").toBe(keys[0]);
     expect(note().value, "the unrelated field holds the SAME value after the recovery").toBe("another unrelated draft");
     expect(held(), "the host adopted the version the lost submission produced").toBe("v2-own");
-    await act(async () => modeButton("Second").click());
-    await settle();
+    await changeMode();
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(1);
     expect((actions.recordBlockMachineIdentityAction.mock.calls as unknown as unknown[][])[0][0]).toMatchObject({ expectedUpdatedAt: "v2-own" });
     expect(held(), "the next write succeeded").toBe("v3");
     expect(note().value).toBe("another unrelated draft");
   });
   it("NEGATIVE CONTROL: a refusal (stale) after the recovery adopts nothing and the unrelated field still holds its value", async () => {
-    actions.recordBlockMachineIdentityAction.mockReset();
     actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: false, code: "rejected", error: "This settings block was changed elsewhere. Reload." } as never);
     await mountHost();
-    await typeNote("still here");
-    await act(async () => modeButton("Second").click());
-    await settle();
+    await type(note(), "still here");
+    await changeMode();
     expect(held()).toBe("v1");
     expect(note().value).toBe("still here");
     expect(host!.textContent).toMatch(/changed elsewhere/i);
@@ -1312,7 +780,8 @@ describe("an in-session remount of the entry is seeded from the snapshot the pos
     profileId: "fixture:groups",
     channels: { count: 2, nativeLabel: "Channel", associationRequired: false, supportsDistinctSettingGroups: true, verification: "device-confirmed", evidence: ["p"] },
   };
-  const GROUPS_DEVICE: StudioDevice = { ...DEVICE, profileId: "fixture:groups" };
+  const GROUPS_CTX = { devices: [{ ...DEVICE, profileId: "fixture:groups" }], catalogue: [GROUPS_PROFILE], recordedSetup: [] };
+  const GROUPS_SAVED = { ...SAVED, profileId: "fixture:groups" };
   const reading = (groupKey: string, fieldKey: string, value: number) => ({
     blockId: "b1",
     captureId: "cap-1",
@@ -1331,67 +800,34 @@ describe("an in-session remount of the entry is seeded from the snapshot the pos
     observationSource: null,
     recordedAt: "2026-11-11T10:00:00Z",
   });
-  const TWO_GROUPS = [
-    reading("g1", "current", 111),
-    reading("g1", "duration", 300.5),
-    reading("g2", "current", 222),
-    reading("g2", "duration", 300.5),
-  ];
-  const type = async (testid: string, value: string) => {
-    const el = host!.querySelector<HTMLInputElement>(`[data-testid="${testid}"]`)!;
-    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    await act(async () => {
-      set.call(el, value);
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  };
-  const click = async (testid: string) =>
-    act(async () => {
-      host!.querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`)!.click();
-    });
-  const clickMode = async (label: string) => {
-    const btn = [...host!.querySelectorAll<HTMLButtonElement>('[data-testid="machine-mode-picker"] button')].find((b) => b.textContent === label)!;
-    await act(async () => btn.click());
-  };
-  const groupsShown = () => ["g1", "g2"].map((g) => host!.querySelector(`[data-testid="setting-group-${g}"]`) !== null);
+  const VALUES = { "g1-current": 111, "g1-duration": 300.5, "g2-current": 222, "g2-duration": 300.5 };
+  const groupsShown = () => ["g1", "g2"].map((g) => byTestId(`setting-group-${g}`) !== null);
   async function saveTwoGroups() {
     actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 4, reused: false } as never);
-    actions.readingsForBlockAction.mockResolvedValue({ ok: true, readings: TWO_GROUPS, unitNames: {} } as never);
+    actions.readingsForBlockAction.mockResolvedValue({ ok: true, readings: Object.entries(VALUES).map(([k, v]) => reading(k.slice(0, 2), k.slice(3), v)), unitNames: {} } as never);
     actions.recordBlockMachineIdentityAction.mockResolvedValue({ ok: true, updatedAt: "v2" } as never);
-    await mount({
-      blockId: "b1",
-      savedIdentity: { profileId: "fixture:groups", deviceId: "room-9", modeKey: "galvanic" },
-      ctx: { devices: [GROUPS_DEVICE], catalogue: [GROUPS_PROFILE], recordedSetup: [] },
-    });
+    await mount({ blockId: "b1", savedIdentity: GROUPS_SAVED, ctx: GROUPS_CTX });
     await click("setting-group-add");
     expect(groupsShown(), "the form offers two groups before the save").toEqual([true, true]);
-    await type("reading-g1-current", "111");
-    await type("reading-g1-duration", "300.5");
-    await type("reading-g2-current", "222");
-    await type("reading-g2-duration", "300.5");
-    await click("machine-reading-save");
-    expect(host!.querySelector('[data-testid="machine-reading-saved"]'), "the save is confirmed").not.toBeNull();
+    for (const [k, v] of Object.entries(VALUES)) await type(byTestId<HTMLInputElement>(`reading-${k}`)!, String(v));
+    await saveEntry();
+    expect(byTestId("machine-reading-saved"), "the save is confirmed").not.toBeNull();
   }
-  it("T2 (step 9's half): 'Record a setting change' right after the save offers BOTH groups, because the refresh replaced the snapshot", async () => {
+  it.each([
+    ["T2 (step 9's half): 'Record a setting change' right after the save", () => click("machine-reading-record-change")],
+    ["T1 (step 11's half): a mode change and back, remounting the entry IN SESSION with no reload,", async () => {
+      await clickMode("Second");
+      await clickMode("Galvanic");
+    }],
+  ])("%s offers BOTH groups, because the refresh replaced the snapshot the entry is seeded from", async (_label, reopen) => {
     await saveTwoGroups();
-    await click("machine-reading-record-change");
+    await reopen();
+    expect(byTestId("machine-reading-entry"), "the entry is mounted afresh").not.toBeNull();
     expect(groupsShown(), "both recorded groups are back; a stale snapshot would offer one fresh g1").toEqual([true, true]);
-  });
-  it("T1 (step 11's half): a mode change and back remounts the entry IN SESSION, with no reload, and it is seeded from the refreshed snapshot", async () => {
-    await saveTwoGroups();
-    await clickMode("Second");
-    await clickMode("Galvanic");
-    expect(host!.querySelector('[data-testid="machine-reading-entry"]'), "the entry is mounted afresh for the mode").not.toBeNull();
-    expect(groupsShown(), "both groups survive an in-session remount; the entry must not read a never-refreshed copy").toEqual([true, true]);
   });
   it("NEGATIVE CONTROL: with nothing recorded (a snapshot that was never refreshed) the remounted entry offers only ONE group", async () => {
     actions.recordBlockMachineIdentityAction.mockResolvedValue({ ok: true, updatedAt: "v2" } as never);
-    actions.readingsForBlockAction.mockResolvedValue({ ok: true, readings: [], unitNames: {} } as never);
-    await mount({
-      blockId: "b1",
-      savedIdentity: { profileId: "fixture:groups", deviceId: "room-9", modeKey: "galvanic" },
-      ctx: { devices: [GROUPS_DEVICE], catalogue: [GROUPS_PROFILE], recordedSetup: [] },
-    });
+    await mount({ blockId: "b1", savedIdentity: GROUPS_SAVED, ctx: GROUPS_CTX });
     await clickMode("Second");
     await clickMode("Galvanic");
     expect(groupsShown()).toEqual([true, false]);

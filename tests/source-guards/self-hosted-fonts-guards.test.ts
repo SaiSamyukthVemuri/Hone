@@ -90,6 +90,9 @@ function middlewareMatchers(): string[] {
   visit(source);
   return found;
 }
+function runsMiddleware(pth: string, entries: readonly string[]): boolean {
+  return entries.some((e) => new RegExp(`^${e}$`).test(pth));
+}
 const GOOGLE_FONT_HOST = /fonts\.(googleapis|gstatic)\.com/i;
 const NEXT_FONT_GOOGLE = /^next\/font\/google$/i;
 const LICENSE_DIR = path.join("public", "fonts");
@@ -114,6 +117,11 @@ const NOTICES: ReadonlyArray<readonly [string, string]> = [
   ["LICENSE-Fraunces.txt", "The Fraunces Project Authors"],
   ["LICENSE-InstrumentSans.txt", "The Instrument Sans Project Authors"],
 ] as const;
+const EXACT_ALLOWLIST = [
+  "fonts/LICENSE-Fraunces\\.txt$",
+  "fonts/LICENSE-Inter\\.txt$",
+  "fonts/LICENSE-InstrumentSans\\.txt$",
+].sort();
 const MAY_NAME_GOOGLE_FONT_HOSTS = new Set([
   path.join("tests", "lib", "security", "headers.test.ts"),
   path.join("tests", "source-guards", "self-hosted-fonts-guards.test.ts"),
@@ -147,88 +155,46 @@ const HOST_SCAN_TARGETS = [
   ...BUILD_MANIFESTS,
 ];
 describe("the comment handling this guard depends on", () => {
-  it("sees an import hidden behind an inline block comment", () => {
-    expect(
-      moduleSpecifiers('import { Inter } from /* why */ "next/font/google";'),
-    ).toContain("next/font/google");
+  it.each([
+    ['import { Inter } from /* why */ "next/font/google";', true],
+    ['/* lead */ import { Inter } from "next/font/google";', true],
+    ['require("next/font/google");', true],
+    ['export { Inter } from "next/font/google";', true],
+    ['import { Inter } from "NEXT/FONT/GOOGLE";', true],
+    ['import { Inter } from "Next/Font/Google";', true],
+    ['import x from "next/font/local";', false],
+  ])("%s imports next/font/google: %s", (src, google) => {
+    expect(moduleSpecifiers(src).some((s) => NEXT_FONT_GOOGLE.test(s))).toBe(google);
   });
-  it("sees an import on a line that STARTS with a block comment", () => {
-    expect(
-      moduleSpecifiers('/* lead */ import { Inter } from "next/font/google";'),
-    ).toContain("next/font/google");
+  it.each([
+    '// import { Inter } from "next/font/google";',
+    '/* import { Inter } from "next/font/google"; */',
+  ])("does NOT count a genuinely commented-out import: %s", (src) => {
+    expect(moduleSpecifiers(src)).toEqual([]);
   });
-  it("sees a require() and a re-export, not just a bare import", () => {
-    expect(moduleSpecifiers('require("next/font/google");')).toContain(
-      "next/font/google",
-    );
-    expect(
-      moduleSpecifiers('export { Inter } from "next/font/google";'),
-    ).toContain("next/font/google");
-  });
-  it("does NOT count a genuinely commented-out import", () => {
-    expect(
-      moduleSpecifiers('// import { Inter } from "next/font/google";'),
-    ).toEqual([]);
-    expect(
-      moduleSpecifiers('/* import { Inter } from "next/font/google"; */'),
-    ).toEqual([]);
-  });
-  it("detects the Google hosts in ANY casing", () => {
-    for (const host of [
-      "https://fonts.googleapis.com/css2",
-      "https://FONTS.GOOGLEAPIS.COM/css2",
-      "https://Fonts.GoogleApis.Com/css2",
-      "https://fonts.GSTATIC.com/s/inter.woff2",
-    ]) {
-      expect(
-        GOOGLE_FONT_HOST.test(codeOnly(`const u = "${host}";`)),
-        `${host} must be detected`,
-      ).toBe(true);
-    }
-  });
-  it("detects a next/font/google import in ANY casing", () => {
-    for (const spec of [
-      "next/font/google",
-      "NEXT/FONT/GOOGLE",
-      "Next/Font/Google",
-    ]) {
-      expect(
-        moduleSpecifiers(`import { Inter } from "${spec}";`).some((s) =>
-          NEXT_FONT_GOOGLE.test(s),
-        ),
-        `${spec} must be detected`,
-      ).toBe(true);
-    }
-    expect(
-      moduleSpecifiers('import x from "next/font/local";').some((s) =>
-        NEXT_FONT_GOOGLE.test(s),
-      ),
-    ).toBe(false);
-  });
-  it("keeps a host inside a string but drops one inside a comment", () => {
-    expect(codeOnly('const u = "https://fonts.gstatic.com/x";')).toMatch(
-      GOOGLE_FONT_HOST,
-    );
-    expect(codeOnly("// we never call https://fonts.gstatic.com now")).not.toMatch(
-      GOOGLE_FONT_HOST,
-    );
+  it.each([
+    ['const u = "https://fonts.googleapis.com/css2";', true],
+    ['const u = "https://FONTS.GOOGLEAPIS.COM/css2";', true],
+    ['const u = "https://Fonts.GoogleApis.Com/css2";', true],
+    ['const u = "https://fonts.GSTATIC.com/s/inter.woff2";', true],
+    ["// we never call https://fonts.gstatic.com now", false],
+  ])("%s names a Google host in code (any casing, never in a comment): %s", (src, named) => {
+    expect(GOOGLE_FONT_HOST.test(codeOnly(src))).toBe(named);
   });
 });
 describe("the build never depends on Google Fonts", () => {
-  it("no source file imports next/font/google", () => {
-    const offenders = ALL_SOURCE.filter(({ specifiers }) =>
+  it("no source file imports next/font/google, and no build-time input references the Google Fonts hosts", () => {
+    const importers = ALL_SOURCE.filter(({ specifiers }) =>
       specifiers.some((s) => NEXT_FONT_GOOGLE.test(s)),
     ).map(({ rel }) => rel);
-    expect(offenders).toEqual([]);
-  });
-  it("no build-time input references the Google Fonts hosts", () => {
+    expect(importers).toEqual([]);
     const offenders = HOST_SCAN_TARGETS.filter(
       ({ rel, scanned }) =>
         !MAY_NAME_GOOGLE_FONT_HOSTS.has(rel) && GOOGLE_FONT_HOST.test(scanned),
     ).map(({ rel }) => rel);
     expect(offenders).toEqual([]);
   });
-  it("CI runs the execution-level host denial on the build", () => {
+  it("CI runs the execution-level host denial on the build, and the preload actually BLOCKS on both request stacks", () => {
     const blocker = path.join(ROOT, "scripts", "block-google-fonts.cjs");
     expect(existsSync(blocker), "the block preload must exist").toBe(true);
     const ci = read(".github/workflows/ci.yml");
@@ -238,9 +204,6 @@ describe("the build never depends on Google Fonts", () => {
       buildStep,
       "the CI Build step must load scripts/block-google-fonts.cjs via NODE_OPTIONS",
     ).toMatch(/NODE_OPTIONS:\s*--require \.\/scripts\/block-google-fonts\.cjs/);
-  });
-  it("the preload actually BLOCKS, on both request stacks", () => {
-    const preload = path.join(ROOT, "scripts", "block-google-fonts.cjs");
     const probe = [
       "const host = Buffer.from('Zm9udHMuZ29vZ2xlYXBpcy5jb20=','base64').toString();",
       "let viaHttps = 'NOT_BLOCKED';",
@@ -251,7 +214,7 @@ describe("the build never depends on Google Fonts", () => {
       "  (e) => console.log(viaHttps + (/BLOCKED_GOOGLE_FONTS/.test(String(e)) ? ' FETCH_BLOCKED' : ' FETCH_OTHER'))",
       ");",
     ].join("\n");
-    const result = spawnSync(process.execPath, ["--require", preload, "-e", probe], {
+    const result = spawnSync(process.execPath, ["--require", blocker, "-e", probe], {
       encoding: "utf8",
       timeout: 30_000,
     });
@@ -260,12 +223,9 @@ describe("the build never depends on Google Fonts", () => {
     expect(out, "global fetch path was not blocked").toContain("FETCH_BLOCKED");
     expect(out).not.toContain("NOT_BLOCKED");
   });
-  it("the host scan reaches package.json, not just code files", () => {
-    expect(HOST_SCAN_TARGETS.map(({ rel }) => rel)).toContain("package.json");
+  it("guards against a scan that silently walks nothing, and reaches package.json", () => {
     const manifest = HOST_SCAN_TARGETS.find(({ rel }) => rel === "package.json");
     expect(manifest!.scanned).toContain('"build"');
-  });
-  it("guards against a scan that silently walks nothing", () => {
     const paths = ALL_SOURCE.map(({ rel }) => rel);
     expect(ALL_SOURCE.length).toBeGreaterThan(500);
     expect(paths).toContain("app/layout.tsx");
@@ -275,11 +235,9 @@ describe("the build never depends on Google Fonts", () => {
   });
 });
 describe("the faces are loaded from local files", () => {
-  it("both font modules use next/font/local", () => {
+  it("both font modules use next/font/local, and every referenced .woff2 exists in the repository", () => {
     expect(moduleSpecifiers(APP_FONTS)).toContain("next/font/local");
     expect(moduleSpecifiers(MARKETING_FONTS)).toContain("next/font/local");
-  });
-  it("every referenced .woff2 exists in the repository", () => {
     const referenced = new Set<string>();
     for (const src of [APP_FONTS, MARKETING_FONTS]) {
       for (const m of src.matchAll(/path:\s*"\.\/([^"]+\.woff2)"/g)) {
@@ -311,13 +269,9 @@ describe("the faces are loaded from local files", () => {
   it("ONLY the two exact licence URLs bypass the auth middleware", () => {
     const entries = middlewareMatchers();
     expect(entries.length, "no middleware matcher entries found").toBeGreaterThan(0);
-    const runsMiddleware = (p: string) =>
-      entries.some((e) => new RegExp(`^${e}$`).test(p));
-    for (const exempt of [
-      ...NOTICES.map(([file]) => `/fonts/${file}`),
-    ]) {
+    for (const exempt of NOTICES.map(([file]) => `/fonts/${file}`)) {
       expect(
-        runsMiddleware(exempt),
+        runsMiddleware(exempt, entries),
         `${exempt} must NOT be matched by ANY middleware matcher entry`,
       ).toBe(false);
     }
@@ -334,7 +288,7 @@ describe("the faces are loaded from local files", () => {
       "/settings/data",
     ]) {
       expect(
-        runsMiddleware(guarded),
+        runsMiddleware(guarded, entries),
         `${guarded} MUST still run through the auth middleware`,
       ).toBe(true);
     }
@@ -346,36 +300,28 @@ describe("the faces are loaded from local files", () => {
       "middleware must declare exactly one matcher entry; a second entry in " +
         "path-to-regexp syntax cannot be graded correctly by this guard",
     ).toBe(1);
-    const normalised = entries;
-    const fontsAlternatives = fontsAlternativesIn(normalised);
-    expect(fontsAlternatives.sort()).toEqual(
-      [
-        "fonts/LICENSE-Fraunces\\.txt$",
-        "fonts/LICENSE-Inter\\.txt$",
-        "fonts/LICENSE-InstrumentSans\\.txt$",
-      ].sort(),
-    );
+    expect(fontsAlternativesIn(entries).sort()).toEqual(EXACT_ALLOWLIST);
   });
-  it("keeps app/fonts/ free as namespace hygiene (NOT the security boundary)", () => {
+  it("keeps app/fonts/ free as namespace hygiene (NOT the security boundary), and ONE copy of each notice", () => {
     expect(
       existsSync(path.join(ROOT, "app", "fonts")),
       "app/fonts/ must not exist: serve static font assets from public/fonts/. " +
         "Note this is hygiene, not protection - the auth boundary is the " +
         "exact-path matcher in middleware.ts.",
     ).toBe(false);
-  });
-  it("keeps exactly ONE copy of each notice, so they cannot drift", () => {
     const strays = readdirSync(path.join(ROOT, "app/_fonts")).filter((f) =>
       /LICENSE|OFL/i.test(f),
     );
     expect(strays).toEqual([]);
   });
-  it("every SERVED binary carries its own copyright and OFL pointer", () => {
+  it("every SERVED binary is a real WOFF2 carrying its own copyright and OFL pointer", () => {
     const fonts = readdirSync(path.join(ROOT, "app/_fonts")).filter((f) =>
       f.endsWith(".woff2"),
     );
     expect(fonts.length).toBeGreaterThan(0);
     for (const file of fonts) {
+      const buf = readFileSync(path.join(ROOT, "app/_fonts", file));
+      expect(buf.subarray(0, 4).toString("ascii"), `${file} magic`).toBe("wOF2");
       const names = readWoff2NameTable(path.join(ROOT, "app/_fonts", file));
       const family = file.startsWith("inter")
         ? "Inter"
@@ -392,16 +338,6 @@ describe("the faces are loaded from local files", () => {
       );
     }
   });
-  it("the vendored files are real WOFF2 binaries, not placeholders", () => {
-    const fonts = readdirSync(path.join(ROOT, "app/_fonts")).filter((f) =>
-      f.endsWith(".woff2"),
-    );
-    expect(fonts.length).toBeGreaterThan(0);
-    for (const file of fonts) {
-      const buf = readFileSync(path.join(ROOT, "app/_fonts", file));
-      expect(buf.subarray(0, 4).toString("ascii")).toBe("wOF2");
-    }
-  });
 });
 describe("CONTROLS — the licence contract can actually fail", () => {
   const noticeText = (file: string): string => {
@@ -411,37 +347,30 @@ describe("CONTROLS — the licence contract can actually fail", () => {
       return "";
     }
   };
-  const REAL = noticeText("LICENSE-InstrumentSans.txt");
-  it("the real Instrument Sans notice passes the contract", () => {
-    expect(oflShortfalls(REAL, "The Instrument Sans Project Authors")).toEqual([]);
-  });
-  it("REJECTS a deleted notice", () => {
-    const missing = oflShortfalls("", "The Instrument Sans Project Authors");
-    expect(missing.length).toBeGreaterThan(0);
-    expect(missing).toContain("OFL 1.1 header");
-    expect(
-      existsSync(path.join(ROOT, LICENSE_DIR, "LICENSE-InstrumentSans.txt")),
-    ).toBe(true);
-  });
-  it("REJECTS a stub that merely names the licence", () => {
-    const stub = "Instrument Sans is licensed under the SIL Open Font License (OFL).\n";
-    const missing = oflShortfalls(stub, "The Instrument Sans Project Authors");
-    expect(missing).toContain("OFL 1.1 header");
-    expect(missing).toContain("clause 2 redistribution condition");
-    expect(missing).toContain("TERMINATION clause");
-  });
-  it("REJECTS a TRUNCATED notice that keeps the header", () => {
-    const truncated = REAL.slice(0, 1200);
-    expect(truncated).toContain("SIL OPEN FONT LICENSE Version 1.1");
-    const missing = oflShortfalls(truncated, "The Instrument Sans Project Authors");
-    expect(missing.length).toBeGreaterThan(0);
-    expect(missing.some((m) => m.startsWith("body length"))).toBe(true);
-  });
-  it("REJECTS the wrong family's notice under the right filename", () => {
-    const inter = noticeText("LICENSE-Inter.txt");
-    expect(oflShortfalls(inter, "The Instrument Sans Project Authors")).toContain(
-      'copyright holder "The Instrument Sans Project Authors"',
-    );
+  it.each([
+    ["a deleted notice", () => "", ["OFL 1.1 header"], []],
+    [
+      "a stub that merely names the licence",
+      () => "Instrument Sans is licensed under the SIL Open Font License (OFL).\n",
+      ["OFL 1.1 header", "clause 2 redistribution condition", "TERMINATION clause"],
+      [],
+    ],
+    [
+      "a TRUNCATED notice that keeps the header",
+      () => noticeText("LICENSE-InstrumentSans.txt").slice(0, 1200),
+      [expect.stringMatching(/^body length/)],
+      ["OFL 1.1 header"],
+    ],
+    [
+      "the wrong family's notice under the right filename",
+      () => noticeText("LICENSE-Inter.txt"),
+      ['copyright holder "The Instrument Sans Project Authors"'],
+      [],
+    ],
+  ])("REJECTS %s", (_name, text, shortfalls, kept) => {
+    const missing = oflShortfalls(text(), "The Instrument Sans Project Authors");
+    expect(missing).toEqual(expect.arrayContaining(shortfalls));
+    for (const k of kept) expect(missing).not.toContain(k);
   });
   it("REJECTS a matcher that DROPS the Instrument Sans exact path", () => {
     const dropped = middlewareMatchers().map((e) =>
@@ -459,44 +388,27 @@ describe("CONTROLS — the licence contract can actually fail", () => {
       ),
     );
     const alts = fontsAlternativesIn(widened);
-    expect(alts, "a widened matcher must not look like the exact allowlist").not.toEqual([
-      "fonts/LICENSE-Fraunces\\.txt$",
-      "fonts/LICENSE-Inter\\.txt$",
-      "fonts/LICENSE-InstrumentSans\\.txt$",
-    ]);
+    expect(alts, "a widened matcher must not look like the exact allowlist").not.toEqual(EXACT_ALLOWLIST);
     expect(alts).toContain("fonts/");
-    const runsMiddleware = (pth: string, entries: readonly string[]): boolean =>
-      entries.some((e) => new RegExp(`^${e}$`).test(pth));
     expect(
       runsMiddleware("/fonts/private", widened),
       "a widened matcher leaves /fonts/private unauthenticated",
     ).toBe(false);
     expect(runsMiddleware("/fonts/private", middlewareMatchers())).toBe(true);
   });
-  it("the mutations above are built from the LIVE matcher, not a fixture", () => {
-    const live = middlewareMatchers();
-    expect(live.length).toBe(1);
-    for (const needle of [
-      "fonts/LICENSE-Inter\\.txt$",
-      "fonts/LICENSE-Fraunces\\.txt$",
-      "fonts/LICENSE-InstrumentSans\\.txt$",
-    ]) {
-      expect(live[0], `the live matcher no longer contains ${needle}`).toContain(needle);
-    }
-  });
 });
 describe("the CSS variable contract is unchanged", () => {
-  it("still exposes --font-inter, --font-fraunces and --font-marketing-sans", () => {
+  it("exposes --font-inter and --font-fraunces, and the root layout applies both to <html>", () => {
     expect(APP_FONTS).toMatch(/variable:\s*"--font-inter"/);
     expect(APP_FONTS).toMatch(/variable:\s*"--font-fraunces"/);
-    expect(MARKETING_FONTS).toMatch(/variable:\s*"--font-marketing-sans"/);
-  });
-  it("the root layout applies both variables to <html>", () => {
     expect(moduleSpecifiers(LAYOUT)).toContain("./_fonts/app-fonts");
+    expect(moduleSpecifiers(LAYOUT).join(" ")).not.toMatch(/marketing-fonts/);
+    expect(moduleSpecifiers(APP_FONTS).join(" ")).not.toMatch(/marketing-fonts/);
     expect(codeOnly(LAYOUT)).toMatch(/fraunces\s*\.\s*variable/);
     expect(codeOnly(LAYOUT)).toMatch(/inter\s*\.\s*variable/);
   });
-  it("the marketing surface still gets its face from the marketing entry point", () => {
+  it("the marketing surface still gets --font-marketing-sans from the marketing entry point", () => {
+    expect(MARKETING_FONTS).toMatch(/variable:\s*"--font-marketing-sans"/);
     expect(moduleSpecifiers(MARKETING_ENTRY)).toContain(
       "@/app/_fonts/marketing-fonts",
     );
@@ -504,18 +416,16 @@ describe("the CSS variable contract is unchanged", () => {
   });
 });
 describe("the declared faces match what production rendered", () => {
-  function weightsFor(src: string, file: string): string[] {
+  function weightsFor(src: string, file: string | RegExp): string[] {
     const found = new Set<string>();
+    const name = typeof file === "string" ? file.replace(/[.*+?^$()|[\]\\]/g, "\\$&") : file.source;
     const pattern = new RegExp(
-      `path:\\s*"\\./${file.replace(/[.*+?^$()|[\]\\]/g, "\\$&")}",\\s*weight:\\s*"([^"]+)"`,
+      `path:\\s*"\\./${name}",\\s*weight:\\s*"([^"]+)"`,
       "g",
     );
     for (const m of src.matchAll(pattern)) found.add(m[1]);
     return [...found].sort();
   }
-  it("root Inter declares 400 and 500 only", () => {
-    expect(weightsFor(APP_FONTS, "inter-latin.woff2")).toEqual(["400", "500"]);
-  });
   it("marketing Instrument Sans declares 400, 500, 600 and 700 — one file each", () => {
     for (const weight of ["400", "500", "600", "700"]) {
       expect(
@@ -526,10 +436,10 @@ describe("the declared faces match what production rendered", () => {
     expect(codeOnly(MARKETING_FONTS)).not.toMatch(/inter-[a-z-]*\.woff2/);
     expect(MARKETING_FONTS).toMatch(/prop: "font-family", value: "Instrument Sans"/);
   });
-  it("the authenticated app's faces are UNTOUCHED by the marketing swap", () => {
+  it("root Inter declares 400 and 500 only (no Inter 600 or 700), UNTOUCHED by the marketing swap", () => {
     expect(weightsFor(APP_FONTS, "inter-latin.woff2")).toEqual(["400", "500"]);
-    expect(codeOnly(APP_FONTS)).not.toMatch(/instrument-sans/);
-    expect(codeOnly(APP_FONTS)).not.toMatch(/Instrument Sans/);
+    expect(weightsFor(APP_FONTS, /inter-[^"]+\.woff2/)).toEqual(["400", "500"]);
+    expect(codeOnly(APP_FONTS)).not.toMatch(/instrument-sans|Instrument Sans/);
   });
   it("Fraunces declares 400 and 700 in both normal and italic", () => {
     expect(weightsFor(APP_FONTS, "fraunces-latin.woff2")).toEqual(["400", "700"]);
@@ -550,20 +460,5 @@ describe("the declared faces match what production rendered", () => {
     const swaps = (APP_FONTS + MARKETING_FONTS).match(/display:\s*"swap"/g) ?? [];
     expect(calls.length).toBeGreaterThan(0);
     expect(swaps.length).toBe(calls.length);
-  });
-});
-describe("the marketing faces are declared in a separate module", () => {
-  it("app-fonts.ts does not declare Inter 600 or 700", () => {
-    const interWeights = new Set<string>();
-    for (const m of APP_FONTS.matchAll(
-      /path:\s*"\.\/inter-[^"]+\.woff2",\s*weight:\s*"([^"]+)"/g,
-    )) {
-      interWeights.add(m[1]);
-    }
-    expect([...interWeights].sort()).toEqual(["400", "500"]);
-  });
-  it("the root layout does not import the marketing font module", () => {
-    expect(moduleSpecifiers(LAYOUT).join(" ")).not.toMatch(/marketing-fonts/);
-    expect(moduleSpecifiers(APP_FONTS).join(" ")).not.toMatch(/marketing-fonts/);
   });
 });
