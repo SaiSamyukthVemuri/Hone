@@ -16,6 +16,15 @@ type Deps = {
   facts: typeof readSmsPermissionFacts;
 };
 
+/**
+ * An opt-out a client's agreement can never undo: any sms_opted_out_at that is not a Twilio STOP stamp (a practitioner's withdrawal, or a
+ * stamp of unknown source). passesConsentGate treats it as terminal and confirmSmsConsentRequest does not clear it, so the chart must not
+ * offer "agree again" for it and the server must not send one (Codex P2 4818625810 on #1997).
+ */
+export function optOutConsentCannotUndo(client: { sms_opted_out_at?: string | null; sms_opt_out_source?: string | null }): boolean {
+  return Boolean(client.sms_opted_out_at) && client.sms_opt_out_source !== "twilio_stop";
+}
+
 export async function readClientTextConsentState(
   admin: SupabaseClient,
   studioId: string,
@@ -24,6 +33,7 @@ export async function readClientTextConsentState(
 ): Promise<ClientTextConsentState> {
   const phone = normalizePhoneForSms(client.phone);
   if (!phone) return null;
+  if (optOutConsentCannotUndo(client)) return null; // before any read: no renewal state can lift a practitioner's withdrawal
   try {
     const sender = await deps.sender(admin, studioId);
     if (!sender.ok) return null;

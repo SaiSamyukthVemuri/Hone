@@ -109,3 +109,61 @@ describe("0427 down", () => {
     expect(DOWN).toContain("drop table if exists public.studio_sms_pause_events;");
   });
 });
+
+// Codex P2 4818625813 on #1997: register_sms_platform_number must list EVERY supplied identity that is not yet listed, and say which.
+describe("register_sms_platform_number appends each missing identity", () => {
+  const fn = () => {
+    const at = UP.indexOf("create or replace function public.register_sms_platform_number(");
+    return UP.slice(at, UP.indexOf("$$;", at));
+  };
+  it("returns which identities it added, as jsonb", () => {
+    expect(fn()).toMatch(/\) returns jsonb/);
+    expect(fn()).toContain("'added', to_jsonb(v_added)");
+  });
+  it("never answers already_registered when only ONE of the two is listed (no OR test across both)", () => {
+    expect(fn()).not.toMatch(/x\.phone_e164 = p_phone_e164 or x\.messaging_service_sid = p_messaging_service_sid/);
+    expect(fn()).toMatch(/v_phone_new\s*:=\s*p_phone_e164 is not null and not exists/);
+    expect(fn()).toMatch(/v_service_new\s*:=\s*p_messaging_service_sid is not null and not exists/);
+    expect(fn()).toMatch(/if not v_phone_new and not v_service_new then/);
+  });
+  // Codex P2 4818737860: `text[] || 'literal'` resolves the untyped literal as text[] ("malformed array literal"), which rolled
+  // back every registration of a new identity. Append with array_append and an explicitly typed element.
+  it("appends each added identity as a typed element, never text[] || an untyped literal", () => {
+    expect(fn()).not.toMatch(/v_added\s*\|\|/);
+    expect(fn()).toContain("v_added := array_append(v_added, 'phone'::text);");
+    expect(fn()).toContain("v_added := array_append(v_added, 'messaging_service'::text);");
+  });
+  it("serialises registrations so two concurrent calls cannot both add the same identity", () => {
+    expect(fn()).toContain("lock table public.sms_platform_numbers in share row exclusive mode;");
+  });
+  it("keeps the same input refusals", () => {
+    expect(fn()).toContain("p_phone_e164 !~ '^\\+[1-9][0-9]{7,14}$'");
+    expect(fn()).toContain("p_messaging_service_sid !~ '^MG[0-9a-fA-F]{32}$'");
+  });
+});
+
+// Privacy addendum I.1: a Messaging Service id is hex in either case; the list stores ONE canonical spelling (MG + lowercase hex) and
+// every comparison is case-blind, so the same id in the other case cannot escape the refusal.
+describe("Messaging Service ids are compared case-blind", () => {
+  const fn = () => {
+    const at = UP.indexOf("create or replace function public.register_sms_platform_number(");
+    return UP.slice(at, UP.indexOf("$$;", at));
+  };
+  const trig = () => {
+    const at = UP.indexOf("create or replace function public.studio_sms_senders_refuse_platform_number(");
+    return UP.slice(at, UP.indexOf("$$;", at));
+  };
+  it("the list column accepts only the canonical lowercase spelling", () => {
+    expect(UP).toContain("messaging_service_sid text        unique check (messaging_service_sid is null or messaging_service_sid ~ '^MG[0-9a-f]{32}$')");
+  });
+  it("the writer stores MG + lowercase hex and checks for an existing entry by that spelling", () => {
+    expect(fn()).toContain("v_mg := case when p_messaging_service_sid is null then null else 'MG' || lower(substr(p_messaging_service_sid, 3)) end;");
+    expect(fn()).toContain("where x.messaging_service_sid = v_mg");
+    expect(fn()).toContain("case when v_service_new then v_mg end");
+    expect(fn()).toContain("lower(ss.messaging_service_sid) = lower(v_mg)");
+  });
+  it("the studio-sender refusal compares lower() on both sides", () => {
+    expect(trig()).toContain("lower(x.messaging_service_sid) = lower(new.messaging_service_sid)");
+    expect(trig()).not.toMatch(/x\.messaging_service_sid = new\.messaging_service_sid/);
+  });
+});

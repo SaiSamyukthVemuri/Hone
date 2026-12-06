@@ -3,7 +3,7 @@
   "migrations": {
     "count": 309,
     "last": "0428_waitlist_sms_reconsent.sql",
-    "sha256": "821093c853c37dfc666b856277911a94ce1484b0044116b7dec3b74b936b068c"
+    "sha256": "bd89aa4af6431d83190c927f15b07a016bdcd486a33588b2afe9afafd463f79d"
   },
   "public": {
     "tables": [

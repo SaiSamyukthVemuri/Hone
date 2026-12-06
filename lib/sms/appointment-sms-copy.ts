@@ -136,7 +136,8 @@ const usableContact = (v: string | null | undefined) => {
 
 /**
  * Reply to HELP and INFO sent from a studio's own number (Sam's decisions 2 and 3, 6 Dec 2026): the studio's display name, the rates, how to
- * opt out, and the studio's PUBLISHED contact email (its client-facing postcare contact) or, without one, Hone support said plainly. ALWAYS
+ * opt out, and `contactEmail`: the texting support contact the OWNER confirmed (#2012's studio_sms_identities, through
+ * lib/sms/help-reply-studio.ts) or, without one, Hone support said plainly. Never the post-care address or the owner's account address. ALWAYS
  * one GSM-7 segment: a contact that does not fit falls back to Hone support, and a name that still does not fit (or is not GSM-7) gives the
  * reply that names no studio. Never truncates a name or an address.
  */
@@ -237,6 +238,6 @@ export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
 /** HELP / INFO, with one example of each reply a studio's number can send. */
 export const PUBLIC_SMS_HELP_LINE =
   `Reply ${PUBLIC_SMS_HELP_WORDS} and the studio's number replies with the studio's name, the rates, how to opt out and the studio's ` +
-  `contact email, for example: "${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: "hello@glow.example" })}" A studio ` +
-  `that has not published a contact email points you to Hone's support address instead: ` +
+  `confirmed texting contact, for example: "${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: "hello@glow.example" })}" ` +
+  `A studio that hasn't confirmed a texting contact points you to Hone's support address instead: ` +
   `"${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: null })}"`;
