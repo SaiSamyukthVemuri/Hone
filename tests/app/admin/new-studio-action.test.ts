@@ -12,6 +12,9 @@ const h = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   writes: [] as Array<{ table: string; op: string; value: unknown }>,
   rpc: vi.fn(),
+  log: vi.fn<(entry: Record<string, unknown>) => Promise<void>>(async () => undefined),
+  ownerState: { owned_studios: 0, open_attempt: false, paid_attempt: false } as Record<string, unknown> | null,
+  ownerStateError: null as { message: string } | null,
   failInsert: null as string | null,
   user: { id: "operator-1", email: "operator@example.test" } as { id: string; email: string } | null,
   admin: true,
@@ -84,13 +87,17 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from: (t: string) => builder(t),
     rpc: (fn: string, args: unknown) => {
+      if (fn === "hone_owner_signup_state") {
+        const r = { data: h.ownerStateError ? null : h.ownerState, error: h.ownerStateError };
+        return { single: async () => r, then: (ok: (v: unknown) => unknown) => Promise.resolve(r).then(ok) };
+      }
       h.writes.push({ table: "rpc:" + fn, op: "rpc", value: args });
       return { single: async () => h.rpc(fn, args) };
     },
   }),
 }));
 vi.mock("@/lib/admin", () => ({ isAdmin: () => h.admin }));
-vi.mock("@/lib/audit/admin-actions", () => ({ logAdminAction: vi.fn(async () => undefined) }));
+vi.mock("@/lib/audit/admin-actions", () => ({ logAdminAction: (e: Record<string, unknown>) => h.log(e) }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: vi.fn() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
 vi.mock("@/lib/email/send-welcome", () => ({ deliverWelcomeEmail: vi.fn(async () => undefined) }));
@@ -107,6 +114,8 @@ function form(over: Record<string, string | null> = {}) {
     booking_description: "",
     address: "",
     payment_country: "US",
+    billing_arrangement: "pilot_agreement",
+    plan: "studio",
     ...over,
   };
   const fd = new FormData();
@@ -132,6 +141,9 @@ beforeEach(() => {
   h.failInsert = null;
   h.user = { id: "operator-1", email: "operator@example.test" };
   h.admin = true;
+  h.log.mockClear();
+  h.ownerState = { owned_studios: 0, open_attempt: false, paid_attempt: false };
+  h.ownerStateError = null;
   h.rpc.mockReset();
   h.rpc.mockResolvedValue({
     data: { out_result: "initialized", out_payment_country: "US", out_payment_currency: "usd" },
@@ -170,10 +182,31 @@ describe("admin new studio: what one submission writes", () => {
     expect(h.writes).toHaveLength(0);
   });
 
-  it("'set up payments later' records no currency (the owner has no jurisdiction row yet)", async () => {
-    await run(form({ payment_country: "" }));
-    expect(inserts("studios")).toHaveLength(1);
-    expect(h.rpc).not.toHaveBeenCalled();
+  it.each(["", null])("a missing payment country (%j) is refused before any write: no studio without a currency", async (country) => {
+    expect(await run(form({ payment_country: country }))).toMatch(/^REDIRECT \/admin\/studios\/new\?error=/);
+    expect(h.writes).toHaveLength(0);
+  });
+
+  it("Canada records CA/cad; the currency always follows the country", async () => {
+    h.rpc.mockResolvedValue({ data: { out_result: "initialized", out_payment_country: "CA", out_payment_currency: "cad" }, error: null });
+    await run(form({ payment_country: "CA" }));
+    expect(h.rpc).toHaveBeenCalledWith("set_studio_payment_jurisdiction", expect.objectContaining({ p_payment_country: "CA", p_payment_currency: "cad" }));
+  });
+
+  it.each([
+    ["no billing arrangement", { billing_arrangement: null }],
+    ["an unknown billing arrangement", { billing_arrangement: "free_forever" }],
+    ["no plan", { plan: null }],
+    ["an unknown plan", { plan: "enterprise" }],
+  ])("%s is refused before any write", async (_name, over) => {
+    expect(await run(form(over))).toMatch(/^REDIRECT \/admin\/studios\/new\?error=/);
+    expect(h.writes).toHaveLength(0);
+  });
+
+  it("records the explicit billing arrangement and plan with the created studio", async () => {
+    await run(form({ billing_arrangement: "complimentary", plan: "solo" }));
+    const done = h.log.mock.calls.map((c) => c[0]).find((e) => e.outcome === "succeeded");
+    expect(done?.metadata).toMatchObject({ billing_arrangement: "complimentary", plan: "solo", second_studio: false });
   });
 
   it("a failed invitation deletes the studio it just created", async () => {
@@ -197,6 +230,44 @@ describe("admin new studio: what one submission writes", () => {
   it("a non-operator is refused before any write", async () => {
     h.admin = false;
     expect(await run(form())).toBe("Not authorized.");
+    expect(h.writes).toHaveLength(0);
+  });
+});
+
+// HON-87 (Sam, 6 Dec): a second studio for the same owner is never a side effect. When the email already owns a studio,
+// or has an open, held or paid self-serve purchase, the action refuses UNLESS the operator explicitly confirms a second
+// studio; with that confirmation it proceeds and records it. There is no permanent one-studio limit.
+describe("admin new studio: an owner who already has a studio or a purchase", () => {
+  it.each([
+    ["an owned studio", { owned_studios: 1, open_attempt: false, paid_attempt: false }],
+    ["an open Checkout", { owned_studios: 0, open_attempt: true, paid_attempt: false }],
+    ["a paid self-serve studio", { owned_studios: 1, open_attempt: false, paid_attempt: true }],
+  ])("with %s and no confirmation: refused before any write, saying how to proceed", async (_name, state) => {
+    h.ownerState = state;
+    const out = await run(form());
+    expect(out).toMatch(/^REDIRECT \/admin\/studios\/new\?error=/);
+    expect(decodeURIComponent(out)).toMatch(/second studio/i);
+    expect(h.writes).toHaveLength(0);
+  });
+
+  it.each([
+    ["an owned studio", { owned_studios: 1, open_attempt: false, paid_attempt: false }],
+    ["an open Checkout", { owned_studios: 0, open_attempt: true, paid_attempt: false }],
+  ])("with %s and the explicit confirmation: ONE new studio, recorded as a second studio", async (_name, state) => {
+    h.ownerState = state;
+    expect(await run(form({ confirm_second_studio: "yes" }))).toMatch(/created=studios-1$/);
+    expect(inserts("studios")).toHaveLength(1);
+    const done = h.log.mock.calls.map((c) => c[0]).find((e) => e.outcome === "succeeded");
+    expect(done?.metadata).toMatchObject({ second_studio: true });
+  });
+
+  it("an owner with nothing yet needs no confirmation", async () => {
+    expect(await run(form())).toMatch(/created=studios-1$/);
+  });
+
+  it("an unreadable owner state fails closed before any write", async () => {
+    h.ownerStateError = { message: "db" };
+    expect(await run(form())).toMatch(/error=/);
     expect(h.writes).toHaveLength(0);
   });
 });

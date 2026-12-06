@@ -131,7 +131,7 @@ describe("draining a paid studio's signup email", () => {
 describe("after a billing invoice is applied (webhook)", () => {
   const initial = { p_kind: "initial_paid", p_attempt: ATTEMPT } as PaidInvoiceCommand;
 
-  it.each(["provisioned", "already_provisioned", "duplicate"])("drains this attempt's email after %s", async (result) => {
+  it.each(["provisioned", "bound_existing", "already_provisioned", "duplicate"])("drains this attempt's email after %s", async (result) => {
     const drain = vi.fn(async () => "settled" as const);
     await alertAfterBillingApply(initial, result, drain);
     expect(drain).toHaveBeenCalledWith(ATTEMPT);
@@ -153,6 +153,18 @@ describe("after a billing invoice is applied (webhook)", () => {
     await alertAfterBillingApply(initial, "already_provisioned", drain);
     await drain(null);
     expect(one.sent).toHaveLength(1);
+  });
+
+  it("a HELD purchase (0424) raises one operator alert naming only the attempt, and drains no email", async () => {
+    const drain = vi.fn(async () => "settled" as const);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await alertAfterBillingApply(initial, "held", drain);
+    expect(drain).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledTimes(1);
+    const line = JSON.parse(String(log.mock.calls[0][0]));
+    expect(line).toMatchObject({ event: "paid_signup_held_for_operator", ops_alert: true, attempt_id: ATTEMPT });
+    expect(Object.keys(line).sort()).toEqual(["attempt_id", "event", "ops_alert", "severity", "timestamp"]);
+    log.mockRestore();
   });
 
   it("an email failure never changes the webhook's answer", async () => {

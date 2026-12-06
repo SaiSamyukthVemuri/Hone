@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 310,
-    "last": "0416_public_practitioner_choice.sql",
-    "sha256": "fb6d74d1a7d5088f54d103b78b085b259baca9560a25ad420eece9fe6f8d9993"
+    "count": 311,
+    "last": "0424_paid_signup_one_studio_rules.sql",
+    "sha256": "45c9d51dfbd717ee8204785ae5602d1a661cc022167e96db4505e492d456fb9b"
   },
   "public": {
     "tables": [
@@ -429,6 +429,10 @@
       "guard_snapshot_append_only",
       "guard_treatment_reading_history_immutable",
       "handle_new_user",
+      "hone_finish_paid_attempt",
+      "hone_owner_signup_state",
+      "hone_paid_attempt_blocker",
+      "hone_paid_attempt_candidates",
       "hone_sync_included_desk",
       "hone_sync_included_desk_trg",
       "hone_team_seat_counts",
@@ -640,6 +644,7 @@
       "resolve_active_studio_sms_sender",
       "resolve_delivery_incident",
       "resolve_double_charge_incident",
+      "resolve_held_hone_signup",
       "resolve_new_client_waitlist_invitation",
       "resolve_payment_refund_review",
       "resolve_public_any_available_practitioner",

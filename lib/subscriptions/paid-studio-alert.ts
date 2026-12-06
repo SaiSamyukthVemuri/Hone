@@ -98,7 +98,21 @@ export async function alertAfterBillingApply(
   drain: (attempt: string | null) => Promise<PaidSignupAlertDrain>,
 ): Promise<void> {
   if (command.p_kind !== "initial_paid" || command.p_restart) return;
-  if (!["provisioned", "already_provisioned", "duplicate"].includes(result)) return;
+  if (result === "held") {
+    // 0424 (HON-87): a paid purchase the database would not bind or provision on its own. The subscription is kept on
+    // the attempt; an operator resolves it with resolve_held_hone_signup. Ids only, no email or provider data.
+    console.error(
+      JSON.stringify({
+        event: "paid_signup_held_for_operator",
+        ops_alert: true,
+        severity: "high",
+        attempt_id: command.p_attempt,
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    return;
+  }
+  if (!["provisioned", "bound_existing", "already_provisioned", "duplicate"].includes(result)) return;
   try {
     await drain(command.p_attempt);
   } catch {

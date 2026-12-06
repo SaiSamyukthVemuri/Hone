@@ -54,6 +54,8 @@ test("an invited owner's first sign-in sends ONE signup email; a second sign-in 
   await operator.locator("#owner_display_name").fill(`E2E Signup Owner ${runId}`);
   await operator.locator("#owner_email").fill(ownerEmail);
   await operator.getByLabel("Payment country and currency").selectOption("US");
+  await operator.getByLabel("Billing arrangement").selectOption("pilot_agreement");
+  await operator.getByLabel("Plan", { exact: true }).selectOption("solo");
   await operator.getByRole("button", { name: /create studio & owner invitation/i }).click();
   await expect(operator.getByRole("heading", { name: "Studio created", level: 1 })).toBeVisible({ timeout: 20_000 });
   await operatorContext.close();

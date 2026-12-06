@@ -60,11 +60,23 @@ export async function createStudioWithOwnerInvite(
   if (!parsed.ok) fail(parsed.error);
   const input = parsed.value;
 
+  // HON-87 (Sam, 6 Dec): every studio has a payment country, and its currency follows from it (US means usd).
   const country = formData.get("payment_country");
   const jurisdiction = SUPPORTED_JURISDICTIONS.find((pair) => pair.country === country);
-  if (country !== null && country !== "" && !jurisdiction) {
-    fail("Choose a supported payment country and currency.");
+  if (!jurisdiction) {
+    fail("Choose the payment country and currency the owner confirmed.");
   }
+
+  // HON-87: an explicit billing arrangement and plan. A studio made here is not a self-serve subscription.
+  const billingArrangement = formData.get("billing_arrangement");
+  const plan = formData.get("plan");
+  if (
+    (billingArrangement !== "pilot_agreement" && billingArrangement !== "complimentary") ||
+    (plan !== "solo" && plan !== "studio")
+  ) {
+    fail("Choose the billing arrangement and plan agreed with the owner.");
+  }
+  const secondStudioConfirmed = formData.get("confirm_second_studio") === "yes";
 
   // Onboarding v2 (guided welcome email + auto-opening wizard) is opt-in per
   // studio during rollout. When the operator does NOT enable it, this action's
@@ -116,6 +128,22 @@ export async function createStudioWithOwnerInvite(
   if (dupInvite) {
     fail(
       `There is already a pending invitation for ${input.ownerEmail}. Resolve it before creating another studio for this owner.`,
+    );
+  }
+
+  // HON-87: a second studio for the same owner is never a side effect. When this email already owns a studio, or has
+  // an open, held or paid self-serve purchase, the operator must confirm a second studio explicitly. If a Checkout is
+  // still open, its payment will pay for THIS studio rather than create another (0424).
+  const { data: ownerState, error: ownerStateErr } = await admin.rpc("hone_owner_signup_state", {
+    p_email: input.ownerEmail,
+  });
+  const state = ownerState as { owned_studios?: number; open_attempt?: boolean; held_attempt?: boolean; paid_attempt?: boolean } | null;
+  if (ownerStateErr || !state) fail("Could not check this owner's existing studios. Nothing was created.");
+  const hasStudioOrPurchase =
+    (state.owned_studios ?? 0) > 0 || state.open_attempt === true || state.held_attempt === true || state.paid_attempt === true;
+  if (hasStudioOrPurchase && !secondStudioConfirmed) {
+    fail(
+      `${input.ownerEmail} already has a studio or a paid signup. To give this owner a second studio, tick "Create a second studio for this owner" and submit again. A Checkout still open will then pay for the new studio.`,
     );
   }
 
@@ -227,7 +255,13 @@ export async function createStudioWithOwnerInvite(
     targetId: studio.id,
     action: "studio_created",
     outcome: "succeeded",
-    metadata: { slug: input.slug },
+    metadata: {
+      slug: input.slug,
+      billing_arrangement: billingArrangement,
+      plan,
+      payment_country: jurisdiction.country,
+      second_studio: hasStudioOrPurchase,
+    },
   });
 
   // Product-funnel entry event. Studio actor (no owner practitioner UUID exists
