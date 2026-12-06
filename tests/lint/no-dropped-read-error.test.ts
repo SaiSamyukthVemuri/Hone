@@ -7,7 +7,7 @@ import { noDroppedReadError, readsPlugin } from "../../scripts/eslint/no-dropped
 
 const ROOT = path.resolve(__dirname, "../..");
 const BASELINE_PATH = path.join(ROOT, "scripts/eslint/no-dropped-read-error.baseline.json");
-const baseline: Record<string, number> = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
+const baseline: Record<string, string[]> = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -32,7 +32,7 @@ tester.run("no-dropped-read-error", noDroppedReadError, {
           .select("id, session_id")
           .eq("client_id", id);
       }`,
-      errors: [{ messageId: "dropped", data: { key: "data" } }],
+      errors: [{ messageId: "dropped", data: { key: "data", site: 'f { data: blocks } from("session_blocks")' } }],
     },
     {
       name: "an rpc through a non-null admin client",
@@ -42,43 +42,55 @@ tester.run("no-dropped-read-error", noDroppedReadError, {
     {
       name: "a head count read as zero",
       code: `async function f(s) { const { count } = await s.from("t").select("*", { count: "exact", head: true }); }`,
-      errors: [{ messageId: "dropped", data: { key: "count" } }],
+      errors: [{ messageId: "dropped", data: { key: "count", site: 'f { count } from("t")' } }],
     },
   ],
 });
 
-describe("existing sites only shrink", () => {
-  it("every file keeps exactly its recorded count, and the record is lowered when a site is fixed", async () => {
-    const eslint = new ESLint({
-      cwd: ROOT,
-      overrideConfigFile: true,
-      overrideConfig: [
-        {
-          files: ["**/*.{ts,tsx}"],
-          languageOptions: { parser: tsParser },
-          plugins: { "hone-reads": readsPlugin },
-          rules: { "hone-reads/no-dropped-read-error": "error" },
-        },
-      ],
-    });
-    const results = await eslint.lintFiles(Object.keys(baseline));
-    const actual = Object.fromEntries(
-      results
-        .map((r) => [path.relative(ROOT, r.filePath), r.messages.filter((m) => m.ruleId).length] as const)
-        .filter(([, n]) => n > 0)
-        .sort(([a], [b]) => a.localeCompare(b)),
-    );
-    if (process.env.READS_RATCHET_WRITE === "1") writeFileSync(BASELINE_PATH, `${JSON.stringify(actual, null, 2)}\n`);
-    expect(actual, "rerun with READS_RATCHET_WRITE=1 after fixing sites; a count may never grow").toEqual(baseline);
+const ruleMessages = (results: ESLint.LintResult[]) =>
+  results.flatMap((r) =>
+    r.messages.filter((m) => m.ruleId === "hone-reads/no-dropped-read-error").map((m) => `${path.relative(ROOT, r.filePath)}: ${m.message}`),
+  );
+
+describe("recorded sites only shrink, and a recorded site never covers a new one", () => {
+  const repoLint = new ESLint({ cwd: ROOT });
+
+  it("every recorded file lints clean against its record: no new site, and no stale entry", async () => {
+    const results = await repoLint.lintFiles(Object.keys(baseline));
+    const messages = ruleMessages(results);
+    if (process.env.READS_RATCHET_WRITE === "1") {
+      const stale = new Set(messages.filter((m) => m.includes("no longer has")).map((m) => m.split("Site: ")[1]));
+      const next = Object.fromEntries(
+        Object.entries(baseline)
+          .map(([file, sites]) => [file, sites.filter((site) => !stale.has(site))] as const)
+          .filter(([, sites]) => sites.length > 0),
+      );
+      writeFileSync(BASELINE_PATH, `${JSON.stringify(next, null, 2)}\n`);
+    }
+    expect(messages, "fix the new site; READS_RATCHET_WRITE=1 only removes stale entries, it never records a new one").toEqual([]);
   }, 60_000);
 
-  it("a file outside the record is linted with the rule as an error", async () => {
-    const eslint = new ESLint({ cwd: ROOT });
-    const config = await eslint.calculateConfigForFile("lib/new-module.ts");
-    expect(config.rules["hone-reads/no-dropped-read-error"]).toEqual([2]);
-    for (const recorded of Object.keys(baseline)) {
-      const rule = (await eslint.calculateConfigForFile(recorded)).rules["hone-reads/no-dropped-read-error"];
-      expect(rule, `${recorded} is held by the count above, not by lint`).toBeUndefined();
-    }
+  it("fixing one recorded site and adding a new read in the same file fails", async () => {
+    const file = "app/(app)/settings/payments/fee-amounts-actions.ts";
+    expect(baseline[file]).toEqual(['updateStudioFeeAmountsAction { data: current } from("studios")']);
+    const swapped =
+      readFileSync(path.join(ROOT, file), "utf8").replace(
+        "const { data: current } = await supabase",
+        "const { data: current, error: currentError } = await supabase",
+      ) +
+      '\nexport async function readFees(supabase: any) {\n  const { data: fees } = await supabase.from("studio_fees").select("id");\n  return fees;\n}\n';
+    const [result] = await repoLint.lintText(swapped, { filePath: path.join(ROOT, file) });
+    const reports = ruleMessages([result]).map((m) => [m.includes("no longer has") ? "stale" : "new", m.split("Site: ")[1]]);
+    expect(reports.sort()).toEqual([
+      ["new", 'readFees { data: fees } from("studio_fees")'],
+      ["stale", 'updateStudioFeeAmountsAction { data: current } from("studios")'],
+    ]);
   }, 60_000);
+
+  it("a file outside the record gets the rule as an error with no recorded sites", async () => {
+    const config = await repoLint.calculateConfigForFile("lib/new-module.ts");
+    const [severity, options] = config.rules["hone-reads/no-dropped-read-error"];
+    expect(severity).toBe(2);
+    expect(options.recorded["lib/new-module.ts"]).toBeUndefined();
+  });
 });

@@ -3,7 +3,11 @@
  * `data` (or `count`) without `error` turns a failed read into `null`, which the
  * code then shows as "nothing recorded". That shipped as a clinical "No recorded
  * visits yet" over a failed read (c2d586578) and as dozens of siblings since.
+ *
+ * Existing sites are recorded by identity, not by count, so fixing one recorded
+ * site never pays for a new one in the same file.
  */
+import path from "node:path";
 
 const READ_METHODS = new Set(["from", "rpc", "schema"]);
 const RESULT_KEYS = new Set(["data", "count"]);
@@ -15,44 +19,92 @@ const keyName = (property) => {
   return null;
 };
 
-/** True when the awaited expression is a query builder chain through `.from(`, `.rpc(` or `.schema(` that does not end in `.throwOnError()`. */
-function isSupabaseRead(node) {
+/** The `.from(` / `.rpc(` / `.schema(` call of a query chain, or null when the chain is not a Supabase read or ends in `.throwOnError()`. */
+function supabaseReadCall(node) {
   let at = node;
+  let read = null;
   while (at) {
     if (at.type === "ChainExpression" || at.type === "TSNonNullExpression" || at.type === "TSAsExpression") {
       at = at.expression;
     } else if (at.type === "CallExpression") {
       const callee = at.callee.type === "ChainExpression" ? at.callee.expression : at.callee;
-      if (callee.type === "MemberExpression" && !callee.computed && callee.property.name === "throwOnError") return false;
-      if (callee.type === "MemberExpression" && !callee.computed && READ_METHODS.has(callee.property.name)) return true;
+      if (callee.type === "MemberExpression" && !callee.computed) {
+        if (callee.property.name === "throwOnError") return null;
+        if (READ_METHODS.has(callee.property.name)) read = at;
+      }
       at = callee.type === "MemberExpression" ? callee.object : null;
     } else if (at.type === "MemberExpression") {
       at = at.object;
     } else {
-      return false;
+      break;
     }
   }
-  return false;
+  return read;
+}
+
+function enclosingFunctionName(node) {
+  for (let at = node.parent; at; at = at.parent) {
+    if (at.type === "FunctionDeclaration" && at.id) return at.id.name;
+    if (at.type === "FunctionExpression" || at.type === "ArrowFunctionExpression") {
+      const owner = at.parent;
+      if (owner?.type === "VariableDeclarator" && owner.id.type === "Identifier") return owner.id.name;
+      if ((owner?.type === "Property" || owner?.type === "MethodDefinition") && owner.key.type === "Identifier") return owner.key.name;
+      if (at.id) return at.id.name;
+      return "<anonymous>";
+    }
+  }
+  return "<module>";
+}
+
+/** A line-independent identity: enclosing function, the destructure as written, and the table or function read. */
+function siteOf(node, readCall, sourceCode) {
+  const method = readCall.callee.type === "ChainExpression" ? readCall.callee.expression.property.name : readCall.callee.property.name;
+  const first = readCall.arguments[0];
+  const target = first?.type === "Literal" ? JSON.stringify(first.value) : "?";
+  const pattern = sourceCode.getText(node.id).replace(/\s+/g, " ");
+  return `${enclosingFunctionName(node)} ${pattern} ${method}(${target})`;
 }
 
 export const noDroppedReadError = {
   meta: {
     type: "problem",
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: { recorded: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } } },
+        additionalProperties: false,
+      },
+    ],
     messages: {
       dropped:
-        "Destructure `error` from this Supabase read and branch on it before trusting `{{key}}`. A failed read resolves to `{{key}}: null`, which reads as \"none\" (c2d586578).",
+        "Destructure `error` from this Supabase read and branch on it before trusting `{{key}}`. A failed read resolves to `{{key}}: null`, which reads as \"none\" (c2d586578). Site: {{site}}",
+      stale:
+        "The read-error record lists a site this file no longer has. Delete it from scripts/eslint/no-dropped-read-error.baseline.json. Site: {{site}}",
     },
   },
   create(context) {
+    const sourceCode = context.sourceCode ?? context.getSourceCode();
+    const file = path.relative(context.cwd ?? process.cwd(), context.filename ?? context.getFilename()).split(path.sep).join("/");
+    const unspent = [...(context.options[0]?.recorded?.[file] ?? [])];
     return {
       VariableDeclarator(node) {
         if (node.id.type !== "ObjectPattern" || node.init?.type !== "AwaitExpression") return;
-        if (!isSupabaseRead(node.init.argument)) return;
+        const readCall = supabaseReadCall(node.init.argument);
+        if (!readCall) return;
         const keys = node.id.properties.map(keyName);
         if (node.id.properties.some((p) => p.type === "RestElement") || keys.includes("error")) return;
         const key = keys.find((k) => RESULT_KEYS.has(k));
-        if (key) context.report({ node: node.id, messageId: "dropped", data: { key } });
+        if (!key) return;
+        const site = siteOf(node, readCall, sourceCode);
+        const at = unspent.indexOf(site);
+        if (at !== -1) {
+          unspent.splice(at, 1);
+          return;
+        }
+        context.report({ node: node.id, messageId: "dropped", data: { key, site } });
+      },
+      "Program:exit"(program) {
+        for (const site of unspent) context.report({ node: program, messageId: "stale", data: { site } });
       },
     };
   },

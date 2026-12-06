@@ -368,13 +368,18 @@ const eslintConfig = [
     },
   },
   {
-    // Files with existing sites are held to their count by tests/lint/no-dropped-read-error.test.ts.
     files: ["app/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}", "components/**/*.{ts,tsx}"],
-    ignores: Object.keys(
-      JSON.parse(readFileSync(new URL("./scripts/eslint/no-dropped-read-error.baseline.json", import.meta.url), "utf8")),
-    ).map((file) => file.replace(/[[\]()*?!{}+@]/g, "\\$&")),
     plugins: { "hone-reads": readsPlugin },
-    rules: { "hone-reads/no-dropped-read-error": "error" },
+    rules: {
+      "hone-reads/no-dropped-read-error": [
+        "error",
+        {
+          recorded: JSON.parse(
+            readFileSync(new URL("./scripts/eslint/no-dropped-read-error.baseline.json", import.meta.url), "utf8"),
+          ),
+        },
+      ],
+    },
   },
 ];
 
