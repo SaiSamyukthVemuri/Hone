@@ -13,6 +13,7 @@
 // the overlay on truly empty space.
 
 import { CalendarOpeningMarker } from "./CalendarOpeningPreview";
+import { SLOT_DRAG_THRESHOLD_PX, SlotSelectionOverlay, useSlotSelection } from "@/components/calendar/slot-selection";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { appointmentLanes, calendarCollisionGroups, timedBlockCollisionId, calendarGroupNeedsChooser } from "@/lib/calendar/appointment-lanes";
 import type { Service, StudioTimedBlock } from "@/lib/types/database";
@@ -63,7 +64,9 @@ import {
   ROW_MINUTES,
   VISIBLE_MINUTES,
 } from "./calendar-constants";
-import { NowLine } from "./NowLine";
+import { NowLine } from "@/components/calendar/NowLine";
+import { CalendarColumnFrame } from "@/components/calendar/time-grid";
+import { gridPlacement, laneLeft, laneRight } from "@/lib/calendar/grid-geometry";
 import { calendarBlockScopeLabel, quickBlockScopeFor, type BlockScopeNames } from "@/lib/calendar/block-scope";
 import { appointmentCardClasses } from "@/lib/calendar/service-colors";
 import {
@@ -127,7 +130,7 @@ const CLICK_SNAP_MINUTES = 15;
 // a pointer-down → pointer-up gesture is treated as a bare click
 // rather than a drag. Keeps an accidental 1-2 px wiggle on touchpad
 // from creating a sliver-duration draft.
-const DRAG_THRESHOLD_PX = 3;
+const DRAG_THRESHOLD_PX = SLOT_DRAG_THRESHOLD_PX;
 
 // Minimum drag duration in minutes. A drag that snaps to a smaller
 // range collapses to the bare-click flow so single-click semantics
@@ -220,16 +223,6 @@ type Props = {
   blockScopeNames?: BlockScopeNames;
 };
 
-// Drag-selection state. `pointerId` matches the in-flight pointer so a
-// multi-touch start cannot interleave; `startY` is the pointer-down Y
-// in grid pixels (column-local), `currentY` updates on every move so
-// the translucent overlay re-renders. `null` means no drag is in
-// progress.
-type DragState = {
-  pointerId: number;
-  startY: number;
-  currentY: number;
-};
 
 export function DayColumn({
   date,
@@ -313,7 +306,6 @@ export function DayColumn({
     startLocal: string;
     endLocal: string;
   } | null>(null);
-  const [dragState, setDragState] = useState<DragState | null>(null);
   // The empty-cell button. Used to compute pointer-local Y in a way
   // that survives the pointer drifting outside the button (with
   // pointer capture). The ref is set on the button below.
@@ -440,6 +432,16 @@ export function DayColumn({
     [date, openDraftAtY, teamColumn],
   );
 
+  // Press/drag/release selection is shared with the receptionist desk grid
+  // (components/calendar/slot-selection). Here it runs WITHOUT the touch opt-in, so
+  // this Calendar keeps PR #228's mouse-only behaviour exactly.
+  const selection = useSlotSelection({
+    localY: pointerLocalY,
+    onTap: openDraftAtY,
+    onRange: openDraftFromDrag,
+  });
+  const dragState = selection.drag;
+
   function handlePointerDown(e: React.PointerEvent<HTMLButtonElement>) {
     // PR #228: MOUSE-ONLY. On touch devices (Chloe's iPhone/iPad)
     // the old behavior turned every scroll-flick over the grid into
@@ -449,48 +451,11 @@ export function DayColumn({
     // button below instead. Left mouse button only.
     if (e.pointerType !== "mouse") return;
     if (e.button !== 0) return;
-    const y = pointerLocalY(e.clientY);
-    // Capture the pointer so subsequent moves/up still fire on this
-    // element even if the cursor drifts outside the column.
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // setPointerCapture can throw in some test envs; the drag still
-      // works without capture, the overlay just stops updating if the
-      // cursor leaves the column.
-    }
-    setDragState({ pointerId: e.pointerId, startY: y, currentY: y });
-  }
-
-  function handlePointerMove(e: React.PointerEvent<HTMLButtonElement>) {
-    if (!dragState || dragState.pointerId !== e.pointerId) return;
-    const y = pointerLocalY(e.clientY);
-    setDragState({ ...dragState, currentY: y });
-  }
-
-  function handlePointerUp(e: React.PointerEvent<HTMLButtonElement>) {
-    if (!dragState || dragState.pointerId !== e.pointerId) return;
-    const finalY = pointerLocalY(e.clientY);
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // releasePointerCapture can throw if capture was never set.
-    }
-    const startY = dragState.startY;
-    setDragState(null);
-    const distance = Math.abs(finalY - startY);
-    if (distance < DRAG_THRESHOLD_PX) {
-      // Bare click: keep the pre-drag semantics. Open the drawer at
-      // the snapped time, no duration; standard slot flow runs.
-      openDraftAtY(startY);
-      return;
-    }
-    openDraftFromDrag(startY, finalY);
-  }
-
-  function handlePointerCancel(e: React.PointerEvent<HTMLButtonElement>) {
-    if (!dragState || dragState.pointerId !== e.pointerId) return;
-    setDragState(null);
+    // Captures the pointer so moves and the release still arrive if the
+    // cursor drifts outside the column; a sub-threshold release is a bare
+    // click (drawer at the snapped time, no duration), a drag opens the
+    // drawer with the dragged range.
+    selection.pointerHandlers.onPointerDown(e);
   }
 
   // Keyboard activation: Enter / Space mimic a click at the top of
@@ -506,11 +471,8 @@ export function DayColumn({
   // Reset drag state if the parent re-renders into a new date/key, so
   // a drag in flight on the previous render does not leak into the
   // next. (DayColumn keys by date so this is mostly defensive.)
-  useEffect(() => {
-    return () => {
-      setDragState(null);
-    };
-  }, [date]);
+  const cancelSelection = selection.cancel; // stable across renders
+  useEffect(() => cancelSelection, [date, cancelSelection]);
 
   // Live drag-overlay geometry, computed only while a drag is in
   // flight. Snaps start down and end up to 15-min boundaries so the
@@ -547,12 +509,10 @@ export function DayColumn({
     const localTime = localTimeString(start, tz); // 24h, positioning only
     const [h, m] = localTime.split(":").map(Number);
     const startMinutesFromGridTop = (h - HOUR_START) * 60 + m;
-    if (startMinutesFromGridTop < 0 || startMinutesFromGridTop >= VISIBLE_MINUTES) return [];
-    const top = (startMinutesFromGridTop / ROW_MINUTES) * ROW_HEIGHT_PX;
-    const height = Math.max(
-      ROW_HEIGHT_PX - 2,
-      (a.duration_minutes / ROW_MINUTES) * ROW_HEIGHT_PX - 2,
-    );
+    // Shared grid geometry (lib/calendar/grid-geometry): null outside the visible day.
+    const placed = gridPlacement(startMinutesFromGridTop, a.duration_minutes);
+    if (!placed) return [];
+    const { top, height } = placed;
     return [{ appointment: a, start, top, height }];
   });
   const lanes = appointmentLanes(positionedAppointments.map(({ appointment, top, height }) => ({
@@ -564,10 +524,9 @@ export function DayColumn({
     const end = new Date(block.ends_at);
     const [h, m] = localTimeString(start, tz).split(":").map(Number);
     const minutes = (h - HOUR_START) * 60 + m;
-    if (minutes < 0 || minutes >= VISIBLE_MINUTES) return [];
     const duration = Math.max(5, Math.round((end.getTime() - start.getTime()) / 60_000));
-    return [{ id: block.id, top: (minutes / ROW_MINUTES) * ROW_HEIGHT_PX,
-      height: Math.max(ROW_HEIGHT_PX - 2, (duration / ROW_MINUTES) * ROW_HEIGHT_PX - 2) }];
+    const placed = gridPlacement(minutes, duration);
+    return placed ? [{ id: block.id, ...placed }] : [];
   });
   const coarseGroups = calendarCollisionGroups(positionedAppointments.map(({ appointment, top, height }) => ({
     id: appointment.id, top, height,
@@ -586,7 +545,7 @@ export function DayColumn({
   });
 
   return (
-    <div
+    <CalendarColumnFrame
       // Test hook for the Sunday-start invariant: binds this column's rendered
       // appointments to the LOCAL DATE they belong to. A week whose grid starts
       // Sunday but whose query still starts Monday looks perfectly normal,
@@ -596,31 +555,11 @@ export function DayColumn({
       data-testid="week-day-column"
       data-date={date}
       ref={columnRef}
-      className="relative border-l border-neutral-300 dark:border-neutral-700"
-      style={{ height: GRID_HEIGHT }}
-    >
-      {/* Today's column gets a faint cool (sky) wash, Google-style, so the
-          current day is easy to spot at a glance and reads as distinct from
-          the neutral-gray "unavailable" tint. Sits at the very bottom so the
-          availability tint and events read on top. pointer-events-none;
-          never blocks clicks; no ring / badge / extra height. */}
-      {isToday && (
-        <div
-          aria-hidden
-          // PR #194 (Chloe iPad feedback): stronger wash than the
-          // original sky-50/70, which washed out entirely on iPad
-          // brightness/color profiles. Events still read on top.
-          className="pointer-events-none absolute inset-0 z-0 bg-sky-200/60 dark:bg-sky-900/40"
-        />
-      )}
-
-      {/* Horizontal "Now" line. Rendered only on today's column so
-          past/future columns never see it. Its position is computed
-          in the same studio timezone the grid uses; the line hides
-          when the current time falls outside HOUR_START..HOUR_END.
-          Updates every minute via a small client interval. */}
-      {isToday && <NowLine tz={tz} />}
-
+      // The frame (components/calendar/time-grid) draws the today wash, this
+      // now-line, the underlay below and the hour lines, in that order.
+      isToday={isToday}
+      nowLine={isToday && <NowLine tz={tz} />}
+      underlay={<>
       {/* Neutral availability tint (visual guidance only). The closed /
           out-of-hours regions get a clearer-but-calm gray fill with a hairline
           edge so the OPEN working window reads at a glance (Chloe pilot
@@ -652,29 +591,8 @@ export function DayColumn({
           className={`pointer-events-none absolute left-0 z-0 w-1.5 ${teamColumn.accentClass}`}
         />
       )}
-
-      {/* Hour / half-hour grid lines: soft and low-contrast (Google-like).
-          Hour boundaries (even rows) are faintly visible; the :30 lines are
-          nearly invisible. */}
-      {Array.from(
-        { length: VISIBLE_MINUTES / ROW_MINUTES },
-        (_, i) => i,
-      ).map((i) => (
-        <div
-          key={i}
-          style={{
-            top: i * ROW_HEIGHT_PX,
-            height: ROW_HEIGHT_PX,
-          }}
-          className={
-            "absolute inset-x-0 border-b " +
-            (i % 2 === 1
-              ? "border-neutral-100/70 dark:border-neutral-800/30"
-              : "border-neutral-200/70 dark:border-neutral-800/60")
-          }
-        />
-      ))}
-
+      </>}
+    >
       {/* Empty-cell pointer + keyboard overlay. Sits at z-0, beneath
           every event card so it ONLY receives pointer events on
           transparent empty space. Single-click semantics are
@@ -691,9 +609,9 @@ export function DayColumn({
         type="button"
         aria-label={teamColumn ? `Open quick-book draft for ${teamColumn.name} on ${date}` : `Open quick-book draft for ${date}`}
         onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerCancel}
+        onPointerMove={selection.pointerHandlers.onPointerMove}
+        onPointerUp={selection.pointerHandlers.onPointerUp}
+        onPointerCancel={selection.pointerHandlers.onPointerCancel}
         onKeyDown={handleKeyDown}
         // Disable native browser drag image when the practitioner
         // drags inside the cell; we run our own drag-selection model
@@ -737,11 +655,7 @@ export function DayColumn({
           the server-side conflict logic rejects the booking on
           release if the chosen range overlaps anything. */}
       {overlay && (
-        <div
-          aria-hidden
-          style={{ top: overlay.top, height: overlay.height }}
-          className="pointer-events-none absolute inset-x-1 z-[6] flex items-start rounded-md border border-sky-400/70 bg-sky-200/40 px-2 py-1 text-[11px] font-medium text-sky-900 shadow-sm dark:border-sky-500/70 dark:bg-sky-500/20 dark:text-sky-100"
-        >
+        <SlotSelectionOverlay style={{ top: overlay.top, height: overlay.height }}>
           <span className="truncate tabular-nums">
             {/* Display-only: format the live drag-preview labels per the studio
                 12h/24h preference. The positioning uses overlay.top/height (not
@@ -751,7 +665,7 @@ export function DayColumn({
             {formatClockLabel(overlay.endLabel, timeFormat)} ·{" "}
             {overlay.durationMinutes} min
           </span>
-        </div>
+        </SlotSelectionOverlay>
       )}
 
       {blocked && (
@@ -959,8 +873,8 @@ export function DayColumn({
             onClick={() => setPreview(a)}
             style={{
               top, height,
-              "--appointment-lane-left": `calc(${100 * lane.column / lane.columns}% + 4px)`,
-              "--appointment-lane-right": `calc(${100 * (lane.columns - lane.column - 1) / lane.columns}% + 4px)`,
+              "--appointment-lane-left": laneLeft(lane),
+              "--appointment-lane-right": laneRight(lane),
             } as CSSProperties}
             title={[...titleParts, statusTag].filter(Boolean).join(" · ")}
             // Card color is service-based (Chloe feedback: "I want
@@ -1137,7 +1051,7 @@ export function DayColumn({
         returnTo={returnTo}
         onClose={() => setPreview(null)}
       />
-    </div>
+    </CalendarColumnFrame>
   );
 }
 

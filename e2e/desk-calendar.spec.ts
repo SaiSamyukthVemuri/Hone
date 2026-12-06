@@ -213,6 +213,44 @@ async function touchDrag(page: Page, x: number, fromY: number, toY: number) {
   await cdp.detach();
 }
 
+/** An ordinary vertical swipe with a finger (no hold), through Chromium's touch input. */
+async function touchSwipe(page: Page, x: number, fromY: number, toY: number) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: fromY }] });
+  for (let step = 1; step <= 10; step += 1) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: fromY + (toY - fromY) * step / 10 }] });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+}
+
+/** A swipe over the grid's bookable cells scrolls the grid and starts no booking. */
+async function swipeScrolls(page: Page, testInfo: TestInfo, device: Device) {
+  const { studio, member, date } = await seedDeskWeek();
+  await signInAsDesk(page, studio);
+  await page.goto(`/desk?view=day&date=${date}`);
+  const cell = page.getByRole("button", { name: `Find an opening with ${member.displayName} on ${date} from 11:00 AM`, exact: true });
+  await cell.scrollIntoViewIfNeeded();
+  await expect(cell).toBeVisible();
+  const area = page.locator("[data-calendar-scroll-area]");
+  const before = await area.evaluate(node => node.scrollTop);
+  const box = (await cell.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  // The finger lands on a real cell inside the screen, and the grid has room to scroll: a red below means "did not scroll", nothing else.
+  const viewport = page.viewportSize()!;
+  expect(y, "the swipe starts on screen").toBeGreaterThan(0);
+  expect(y, "the swipe starts on screen").toBeLessThan(viewport.height);
+  expect(await area.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop), "room to scroll").toBeGreaterThan(150);
+  expect(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest("[data-desk-start]") !== null, [x, y] as const),
+    "the swipe starts on a bookable cell").toBe(true);
+  await touchSwipe(page, x, y, Math.max(5, y - 240));
+  await expect.poll(() => area.evaluate(node => node.scrollTop), { message: "the grid scrolled under the finger" }).toBeGreaterThan(before + 100);
+  await page.waitForTimeout(800); // longer than the hold: a swipe must not turn into a booking afterwards either
+  await expect(page.getByRole("dialog", { name: "Appointment booking" })).toHaveCount(0);
+  await expect(page.locator("[data-slot-selection]")).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath(`desk-swipe-${device}.png`), fullPage: true });
+}
+
 async function deskJourney(page: Page, browser: import("@playwright/test").Browser, testInfo: TestInfo, device: Device, gesture: Gesture) {
   const seeded = await seedDeskWeek(gesture === "tap-0930-opening" ? "09:30" : undefined);
   const { studio, member, date } = seeded;
@@ -271,20 +309,30 @@ async function deskJourney(page: Page, browser: import("@playwright/test").Brows
   await expect(book.getByRole("combobox", { name: "Service", exact: true })).toHaveValue(expectedService);
   await page.screenshot({ path: testInfo.outputPath(`desk-booking-${device}-${gesture}.png`), fullPage: true });
   await book.getByRole("button", { name: "Check selected time" }).click();
+  // The dragged range's end is the service it chose: 3:00 PM for 45 minutes, so to 3:45 PM.
+  if (expectedService === seeded.longServiceId) await expect(book).toContainText(/ · 45 min · /);
   await book.getByRole("textbox", { name: "Find an existing client" }).fill("Rowan-Santiago");
   await book.getByRole("button", { name: "Find client", exact: true }).click();
   await book.getByRole("button", { name: new RegExp(`^${LONG_NAME}`) }).click();
   await book.getByRole("button", { name: `Book appointment for ${LONG_NAME}` }).click();
 
   // The existing command booked it; the server re-checked the time and the receptionist's access.
-  const booked = async () => sql<{ id: string; local_time: string; client_id: string }>(
-    `select a.id, a.client_id, to_char(a.starts_at at time zone s.timezone, 'HH24:MI') as local_time
+  const booked = async () => sql<{ id: string; local_time: string; local_end: string; client_id: string; service_id: string }>(
+    `select a.id, a.client_id, a.service_id, to_char(a.starts_at at time zone s.timezone, 'HH24:MI') as local_time,
+            to_char(a.ends_at at time zone s.timezone, 'HH24:MI') as local_end
        from public.appointments a join public.studios s on s.id = a.studio_id
       where a.studio_id = $1 and a.practitioner_id = $2 and a.created_by_receptionist_id is not null`,
     [studio.studioId, member.practitionerId]);
   await expect.poll(async () => (await booked()).map(r => r.local_time)).toEqual([expected]);
   const [row] = await booked();
   expect(row.client_id).toBe(seeded.clientId);
+  // The end the receptionist chose: a drag's length picks the service (3:00-3:45 PM picks the 45-minute one); a tap keeps the first service.
+  expect(row.service_id).toBe(expectedService);
+  const [{ minutes }] = await sql<{ minutes: number }>("select default_duration_minutes as minutes from public.services where id = $1", [expectedService]);
+  const [h0, m0] = expected.split(":").map(Number);
+  const endMinutes = h0 * 60 + m0 + minutes;
+  expect(row.local_end, "the booked end").toBe(`${String(Math.floor(endMinutes / 60)).padStart(2, "0")}:${String(endMinutes % 60).padStart(2, "0")}`);
+  if (gesture === "mouse-drag" || gesture === "touch-drag") expect(row.local_end).toBe("15:45");
   const added = page.getByRole("button", { name: new RegExp(`${LONG_NAME} · .* · ${member.displayName}`) });
   await expect(added).toBeVisible();
   await expect(added.locator("[data-practitioner-color]").first()).toHaveAttribute("data-practitioner-color", "teal");
@@ -317,8 +365,15 @@ async function deskJourney(page: Page, browser: import("@playwright/test").Brows
     await expect(owner.getByText(member.displayName).first()).toBeVisible();
     const [hh, mm] = expected.split(":").map(Number);
     await expect(owner.locator("body")).toContainText(new RegExp(`${hh % 12 || 12}:${String(mm).padStart(2, "0")}\\s*${hh < 12 ? "AM" : "PM"}`, "i"));
-    await owner.goto(`/calendar?view=day&day=${date}`);
-    await expect(owner.getByText(LONG_NAME).first()).toBeVisible();
+    // The owner's Calendar grid itself, in that day's column: the desk's booking at its own time (the owner's own visit for this client sits
+    // at a different time, so this cannot pass on it).
+    await owner.goto(`/calendar?day=${date}`);
+    const dayColumn = owner.locator(`[data-testid="week-day-column"][data-date="${date}"], [data-testid="team-day-column"][data-practitioner-id="${member.practitionerId}"]`).first();
+    const ownerCard = dayColumn.locator(`button[title*="${LONG_NAME}"][title*=" · ${expected} · "]`);
+    await expect(ownerCard).toHaveCount(1);
+    await expect(ownerCard).toBeVisible();
+    await ownerCard.scrollIntoViewIfNeeded();
+    await owner.screenshot({ path: testInfo.outputPath(`owner-calendar-${device}-${gesture}.png`), fullPage: true });
   } finally {
     await ownerContext.close();
   }
@@ -338,6 +393,14 @@ test.describe("emulated phone", () => {
   test("emulated phone: tap an hour cell, book, owner sees it", async ({ page, browser }, testInfo) => {
     await deskJourney(page, browser, testInfo, "emulated-phone", "tap");
   });
+  test("emulated phone: long-press and drag with a finger, book, owner sees it", async ({ page, browser, browserName }, testInfo) => {
+    test.skip(browserName !== "chromium", "the finger drag is driven through Chromium's DevTools touch input");
+    await deskJourney(page, browser, testInfo, "emulated-phone", "touch-drag");
+  });
+  test("emulated phone: a finger swipe scrolls the grid and books nothing", async ({ page, browserName }, testInfo) => {
+    test.skip(browserName !== "chromium", "the swipe is driven through Chromium's DevTools touch input");
+    await swipeScrolls(page, testInfo, "emulated-phone");
+  });
 });
 test.describe("emulated iPad", () => {
   test.use({ ...EMULATED_IPAD });
@@ -347,5 +410,9 @@ test.describe("emulated iPad", () => {
   test("emulated iPad: long-press and drag with a finger, book, owner sees it", async ({ page, browser, browserName }, testInfo) => {
     test.skip(browserName !== "chromium", "the finger drag is driven through Chromium's DevTools touch input");
     await deskJourney(page, browser, testInfo, "emulated-ipad", "touch-drag");
+  });
+  test("emulated iPad: a finger swipe scrolls the grid and books nothing", async ({ page, browserName }, testInfo) => {
+    test.skip(browserName !== "chromium", "the swipe is driven through Chromium's DevTools touch input");
+    await swipeScrolls(page, testInfo, "emulated-ipad");
   });
 });
