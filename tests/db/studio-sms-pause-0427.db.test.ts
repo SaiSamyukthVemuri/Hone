@@ -196,6 +196,60 @@ describe("a STOP on Hone's shared number blocks the studio's own number", () => 
   });
 });
 
+describe("Hone's own sending identity can never become a studio sender (Privacy D.1 finding 1)", () => {
+  const PLATFORM = "+15555550498";
+  const PLATFORM_MG = "MG" + "7".repeat(32);
+  const register = async (phone: string | null, mg: string | null) =>
+    String(
+      (await asRole("service_role", (q) => q(`select public.register_sms_platform_number($1, $2, 'ops-handle') as r`, [phone, mg]))).rows[0]!.r,
+    );
+  const facts = async (studio: SeededStudio, phone: string) =>
+    (await adminQuery(`select public.sms_send_permission_facts($1, $2) as f`, [studio.studioId, phone])).rows[0]!.f;
+
+  it("registers once; a second registration is reported, not duplicated", async () => {
+    expect(await register(PLATFORM, PLATFORM_MG)).toBe("registered");
+    expect(await register(PLATFORM, null)).toBe("already_registered");
+    expect(await register(null, null)).toBe("invalid_input");
+    expect(await register("not-a-number", null)).toBe("invalid_input");
+  });
+
+  it("a STOP to the platform number keeps blocking every sender even after a studio tries to take the number", async () => {
+    const phone = "+15555550485";
+    await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', $3)`, [PLATFORM, phone, `SM${randomUUID().replace(/-/g, "")}`]);
+    const s = await seedStudio("hon93-platform-taker");
+    studios.push(s);
+    await expect(seedSender(s, { ...ev(PLATFORM) })).rejects.toMatchObject({ code: "23514" });
+    await expect(seedSender(s, { ...ev("+15555550497"), msgSid: PLATFORM_MG })).rejects.toMatchObject({ code: "23514" });
+    const raw = await facts(A, phone);
+    expect(raw.keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: true })]);
+  });
+
+  it("a number registered while a studio already holds it is treated as non-studio (the STOP only widens)", async () => {
+    const phone = "+15555550486";
+    const held = ev("+15555550496");
+    const s = await seedStudio("hon93-platform-held");
+    studios.push(s);
+    await seedSender(s, held);
+    await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', $3)`, [held.phone, phone, `SM${randomUUID().replace(/-/g, "")}`]);
+    expect((await facts(A, phone)).keywords).toEqual([expect.objectContaining({ sender: held.phone })]);
+    expect(await register(held.phone, null)).toBe("registered_held_by_studio");
+    expect((await facts(A, phone)).keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: true })]);
+  });
+
+  it("the list is append-only, private, and its writer is service_role only", async () => {
+    await expect(adminQuery(`delete from public.sms_platform_numbers`)).rejects.toMatchObject({ code: "23514" });
+    await expect(adminQuery(`update public.sms_platform_numbers set actor = 'x'`)).rejects.toMatchObject({ code: "23514" });
+    for (const role of ["anon", "authenticated", "service_role"] as const) {
+      await expect(asRole(role, (q) => q(`select * from public.sms_platform_numbers limit 1`))).rejects.toMatchObject({ code: "42501" });
+    }
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, (q) => q(`select public.register_sms_platform_number('+15555550495', null, 'x')`))).rejects.toMatchObject({
+        code: "42501",
+      });
+    }
+  });
+});
+
 describe("0423 approval: every non-verified campaign status resolves no sender", () => {
   for (const status of ["failed", "unrecognized", "none", "suspended", "pending", "in_progress"]) {
     it(`${status}: no sender`, async () => {

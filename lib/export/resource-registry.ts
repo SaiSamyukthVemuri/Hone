@@ -1801,6 +1801,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Platform-owned STOP / START ledger, live since migration 0410: one append-only row per inbound keyword, keyed by the sender number and the client's phone (from 0423 kept as a keyed hash, with the plaintext only on rows not yet backfilled), with the provider message id and the time. It has no studio_id column, but from 0423 the sender number is a studio's own number (one active sender per studio, 0191), so a row can identify the studio a person asked to stop hearing from, and the client phone is personal data. It is still not studio-owned data: it is Hone's record of who asked not to be texted from which number, kept across client erasure and studio closure by design (deleting it would text someone who said STOP).",
   },
+  sms_platform_numbers: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only list (0427) of Hone's own sending identities: its shared number and Messaging Service, who listed them and when. No studio_id and no client data. It keeps Hone's own number from ever becoming a studio sender and makes a STOP sent to it block every studio.",
+  },
   sms_keyword_backfill_runs: {
     kind: "excluded",
     category: "platform",

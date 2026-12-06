@@ -50,6 +50,47 @@ describe("0427 up", () => {
   });
 });
 
+describe("0427 up: Privacy addendum D fixes", () => {
+  it("records the session user, not the definer owner", () => {
+    expect(code(UP)).not.toMatch(/default current_user/);
+    expect((code(UP).match(/db_user\s+text\s+not null default session_user/g) ?? []).length).toBe(2);
+  });
+
+  it("carries an in-file privilege self-check over the new table, the platform list and every function", () => {
+    const check = UP.slice(UP.indexOf("-- In-file self-check"));
+    for (const name of [
+      "public.set_studio_sms_pause(uuid, boolean, text, text)",
+      "public.studio_sms_pause_state(uuid)",
+      "public.register_sms_platform_number(text, text, text)",
+      "public.studio_sms_paused(uuid)",
+      "public.studio_sms_pause_events",
+      "public.sms_platform_numbers",
+    ]) {
+      expect(check, name).toContain(name);
+    }
+    expect(check).toContain("raise exception '0427 self-check:");
+  });
+
+  it("refuses Hone's own sending identity as a studio sender, on every write of the sender table", () => {
+    expect(code(UP)).toMatch(
+      /create trigger studio_sms_senders_refuse_platform_number\s+before insert or update of claimed_phone_number, phone_number, messaging_service_sid on public\.studio_sms_senders/,
+    );
+    for (const role of ["public", "anon", "authenticated", "service_role"]) {
+      expect(UP).toContain(`revoke execute on function public.register_sms_platform_number(text, text, text) from ${role};`);
+    }
+    expect(UP).toContain("revoke all on public.sms_platform_numbers from public, anon, authenticated, service_role;");
+  });
+
+  it("a listed platform number is never a studio sender in the facts", () => {
+    expect(UP).toContain("and not exists (select 1 from public.sms_platform_numbers x where x.phone_e164 = s.sender_e164) as studio_sender");
+  });
+
+  it("the rollback removes the platform list and its refusal", () => {
+    expect(DOWN).toContain("drop trigger if exists studio_sms_senders_refuse_platform_number on public.studio_sms_senders;");
+    expect(DOWN).toContain("drop table if exists public.sms_platform_numbers;");
+  });
+});
+
 describe("0427 down", () => {
   it("refuses while a studio is paused, and restores 0423's resolver and 0426's facts", () => {
     expect(DOWN).toContain("0427 down refused: a studio is paused");

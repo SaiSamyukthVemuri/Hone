@@ -25,6 +25,16 @@
 --    does not know as a studio's own is never treated as "a different sender". Every other key and value is unchanged from 0426
 --    (0423's body plus last_version).
 --
+-- 3. PLATFORM NUMBERS (Privacy addendum D.1, finding 1). The classification in 2 is computed at read time. If Hone's shared number
+--    (or its Messaging Service) later became a studio's own sender, its earlier STOPs would flip from "blocks every sender" to "that
+--    studio only". sms_platform_numbers lists Hone's own sending identities (no real number is seeded here: an operator registers them
+--    with scripts/sms-platform-number.mjs). A trigger on studio_sms_senders refuses any claim, adoption or finalize that would give a
+--    studio a listed number or Messaging Service, and the facts in 2 treat a listed number as non-studio whatever else holds it.
+--
+-- STUDIO DELETION (finding 2). Sender rows are deleted with their studio (0191 cascade). A STOP sent to a deleted studio's former
+-- number is then no studio's number, so it reads as an unknown-sender STOP and blocks every studio. Over-suppression, the safe
+-- direction; documented in docs/runbooks/sms-account-suspension.md.
+--
 -- PRIVILEGES. The table and the helper are revoked from public, anon, authenticated AND service_role by name. EXECUTE on the writer
 -- and the state reader, and on the two redefined functions, is revoked from all four by name and granted back to service_role only.
 -- ===========================================================================
@@ -43,7 +53,8 @@ create table public.studio_sms_pause_events (
   reason     text        not null check (char_length(btrim(reason)) between 3 and 500),
   -- Who: the operator's handle as typed, plus the database role that ran the command.
   actor      text        not null check (char_length(btrim(actor)) between 1 and 80),
-  db_user    text        not null default current_user,
+  -- session_user, not current_user: inside the definer writer current_user is the function owner, not the caller.
+  db_user    text        not null default session_user,
   created_at timestamptz not null default pg_catalog.clock_timestamp()
 );
 
@@ -222,6 +233,104 @@ revoke execute on function public.resolve_approved_studio_sms_sender(uuid) from 
 grant execute on function public.resolve_approved_studio_sms_sender(uuid) to service_role;
 
 -- ---------------------------------------------------------------------------
+-- 3. Hone's own sending identities (platform numbers): never a studio's sender
+-- ---------------------------------------------------------------------------
+create table public.sms_platform_numbers (
+  id                    bigint      generated always as identity primary key,
+  -- Hone's own number (E.164), or null when only the Messaging Service is listed.
+  phone_e164            text        unique check (phone_e164 is null or phone_e164 ~ '^\+[1-9][0-9]{7,14}$'),
+  messaging_service_sid text        unique check (messaging_service_sid is null or messaging_service_sid ~ '^MG[0-9a-fA-F]{32}$'),
+  actor                 text        not null check (char_length(btrim(actor)) between 1 and 80),
+  db_user               text        not null default session_user,
+  created_at            timestamptz not null default pg_catalog.clock_timestamp(),
+  constraint sms_platform_numbers_something check (phone_e164 is not null or messaging_service_sid is not null)
+);
+alter table public.sms_platform_numbers enable row level security;
+alter table public.sms_platform_numbers force row level security;
+revoke all on public.sms_platform_numbers from public, anon, authenticated, service_role;
+
+-- Append-only: removing a row would let a studio claim Hone's number and reopen the hole this closes.
+create or replace function public.sms_platform_numbers_guard()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  raise exception 'sms_platform_numbers is append-only' using errcode = 'check_violation';
+end;
+$$;
+revoke all privileges on function public.sms_platform_numbers_guard() from public, anon, authenticated, service_role;
+create trigger sms_platform_numbers_row_guard before update or delete on public.sms_platform_numbers
+  for each row execute function public.sms_platform_numbers_guard();
+create trigger sms_platform_numbers_truncate_guard before truncate on public.sms_platform_numbers
+  for each statement execute function public.sms_platform_numbers_guard();
+
+comment on table public.sms_platform_numbers is
+  'HON-93 (0427). Hone''s own sending identities (the shared number and its Messaging Service). Never a studio sender: a trigger on studio_sms_senders refuses them, and sms_send_permission_facts treats a STOP to a listed number as an unknown-sender STOP. Append-only; written only by register_sms_platform_number.';
+
+create or replace function public.register_sms_platform_number(
+  p_phone_e164            text,
+  p_messaging_service_sid text,
+  p_actor                 text
+) returns text
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+set lock_timeout = '5s'
+as $$
+begin
+  if (p_phone_e164 is null and p_messaging_service_sid is null)
+     or (p_phone_e164 is not null and p_phone_e164 !~ '^\+[1-9][0-9]{7,14}$')
+     or (p_messaging_service_sid is not null and p_messaging_service_sid !~ '^MG[0-9a-fA-F]{32}$')
+     or p_actor is null or char_length(btrim(p_actor)) not between 1 and 80 then
+    return 'invalid_input';
+  end if;
+  if exists (select 1 from public.sms_platform_numbers x
+              where x.phone_e164 = p_phone_e164 or x.messaging_service_sid = p_messaging_service_sid) then
+    return 'already_registered';
+  end if;
+  insert into public.sms_platform_numbers (phone_e164, messaging_service_sid, actor)
+  values (p_phone_e164, p_messaging_service_sid, btrim(p_actor));
+  -- Registered even when a studio sender already holds it: the facts then treat it as non-studio, which only widens a STOP.
+  return case when exists (
+    select 1 from public.studio_sms_senders ss
+     where ss.phone_number = p_phone_e164 or ss.claimed_phone_number = p_phone_e164 or ss.messaging_service_sid = p_messaging_service_sid)
+    then 'registered_held_by_studio' else 'registered' end;
+end;
+$$;
+revoke execute on function public.register_sms_platform_number(text, text, text) from public;
+revoke execute on function public.register_sms_platform_number(text, text, text) from anon;
+revoke execute on function public.register_sms_platform_number(text, text, text) from authenticated;
+revoke execute on function public.register_sms_platform_number(text, text, text) from service_role;
+grant execute on function public.register_sms_platform_number(text, text, text) to service_role;
+
+comment on function public.register_sms_platform_number(text, text, text) is
+  'HON-93 (0427). List one of Hone''s own sending identities (number and/or Messaging Service). Returns registered | registered_held_by_studio | already_registered | invalid_input. service_role only.';
+
+-- The refusal for every writer of studio_sms_senders: the 0191 claim, adoption, provisioning finalize, anything later.
+create or replace function public.studio_sms_senders_refuse_platform_number()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if exists (
+    select 1 from public.sms_platform_numbers x
+     where (x.phone_e164 is not null and x.phone_e164 in (new.claimed_phone_number, new.phone_number))
+        or (x.messaging_service_sid is not null and x.messaging_service_sid = new.messaging_service_sid)
+  ) then
+    raise exception 'sms_platform_number: Hone''s own sending identity cannot be a studio sender' using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$;
+revoke all privileges on function public.studio_sms_senders_refuse_platform_number() from public, anon, authenticated, service_role;
+create trigger studio_sms_senders_refuse_platform_number
+  before insert or update of claimed_phone_number, phone_number, messaging_service_sid on public.studio_sms_senders
+  for each row execute function public.studio_sms_senders_refuse_platform_number();
+
+-- ---------------------------------------------------------------------------
 -- 2. 0426's facts, redefined: a keyword event on a number that is no studio's own sender is an unknown-sender event
 -- ---------------------------------------------------------------------------
 create or replace function public.sms_send_permission_facts(
@@ -256,7 +365,9 @@ begin
        evk as (select s.*,
                       s.sender_e164 is not null and exists (
                         select 1 from public.studio_sms_senders ss
-                         where ss.phone_number = s.sender_e164 or ss.claimed_phone_number = s.sender_e164) as studio_sender
+                         where ss.phone_number = s.sender_e164 or ss.claimed_phone_number = s.sender_e164)
+                      -- a listed platform number is never a studio's own, whoever holds a row for it
+                      and not exists (select 1 from public.sms_platform_numbers x where x.phone_e164 = s.sender_e164) as studio_sender
                  from ev s),
        u as (select max(s.occurred_at) as unknown_stop_at from evk s where not s.studio_sender and s.kind = 'stop')
   select jsonb_build_object(
@@ -336,5 +447,49 @@ grant execute on function public.sms_send_permission_facts(uuid, text, timestamp
 
 comment on function public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[]) is
   'The ONE reader of the consent and STOP/START ledgers for one (studio, phone). With hashes it matches the keyword ledger by plaintext or by (key id, hash) under any key in the keyring, reports keyring_gap (fail closed) when a row is hashed under a key the caller lacks, and stamp_explained. From 0427 a keyword event on a number that is no studio''s own sender (Hone''s shared number) is reported with sender null, so its STOP blocks every sender. service_role only.';
+
+-- ---------------------------------------------------------------------------
+-- In-file self-check
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_role text;
+  v_fn   text;
+  v_tbl  text;
+begin
+  foreach v_fn in array array[
+    'public.set_studio_sms_pause(uuid, boolean, text, text)',
+    'public.studio_sms_pause_state(uuid)',
+    'public.register_sms_platform_number(text, text, text)',
+    'public.resolve_approved_studio_sms_sender(uuid)',
+    'public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])'] loop
+    foreach v_role in array array['anon', 'authenticated'] loop
+      if has_function_privilege(v_role, v_fn, 'execute') then
+        raise exception '0427 self-check: % can execute %', v_role, v_fn using errcode = 'check_violation';
+      end if;
+    end loop;
+    if not has_function_privilege('service_role', v_fn, 'execute') then
+      raise exception '0427 self-check: service_role cannot execute %', v_fn using errcode = 'check_violation';
+    end if;
+  end loop;
+  foreach v_fn in array array[
+    'public.studio_sms_paused(uuid)',
+    'public.studio_sms_pause_events_guard()',
+    'public.sms_platform_numbers_guard()',
+    'public.studio_sms_senders_refuse_platform_number()'] loop
+    foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
+      if has_function_privilege(v_role, v_fn, 'execute') then
+        raise exception '0427 self-check: % can execute %', v_role, v_fn using errcode = 'check_violation';
+      end if;
+    end loop;
+  end loop;
+  foreach v_tbl in array array['public.studio_sms_pause_events', 'public.sms_platform_numbers'] loop
+    foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
+      if has_table_privilege(v_role, v_tbl, 'select, insert, update, delete, truncate, references, trigger') then
+        raise exception '0427 self-check: % holds a privilege on %', v_role, v_tbl using errcode = 'check_violation';
+      end if;
+    end loop;
+  end loop;
+end $$;
 
 commit;
