@@ -106,3 +106,25 @@ describe("deliverWelcomeEmail — claim / stamp error handling (no false success
     expect(err).not.toHaveBeenCalled();
   });
 });
+
+// OPS (6 Dec, #1878): the operator resend has the welcome sender's fail-closed recipient guard. A harness address is
+// reachable ONLY through the active fake transport; on the real provider path it is refused from every origin.
+describe("deliverWelcomeEmail — recipient guard", () => {
+  it("the real provider path refuses a harness address from every origin, and records the attempt as failed", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const origin of ["https://hone.care", "https://hone-staging.example.test", "http://localhost:3000"]) {
+      record.mockClear();
+      expect(await deliverWelcomeEmail(admin, { ...PARAMS, origin }), origin).toBe("failed");
+      expect(record).toHaveBeenCalledWith(admin, "studio-1", "att-1", "failed");
+    }
+    expect(err).toHaveBeenCalledWith("welcome_email_error:recipient:refused");
+  });
+
+  it("outside production a synthetic Twin address is refused even through the fake; a resend.dev inbox is allowed", async () => {
+    setFake("success");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const twin = { ...PARAMS, origin: "https://hone-staging.example.test" };
+    expect(await deliverWelcomeEmail(admin, { ...twin, ownerEmail: "twin-owner-1@twin.example.com" })).toBe("failed");
+    expect(await deliverWelcomeEmail(admin, { ...twin, ownerEmail: "delivered+welcome@resend.dev" })).toBe("sent");
+  });
+});

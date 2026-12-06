@@ -169,6 +169,16 @@ describe("deliverStudioWelcome applies the guard before the provider", () => {
     err.mockRestore();
   });
 
+  it("the real provider path refuses a harness address from every origin, production included", async () => {
+    for (const o of ["https://hone.care", "https://hone-staging.example.test", "http://localhost:3000", ""]) {
+      expect(welcomeRecipientAllowed(o, "success+owner@harness.local"), o).toBe(false);
+      expect(welcomeRecipientAllowed(o, "owner@HARNESS.LOCAL"), o).toBe(false);
+      const r = await run("success+owner@harness.local", { origin: o });
+      expect(r.result, o).toBe("refused");
+      expect(r.send).not.toHaveBeenCalled();
+    }
+  });
+
   it("production mails the owner; the E2E fake may address an exact harness recipient, and nothing else", async () => {
     expect((await run("owner@studio.example.org", { origin: "https://hone.care" })).result).toBe("sent");
     expect((await run("success+owner@harness.local", { fake: true })).result).toBe("sent");

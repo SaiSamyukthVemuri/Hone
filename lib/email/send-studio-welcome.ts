@@ -39,16 +39,21 @@ export type StudioWelcomeResult = "sent" | "none" | "retry" | "refused" | "not_c
 /** The one origin from which a welcome email may reach a real owner. */
 export const WELCOME_PRODUCTION_ORIGIN: string = CANONICAL_HOST;
 const TEST_INBOX_DOMAIN = "resend.dev";
+const HARNESS_DOMAIN = "harness.local";
 
 /**
  * Fail-closed: may a welcome email go to `address` from a deployment whose app origin is `origin`? From exactly the
  * production origin, any single well-formed address; from anywhere else (including no or a malformed origin), only an
- * address whose domain is EXACTLY resend.dev. Look-alikes (resend.dev.evil.com, xresend.dev) are refused.
+ * address whose domain is EXACTLY resend.dev. Look-alikes (resend.dev.evil.com, xresend.dev) are refused, and the E2E
+ * harness domain (harness.local) is refused from every origin: only the active fake transport may address it.
  */
 export function welcomeRecipientAllowed(origin: string | null | undefined, address: string | null | undefined): boolean {
   if (typeof address !== "string" || !/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(address)) return false;
+  const domain = address.slice(address.lastIndexOf("@") + 1).toLowerCase();
+  // The E2E harness domain is never a real recipient, from any origin; only the fake transport may address it (below).
+  if (domain === HARNESS_DOMAIN) return false;
   if (typeof origin === "string" && origin.replace(/\/+$/, "") === WELCOME_PRODUCTION_ORIGIN) return true;
-  return address.slice(address.lastIndexOf("@") + 1).toLowerCase() === TEST_INBOX_DOMAIN;
+  return domain === TEST_INBOX_DOMAIN;
 }
 
 type Rpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>;
