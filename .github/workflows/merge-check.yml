@@ -258,25 +258,27 @@ jobs:
   # Same build, 2 vCPU, with and without the 8 GB memory cap, memory sampled
   # every 10 s and a hard cut-off well inside the job timeout so the log survives.
   build-probe:
-    name: build probe (${{ matrix.memory }})
+    name: build probe (${{ matrix.variant }})
     if: github.event.action == 'labeled' && github.event.label.name == 'ci-build-probe'
     runs-on: ubuntu-24.04
     timeout-minutes: 28
     strategy:
       fail-fast: false
       matrix:
-        memory: [8gb, 16gb]
+        include:
+          - { variant: control-4g, heap: "4096", args: "" }
+          - { variant: heap-3g, heap: "3072", args: "" }
+          - { variant: no-build-lint-4g, heap: "4096", args: "--no-lint" }
+          - { variant: no-build-lint-3g, heap: "3072", args: "--no-lint" }
     steps:
-      - name: Emulate 2 vCPU, and 8 GB on the 8gb leg
-        env:
-          MEMORY: ${{ matrix.memory }}
+      - name: Emulate the private runner, 2 vCPU and 8 GB
         run: |
           for c in /sys/devices/system/cpu/cpu[0-9]*; do
             n="${c##*cpu}"
             if [ "$n" -ge 2 ]; then echo 0 | sudo tee "$c/online" >/dev/null; fi
           done
           total=$(awk '/MemTotal/{print $2}' /proc/meminfo)
-          if [ "$MEMORY" = 8gb ]; then echo $(( (total - 8100000) / 2048 )) | sudo tee /proc/sys/vm/nr_hugepages >/dev/null; fi
+          echo $(( (total - 8100000) / 2048 )) | sudo tee /proc/sys/vm/nr_hugepages >/dev/null
           echo "nproc=$(nproc) hugepages=$(awk '/HugePages_Total/{print $2}' /proc/meminfo)"; swapon --show; lscpu | grep 'Model name'
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -297,13 +299,16 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Build, as ci.yml runs it, with memory sampled every 10 s
         env:
-          NODE_OPTIONS: --require ./scripts/block-google-fonts.cjs --max-old-space-size=4096
+          NODE_OPTIONS: --require ./scripts/block-google-fonts.cjs --max-old-space-size=${{ matrix.heap }}
+          BUILD_ARGS: ${{ matrix.args }}
         run: |
-          (while true; do echo "$(date +%T) $(free -m | awk '/Mem:/{print "used="$3" avail="$7} /Swap:/{print "swap="$3}' | tr '\n' ' ')"; sleep 10; done) > "$RUNNER_TEMP/mem.log" 2>&1 &
+          (while true; do echo "$(date +%T) $(free -m | awk '/Mem:/{print "used="$3" avail="$7} /Swap:/{print "swap="$3}' | tr '\n' ' ')"; sleep 10; done) 2>&1 | tee "$RUNNER_TEMP/mem.log" &
           start=$(date +%s); set +e
-          timeout 20m /usr/bin/time -v npm run build > "$RUNNER_TEMP/build.log" 2>&1; rc=$?
+          timeout 20m /usr/bin/time -v npm run build -- --experimental-debug-memory-usage $BUILD_ARGS > "$RUNNER_TEMP/build.log" 2>&1; rc=$?
           echo "build exit=$rc seconds=$(( $(date +%s) - start ))"
           grep -E "Maximum resident|Elapsed|Exit status" "$RUNNER_TEMP/build.log"
+          echo "--- next memory debug"; grep -iE "memory|heap|rss" "$RUNNER_TEMP/build.log" | tail -15
+          echo "PEAK_USED_MB=$(awk '{for(i=1;i<=NF;i++) if($i ~ /^used=/){split($i,a,"=");if(a[2]>m)m=a[2]}} END{print m}' "$RUNNER_TEMP/mem.log")"
           tail -25 "$RUNNER_TEMP/build.log"
           echo "--- memory, last 40 samples"; tail -40 "$RUNNER_TEMP/mem.log"
           exit 0
