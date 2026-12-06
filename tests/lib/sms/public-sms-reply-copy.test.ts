@@ -184,6 +184,21 @@ describe("per-studio senders: the wording describes the scope the code enforces 
       expect(t, f).not.toMatch(/Hone sends (you )?text messages on behalf|from a Hone phone number|a single Hone platform number|texts on that studio's behalf/);
     }
   });
+  it("/privacy says what a waitlist re-consent keeps, for how long, and when a code is sent (0428, Privacy addendum F.2)", () => {
+    const t = flat("app/privacy/page.tsx");
+    for (const s of [
+      "Turning waitlist texts back on. If a studio's waitlist email could not be texted to you because of an earlier opt-out, it may include a link to turn that studio's waitlist texts back on.",
+      "We text a 6-digit code to the number on your waitlist entry only when you ask for one on that page.",
+      "a keyed fingerprint of your number (never the number itself), the exact wording you agreed to, the time, and the studio.",
+      "These records are deleted with your waitlist entry.",
+      "Hone keeps the opt-out record itself, as described above;",
+      "They turn texts back on only for that studio's waitlist, never for appointment texts.",
+      "An opt-out sent to Hone's own number, or one a studio recorded for you, cannot be lifted this way.",
+    ]) {
+      expect(t).toContain(s);
+    }
+    expect(t).not.toContain("contact the studio to ask for texts");
+  });
   it("4a, wording A and 4b are on /privacy, rewritten for studio numbers (PROPOSED for Privacy re-review)", () => {
     const t = flat("app/privacy/page.tsx");
     for (const s of [
@@ -197,7 +212,8 @@ describe("per-studio senders: the wording describes the scope the code enforces 
       "If you tick the text-message box when you book online, or on a consent page the studio sent you by email,",
       "Appointment texts go to clients who agreed on that studio's booking form, or on a consent page the studio sent them by email;",
       "reply HELP and the studio's number answers with the studio's name and where to get help, or email Hone support at support@hone.care.",
-      "you did not give. Waitlist invitations then come by email only; contact the studio to ask for texts.",
+      // 0428 (Privacy addendum F.2): the email-only sentence now points to the re-consent link instead of "contact the studio".
+      "you did not give. Waitlist invitations then come by email; see Turning waitlist texts back on below.",
       "showing the time and a partly hidden form of your number.",
     ]) {
       expect(t).toContain(s);

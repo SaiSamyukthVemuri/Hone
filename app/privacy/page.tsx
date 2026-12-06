@@ -611,8 +611,27 @@ export default function PrivacyPolicyPage() {
         studio number lifts the block for appointment texts from that number
         you have already agreed to receive; it does not turn waitlist texts
         back on, it does not delete the record, and it does not give consent
-        you did not give. Waitlist invitations then come by email only; contact
-        the studio to ask for texts.
+        you did not give. Waitlist invitations then come by email; see{" "}
+        <strong>Turning waitlist texts back on</strong> below.
+      </P>
+      {/* HON-93 / 0428, Privacy addendum F.2: what a waitlist re-consent keeps. Pinned by tests/lib/sms/public-sms-reply-copy.test.ts.
+          The wording of the re-consent itself is a placeholder pending copy approval (lib/waitlist/sms-reconsent-copy.ts). */}
+      <P>
+        <strong>Turning waitlist texts back on.</strong> If a studio&rsquo;s
+        waitlist email could not be texted to you because of an earlier
+        opt-out, it may include a link to turn that studio&rsquo;s waitlist
+        texts back on. We text a 6-digit code to the number on your waitlist
+        entry only when you ask for one on that page. Nothing changes until
+        you tick the box and enter the code. When you do, we keep a record of
+        your agreement: a keyed fingerprint of your number (never the number
+        itself), the exact wording you agreed to, the time, and the studio.
+        Each code request is recorded with the same fingerprint, so we can
+        limit how often codes are sent. These records are deleted with your
+        waitlist entry. Hone keeps the opt-out record itself, as described
+        above; a re-consent does not change or delete it. They turn texts back
+        on only for that studio&rsquo;s waitlist, never for appointment texts.
+        An opt-out sent to Hone&rsquo;s own number, or one a studio recorded
+        for you, cannot be lifted this way.
       </P>
       <P>
         We keep this record for as long as Hone sends text messages and do not

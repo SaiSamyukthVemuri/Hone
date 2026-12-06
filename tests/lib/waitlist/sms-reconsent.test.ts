@@ -79,15 +79,19 @@ describe("the page", () => {
     expect(await loadWaitlistReconsent(db, readStudio, t, NOW)).toEqual({ state: "unavailable" });
   });
 
-  it("not liftable, paused, or a failed read: dead page; spent link or already lifted: 'already on'", async () => {
+  it("not liftable, paused, a failed read, or a spent link whose lift is no longer in effect: dead page; 'already on' only while lifted", async () => {
     for (const s of [{ liftable: false }, { paused: true }]) {
       db.state = { liftable: true, lifted: false, cleared_row_ids: [], paused: false, nonce_used: false, ...s };
       expect(await loadWaitlistReconsent(db, readStudio, token(), NOW)).toEqual({ state: "unavailable" });
     }
     db.state = null;
     expect(await loadWaitlistReconsent(db, readStudio, token(), NOW)).toEqual({ state: "unavailable" });
-    for (const s of [{ nonce_used: true }, { lifted: true }]) {
-      db.state = { liftable: true, lifted: false, cleared_row_ids: [], paused: false, nonce_used: false, ...s };
+    // Privacy addendum F.1: approved, then a fresh STOP. The link is spent and the lift is gone, so it must not say "already on".
+    db.state = { liftable: true, lifted: false, cleared_row_ids: [], paused: false, nonce_used: true };
+    expect(await loadWaitlistReconsent(db, readStudio, token(), NOW)).toEqual({ state: "unavailable" });
+    const notLifted: State = { liftable: true, lifted: false, cleared_row_ids: [], paused: false, nonce_used: false };
+    for (const s of [{ lifted: true, nonce_used: true }, { lifted: true }]) {
+      db.state = { ...notLifted, ...s };
       expect(await loadWaitlistReconsent(db, readStudio, token(), NOW)).toEqual({ state: "already_on", studioName: "Glow Studio" });
     }
   });

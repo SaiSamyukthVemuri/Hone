@@ -68,8 +68,9 @@ export async function loadWaitlistReconsent(db: Db, readStudio: StudioReader, to
   if (!r) return { state: "unavailable" };
   const s = await readReconsentState(db, { studioId: r.studioId, entryId: r.entryId, phone: r.storedPhone, nonceHash: r.nonceHash });
   if (!s.ok) return { state: "unavailable" };
-  if (s.nonceUsed || s.lifted) return { state: "already_on", studioName: r.studioName };
-  if (!s.liftable || s.paused || !studioMaySendSms(r.studioId)) return { state: "unavailable" };
+  // "Already on" only while the lift is in effect NOW (Privacy addendum F.1). A spent link whose lift a later STOP undid is a dead link.
+  if (s.lifted) return { state: "already_on", studioName: r.studioName };
+  if (s.nonceUsed || !s.liftable || s.paused || !studioMaySendSms(r.studioId)) return { state: "unavailable" };
   const e164 = normalizePhoneForSms(r.storedPhone) as string;
   return { state: "ready", studioId: r.studioId, studioName: r.studioName, lastFour: e164.slice(-4) };
 }

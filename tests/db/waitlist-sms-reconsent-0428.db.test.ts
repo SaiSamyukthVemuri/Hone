@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
-import { adminTx, asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
+import { Client } from "pg";
+import { adminQuery, adminTx, asRole, closePool, resolveLocalDbUrl, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 import { registerStudioSenderNumbers } from "./helpers/sms-studio-sender-numbers";
 import { ledgerPhoneArgs } from "@/lib/sms/phone-hash";
 import { SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
@@ -418,5 +419,65 @@ describe("STORE: append-only, erased with the entry, private", () => {
       q(`select public.waitlist_sms_reconsent_state($1, $2, '[]'::jsonb, array['k1'], null) as s`, [A.studioId, randomUUID()]),
     );
     expect(s.rows[0].s).toMatchObject({ liftable: false, lifted: false });
+  });
+});
+
+// Privacy addendum F.3. begin_waitlist_sms_reconsent takes a SHARE lock on sms_keyword_events so that no STOP can commit BELOW the
+// watermark it reads. The cost is that an inbound STOP arriving during that one statement WAITS for it. This proves the wait is real,
+// short (it ends when the begin's transaction ends) and that the STOP then commits, above the watermark, so it blocks the record.
+// COMMITTED data on two connections (a rolled-back transaction cannot show a second session waiting); a fresh random number and a
+// fresh entry, deleted afterwards. The ledger row stays (append-only); its number is synthetic and unique to this run.
+describe("CONCURRENCY: a STOP during the code request waits briefly, then commits and blocks the record", () => {
+  it("the STOP waits on the SHARE lock only while the begin is open, then records above the watermark", async () => {
+    const phone = `+1604555${String(Math.floor(Math.random() * 10000)).padStart(4, "0")}`;
+    const e = await adminTx((q) => entry(q, A, phone));
+    const holder = new Client({ connectionString: resolveLocalDbUrl() });
+    const stopper = new Client({ connectionString: resolveLocalDbUrl() });
+    await holder.connect();
+    await stopper.connect();
+    try {
+      // An earlier STOP to the studio's own sender, so the entry is liftable.
+      await adminTx(async (q) => {
+        const at = await keyword(q, K1, STUDIO_SENDER, phone, "stop");
+        await stampEntry(q, e, at, "twilio_stop");
+      });
+      const n = nonce();
+      const a = hashArgs(K1, phone);
+      await holder.query("begin");
+      const begun = await holder.query(`select public.begin_waitlist_sms_reconsent($1, $2, $3::jsonb, $4::text[], $5, $6::bytea) as r`, [
+        A.studioId, e, JSON.stringify(a.p_phone_hashes), a.p_key_ids, a.p_active_key_id, n,
+      ]);
+      expect(String(begun.rows[0].r)).toBe("ok");
+      const stopperPid = (await stopper.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
+
+      // The inbound STOP, as the webhook records it, on its own connection.
+      const started = Date.now();
+      const stop = stopper.query(`select public.record_sms_keyword($1, $2, 'stop', $3, $4::jsonb, $5, $6::text[]) as r`, [
+        STUDIO_SENDER, phone, `SM${randomUUID().replace(/-/g, "")}`, JSON.stringify(a.p_phone_hashes), a.p_active_key_id, a.p_key_ids,
+      ]);
+      // It is genuinely waiting on a lock while the begin's transaction is open.
+      let waiting = false;
+      for (let i = 0; i < 50 && !waiting; i++) {
+        const w = await adminQuery(`select wait_event_type from pg_stat_activity where pid = $1`, [stopperPid]);
+        waiting = w.rows[0]?.wait_event_type === "Lock";
+        if (!waiting) await new Promise((r) => setTimeout(r, 20));
+      }
+      expect(waiting, "the STOP should wait on the SHARE lock").toBe(true);
+      const held = Date.now();
+      await holder.query("commit");
+      const recorded = await stop;
+      const waited = Date.now() - started;
+      expect(String(recorded.rows[0].r)).toBe("recorded");
+      // The wait is bounded by how long the begin stayed open (here, the polling above), never by a timeout.
+      expect(waited).toBeLessThan(held - started + 2000);
+
+      // It committed ABOVE the watermark, so the record refuses: the STOP that arrived mid-flow wins.
+      expect(await adminTx((q) => record(q, A, e, n, K1, phone))).toBe("stopped_since");
+    } finally {
+      await holder.query("rollback").catch(() => undefined);
+      await holder.end();
+      await stopper.end();
+      await adminQuery(`delete from public.new_client_waitlist_entries where id = $1`, [e]);
+    }
   });
 });
