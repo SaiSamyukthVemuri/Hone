@@ -347,6 +347,8 @@ export const BROWSER_GROUPS = {
       "disabled-button-feedback.spec.ts",
       "invitation-reconciliation.spec.ts",
       "invite-only.spec.ts",
+      // HON-84: an invited owner's first sign-in sends ONE signup email; a second sign-in and retried requests send none.
+      "studio-signup-alert.spec.ts",
       // Connected practitioner journey (opt-in: self-skips unless MULTI_PRACTITIONER_JOURNEY_E2E=1, so a targeted lane lists it but runs nothing).
       "practitioner-journey.spec.ts",
       // HON-44: a practitioner's Settings and navigation lack the owner-managed sections, each restricted URL is refused in place, intake

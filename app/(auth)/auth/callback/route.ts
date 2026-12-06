@@ -7,6 +7,7 @@ import {
 import { isAnalyticsUuid } from "@/lib/analytics/ids";
 import { RETURN_TO_COOKIE, returnToDestination, returnToKeyFromCookieHeader } from "@/lib/auth/return-to";
 import { isDeskEnabled } from "@/lib/desk/flag";
+import { scheduleOwnerSignupAlerts } from "@/lib/platform-alerts/signup-alert-server";
 import { receptionistOnlyLandsOnDesk } from "@/lib/auth/receptionist-landing";
 import type { EntrySupabase } from "@/lib/desk/entry";
 
@@ -52,6 +53,11 @@ export async function GET(request: Request) {
           rec && typeof rec === "object"
             ? (rec as { status?: string; choose_studio?: boolean; role?: string })
             : null;
+        // HON-84: a membership was just linked at sign-in. If it activated a studio's owner, that studio's one signup email is
+        // owed (0413); send it after the response. Claims nothing for any other studio or on any later sign-in.
+        if (status?.status === "linked" || status?.status === "already_linked") {
+          scheduleOwnerSignupAlerts(data.user.id);
+        }
         if (status?.status === "acceptance_required") {
           dest = "/accept-invitation";
         } else if (status?.status === "conflict") {
