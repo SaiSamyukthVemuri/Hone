@@ -64,13 +64,15 @@ language plpgsql
 set search_path = pg_catalog, pg_temp
 as $$
 begin
-  if tg_op = 'UPDATE' and tg_level = 'ROW'
-     and pg_catalog.current_setting('hone.sms_keyword_backfill', true) = 'on'
-     and old.phone_hash is null and old.hash_key_id is null
-     and new.phone_hash is not null and new.hash_key_id is not null
-     and (pg_catalog.to_jsonb(new) - 'phone_hash' - 'hash_key_id') = (pg_catalog.to_jsonb(old) - 'phone_hash' - 'hash_key_id')
-  then
-    return new;
+  if tg_op = 'UPDATE' and tg_level = 'ROW' then
+    -- OLD and NEW are only touched here, so TRUNCATE and DELETE never depend on evaluation order.
+    if pg_catalog.current_setting('hone.sms_keyword_backfill', true) = 'on'
+       and old.phone_hash is null and old.hash_key_id is null
+       and new.phone_hash is not null and new.hash_key_id is not null
+       and (pg_catalog.to_jsonb(new) - 'phone_hash' - 'hash_key_id') = (pg_catalog.to_jsonb(old) - 'phone_hash' - 'hash_key_id')
+    then
+      return new;
+    end if;
   end if;
   raise exception 'sms_keyword_events is append-only' using errcode = 'check_violation';
 end;
@@ -187,11 +189,19 @@ create or replace function public.sms_send_permission_facts(
   p_phone_hashes  jsonb default null,
   p_key_ids       text[] default null
 ) returns jsonb
-language sql
+language plpgsql
 stable
 security definer
 set search_path = pg_catalog, pg_temp
 as $$
+begin
+  -- DEPLOY SKEW (fail closed). A caller that passes no hashes (the pre-hash application, after a roll-back) would read a hash-only STOP as
+  -- "no STOP" and text someone who said STOP. Once the ledger holds a hashed row, a hash-less read RAISES; the old application turns a read
+  -- error into "do not send".
+  if p_phone_hashes is null and exists (select 1 from public.sms_keyword_events g where g.phone_hash is not null) then
+    raise exception 'sms_send_permission_facts: the ledger holds hashed rows; a read without hashes is refused' using errcode = '55000';
+  end if;
+  return (
   with v as (select public.sms_normalized_phone(coalesce(p_phone, '')) as phone),
        h as (select x.h_key_id, x.h_hash from public.sms_phone_hash_set(p_phone_hashes) x),
        -- this phone's keyword events: a plaintext row, or a hashed row under any key the caller holds
@@ -257,7 +267,9 @@ as $$
         ) k
     ), '[]'::jsonb)
   )
-  from v;
+  from v
+  );
+end;
 $$;
 
 create or replace function public.record_sms_keyword(
@@ -290,6 +302,11 @@ begin
     raise exception 'record_sms_keyword: not a message id' using errcode = '22023';
   end if;
   -- BEFORE the receipt: a refusal here must leave no receipt, or the provider's retry would be answered 'duplicate' and the keyword lost.
+  -- A hash-less write once the ledger holds hashed rows is the pre-hash application after a roll-back: refuse (the route answers 500 and the
+  -- provider retries once the new application is back), rather than write a plaintext number or lose the keyword.
+  if not v_hashed and exists (select 1 from public.sms_keyword_events g where g.phone_hash is not null) then
+    raise exception 'record_sms_keyword: the ledger holds hashed rows; a write without hashes is refused' using errcode = '55000';
+  end if;
   if v_hashed then
     if p_active_key_id is null or p_key_ids is null or not (p_active_key_id = any (p_key_ids)) then
       raise exception 'record_sms_keyword: no active key in the keyring' using errcode = '22023';
@@ -374,6 +391,9 @@ declare
 begin
   if v_phone is null then
     return 'nothing_to_stop';
+  end if;
+  if not v_hashed and exists (select 1 from public.sms_keyword_events g where g.phone_hash is not null) then
+    raise exception 'record_sms_provider_stop: the ledger holds hashed rows; a write without hashes is refused' using errcode = '55000';
   end if;
   if v_hashed then
     if p_active_key_id is null or p_key_ids is null or not (p_active_key_id = any (p_key_ids)) then
@@ -479,7 +499,7 @@ begin
   end loop;
   perform pg_catalog.set_config('hone.sms_keyword_backfill', 'off', true);
   insert into public.sms_keyword_backfill_runs (ran_by, db_user, key_id, rows_filled)
-  values (p_ran_by, pg_catalog.session_user::text, p_key_id, v_n);
+  values (p_ran_by, session_user::text, p_key_id, v_n);
   return v_n;
 end;
 $$;

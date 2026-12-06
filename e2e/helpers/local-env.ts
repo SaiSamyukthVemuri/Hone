@@ -29,6 +29,7 @@ import os from "node:os";
 import path from "node:path";
 import { resendLedgerPath } from "./resend-ledger-config";
 import { twilioEgressLogPath, withTwilioEgressFake } from "./twilio-egress-config";
+import { SMS_HASH_TEST_ENV } from "../../tests/stubs/sms-hash-test-env";
 
 const LOCAL_SUPABASE_URL = "http://127.0.0.1:54321";
 const LOCAL_DB_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
@@ -327,6 +328,8 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000",
   TWILIO_AUTH_TOKEN: "dummy-twilio-token",
   TWILIO_FROM_NUMBER: "+15555550100",
+  // HON-93 keyed hash: without a key no text is sent and an inbound STOP answers 500. SYNTHETIC test keys only (never a real key).
+  ...SMS_HASH_TEST_ENV,
   STRIPE_SECRET_KEY: "sk_test_dummy",
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_dummy",
   STRIPE_WEBHOOK_SECRET: "whsec_dummy",

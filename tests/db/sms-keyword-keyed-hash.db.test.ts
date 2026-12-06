@@ -205,6 +205,37 @@ describe("PROOF 2: a missing or unlisted key stops sending and loses nothing", (
   });
 });
 
+describe("deploy skew: a roll-back to the pre-hash application cannot read a hash-only STOP as 'no STOP'", () => {
+  it("once the ledger holds a hashed row, a read WITHOUT hashes RAISES (the old application turns that into 'do not send')", async () => {
+    await rolledBack(async (q) => {
+      await rec(q, K1, A, P, "stop", "SMskew00001");
+      await q(`savepoint s`);
+      await expect(q(`select public.sms_send_permission_facts(null, $1)`, [P])).rejects.toMatchObject({ code: "55000" });
+      await q(`rollback to savepoint s`);
+    });
+  });
+  it("a keyword or 21610 write WITHOUT hashes raises too, leaves no receipt and writes no plaintext row", async () => {
+    await rolledBack(async (q) => {
+      await rec(q, K1, A, P, "stop", "SMskew00002");
+      await q(`savepoint s1`);
+      await expect(q(`select public.record_sms_keyword($1, $2, 'stop', 'SMskew00003')`, [A, Q])).rejects.toMatchObject({ code: "55000" });
+      await q(`rollback to savepoint s1`);
+      await q(`savepoint s2`);
+      await expect(q(`select public.record_sms_provider_stop($1, $2)`, [A, Q])).rejects.toMatchObject({ code: "55000" });
+      await q(`rollback to savepoint s2`);
+      expect(Number((await q(`select count(*) as n from public.sms_inbound_receipts where message_sid = 'SMskew00003'`)).rows[0].n)).toBe(0);
+      expect(Number((await q(`select count(*) as n from public.sms_keyword_events where phone_e164 = $1`, [Q])).rows[0].n)).toBe(0);
+    });
+  });
+  it("before any hashed row exists, the hash-less path still behaves exactly as 0410 (the roll-forward window)", async () => {
+    await rolledBack(async (q) => {
+      expect((await q(`select public.record_sms_keyword($1, $2, 'stop', 'SMskew00004') as r`, [A, P])).rows[0].r).toBe("recorded");
+      const f = (await q(`select public.sms_send_permission_facts(null, $1) as f`, [P])).rows[0].f;
+      expect(f.keywords).toEqual([expect.objectContaining({ sender: A, stop_stands: true })]);
+    });
+  });
+});
+
 describe("PROOF 3: a later START still leaves waitlist texts blocked, under hashing too", () => {
   it("STOP then START on the same number: the standing STOP is lifted, but the ledger still holds a STOP for the phone, and the waitlist reads that", async () => {
     await rolledBack(async (q) => {
